@@ -835,7 +835,7 @@ pub struct SearchStats {
     pub budget_bound: bool,
     /// The search space was fully explored (within hard-constraint pruning).
     pub exhaustive: bool,
-    /// Partial assignments pruned because the running per-exposure
+    /// Partial assignments pruned because the running scaled
     /// spinal total would exceed the cap (or a chosen candidate's
     /// spinal cost is unknown, so feasibility cannot be proved).
     pub pruned_spinal: u64,
@@ -870,7 +870,7 @@ pub struct QualityKeyBreakdown {
     pub warning_count: u32,
     /// Sum of dwell ranks; final tie-break component before stable order.
     pub rank_cost: u64,
-    /// Weekly spinal total after this session, per-exposure units:
+    /// Weekly spinal total after this session, scaled units:
     /// `spent` plus one base cost per distinct chosen exercise.
     pub spinal_total: f64,
     /// Total weekly volume after this session over the constrained

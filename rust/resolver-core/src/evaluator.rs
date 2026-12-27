@@ -2,7 +2,7 @@
 //!
 //! There is no composite score anywhere in this module. A complete
 //! assignment is first checked against the hard constraints
-//! (per-exposure spinal cap, required-pattern coverage by distinct
+//! (scaled spinal cap, required-pattern coverage by distinct
 //! slots; pool containment, eligibility and choose-one structure are
 //! guaranteed by search construction and re-checked in `resolve`).
 //! Feasible assignments compare by [`QualityKey`], a typed key with
@@ -35,6 +35,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use crate::input::{DemandLevel, LoadSource, ResolverInput, Role, TopSetIntent};
+use crate::loads::epley_fraction;
 use crate::output::{
     Infeasibility, InfeasibleConstraint, QualityKeyBreakdown, RoleClassEntry, UnderMevOutcome,
     Warning,
@@ -320,28 +321,77 @@ pub fn volume_after_with_plan(
         .collect()
 }
 
-/// Weekly spinal total after this session in per-exposure units:
-/// already-spent plus one base cost per *distinct* chosen exercise.
-/// `Err(exercise_id)` when a chosen candidate's cost is unknown —
-/// unknown is never read as zero, so feasibility cannot be proved.
+/// Band factor: first band whose `max` the value reaches;
+/// unknown value is neutral 1.0 (missing data never optimistic
+/// or pessimistic beyond the supplied bands).
+#[must_use]
+pub fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
+    let Some(value) = value else { return 1.0 };
+    for band in bands {
+        if value <= band.max {
+            return band.factor;
+        }
+    }
+    bands.last().map_or(1.0, |band| band.factor)
+}
+
+/// Planned intensity for spinal scaling: supplied exposure
+/// intensity when present, else the Epley ratio at final
+/// (DUP-adjusted) `reps_low` / scheme `rir_low`, else unknown.
+fn planned_intensity(chosen: &Chosen<'_>) -> Option<f64> {
+    if let Some(intensity) = chosen.candidate.exposure.as_ref().and_then(|e| e.intensity) {
+        return Some(intensity);
+    }
+    let rir = chosen.slot.scheme.rir_low?;
+    let (reps_low, _) = programme::final_reps(chosen.slot, chosen.candidate);
+    Some(epley_fraction(reps_low, rir))
+}
+
+/// Scaled spinal contribution of one distinct exercise in the
+/// proposed session (PRG-SPINE-001, issue #105 item 2): base
+/// cost x set-count band factor (sets aggregated across slots
+/// choosing the exercise) x intensity band factor (highest
+/// planned intensity among those slots — conservative, and
+/// monotonic in both sets and intensity).
+#[must_use]
+pub fn spinal_contribution(
+    input: &ResolverInput,
+    base: f64,
+    sets: u32,
+    intensity: Option<f64>,
+) -> f64 {
+    let spinal = &input.constraints.spinal;
+    base * band_factor(Some(f64::from(sets)), &spinal.set_factors)
+        * band_factor(intensity, &spinal.intensity_factors)
+}
+
+/// Weekly spinal total after this session in scaled units:
+/// already-spent plus each distinct chosen exercise's scaled
+/// contribution. `Err(exercise_id)` when a chosen candidate's
+/// base cost is unknown — unknown is never read as zero.
 ///
 /// # Errors
 /// The exercise id whose spinal cost is unknown.
 pub fn spinal_total(input: &ResolverInput, assignment: &[Chosen<'_>]) -> Result<f64, String> {
-    let mut total = input.constraints.spinal.spent;
-    let mut charged: Vec<&str> = Vec::new();
+    // exercise -> (base, aggregated sets, max intensity)
+    let mut by_exercise: BTreeMap<&str, (f64, u32, Option<f64>)> = BTreeMap::new();
     for chosen in assignment {
         let exercise_id = chosen.candidate.exercise_id.as_str();
-        if charged.contains(&exercise_id) {
-            continue;
-        }
-        charged.push(exercise_id);
-        match chosen.candidate.spinal_cost {
-            Some(cost) => total += cost,
-            None => return Err(exercise_id.to_string()),
+        let base = chosen
+            .candidate
+            .spinal_cost
+            .ok_or_else(|| exercise_id.to_string())?;
+        let entry = by_exercise.entry(exercise_id).or_insert((base, 0, None));
+        entry.1 += chosen.slot.scheme.sets;
+        if let Some(intensity) = planned_intensity(chosen) {
+            entry.2 = Some(entry.2.map_or(intensity, |prev: f64| prev.max(intensity)));
         }
     }
-    Ok(total)
+    Ok(input.constraints.spinal.spent
+        + by_exercise
+            .values()
+            .map(|(base, sets, intensity)| spinal_contribution(input, *base, *sets, *intensity))
+            .sum::<f64>())
 }
 
 /// Maximum bipartite matching (Kuhn's algorithm): for each left item,
@@ -782,7 +832,7 @@ fn hard_feasibility(
             constraint: InfeasibleConstraint::SpinalCap,
             slot_id: None,
             detail: format!(
-                "weekly spinal total {spinal_total:.3} exceeds cap {:.3} (per-exposure units)",
+                "weekly spinal total {spinal_total:.3} exceeds cap {:.3} (scaled units)",
                 input.constraints.spinal.cap
             ),
         });
@@ -845,17 +895,11 @@ pub fn key_core(
     assignment: &[Chosen<'_>],
     assume_required_covered: bool,
 ) -> Option<KeyCore> {
-    // Hard feasibility: per-exposure spinal cap, unknown never zero.
-    let mut spinal = input.constraints.spinal.spent;
-    let mut charged: Vec<&str> = Vec::new();
-    for chosen in assignment {
-        let exercise_id = chosen.candidate.exercise_id.as_str();
-        if charged.contains(&exercise_id) {
-            continue;
-        }
-        charged.push(exercise_id);
-        spinal += chosen.candidate.spinal_cost?;
-    }
+    // Hard feasibility: scaled spinal cap, unknown never zero.
+    let chosen_refs: Vec<Chosen<'_>> = assignment.to_vec();
+    let Ok(spinal) = spinal_total(input, &chosen_refs) else {
+        return None;
+    };
     if spinal > input.constraints.spinal.cap + EPSILON {
         return None;
     }
@@ -966,7 +1010,7 @@ pub fn key_core(
 /// return their quality key and breakdown.
 ///
 /// # Errors
-/// [`InfeasibleConstraint::SpinalCap`] when the per-exposure total
+/// [`InfeasibleConstraint::SpinalCap`] when the scaled total
 /// exceeds the cap or a chosen cost is unknown;
 /// [`InfeasibleConstraint::RequiredPatternUncovered`] when required
 /// patterns cannot be covered by distinct slots.
@@ -1113,6 +1157,58 @@ mod tests {
         let err = evaluate(&doc, &assignment(&slots, &[unknown])).unwrap_err();
         assert_eq!(err.constraint, InfeasibleConstraint::SpinalCap);
         assert!(err.detail.contains("unknown"));
+    }
+
+    #[test]
+    fn spinal_total_scales_with_sets_and_intensity() {
+        // Issue #105 item 2: five heavy sets cost more than one
+        // light set in the established scaled unit.
+        let mut doc = input();
+        doc.constraints.spinal.set_factors = vec![
+            crate::input::BandFactor {
+                max: 3.0,
+                factor: 0.85,
+            },
+            crate::input::BandFactor {
+                max: 5.0,
+                factor: 1.0,
+            },
+            crate::input::BandFactor {
+                max: 1000.0,
+                factor: 1.15,
+            },
+        ];
+        doc.constraints.spinal.intensity_factors = vec![
+            crate::input::BandFactor {
+                max: 0.75,
+                factor: 0.85,
+            },
+            crate::input::BandFactor {
+                max: 0.85,
+                factor: 1.0,
+            },
+            crate::input::BandFactor {
+                max: 10.0,
+                factor: 1.15,
+            },
+        ];
+        let total = |sets: u32, intensity: f64| {
+            let mut slot = slot("main", Role::Main, true, vec![]);
+            slot.scheme.sets = sets;
+            let mut cand = candidate("heavy", "hinge");
+            cand.spinal_cost = Some(2.0);
+            cand.exposure = Some(crate::input::ExposureInputs {
+                intensity: Some(intensity),
+                e1rm_quality: None,
+                e1rm_age_days: None,
+            });
+            spinal_total(&doc, &assignment(&[slot], &[cand])).unwrap()
+        };
+        assert!((total(1, 0.70) - 2.0 * 0.85 * 0.85).abs() < 1e-9);
+        assert!(total(5, 0.70) > total(1, 0.70));
+        assert!(total(6, 0.70) > total(5, 0.70));
+        assert!(total(5, 0.90) > total(5, 0.80));
+        assert!(total(5, 0.80) > total(5, 0.70));
     }
 
     #[test]

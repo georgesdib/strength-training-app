@@ -1,5 +1,5 @@
 {
-  "schema_version": 11,
+  "schema_version": 12,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -1047,7 +1047,17 @@
     ],
     "spinal": {
       "cap": 6.0,
-      "spent": 1.5
+      "spent": 1.5,
+      "set_factors": [
+        { "max": 3.0, "factor": 0.85 },
+        { "max": 5.0, "factor": 1.0 },
+        { "max": 1000.0, "factor": 1.15 }
+      ],
+      "intensity_factors": [
+        { "max": 0.75, "factor": 0.85 },
+        { "max": 0.85, "factor": 1.0 },
+        { "max": 10.0, "factor": 1.15 }
+      ]
     },
     "volume": {
       "groups": [

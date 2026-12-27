@@ -10,7 +10,7 @@
 //!
 //! Pruning, all sound (never removes the winner):
 //!
-//! - **Spinal:** the running per-exposure total (distinct exercises
+//! - **Spinal:** the running scaled total (distinct exercises, set/intensity band factors
 //!   only) plus already-spent must stay within the cap; a candidate
 //!   with unknown spinal cost is pruned because feasibility cannot be
 //!   proved for it.
@@ -491,12 +491,13 @@ impl Searcher<'_> {
         false
     }
 
+    #[allow(clippy::too_many_lines)] // spinal marginal aggregation inline
     fn dfs(
         &mut self,
         depth: usize,
         assigned: &mut Vec<Option<Choice>>,
         spinal_session_total: f64,
-        charged: &mut Vec<String>,
+        charged: &mut Vec<(String, f64, u32, Option<f64>)>,
         managed_sets_so_far: f64,
     ) {
         if self.stats.nodes_visited >= self.stats.node_budget {
@@ -524,25 +525,68 @@ impl Searcher<'_> {
                 return;
             }
             let candidate = &self.input.slots[option.slot_index].candidates[option.candidate_index];
-            // Spinal pruning: unknown cost cannot prove feasibility;
-            // a repeat of an already-charged exercise is one exposure.
-            let marginal = if charged.contains(&candidate.exercise_id) {
-                0.0
-            } else if let Some(cost) = candidate.spinal_cost {
-                cost
-            } else {
+            // Spinal pruning (scaled, issue #105): marginal is the
+            // increase in the exercise's scaled contribution when
+            // this slot's sets/intensity aggregate into its exposure.
+            let slot = &self.input.slots[option.slot_index];
+            let Some(base) = candidate.spinal_cost else {
                 self.stats.pruned_spinal += 1;
                 continue;
             };
+            let prior = charged
+                .iter()
+                .find(|(id, ..)| id == &candidate.exercise_id)
+                .map(|(_, b, sets, intensity)| (*b, *sets, *intensity));
+            let (prev_sets, prev_intensity, prev_contrib) = match prior {
+                Some((b, sets, intensity)) => (
+                    sets,
+                    intensity,
+                    evaluator::spinal_contribution(self.input, b, sets, intensity),
+                ),
+                None => (0, None, 0.0),
+            };
+            let intensity = candidate
+                .exposure
+                .as_ref()
+                .and_then(|e| e.intensity)
+                .or_else(|| {
+                    slot.scheme.rir_low.map(|rir| {
+                        crate::loads::epley_fraction(
+                            crate::programme::final_reps(slot, candidate).0,
+                            rir,
+                        )
+                    })
+                });
+            let merged_intensity = match (prev_intensity, intensity) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            };
+            let marginal = evaluator::spinal_contribution(
+                self.input,
+                base,
+                prev_sets + slot.scheme.sets,
+                merged_intensity,
+            ) - prev_contrib;
             if self.input.constraints.spinal.spent + spinal_session_total + marginal
                 > self.input.constraints.spinal.cap + EPSILON
             {
                 self.stats.pruned_spinal += 1;
                 continue;
             }
-            let newly_charged = !charged.contains(&candidate.exercise_id);
+            let newly_charged = prior.is_none();
             if newly_charged {
-                charged.push(candidate.exercise_id.clone());
+                charged.push((
+                    candidate.exercise_id.clone(),
+                    base,
+                    slot.scheme.sets,
+                    merged_intensity,
+                ));
+            } else if let Some(entry) = charged
+                .iter_mut()
+                .find(|(id, ..)| id == &candidate.exercise_id)
+            {
+                entry.2 += slot.scheme.sets;
+                entry.3 = merged_intensity;
             }
             assigned[unit_index] = Some(option);
             self.dfs(
@@ -555,6 +599,12 @@ impl Searcher<'_> {
             assigned[unit_index] = None;
             if newly_charged {
                 charged.pop();
+            } else if let Some(entry) = charged
+                .iter_mut()
+                .find(|(id, ..)| id == &candidate.exercise_id)
+            {
+                entry.2 -= slot.scheme.sets;
+                entry.3 = prev_intensity;
             }
         }
     }

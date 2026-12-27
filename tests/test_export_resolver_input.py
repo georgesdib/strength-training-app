@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 11
+    assert document["schema_version"] == 12
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -129,7 +129,10 @@ def test_exports_full_document_for_synthetic_session() -> None:
 
     constraints = document["constraints"]
     assert "squat" in constraints["required_patterns"]
-    assert constraints["spinal"] == {"cap": 6.0, "spent": 0.0}
+    assert constraints["spinal"]["cap"] == 6.0
+    assert constraints["spinal"]["spent"] == 0.0
+    assert constraints["spinal"]["set_factors"]
+    assert constraints["spinal"]["intensity_factors"]
     assert constraints["time_target_minutes"] == 90
     assert constraints["top_set"]["intent"] in ("off", "preferred", "required")
     # Schema v7 (#96): session top_rir is nullable in general (null =
@@ -287,49 +290,27 @@ def test_exporter_document_matches_rust_fixture_shape() -> None:
     assert set(_slot(document, "squat_main")) == set(fixture["slots"][1])
 
 
-def test_spinal_spent_per_exposure_units() -> None:
-    """Option B: one base cost per distinct (session, exercise)
-    exposure, no set/intensity scaling; non-counting and excluded
-    exercises contribute 0, unknown base costs are skipped in spent
-    but export as null on candidates."""
-    taxonomy = {
-        "heavy": {"pattern": "hinge", "high_fatigue_spinal": True, "spinal_cost": 2.0},
-        "light": {"pattern": "squat", "high_fatigue_spinal": False, "spinal_cost": 0.5},
-        "swing": {
-            "pattern": "hinge_ballistic",
-            "high_fatigue_spinal": True,
-            "spinal_cost": 1.0,
-        },
-        "mystery": {"pattern": "hinge", "high_fatigue_spinal": True},
-    }
-    rows = [
-        {"session_id": "s1", "exercise_id": "heavy"},
-        {"session_id": "s1", "exercise_id": "heavy"},  # same exposure
-        {"session_id": "s1", "exercise_id": "light"},
-        {"session_id": "s1", "exercise_id": "swing"},
-        {"session_id": "s2", "exercise_id": "heavy"},  # second session
-        {"session_id": "s2", "exercise_id": "mystery"},
-    ]
-    spent = exporter._spinal_spent_per_exposure(
-        rows, taxonomy=taxonomy, costs={}, excluded_patterns=["hinge_ballistic"]
-    )
-    assert spent == 4.0
-    assert (
-        exporter._spinal_base_cost(
-            "mystery",
-            entity=taxonomy["mystery"],
-            costs={},
-            excluded_patterns=[],
-        )
-        is None
-    )
-    assert (
-        exporter._spinal_base_cost(
-            "light", entity=taxonomy["light"], costs={}, excluded_patterns=[]
-        )
-        == 0.0
-    )
-
+def test_spinal_base_cost_gates() -> None:
+    """Base cost gates (scaled in core, issue #105): non-counting
+    and excluded exercises are 0, unknown base cost is null."""
+    assert exporter._spinal_base_cost(
+        "mystery",
+        entity={"pattern": "hinge", "high_fatigue_spinal": True},
+        costs={},
+        excluded_patterns=[],
+    ) is None
+    assert exporter._spinal_base_cost(
+        "light",
+        entity={"pattern": "squat", "high_fatigue_spinal": False, "spinal_cost": 0.5},
+        costs={},
+        excluded_patterns=[],
+    ) == 0.0
+    assert exporter._spinal_base_cost(
+        "swing",
+        entity={"pattern": "hinge_ballistic", "high_fatigue_spinal": True, "spinal_cost": 1.0},
+        costs={},
+        excluded_patterns=["hinge_ballistic"],
+    ) == 0.0
 
 def test_previous_choice_carries_specificity_facts() -> None:
     taxonomy = {

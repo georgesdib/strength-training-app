@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 11,
+        "schema_version": 12,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -396,7 +396,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, _output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 11,
+        "schema_version": 12,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -675,7 +675,7 @@ def test_harness_end_to_end_synthetic(synthetic_store, sessions: int) -> None:
             assert record["raised_budget"]["node_budget"] == 12_000
     markdown = corpus.render_markdown(report)
     assert "Budget verdict" in markdown
-    assert "per-exposure" in markdown
+    assert "scaled" in markdown
     json.dumps(report)  # report is JSON-serialisable exactly as written
 
 

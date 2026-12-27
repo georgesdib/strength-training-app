@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 11,
+  "schema_version": 12,
   "assignment": [
     {
       "slot_id": "power",
@@ -543,7 +543,7 @@
       "injury_load": null,
       "warning_count": 0,
       "rank_cost": 0,
-      "spinal_total": 2.0,
+      "spinal_total": 1.98875,
       "volume_total_after_sets": 32.0,
       "time_estimate_minutes": 47.5,
       "stable_order": [

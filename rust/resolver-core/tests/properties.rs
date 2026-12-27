@@ -509,6 +509,14 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                         spinal: SpinalConstraint {
                             cap: f64::from(cap_half) * 0.5,
                             spent: f64::from(spent_half) * 0.5,
+                            set_factors: vec![resolver_core::input::BandFactor {
+                                max: 1000.0,
+                                factor: 1.0,
+                            }],
+                            intensity_factors: vec![resolver_core::input::BandFactor {
+                                max: 10.0,
+                                factor: 1.0,
+                            }],
                         },
                         volume: VolumeConstraint {
                             groups: PATTERNS
@@ -817,6 +825,14 @@ fn document_single_slot() -> ResolverInput {
             spinal: SpinalConstraint {
                 cap: 6.0,
                 spent: 0.0,
+                set_factors: vec![resolver_core::input::BandFactor {
+                    max: 1000.0,
+                    factor: 1.0,
+                }],
+                intensity_factors: vec![resolver_core::input::BandFactor {
+                    max: 10.0,
+                    factor: 1.0,
+                }],
             },
             volume: VolumeConstraint {
                 groups: vec![VolumeGroupConstraint {

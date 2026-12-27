@@ -29,7 +29,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (Python) → input document (JSON, schema v11)
+export (Python) → input document (JSON, schema v12)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → DUP final scheme + under-MEV sets
                   → injury/per-lift/deload reduction
@@ -220,7 +220,7 @@ coverage and volume count only the chosen one). Units assign
 most-constrained-first (fewest dwell-ordered options), options in
 dwell-rank order, so the first complete assignment is already a strong
 best-so-far. Sound pruning only (never removes the winner): spinal
-per-exposure cap (unknown cost prunes — unknown is never zero),
+scaled spinal cap (unknown cost prunes — unknown is never zero),
 required-pattern bipartite matching, and lexicographic bounding
 against the best-so-far prefix. A node budget
 (`rust_resolver.node_budget`, committed default in
@@ -262,9 +262,16 @@ warning-count component.
 No additive score anywhere. Missing data is neutral plus a named
 limitation in diagnostics, never optimistic.
 
-**Spinal arithmetic** is per-exposure: base cost once per distinct
-chosen exercise, `spent` exported in the same units — not a
-set/intensity-scaled weekly total.
+**Spinal arithmetic** is scaled (PRG-SPINE-001, issue #105
+item 2, schema v12): each distinct chosen exercise contributes
+base cost x set-count band factor (sets aggregated across slots)
+x intensity band factor (highest planned intensity: supplied
+exposure intensity, else Epley ratio at final reps/RIR), and
+`spent` is this week's scaled cost from the rule's own function.
+Band factors are YAML policy (`PRG-SPINE-001.params`, web-UI
+`spinal.override`), supplied in `constraints.spinal`, fail-fast
+when missing. The spinal trim re-judges the final session in the
+same unit.
 
 ## 6. Loads, modifiers, and stage ownership
 

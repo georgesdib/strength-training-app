@@ -2618,7 +2618,7 @@ function renderPrescription(p, options = {}) {
   const spinalBox = spinal ? `<p class="muted">Weekly spinal cost:
     <strong>${fmt(spinal.cost, 1)} / ${fmt(spinal.cap, 1)}</strong>
     ${spinal.at_cap ? "· at cap, no headroom" : spinal.over_cap ? "· over cap" : `· ${fmt(spinal.headroom, 1)} headroom`}.
-    Ordinal exposure guard, not a measured injury threshold.</p>` : "";
+    Scaled unit: base cost × set-count band × intensity band (PRG-SPINE-001). Ordinal guard, not a measured injury threshold.</p>` : "";
   const minimum = p.notes?.minimum_session;
   const minimumBox = minimum ? `<p class="warnbox"><strong>Minimum session</strong>
     — ${esc(minimum.status)}: ${esc(minimum.reason)}.

@@ -298,11 +298,25 @@
             },
             "spent": {
               "type": "number"
+            },
+            "set_factors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/bandFactor"
+              }
+            },
+            "intensity_factors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/bandFactor"
+              }
             }
           },
           "required": [
             "cap",
-            "spent"
+            "spent",
+            "set_factors",
+            "intensity_factors"
           ],
           "type": "object"
         },
@@ -2354,7 +2368,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 11
+      "const": 12
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2419,6 +2433,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 11)",
+  "title": "Rust resolver input document (issue #80, schema_version 12)",
   "type": "object"
 }

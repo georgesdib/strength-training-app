@@ -397,6 +397,14 @@ pub fn input() -> ResolverInput {
             spinal: SpinalConstraint {
                 cap: 6.0,
                 spent: 0.0,
+                set_factors: vec![crate::input::BandFactor {
+                    max: 1000.0,
+                    factor: 1.0,
+                }],
+                intensity_factors: vec![crate::input::BandFactor {
+                    max: 10.0,
+                    factor: 1.0,
+                }],
             },
             volume: VolumeConstraint {
                 groups: vec![VolumeGroupConstraint {

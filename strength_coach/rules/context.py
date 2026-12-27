@@ -190,6 +190,8 @@ class RuleContext:
     # Resolved guarded PRG-SPINE-001 override; None means use the rule's own params.
     spinal_cap: float | None = None
     spinal_costs: Mapping[str, float] | None = None
+    spinal_set_factors: Any = None
+    spinal_intensity_factors: Any = None
     # Supplied by the prescription engine in phase 5; empty here rather than guessed.
     rep_ranges: Mapping[str, tuple[int, int]] = field(default_factory=dict)
     # Precomputed `weekly_spinal_costs` shape from the derived layer; None uses `sets`.
@@ -334,6 +336,8 @@ class RuleContext:
         history: History | None = None,
         spinal_cap: float | None = None,
         spinal_costs: Mapping[str, float] | None = None,
+        spinal_set_factors: Any = None,
+        spinal_intensity_factors: Any = None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
         decay: Any = None,
     ) -> RuleContext:
@@ -357,6 +361,8 @@ class RuleContext:
             rep_ranges=rep_ranges,
             spinal_cap=spinal_cap,
             spinal_costs=spinal_costs,
+            spinal_set_factors=spinal_set_factors,
+            spinal_intensity_factors=spinal_intensity_factors,
             entities=entities,
             decay=decay,
         )
@@ -374,6 +380,8 @@ class RuleContext:
         history: History | None = None,
         spinal_cap: float | None = None,
         spinal_costs: Mapping[str, float] | None = None,
+        spinal_set_factors: Any = None,
+        spinal_intensity_factors: Any = None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
         decay: Any = None,
     ) -> RuleContext:
@@ -389,6 +397,8 @@ class RuleContext:
             rep_ranges=rep_ranges,
             spinal_cap=spinal_cap,
             spinal_costs=spinal_costs,
+            spinal_set_factors=spinal_set_factors,
+            spinal_intensity_factors=spinal_intensity_factors,
             entities=entities,
             decay=decay,
         )
@@ -405,6 +415,8 @@ class RuleContext:
         rep_ranges: Mapping[str, tuple[int, int]] | None,
         spinal_cap: float | None,
         spinal_costs: Mapping[str, float] | None,
+        spinal_set_factors: Any = None,
+        spinal_intensity_factors: Any = None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
         decay: Any = None,
     ) -> RuleContext:
@@ -431,6 +443,8 @@ class RuleContext:
             gap_days=state.gap_days,
             spinal_cap=spinal_cap,
             spinal_costs=spinal_costs,
+            spinal_set_factors=spinal_set_factors,
+            spinal_intensity_factors=spinal_intensity_factors,
             rep_ranges=rep_ranges or {},
             set_keys=_set_keys(sets),
             session_ids=frozenset(sets["session_id"].astype(str)) if not sets.empty

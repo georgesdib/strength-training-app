@@ -1734,7 +1734,12 @@ def _prune_to_forced_slot(
     # for "unconstrained" that no single forced slot can reach, so the
     # session-selection constraints cannot bind a load solve. The real
     # spinal/volume policy was already applied to the amended plan.
-    constraints["spinal"] = {"cap": 1_000_000.0, "spent": 0.0}
+    constraints["spinal"] = {
+        "cap": 1_000_000.0,
+        "spent": 0.0,
+        "set_factors": [{"max": 1000.0, "factor": 1.0}],
+        "intensity_factors": [{"max": 10.0, "factor": 1.0}],
+    }
     volume = constraints.setdefault("volume", {})
     volume["groups"] = []
     volume["band_low_total_sets"] = 0.0
