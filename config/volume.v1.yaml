@@ -25,7 +25,7 @@ under_mev:
 # Shared main-lift permission for under-MEV progression and weekly volume-budget top-up.
 # Accessory items are preferred; main lifts are eligible only when allow_main_top_up is on.
 top_up:
-  allow_main_top_up: false
+  allow_main_top_up: true
 
 landmarks:
   # pattern: {mev, mav: [low, high], mrv}

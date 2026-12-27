@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from conftest import make_training
 
@@ -144,7 +146,7 @@ def test_all_budget_parameters_are_config_backed(tmp_path):
         .replace("  min_accessory_sets: 1", "  min_accessory_sets: 2")
         .replace("  top_up_max_sets_per_item_accessory: 5", "  top_up_max_sets_per_item_accessory: 6")
         .replace("  top_up_max_sets_per_item_main: 5", "  top_up_max_sets_per_item_main: 4")
-        .replace("  allow_main_top_up: false", "  allow_main_top_up: true", 1)
+        .replace("  allow_main_top_up: true", "  allow_main_top_up: false", 1)
         .replace("  set_seconds: 30", "  set_seconds: 45")
         .replace("    total: 30", "    total: 24")
         .replace("    per_pattern:\n      squat: 8", "    per_pattern:\n      squat: 7")
@@ -161,6 +163,7 @@ def test_all_budget_parameters_are_config_backed(tmp_path):
     assert config.min_accessory_sets == 2
     assert config.top_up_max_sets_per_item_accessory == 6
     assert config.top_up_max_sets_per_item_main == 4
+    assert config.allow_main_top_up is False
     assert config.set_seconds == 45
     assert config.session_cap_total == 24
     assert config.session_cap_pattern["squat"] == 7
@@ -313,24 +316,30 @@ def test_the_time_cap_stops_a_top_up():
     assert plan["added"] == []
 
 
-def test_top_up_capacity_is_zero_where_no_accessory_exists():
+def test_main_lift_top_up_capacity_follows_the_shared_flag():
     config = volume_budget.BudgetConfig.load()
+    assert config.allow_main_top_up is True
     hinge = volume_budget.top_up_capacity(
         volume_budget.template_rows("hinge"), config=config
     )
-    assert hinge["hinge"]["sets"] == 0          # trap bar is essential
+    assert hinge["hinge"]["sets"] > 0           # trap bar is essential but allowed
     assert hinge["horizontal_pull"]["sets"] > 0  # dumbbell row is not
 
     bench_squat = volume_budget.top_up_capacity(
         volume_budget.template_rows("bench_squat"), config=config
     )
-    assert bench_squat["squat"]["sets"] == 0          # competition squat is essential
-    assert bench_squat["horizontal_push"]["sets"] == 0  # bench is essential
+    assert bench_squat["squat"]["sets"] > 0          # competition squat is essential but allowed
+    assert bench_squat["horizontal_push"]["sets"] > 0  # bench is essential but allowed
 
     bench_hinge = volume_budget.top_up_capacity(
         volume_budget.template_rows("bench_hinge"), config=config
     )
-    assert bench_hinge["hinge"]["sets"] == 0     # sumo is essential on this day
+    assert bench_hinge["hinge"]["sets"] > 0       # sumo is essential but allowed
+
+    disabled = replace(config, allow_main_top_up=False)
+    assert volume_budget.top_up_capacity(
+        volume_budget.template_rows("hinge"), config=disabled
+    )["hinge"]["sets"] == 0
 
 
 def test_per_pattern_status_catches_a_group_deficit_the_total_hides():
@@ -356,7 +365,7 @@ def test_per_pattern_status_catches_a_group_deficit_the_total_hides():
     )
     assert diag["hinge"]["status"] == "under"
     assert diag["hinge"]["short"] == 2.5
-    assert diag["hinge"]["top_up_capacity"]["sets"] == 0
+    assert diag["hinge"]["top_up_capacity"]["sets"] == 2
     assert diag["hinge"]["persistent"]["status"] == "under"
     assert diag["squat"]["status"] == "within"
 

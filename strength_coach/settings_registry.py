@@ -264,7 +264,7 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("volume.under_mev.add_sets", "Volume", "Under-MEV add sets", "int", 1,
            "volume.v1.yaml", "prescription_policy", "Sets added.",
            minimum=1, maximum=4),
-        _d("volume.top_up.allow_main_top_up", "Volume", "Top-up main lift", "bool", False,
+        _d("volume.top_up.allow_main_top_up", "Volume", "Top-up main lift", "bool", True,
            "volume.v1.yaml", "prescription_policy",
            "Allow under-MEV and weekly-budget top-up to add to a main lift when no "
            "accessory is available; accessory items are preferred."),

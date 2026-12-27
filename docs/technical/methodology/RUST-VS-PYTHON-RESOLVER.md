@@ -77,8 +77,8 @@ owner alongside the resolver.
    - **Top-up:** the under-MEV obligation adds an accessory set
      (hard obligation, blocked only by injury/time/set-ceiling, with
      the block documented). Main-lift top-up is opt-in
-     (`top_up.allow_main_top_up`, default off); accessory is tried
-     first, main only if no eligible accessory or still under.
+     (`top_up.allow_main_top_up`, default on); accessory is tried
+     first, main only if no eligible accessory exists.
      Under-MEV has no per-item ceiling; the weekly budget keeps its
      own `budget.top_up_max_sets_per_item_main` and
      `budget.top_up_max_sets_per_item_accessory` ceilings (both 5 by
