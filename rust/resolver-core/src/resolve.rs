@@ -247,6 +247,21 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             "dwell.probability must be within 0..=1".to_string(),
         ));
     }
+    // Criterion order is supplied policy (resolver-role-quality
+    // YAML); an empty order for a scored role is malformed, never
+    // a compiled canonical order.
+    let criteria = &input.settings.role_quality.criteria;
+    for (role, order) in [
+        ("main", &criteria.main),
+        ("secondary", &criteria.secondary),
+        ("accessory", &criteria.accessory),
+    ] {
+        if order.is_empty() {
+            return Err(invalid(format!(
+                "role_quality.criteria.{role} must supply the criterion order"
+            )));
+        }
+    }
     for (region, weights) in &input.settings.injury_preference.region_weights {
         for (dimension, weight) in weights {
             check_finite("injury region weight", *weight)?;

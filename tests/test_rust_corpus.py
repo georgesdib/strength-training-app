@@ -383,6 +383,15 @@ def test_validity_fixture_is_valid() -> None:
     assert validity.validate_output(document, output) == []
 
 
+def test_validity_missing_absorbed_bump_limit_is_malformed() -> None:
+    # DEC-RESOLVER-14 limit is supplied YAML policy: a document
+    # without it is malformed, never judged against a compiled 1.
+    document, output = _fixture()
+    del document["constraints"]["top_set"]["max_absorbed_rir_bump"]
+    codes = [v.code for v in validity.validate_output(document, output)]
+    assert codes == ["max_absorbed_rir_bump_missing"]
+
+
 def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, _output = _fixture()
     infeasible = {

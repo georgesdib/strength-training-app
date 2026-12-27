@@ -329,6 +329,10 @@
                 "required"
               ]
             },
+            "max_absorbed_rir_bump": {
+              "minimum": 0,
+              "type": "integer"
+            },
             "top_rir": {
               "anyOf": [
                 {
@@ -347,6 +351,7 @@
             "intent",
             "backoff_percent",
             "fallback_above_rir",
+            "max_absorbed_rir_bump",
             "top_rir",
             "blockers"
           ],

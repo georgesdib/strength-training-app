@@ -50,9 +50,10 @@ EPS = 1e-6
 # restated from the README: mechanism, not policy, and the same
 # value the core names UNKNOWN_INCREMENT_KG.
 UNKNOWN_INCREMENT_KG = 0.01
-# Largest injury/per-lift RIR bump a top set absorbs
-# (DEC-RESOLVER-14 structural rule, restated from the README).
-MAX_ABSORBED_RIR_BUMP = 1
+# The largest injury/per-lift RIR bump a top set absorbs is
+# DEC-RESOLVER-14 policy supplied in the input document
+# (constraints.top_set.max_absorbed_rir_bump, from YAML); the
+# checker reads it from the document, never a compiled copy.
 # Top of the working effort scale (DEC-RIR-01/05, restated from
 # the README): schema v11 types absolute RIR targets/floors/caps
 # as working RIR 0..=5 and states a warm-up as "warm_up". A
@@ -856,7 +857,7 @@ def _expected_top_set(
     if resolved_top_rir is None:
         return block(blocked_status, "safety_override" if safety else "outside_policy")
     rir_bump = int((reduction or {}).get("load_reduction", {}).get("rir_bump") or 0)
-    if rir_bump > MAX_ABSORBED_RIR_BUMP:
+    if rir_bump > int(constraint["max_absorbed_rir_bump"]):
         return block(
             blocked_status,
             "safety_override" if safety else f"adjustment_rir_bump_{rir_bump}",
@@ -2276,6 +2277,25 @@ def validate_output(
                 "target (DEC-RIR-01)",
             )
     if len(violations) > violations_before:
+        return violations
+
+    # DEC-RESOLVER-14 absorbed-bump limit is supplied policy: a
+    # document without it (or with a non-integer/negative value) is
+    # malformed, never judged against a compiled default.
+    max_absorbed = (
+        (document.get("constraints") or {}).get("top_set") or {}
+    ).get("max_absorbed_rir_bump")
+    if (
+        not isinstance(max_absorbed, int)
+        or isinstance(max_absorbed, bool)
+        or max_absorbed < 0
+    ):
+        fail(
+            "max_absorbed_rir_bump_missing",
+            f"input constraints.top_set.max_absorbed_rir_bump is "
+            f"{max_absorbed!r}, not a supplied non-negative integer "
+            f"(DEC-RESOLVER-14 policy from YAML)",
+        )
         return violations
 
     diagnostics = output.get("diagnostics") or {}

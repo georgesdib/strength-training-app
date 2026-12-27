@@ -41,9 +41,14 @@ pub struct Chosen<'a> {
     pub rank: u32,
 }
 
-/// Canonical criterion order per role, used when settings carry none.
+/// Criterion names the core knows how to compute, per role. This
+/// registry is mechanism (which criteria exist), not policy: the
+/// *order* they compare in is supplied YAML
+/// (`resolver-role-quality.v1.yaml` criteria), and an empty supplied
+/// order is malformed (validation rejects it) — never a compiled
+/// canonical order restating the YAML.
 #[must_use]
-pub fn default_criteria(role: Role) -> &'static [&'static str] {
+pub fn known_criteria(role: Role) -> &'static [&'static str] {
     match role {
         Role::Main => &["specificity", "exposure", "suitability"],
         Role::Secondary => &["complementarity", "volume_usefulness", "redundancy"],
@@ -52,11 +57,11 @@ pub fn default_criteria(role: Role) -> &'static [&'static str] {
     }
 }
 
-/// Configured criterion order for a role: settings order when present,
-/// canonical order when settings are empty, duplicates removed.
-/// Unknown criterion names are skipped with a limitation, never
-/// guessed at — a config the core does not understand must not
-/// silently change the hierarchy.
+/// Configured criterion order for a role: the supplied settings
+/// order, duplicates removed. Unknown criterion names are skipped
+/// with a limitation, never guessed at — a config the core does not
+/// understand must not silently change the hierarchy. Empty stays
+/// empty here; validation rejects it before scoring.
 #[must_use]
 pub fn criteria_for(input: &ResolverInput, role: Role) -> (Vec<String>, Vec<String>) {
     let configured = match role {
@@ -65,12 +70,8 @@ pub fn criteria_for(input: &ResolverInput, role: Role) -> (Vec<String>, Vec<Stri
         Role::Accessory => &input.settings.role_quality.criteria.accessory,
         Role::Power => return (Vec::new(), Vec::new()),
     };
-    let known = default_criteria(role);
-    let names: Vec<String> = if configured.is_empty() {
-        known.iter().map(|name| (*name).to_string()).collect()
-    } else {
-        configured.clone()
-    };
+    let known = known_criteria(role);
+    let names: Vec<String> = configured.clone();
     let mut criteria = Vec::new();
     let mut limitations = Vec::new();
     for name in names {
@@ -879,10 +880,9 @@ mod tests {
         let (criteria, limitations) = criteria_for(&doc, Role::Main);
         assert_eq!(criteria, vec!["suitability", "specificity"]);
         assert_eq!(limitations, vec!["unknown_criterion:bogus"]);
+        // Empty supplied order stays empty (validation rejects it);
+        // no compiled canonical order restates the YAML policy.
         doc.settings.role_quality.criteria.main = Vec::new();
-        assert_eq!(
-            criteria_for(&doc, Role::Main).0,
-            vec!["specificity", "exposure", "suitability"]
-        );
+        assert!(criteria_for(&doc, Role::Main).0.is_empty());
     }
 }

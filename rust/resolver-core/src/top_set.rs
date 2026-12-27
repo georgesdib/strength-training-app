@@ -3,11 +3,13 @@
 //! Eligibility: main role, at least two sets, usable adjusted load, no
 //! blocker (applied deload/competition taper/flare). Since schema v7
 //! (issue #96 PR A) the deload blocker is derived from the decision
-//! fact and the injury/per-lift RIR bump shapes the groups: a bump of
-//! one raises the top-set RIR (capped at the fallback ceiling) and
-//! the back-offs take the raised effective RIR; a bump of two or
-//! more withholds structure (`adjustment_rir_bump_{n}`) because the
-//! effort target has moved too far for a top set to mean anything.
+//! fact and the injury/per-lift RIR bump shapes the groups: a bump up
+//! to the supplied `max_absorbed_rir_bump` (DEC-RESOLVER-14 policy
+//! from YAML, never compiled in) raises the top-set RIR (capped at
+//! the fallback ceiling) and the back-offs take the raised effective
+//! RIR; a larger bump withholds structure
+//! (`adjustment_rir_bump_{n}`) because the effort target has moved
+//! too far for a top set to mean anything.
 //! Unexpected blockers are `fallback` under preferred intent and
 //! `unsatisfied` under required; the injury-preference safety override
 //! is always `fallback`/`safety_override` — safety outranks structure.
@@ -21,15 +23,6 @@ use crate::loads::{epley_load, round_down, UNKNOWN_INCREMENT_KG};
 use crate::modifiers::Adjusted;
 use crate::output::{SetGroup, TopSetBlock, TopSetStatus};
 use crate::rir::WorkingRir;
-
-/// Largest injury/per-lift RIR bump a top set absorbs (the
-/// back-offs take the raised RIR); a larger bump withholds
-/// structure. This is the DEC-RESOLVER-14 structural rule, not a
-/// tunable threshold: it is named here rather than supplied
-/// through YAML, because a config value could silently
-/// contradict the decision record. Changing it is a decision
-/// change, made in both places deliberately.
-const MAX_ABSORBED_RIR_BUMP: u32 = 1;
 
 fn block(status: TopSetStatus, reason: &str) -> TopSetBlock {
     TopSetBlock {
@@ -153,7 +146,7 @@ pub fn decide(
         };
         return Some(block(blocked_status(constraint.intent, safety), reason));
     };
-    if rir_bump > MAX_ABSORBED_RIR_BUMP {
+    if rir_bump > constraint.max_absorbed_rir_bump {
         let reason = if safety {
             "safety_override".to_string()
         } else {
@@ -161,8 +154,8 @@ pub fn decide(
         };
         return Some(block(blocked_status(constraint.intent, safety), &reason));
     }
-    // A one-step bump raises the top RIR by one (still capped at
-    // the fallback ceiling); back-offs take the raised effective RIR.
+    // An absorbed bump raises the top RIR by the bump (still capped
+    // at the fallback ceiling); back-offs take the raised effective RIR.
     let top_rir = resolved_top_rir
         .saturating_add(rir_bump)
         .min(constraint.fallback_above_rir);
@@ -437,6 +430,57 @@ mod tests {
             None
         )
         .is_none());
+    }
+
+    #[test]
+    fn supplied_absorbed_bump_limit_governs() {
+        // DEC-RESOLVER-14 limit is supplied policy: with the YAML
+        // value 1 a bump of 2 withholds structure; supplying 2
+        // absorbs it. No compiled limit decides either outcome.
+        let (mut doc, s, c) = setup(TopSetIntent::Preferred);
+        let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
+        let decide_bump2 = |doc: &crate::ResolverInput| {
+            decide(
+                &s,
+                &c,
+                &doc.constraints.top_set,
+                &doc.modifiers,
+                Some(&adj),
+                false,
+                false,
+                2,
+                Some(rir(4)),
+            )
+            .unwrap()
+        };
+        assert_eq!(doc.constraints.top_set.max_absorbed_rir_bump, 1);
+        let out = decide_bump2(&doc);
+        assert_eq!(
+            (out.status, out.reason.as_deref()),
+            (TopSetStatus::Fallback, Some("adjustment_rir_bump_2"))
+        );
+        doc.constraints.top_set.max_absorbed_rir_bump = 2;
+        let out = decide_bump2(&doc);
+        assert_eq!(out.status, TopSetStatus::Applied);
+        // Top RIR raised by the absorbed bump, capped at the ceiling.
+        assert_eq!(out.top_set.unwrap().rir, Some(rir(2)));
+        doc.constraints.top_set.max_absorbed_rir_bump = 0;
+        let out = decide(
+            &s,
+            &c,
+            &doc.constraints.top_set,
+            &doc.modifiers,
+            Some(&adj),
+            false,
+            false,
+            1,
+            Some(rir(3)),
+        )
+        .unwrap();
+        assert_eq!(
+            (out.status, out.reason.as_deref()),
+            (TopSetStatus::Fallback, Some("adjustment_rir_bump_1"))
+        );
     }
 
     #[test]

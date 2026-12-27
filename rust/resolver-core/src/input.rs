@@ -1127,6 +1127,15 @@ pub struct TopSetConstraint {
     pub backoff_percent: f64,
     /// Ceiling for the top-set RIR.
     pub fallback_above_rir: WorkingRir,
+    /// Largest injury/per-lift RIR bump a top set absorbs (the
+    /// back-offs take the raised RIR); a larger bump withholds
+    /// structure. DEC-RESOLVER-14 *policy*, supplied from YAML
+    /// (`resolver.top_set.max_absorbed_rir_bump`) through the
+    /// exporter, required on the wire with no code default: how
+    /// much caution a top set absorbs is a prescription choice,
+    /// not mechanism, so the core must not compile it in. A delta,
+    /// not an effort target, so plain `u32` like the other bumps.
+    pub max_absorbed_rir_bump: u32,
     /// Resolved top-set RIR when no DUP scheme applies (off scheme /
     /// competition peak, resolved in the exporter), before the
     /// fallback cap in core. `None` = configured RIR above the

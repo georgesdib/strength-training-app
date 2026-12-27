@@ -509,6 +509,7 @@ volume count only the chosen one. A slot belongs to at most one group.
 | `top_set.intent` | `off`\|`preferred`\|`required`. Required-unsatisfied ranks below applied. |
 | `top_set.backoff_percent` | Back-off load fraction of top set, e.g. 0.85. |
 | `top_set.fallback_above_rir` | Ceiling for top-set RIR. |
+| `top_set.max_absorbed_rir_bump` | Largest injury/per-lift RIR bump a top set absorbs (DEC-RESOLVER-14 policy from `resolver.top_set.max_absorbed_rir_bump` YAML, required, no code default); a larger bump withholds structure. |
 | `top_set.top_rir` | Session-level top-set RIR, resolved with no DUP scheme (off/peak; exporter pins 1 in a competition peak week), or `null` when the configured RIR is above `fallback_above_rir` (structure withholds as outside policy). With DUP, the slot's per-final-scheme `dup.top_rir` / `dup.fallback_top_rir` wins, so the top set sees the scheme it will actually be performed at. No readiness raise. |
 | `top_set.blockers` | Structure-only blocker facts: `taper` only (exporter-resolved competition window; blocks structure only, no load multiplier). An applied deload and a full flare also block; the core derives those from `deload.applied` and the supplied flare severity (schema v10), so no second flag can disagree with the facts. |
 | `modifiers.flare` | Typed symptom reading `{level, severity}` or `null` unknown (neutral). `severity` (`none`\|`mild`\|`full`, judged adapter-side, DEC-SYMPTOM-08) is the fact the core acts on; `level` is provenance and is never compared in the core. The only core modifier input. |
@@ -1058,9 +1059,10 @@ Pipeline for the winning assignment only (`modifiers.rs` →
   `unsatisfied` (required); safety-override =
   `fallback`/`safety_override` under either intent. Top RIR resolves
   per final DUP scheme (fallback scheme for a fallback candidate;
-  session constraint otherwise; peak week pins 1), plus a one-step
-  injury/per-lift bump, capped at `fallback_above_rir`; a bump of
-  two or more withholds structure (`adjustment_rir_bump_{n}`); a
+  session constraint otherwise; peak week pins 1), plus an absorbed
+  injury/per-lift bump (up to the supplied
+  `max_absorbed_rir_bump`), capped at `fallback_above_rir`; a larger
+  bump withholds structure (`adjustment_rir_bump_{n}`); a
   null resolved RIR withholds as outside policy. Groups use final
   reps/sets, ordered top then back-offs; not extra volume.
 - **Warm-ups:** supplied percents/reps of heaviest group load, rounded
@@ -1275,9 +1277,12 @@ and the owner judged "it works" (2026-12-26).
   filler), `choose_one_groups` required, top-set flare blocker
   derived from severity instead of a restamped flag. One
   `EPSILON` for every float comparison; Epley denominator,
-  unknown-increment precision, component neutral point and the
-  DEC-RESOLVER-14 absorbed-bump limit are named constants with
-  rationale, not YAML (see "Typed facts and named constants").
+  unknown-increment precision and component neutral point are named
+  mechanism constants with rationale, not YAML (see "Typed facts
+  and named constants"). The DEC-RESOLVER-14 absorbed-bump limit is
+  policy and is supplied from YAML (below), as is criterion order:
+  no compiled canonical order restates the role-quality YAML, and
+  an empty supplied order is rejected on both paths.
 - **Typed RIR (stacked on typed policy facts):** schema v11;
   absolute RIR targets/floors/caps/windows are `WorkingRir`
   (0..=5, plain integers on the wire, rejected above 5 at
@@ -1321,13 +1326,34 @@ named constant with its rationale at the definition:
 - Per-lift component neutral 0.5: the midpoint of the 0..=1
   component scale, neutral by construction; the trigger
   threshold that moves behaviour is supplied YAML.
-- `MAX_ABSORBED_RIR_BUMP` (1): the DEC-RESOLVER-14 structural
-  rule (one step absorbed, more withholds top-set structure).
-  Named in core, Python planner and checker; not YAML, because
-  a config value could silently contradict the decision record.
+- The DEC-RESOLVER-14 absorbed-bump limit is **policy, supplied**:
+  how much injury/per-lift caution a top set absorbs moves a
+  prescription, so it lives in YAML
+  (`resolver.top_set.max_absorbed_rir_bump`, currently 1) and
+  reaches the Python planner through `ResolverSettings`, the core
+  as required `constraints.top_set.max_absorbed_rir_bump` (schema
+  v11, no serde/code default), and the checker from the document.
+  Missing on either path fails fast; no compiled copy exists to
+  drift from the decision record.
+- Criterion order is likewise supplied policy: the core keeps only
+  the registry of criterion names it can compute
+  (`known_criteria`, mechanism); the comparison order arrives from
+  `resolver-role-quality.v1.yaml`, and an empty order is rejected
+  by the Python loader and core validation instead of falling back
+  to a compiled canonical order.
+- `role_quality::NEUTRAL` (2), `MAX_FLARE_LEVEL` (3),
+  `SUPPORTED_SCHEMA_VERSION` (11) and `WorkingRir::MAX`/`ZERO`:
+  an unreachable guard for unknown criteria (filtered before
+  scoring; every real neutral is supplied), the symptom scale's
+  top, the wire-format version, and the effort scale's bounds.
+  Definitions, not thresholds; rationale at each definition.
 - Structural counts (top set + back-offs needs at least 2 sets,
-  1-based cycle week, zero-set validation) and unit conversions
-  (seconds to minutes, percent) are definitions, not policy.
+  1-based cycle week, zero-set validation), scale bounds
+  (stimulus/tax 1..=3 with supplied matrix values), unit
+  conversions (seconds to minutes, percent), and arithmetic
+  mechanism (SplitMix64/FNV constants, 53-bit unit draw, quality
+  micro-quantisation, `%g`/note formatting) are definitions, not
+  policy.
 - Bounded scores are not sentinels: injury ceiling 1.0 is the
   top of its scale and the factor bands read it as such;
   decay factor 1.0 is "no decay" on a (0, 1] factor. Neither

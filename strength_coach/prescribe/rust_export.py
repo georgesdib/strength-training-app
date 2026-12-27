@@ -305,7 +305,7 @@ def _role_quality_settings(config: Any) -> dict[str, Any]:
     return {
         "role_priority": [str(role) for role in config.role_priority],
         "criteria": {
-            role: [str(c) for c in config.criteria.get(role) or ()]
+            role: [str(c) for c in config.criteria[role]]
             for role in ("main", "secondary", "accessory")
         },
         "specificity": {
@@ -1795,6 +1795,9 @@ def build_document(
                 "fallback_above_rir": _working_rir(
                     settings.top_set_fallback_above_rir, "top_set fallback_above_rir"
                 ),
+                # DEC-RESOLVER-14 policy from YAML, required: the
+                # core compiles in no absorbed-bump limit.
+                "max_absorbed_rir_bump": int(settings.top_set_max_absorbed_rir_bump),
                 # No-DUP top-set RIR (off scheme / competition peak).
                 # With DUP the core uses the slot's final-scheme RIR
                 # (dup.top_rir), so a maximal week tops at the maximal

@@ -504,6 +504,12 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Ceiling for the top-set RIR. A one-step readiness drop is absorbed here and the "
            "back-offs take the raised RIR; a two-step drop still uses straight sets.",
            minimum=1, maximum=4),
+        _d("resolver.top_set.max_absorbed_rir_bump", "Resolver", "Top-set absorbed RIR bump", "int",
+           _profile_default("resolver.top_set.max_absorbed_rir_bump"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Largest injury/per-lift RIR bump a top set absorbs (DEC-RESOLVER-14); a larger bump "
+           "withholds top-set structure. Supplied to both prescription paths, never compiled in.",
+           minimum=0, maximum=5),
         _d("resolver.top_set.rir_by_main_scheme.maximal", "Resolver",
            "Top-set RIR: maximal", "int", _profile_default("resolver.top_set.rir_by_main_scheme.maximal"), "settings-defaults.v1.yaml", "guarded_safety",
            "Top-set RIR on a DUP maximal main scheme.", minimum=1, maximum=4),

@@ -414,6 +414,10 @@ pub fn input() -> ResolverInput {
                 intent: TopSetIntent::Off,
                 backoff_percent: 0.85,
                 fallback_above_rir: rir(2),
+                // The YAML policy value (DEC-RESOLVER-14), as the
+                // exporter supplies it; tests that judge the limit
+                // restate it explicitly.
+                max_absorbed_rir_bump: 1,
                 top_rir: Some(rir(1)),
                 blockers: TopSetBlockers { taper: false },
             },

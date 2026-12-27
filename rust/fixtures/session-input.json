@@ -1082,6 +1082,7 @@
       "intent": "preferred",
       "backoff_percent": 0.85,
       "fallback_above_rir": 2,
+      "max_absorbed_rir_bump": 1,
       "top_rir": 1,
       "blockers": {
         "taper": false

@@ -306,8 +306,9 @@ One owner per stage; nothing runs twice. The full table is in
   component scores per candidate; the core reads the YAML factor
   bands/weights from the document, steps one band down on a
   corroborated trigger, and shapes top-set groups (a bump up to
-  the DEC-RESOLVER-14 absorbed limit raises top/back-off RIR;
-  a larger bump withholds structure). Adapter-supplied
+  the supplied DEC-RESOLVER-14 absorbed limit,
+  `resolver.top_set.max_absorbed_rir_bump` YAML policy, raises
+  top/back-off RIR; a larger bump withholds structure). Adapter-supplied
   loads (double progression, bodyweight, unknown-basis reuse) scale
   in conversion by the core-decided `supplied_load_ratio`. The
   exporter's bounded history frame means a lift last performed
@@ -370,12 +371,17 @@ One owner per stage; nothing runs twice. The full table is in
   core. Absence is typed (`Option` tolerance, required
   `choose_one_groups`), never a serde default or 0.0 filler,
   and derived blockers (deload, full flare) are not restamped
-  as flags. Remaining compiled constants are mechanism or
-  decision structure, named with rationale: one float
-  `EPSILON`, the Epley divisor, unknown-increment precision,
-  the component-scale neutral point, and the DEC-RESOLVER-14
-  absorbed-bump limit (full audit in `rust/README.md`,
-  "Typed facts and named constants"). No behaviour change is
+  as flags. Remaining compiled constants are mechanism, named
+  with rationale: one float `EPSILON`, the Epley divisor,
+  unknown-increment precision, the component-scale neutral point,
+  scale bounds and structural counts. The DEC-RESOLVER-14
+  absorbed-bump limit is policy, supplied from YAML
+  (`resolver.top_set.max_absorbed_rir_bump`) to the Python
+  planner, the core (required wire field, schema v11) and the
+  checker, fail-fast with no compiled copy; criterion order is
+  likewise supplied only, empty rejected on both paths (full
+  audit in `rust/README.md`, "Typed facts and named constants").
+  No behaviour change is
   intended; the fixture output is identical modulo the typed
   `dose` field rename.
 - **Typed RIR** (schema v11, stacked on typed policy facts):
