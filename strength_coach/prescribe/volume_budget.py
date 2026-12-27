@@ -234,7 +234,6 @@ class BudgetConfig:
             "tolerance": self.tolerance,
             "band_min": self.band_min,
             "min_accessory_sets": self.min_accessory_sets,
-            "allow_main_top_up": self.allow_main_top_up,
             "top_up_max_sets_per_item_accessory": self.top_up_max_sets_per_item_accessory,
             "top_up_max_sets_per_item_main": self.top_up_max_sets_per_item_main,
             "set_seconds": self.set_seconds,
@@ -440,6 +439,7 @@ class BudgetConfig:
         *,
         source: Path | None = None,
         profile_budget: Mapping[str, Any] | None = None,
+        profile_top_up: Mapping[str, Any] | None = None,
     ) -> BudgetConfig:
         """Build the budget from an already-parsed volume document.
 
@@ -454,6 +454,12 @@ class BudgetConfig:
         if profile_budget:
             _deep_merge(document.setdefault("budget", {}), _plain_copy(profile_budget))
         body = document.get("budget") or {}
+        top_up = dict(document.get("top_up") or {})
+        if profile_top_up:
+            top_up.update(dict(profile_top_up))
+        if "allow_main_top_up" not in top_up or top_up["allow_main_top_up"] is None:
+            raise ValueError("volume config missing required key: top_up.allow_main_top_up")
+        allow_main_top_up = bool(top_up["allow_main_top_up"])
         targets, _total, effective_targets, effective_total = cls._parse_targets(body)
         direct_total = sum(targets.values())
         floor = int(body.get("main_lift_floor", 2))
@@ -466,8 +472,8 @@ class BudgetConfig:
             drop_enabled, drop_days, drop_max, drop_minutes, drop_slots,
         ) = cls._parse_drop(body)
         (
-            band_min, min_sets, max_sets, max_main, set_seconds, per_pattern, total_cap, tolerance,
-            warmup,
+            band_min, min_sets, max_top_up_accessory, max_top_up_main, set_seconds,
+            per_pattern, total_cap, tolerance, warmup,
         ) = cls._parse_limits(body)
         return cls(
             enabled=bool(body.get("enabled", False)),
@@ -495,9 +501,9 @@ class BudgetConfig:
             top_up_enabled=bool(body.get("top_up_enabled", True)),
             band_min=band_min,
             min_accessory_sets=min_sets,
-            allow_main_top_up=bool(body.get("allow_main_top_up", False)),
-            top_up_max_sets_per_item_accessory=max_sets,
-            top_up_max_sets_per_item_main=max_main,
+            allow_main_top_up=allow_main_top_up,
+            top_up_max_sets_per_item_accessory=max_top_up_accessory,
+            top_up_max_sets_per_item_main=max_top_up_main,
             set_seconds=set_seconds,
             session_cap_total=total_cap,
             session_cap_pattern=per_pattern,
@@ -511,6 +517,7 @@ class BudgetConfig:
         cls, path: str | Path | None = None, *,
         conn=None, on_date: str | None = None,
         profile_budget: Mapping[str, Any] | None = None,
+        profile_top_up: Mapping[str, Any] | None = None,
     ) -> BudgetConfig:
         """Load the volume budget from config, then apply the stored profile overlay.
 
@@ -529,9 +536,13 @@ class BudgetConfig:
         if profile_budget is None and conn is not None and on_date is not None:
             from strength_coach.settings_profile import budget_overrides
             profile_budget = budget_overrides(conn, on_date)
+        if profile_top_up is None and conn is not None and on_date is not None:
+            from strength_coach.settings_profile import top_up_overrides
+            profile_top_up = top_up_overrides(conn, on_date)
         indirect_raw, _indirect_source = config_io.load_optional_yaml("volume_indirect")
         return cls.from_document(
             raw, indirect_raw, source=source, profile_budget=profile_budget,
+            profile_top_up=profile_top_up,
         )
 
 
@@ -2011,7 +2022,6 @@ def report_from_store(
             "trim_enabled": cfg.trim_enabled,
             "top_up_enabled": cfg.top_up_enabled,
             "min_accessory_sets": cfg.min_accessory_sets,
-            "allow_main_top_up": cfg.allow_main_top_up,
             "top_up_max_sets_per_item_accessory": cfg.top_up_max_sets_per_item_accessory,
             "top_up_max_sets_per_item_main": cfg.top_up_max_sets_per_item_main,
             "set_seconds": cfg.set_seconds,

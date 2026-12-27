@@ -8,7 +8,7 @@ detail lives in
 (Rust) and [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md) (principles
 and Python); this document is the comparison. Where it and the code
 disagree, the code wins and this document is the bug. Tracking:
-issues #104/#105 (policy gaps), #98 (adapter decision derivation).
+issue #105 (policy gaps), #98 (adapter decision derivation).
 
 **Bar.** The Rust resolver is judged by sanity and conformance to the
 resolver principles (finite explicit pools, hard feasibility before
@@ -50,8 +50,9 @@ optimises the session given the week so far.**
    sets done plus planned, and *projects* the remaining sessions of
    the week using the athlete-profile `sessions_per_week_target`.
 3. It allocates against weekly targets/caps: trims sets from
-   over-target groups, tops up under-target groups (main lifts
-   included), and can add a **compensation exercise outside the
+   over-target groups, tops up under-target groups (accessories first;
+   main lifts only when the shared `top_up.allow_main_top_up` policy is
+   on), and can add a **compensation exercise outside the
    template** if a group is severely under.
 4. Athlete-profile keys control it: `volume_budget_enabled`,
    `main_lift_policy`, `sessions_per_week_target`.
@@ -76,9 +77,12 @@ owner alongside the resolver.
    - **Top-up:** the under-MEV obligation adds an accessory set
      (hard obligation, blocked only by injury/time/set-ceiling, with
      the block documented). Main-lift top-up is opt-in
-     (`under_mev.allow_main_top_up`, default off); accessory is tried
+     (`top_up.allow_main_top_up`, default off); accessory is tried
      first, main only if no eligible accessory or still under.
-     Ceilings: 5 sets per item, main and accessory alike.
+     Under-MEV has no per-item ceiling; the weekly budget keeps its
+     own `budget.top_up_max_sets_per_item_main` and
+     `budget.top_up_max_sets_per_item_accessory` ceilings (both 5 by
+     default).
    - **Trim:** deload cuts scoped sets (−1, load ×0.90, RIR +1);
      exposure/MRV/spinal trims cut over caps (accessories first, main
      protected unless a safety cap forces); back-flare dose hold;
@@ -88,7 +92,7 @@ owner alongside the resolver.
    exercise**, and no general top-up/trim allocation. The
    volume-budget athlete-profile keys above are inert flag-on; notes
    record `volume_budget`/`compensation` as `not_applied` (issue
-   #104).
+   #105).
 
 Strength: selection, volume, spinal cost and time are jointly
 consistent, one volume owner. Weakness: no cross-session planning —
@@ -129,7 +133,7 @@ let search evade the programme.
   from exported facts. Python's calibrated retention factor (learned
   from completed return sessions), short-gap band and bodyweight set
   loss are not ported; `continuity_calibration` is `not_applied`
-  (issue #104).
+  (issue #105).
 - **Injury/flare:** typed severity facts judged adapter-side
   (`none|mild|full`), ceilings and dose in core. No magic level
   literals or float sentinels in the core.

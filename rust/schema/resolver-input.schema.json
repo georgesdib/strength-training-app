@@ -1538,14 +1538,6 @@
         "allow_main_top_up": {
           "type": "boolean"
         },
-        "max_sets_per_item_accessory": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "max_sets_per_item_main": {
-          "type": "integer",
-          "minimum": 0
-        },
         "groups": {
           "type": "array",
           "items": {
@@ -1601,8 +1593,6 @@
         "enabled",
         "add_sets",
         "allow_main_top_up",
-        "max_sets_per_item_accessory",
-        "max_sets_per_item_main",
         "groups"
       ]
     },

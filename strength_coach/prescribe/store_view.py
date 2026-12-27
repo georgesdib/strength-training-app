@@ -87,15 +87,16 @@ class StoreView:
         from strength_coach.prescribe.gather import load_config_bundle
 
         bundle = config or load_config_bundle()
+        resolved_features = (
+            features
+            if features is not None
+            else settings_profile.feature_settings(conn, for_date, config=bundle)
+        )
         return cls(
             conn=conn,
             for_date=for_date,
             config=bundle,
-            features=(
-                features
-                if features is not None
-                else settings_profile.feature_settings(conn, for_date, config=bundle)
-            ),
+            features=resolved_features,
             resolver_settings=ResolverSettings.load(conn, for_date),
             budget=(
                 budget
@@ -104,6 +105,9 @@ class StoreView:
                     bundle.volume,
                     bundle.volume_indirect,
                     profile_budget=settings_profile.budget_overrides(conn, for_date),
+                    profile_top_up={
+                        "allow_main_top_up": resolved_features.volume.top_up_allow_main,
+                    },
                 )
             ),
             taxonomy=taxonomy if taxonomy is not None else exercises.taxonomy(),
@@ -391,6 +395,9 @@ class DocumentView:
                 inputs.config.volume,
                 inputs.config.volume_indirect,
                 profile_budget=_budget_overrides(profile.overrides),
+                profile_top_up={
+                    "allow_main_top_up": features.volume.top_up_allow_main,
+                },
             ),
             derived=inputs.derived,
             dated=inputs.dated,

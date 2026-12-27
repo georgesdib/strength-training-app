@@ -227,6 +227,14 @@ documents:
   status: canonical
   audience: public
   nav: true
+- id: rust-vs-python-resolver
+  path: docs/technical/methodology/RUST-VS-PYTHON-RESOLVER.md
+  title: Rust vs Python resolver — what actually differs
+  description: 'plain-language comparison of the flagged Rust and Python resolvers: volume handling, shared top-up policy, policy differences and flag-on expectations'
+  category: technical-methodology
+  status: canonical
+  audience: public
+  nav: true
 - id: session-time
   path: docs/technical/methodology/SESSION-TIME.md
   title: SESSION TIME — required maximum and MOD-TIME-001

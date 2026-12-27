@@ -276,6 +276,29 @@ def budget_overrides(conn, on_date: str) -> dict[str, Any]:
     return _without_budget_totals(budget) if isinstance(budget, dict) else {}
 
 
+_TOP_UP_KEYS = ("allow_main_top_up",)
+
+
+def top_up_overrides(conn, on_date: str) -> dict[str, Any]:
+    """Flat shared top-up overrides for the current profile, if any."""
+    row = latest(conn, on_date)
+    if row is None:
+        return {}
+    overrides = row["overrides"]
+    return {
+        key: overrides[f"volume.top_up.{key}"]
+        for key in _TOP_UP_KEYS
+        if f"volume.top_up.{key}" in overrides
+    }
+
+
+def top_up_values(values: Mapping[str, Any]) -> dict[str, Any]:
+    """Shared top-up policy from a resolved settings registry mapping."""
+    return {
+        key: values[f"volume.top_up.{key}"] for key in _TOP_UP_KEYS
+    }
+
+
 def save(
     conn,
     *,
@@ -539,9 +562,7 @@ def features_from_documents(
         under_mev_enabled=bool(values["volume.under_mev.enabled"]),
         under_mev_weeks=int(values["volume.under_mev.weeks"]),
         under_mev_add_sets=int(values["volume.under_mev.add_sets"]),
-        under_mev_allow_main_top_up=bool(values["volume.under_mev.allow_main_top_up"]),
-        under_mev_max_sets_accessory=int(values["volume.under_mev.max_sets_per_item_accessory"]),
-        under_mev_max_sets_main=int(values["volume.under_mev.max_sets_per_item_main"]),
+        top_up_allow_main=bool(values["volume.top_up.allow_main_top_up"]),
     )
 
     # --- e1RM estimation and plausibility ---
@@ -657,7 +678,9 @@ def features_from_documents(
     spinal_set_factors = _bands("set_factors")
     spinal_intensity_factors = _bands("intensity_factors")
     if budget is None:
-        budget = BudgetConfig.from_document(config.volume, config.volume_indirect)
+        budget = BudgetConfig.from_document(
+            config.volume, config.volume_indirect, profile_top_up=top_up_values(values)
+        )
     return FeatureSettings(
         profile_id=profile_id,
         undulation=undulation,
@@ -701,6 +724,7 @@ def feature_settings(
         config.volume,
         config.volume_indirect,
         profile_budget=budget_overrides(conn, on_date),
+        profile_top_up=top_up_values(values),
     )
     return features_from_documents(
         values,

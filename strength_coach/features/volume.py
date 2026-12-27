@@ -34,9 +34,8 @@ class VolumeConfig:
     under_mev_enabled: bool = True
     under_mev_weeks: int = 3
     under_mev_add_sets: int = 1
-    under_mev_allow_main_top_up: bool = False
-    under_mev_max_sets_accessory: int = 5
-    under_mev_max_sets_main: int = 5
+    #: Shared main-lift permission (`top_up`), used by under-MEV and the budget stage.
+    top_up_allow_main: bool = False
     source_path: Path = Path()
 
     @classmethod
@@ -61,6 +60,9 @@ class VolumeConfig:
             for key, value in (raw.get("targets") or {}).items()
         }
         under = raw.get("under_mev") or {}
+        top_up = raw.get("top_up") or {}
+        if "allow_main_top_up" not in top_up or top_up["allow_main_top_up"] is None:
+            raise ValueError("volume config missing required key: top_up.allow_main_top_up")
         landmarks = {}
         for key, value in (raw.get("landmarks") or {}).items():
             for landmark_key in ("mev", "mav", "mrv"):
@@ -101,9 +103,7 @@ class VolumeConfig:
             under_mev_enabled=bool(under.get("enabled", True)),
             under_mev_weeks=max(1, int(under.get("weeks", 3))),
             under_mev_add_sets=max(1, int(under.get("add_sets", 1))),
-            under_mev_allow_main_top_up=bool(under.get("allow_main_top_up", False)),
-            under_mev_max_sets_accessory=max(1, int(under["max_sets_per_item_accessory"])),
-            under_mev_max_sets_main=max(1, int(under["max_sets_per_item_main"])),
+            top_up_allow_main=bool(top_up["allow_main_top_up"]),
             source_path=source or Path(),
         )
 

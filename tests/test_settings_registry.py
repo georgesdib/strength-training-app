@@ -13,11 +13,11 @@ def test_registry_keys_are_unique_and_classified():
     assert all(setting.classification in settings_registry.CLASSES
                for setting in settings_registry.SETTINGS)
     assert len(keys) == len(settings_registry.BY_KEY)
-    # 164 since the load-adjustment group was registered (injury
-    # load_ceiling x2 + thresholds load_adjustment x11, issue #96
-    # PR A keys); the panel renders groups generically, so this
+    # 164 after the under-MEV ceilings moved out: shared main-lift
+    # permission replaces the old under-MEV flag, and budget ceilings
+    # stay budget-specific; the panel renders groups generically, so this
     # count is the guard that a new setting reaches the UI.
-    assert len(keys) == 166
+    assert len(keys) == 164
     load_adjustment = [
         setting for setting in settings_registry.SETTINGS
         if setting.group == "Load adjustment"

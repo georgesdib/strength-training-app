@@ -297,8 +297,7 @@ def _under_mev_plan(
     """Recompute the under-MEV obligation (issue #96).
 
     First eligible non-essential item per under group (sorted group
-    order), capped per item; injury, no-accessory, ceiling and
-    time-target blocks documented. The time block is judged on the
+    order); injury, no-accessory and time-target blocks documented. The time block is judged on the
     evaluator estimate (template sets + warm-up allowance) plus each
     accepted addition, against the supplied target.
     """
@@ -374,21 +373,7 @@ def _under_mev_plan(
             )
             continue
         slot, candidate, _entry = chosen[position]
-        current = int(slot["scheme"]["sets"]) + added[position]
-        ceiling = int(
-            cfg.get(
-                "max_sets_per_item_main"
-                if slot.get("essential")
-                else "max_sets_per_item_accessory"
-            )
-            or 0
-        )
-        add = min(int(cfg.get("add_sets") or 0), ceiling - current)
-        if add <= 0:
-            outcome["blocked"].append(
-                {"group": group, "reason": "max_sets_per_item", "region": None}
-            )
-            continue
+        add = int(cfg.get("add_sets") or 0)
         cost = (
             add
             * (

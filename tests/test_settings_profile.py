@@ -50,6 +50,24 @@ def test_profile_budget_override_reaches_budget_config():
     assert settings["budget"]["tolerance"] == 0.15
 
 
+def test_shared_top_up_main_permission_reaches_volume_and_budget():
+    store = _store()
+    try:
+        conn = store.connection
+        settings_profile.save(
+            conn,
+            set_values={"volume.top_up.allow_main_top_up": True},
+            effective_from="2026-10-26",
+        )
+        resolved = settings_profile.feature_settings(conn, "2026-10-26")
+        direct = volume_budget.BudgetConfig.load(conn=conn, on_date="2026-10-26")
+    finally:
+        store.close()
+    assert resolved.volume.top_up_allow_main is True
+    assert resolved.budget.allow_main_top_up is True
+    assert direct.allow_main_top_up is True
+
+
 def test_profile_rejects_guarded_and_unknown_keys():
     store = _store()
     try:

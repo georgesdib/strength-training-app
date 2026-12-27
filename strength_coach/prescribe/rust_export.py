@@ -1039,9 +1039,7 @@ def _under_mev_facts(
     document: dict[str, Any] = {
         "enabled": enabled,
         "add_sets": int(cfg.under_mev_add_sets),
-        "allow_main_top_up": bool(cfg.under_mev_allow_main_top_up),
-        "max_sets_per_item_accessory": int(cfg.under_mev_max_sets_accessory),
-        "max_sets_per_item_main": int(cfg.under_mev_max_sets_main),
+        "allow_main_top_up": bool(cfg.top_up_allow_main),
         "groups": [],
     }
     if not enabled:

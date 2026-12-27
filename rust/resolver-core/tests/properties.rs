@@ -141,8 +141,6 @@ fn under_mev_disabled() -> UnderMevInput {
         enabled: false,
         add_sets: 1,
         allow_main_top_up: false,
-        max_sets_per_item_accessory: 5,
-        max_sets_per_item_main: 5,
         groups: Vec::new(),
     }
 }
