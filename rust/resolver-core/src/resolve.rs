@@ -126,6 +126,13 @@ fn validate_slots(input: &ResolverInput) -> Result<Vec<&str>, ResolveError> {
                     }
                 }
             }
+            check_finite("decay_factor", candidate.decay_factor)?;
+            if candidate.decay_factor <= 0.0 || candidate.decay_factor > 1.0 {
+                return Err(invalid(format!(
+                    "decay_factor of {} must be within (0, 1]",
+                    candidate.exercise_id
+                )));
+            }
             if let Some(exposure) = &candidate.exposure {
                 if let Some(intensity) = exposure.intensity {
                     check_finite("exposure.intensity", intensity)?;
@@ -301,6 +308,108 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             layers.push(&layer.layer);
         }
     }
+    // Schema v8 facts: malformed back-flare/trim/stack facts are
+    // invalid input, never a silently neutral reading.
+    let floor = input.settings.modifiers.automatic_load_stack_floor;
+    check_finite("modifiers.automatic_load_stack_floor", floor)?;
+    if floor <= 0.0 || floor > 1.0 {
+        return Err(invalid(
+            "modifiers.automatic_load_stack_floor must be within (0, 1]".to_string(),
+        ));
+    }
+    if let Some(flare) = &input.back_flare {
+        if flare.level == 0 || flare.level > 3 {
+            return Err(invalid("back_flare.level must be 1..=3".to_string()));
+        }
+        check_finite("back_flare.erector_added_kg", flare.erector_added_kg)?;
+        if flare.erector_added_kg < 0.0 {
+            return Err(invalid(
+                "back_flare.erector_added_kg must not be negative".to_string(),
+            ));
+        }
+    }
+    let exposure = &input.trims.exposure;
+    if !matches!(
+        exposure.signal.as_str(),
+        "high" | "normal" | "low" | "unknown"
+    ) {
+        return Err(invalid(format!(
+            "trims.exposure.signal {:?} is not a known signal",
+            exposure.signal
+        )));
+    }
+    if exposure.signal == "high" && exposure.ratio.is_none() {
+        return Err(invalid(
+            "trims.exposure.ratio is required when signal is high".to_string(),
+        ));
+    }
+    if let Some(ratio) = exposure.ratio {
+        check_finite("trims.exposure.ratio", ratio)?;
+    }
+    let mut exposure_groups: Vec<&str> = Vec::new();
+    for group in &exposure.groups {
+        if group.group.is_empty() || exposure_groups.contains(&group.group.as_str()) {
+            return Err(invalid(format!(
+                "duplicate or empty trims.exposure group {:?}",
+                group.group
+            )));
+        }
+        exposure_groups.push(&group.group);
+        if !matches!(group.signal.as_str(), "high" | "normal" | "low" | "unknown") {
+            return Err(invalid(format!(
+                "trims.exposure group {} signal {:?} is not a known signal",
+                group.group, group.signal
+            )));
+        }
+        check_finite("trims.exposure.baseline", group.baseline)?;
+        if group.baseline < 0.0 {
+            return Err(invalid(
+                "trims.exposure.baseline must not be negative".to_string(),
+            ));
+        }
+        if let Some(ratio) = group.ratio {
+            check_finite("trims.exposure.group.ratio", ratio)?;
+        }
+    }
+    let mut mrv_groups: Vec<&str> = Vec::new();
+    for group in &input.trims.mrv.groups {
+        if group.group.is_empty() || mrv_groups.contains(&group.group.as_str()) {
+            return Err(invalid(format!(
+                "duplicate or empty trims.mrv group {:?}",
+                group.group
+            )));
+        }
+        mrv_groups.push(&group.group);
+    }
+    let spinal_trim = &input.trims.spinal;
+    if spinal_trim.week.is_empty()
+        || spinal_trim.set_factors.is_empty()
+        || spinal_trim.intensity_factors.is_empty()
+    {
+        return Err(invalid(
+            "trims.spinal week/set_factors/intensity_factors must be supplied".to_string(),
+        ));
+    }
+    check_finite("trims.spinal.cap", spinal_trim.cap)?;
+    check_finite("trims.spinal.prior_cost", spinal_trim.prior_cost)?;
+    if spinal_trim.cap < 0.0 || spinal_trim.prior_cost < 0.0 {
+        return Err(invalid(
+            "trims.spinal cap/prior_cost must not be negative".to_string(),
+        ));
+    }
+    for band in spinal_trim
+        .set_factors
+        .iter()
+        .chain(spinal_trim.intensity_factors.iter())
+    {
+        check_finite("trims.spinal.band.max", band.max)?;
+        check_finite("trims.spinal.band.factor", band.factor)?;
+        if band.factor < 0.0 {
+            return Err(invalid(
+                "trims.spinal band factor must not be negative".to_string(),
+            ));
+        }
+    }
     let under = &input.under_mev;
     if under.enabled && (under.add_sets == 0 || under.max_sets_per_item == 0) {
         return Err(invalid(
@@ -452,6 +561,12 @@ fn searchable_units(
                     deload: None,
                     deload_suggestion: None,
                     load_adjustment: crate::output::LoadAdjustmentOutcome::default(),
+                    back_flare: None,
+                    load_stack: crate::output::LoadStackOutcome {
+                        floor: input.settings.modifiers.automatic_load_stack_floor,
+                        capped: Vec::new(),
+                    },
+                    trims: None,
                     limitations: Vec::new(),
                 },
                 warnings: warnings.clone(),
@@ -670,7 +785,10 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                             under_mev,
                             deload,
                             deload_suggestion,
-                            load_adjustment| Diagnostics {
+                            load_adjustment,
+                            back_flare,
+                            load_stack,
+                            trims| Diagnostics {
         exclusions: exclusions.clone(),
         dwell_ordering: dwell_ordering.clone(),
         search: result.stats,
@@ -681,6 +799,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         deload,
         deload_suggestion,
         load_adjustment,
+        back_flare,
+        load_stack,
+        trims,
         limitations,
     };
 
@@ -697,6 +818,12 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 None,
                 None,
                 crate::output::LoadAdjustmentOutcome::default(),
+                None,
+                crate::output::LoadStackOutcome {
+                    floor: input.settings.modifiers.automatic_load_stack_floor,
+                    capped: Vec::new(),
+                },
+                None,
             ),
             warnings,
         });
@@ -732,22 +859,18 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
 
         // Winner only: flare/continuity modifiers, then the
         // injury/per-lift/deload reduction arithmetic (schema v7),
-        // then top-set structure, load solving at the final RIR and
-        // warm-ups from the heaviest final load. Selection above saw
-        // the pre-reduction programme, as the Python pipeline's
+        // back-flare hold/dose and the load-stack cap (schema v8),
+        // then the exposure/MRV/spinal trims, and only then top-set
+        // structure, load solving at the final RIR and warm-ups
+        // from the heaviest final load — structure and ramps see
+        // the session actually prescribed, never a pre-trim shape
+        // a later reducer would have to reconcile. Selection above
+        // saw the pre-reduction programme, as the Python pipeline's
         // reducers also ran after selection.
-        let mut assignment: Vec<SlotAssignment> = Vec::new();
-        let mut emitted: Vec<(crate::input::SlotInput, u32, usize)> = Vec::new();
         let mut load_limitations: Vec<String> = Vec::new();
         let mut reduced_slots: Vec<programme::ReducedSlot> = Vec::new();
+        let mut effective_slots: Vec<crate::input::SlotInput> = Vec::new();
         let mut load_adjustment_outcome = crate::output::LoadAdjustmentOutcome::default();
-        let mut final_session_sets: std::collections::BTreeMap<String, f64> = input
-            .constraints
-            .volume
-            .groups
-            .iter()
-            .map(|group| (group.group.clone(), 0.0))
-            .collect();
         for (position, choice) in choices.iter().enumerate() {
             let slot = &input.slots[choice.slot_index];
             let candidate = &slot.candidates[choice.candidate_index];
@@ -794,14 +917,62 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             load_adjustment_outcome
                 .per_lift
                 .insert(candidate.exercise_id.clone(), reduced.per_lift.clone());
+            effective_slot.scheme.sets = reduced.sets;
+            effective_slots.push(effective_slot);
+            reduced_slots.push(reduced);
+        }
+
+        // Trims (schema v8): exposure, MRV, spinal, in pipeline
+        // order, over the reduced winner. A spinal-removed slot
+        // leaves the assignment whole; its reduction provenance
+        // stays in diagnostics, as the Python notes kept it.
+        let trim_items: Vec<programme::TrimItem> = choices
+            .iter()
+            .enumerate()
+            .map(|(position, choice)| {
+                let slot = &effective_slots[position];
+                let candidate = &input.slots[choice.slot_index].candidates[choice.candidate_index];
+                programme::TrimItem {
+                    slot_id: slot.id.clone(),
+                    exercise_id: candidate.exercise_id.clone(),
+                    essential: slot.essential,
+                    volume_target_key: candidate.volume_target_key.clone(),
+                    sets: reduced_slots[position].sets,
+                    spinal_cost: candidate.spinal_cost,
+                    reps_low: slot.scheme.reps_low,
+                    effective_rir: reduced_slots[position].effective_rir,
+                    under_mev_touched: evaluation
+                        .under_mev
+                        .exercise_ids
+                        .contains(&candidate.exercise_id),
+                }
+            })
+            .collect();
+        let trim_result = programme::apply_trims(input, &trim_items);
+
+        let mut assignment: Vec<SlotAssignment> = Vec::new();
+        let mut emitted: Vec<(crate::input::SlotInput, u32, usize)> = Vec::new();
+        let mut final_session_sets: std::collections::BTreeMap<String, f64> = input
+            .constraints
+            .volume
+            .groups
+            .iter()
+            .map(|group| (group.group.clone(), 0.0))
+            .collect();
+        for (position, choice) in choices.iter().enumerate() {
+            if trim_result.removed[position] {
+                continue;
+            }
+            let candidate = &input.slots[choice.slot_index].candidates[choice.candidate_index];
+            let reduced = &reduced_slots[position];
+            let mut effective_slot = effective_slots[position].clone();
+            effective_slot.scheme.sets = trim_result.sets[position];
+            let slot = &effective_slot;
             if let Some(key) = &candidate.volume_target_key {
                 if let Some(total) = final_session_sets.get_mut(key) {
-                    *total += f64::from(reduced.sets);
+                    *total += f64::from(slot.scheme.sets);
                 }
             }
-            // Final slot shape for structure/loads/warm-ups/time.
-            effective_slot.scheme.sets = reduced.sets;
-            let slot = &effective_slot;
             let top = top_set::decide(
                 slot,
                 candidate,
@@ -809,15 +980,24 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 &input.modifiers,
                 reduced.adjusted.as_ref(),
                 input.deload.applied.is_some(),
+                reduced.hold_raised,
                 reduced.load_reduction.rir_bump,
                 reduced.effective_rir,
             );
-            let solved = loads::solve(
+            let mut solved = loads::solve(
                 slot,
                 candidate,
                 reduced.adjusted.clone(),
                 reduced.effective_rir,
             );
+            if let Some(dose_load) = reduced.dose_load_kg {
+                // The erector-dose ceiling is the load, whatever
+                // the basis solved: bodyweight at 0, added kg
+                // above, never an unknown (DEC-SPINE-07).
+                solved.load_kg = Some(dose_load);
+                solved.unknown_reason = None;
+                solved.needs_load_basis = false;
+            }
             if solved.needs_load_basis {
                 warnings.push(Warning {
                     code: "needs_load_basis".to_string(),
@@ -835,6 +1015,12 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 .or(solved.load_kg);
             let warmups = warmup::ramp(slot, candidate, heaviest, &input.settings.warmup);
             emitted.push((effective_slot.clone(), slot.scheme.sets, warmups.len()));
+            let mut load_reduction = reduced.load_reduction.clone();
+            for reference in &trim_result.rationale_refs[position] {
+                if !load_reduction.rationale_refs.contains(reference) {
+                    load_reduction.rationale_refs.push(reference.clone());
+                }
+            }
             assignment.push(SlotAssignment {
                 slot_id: slot.id.clone(),
                 exercise_id: candidate.exercise_id.clone(),
@@ -843,8 +1029,15 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 reps_high: slot.scheme.reps_high,
                 dup_scheme_name: programme::final_scheme(slot, candidate)
                     .map(|(name, _, _, _)| name),
-                under_mev_added_sets: added,
-                load_reduction: reduced.load_reduction.clone(),
+                under_mev_added_sets: evaluation
+                    .under_mev_added
+                    .get(position)
+                    .copied()
+                    .unwrap_or(0),
+                load_reduction,
+                flare_state: reduced.flare_state.clone(),
+                dose_load_kg: reduced.dose_load_kg,
+                load_stack_capped: reduced.stack_capped,
                 rir_low: slot.scheme.rir_low,
                 rir_high: slot.scheme.rir_high,
                 load_kg: solved.load_kg,
@@ -859,15 +1052,26 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 warmups,
                 top_set: top,
             });
-            reduced_slots.push(reduced);
         }
-        // Load-reduction warnings, message-identical to the Python
-        // reducers'. Conversion re-inserts them at the pipeline
-        // positions the Python stages occupied; core order here is
-        // injury/per-lift, deload, suggestion.
+        // Reduction/trim warnings, message-identical to the Python
+        // reducers'. Conversion re-inserts each at the pipeline
+        // position its Python stage occupied; core order here is
+        // injury/per-lift, back-flare, load-stack, trims, deload,
+        // suggestion.
         if let Some(warning) = programme::load_adjustment_warning(&load_adjustment_outcome) {
             warnings.push(warning);
         }
+        let (back_flare_outcome, back_flare_warning) =
+            programme::back_flare_outcome(input, &chosen, &reduced_slots);
+        if let Some(warning) = back_flare_warning {
+            warnings.push(warning);
+        }
+        let (load_stack_outcome, load_stack_warning) =
+            programme::load_stack_outcome(input, &chosen, &reduced_slots);
+        if let Some(warning) = load_stack_warning {
+            warnings.push(warning);
+        }
+        warnings.extend(trim_result.warnings.iter().cloned());
         let (deload_outcome, deload_warning) = programme::deload_outcome(input, &reduced_slots);
         if let Some(warning) = deload_warning {
             warnings.push(warning);
@@ -883,8 +1087,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             .collect();
         let time_estimate = time::estimate_minutes(&emitted_refs, &input.settings.time);
         // Ledger and time describe the session actually prescribed
-        // (final sets after the deload reduction); the quality key's
-        // volume/time remain selection-time, pre-reduction.
+        // (final sets after deload/back-flare/trims); the quality
+        // key's volume/time remain selection-time, pre-reduction.
         let volume_ledger = volume::ledger(input, &final_session_sets);
         let mut limitations = evaluation.breakdown.limitations.clone();
         limitations.extend(load_limitations);
@@ -902,6 +1106,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 deload_outcome,
                 deload_suggestion_outcome,
                 load_adjustment_outcome,
+                back_flare_outcome,
+                load_stack_outcome,
+                Some(trim_result.outcome),
             ),
             warnings,
         })
@@ -923,6 +1130,12 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 None,
                 None,
                 crate::output::LoadAdjustmentOutcome::default(),
+                None,
+                crate::output::LoadStackOutcome {
+                    floor: input.settings.modifiers.automatic_load_stack_floor,
+                    capped: Vec::new(),
+                },
+                None,
             ),
             warnings,
         })

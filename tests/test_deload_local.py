@@ -74,7 +74,7 @@ def log(conn, day, level, *, region="knee", settled=None):
 def decision(store, injury_config, as_of="2024-01-12"):
     return deload.local_decision(
         store.connection, as_of,
-        config=deload.DeloadConfig(), injury_config=injury_config,
+        config=deload.DeloadConfig(primary_rir_cap=4), injury_config=injury_config,
     )
 
 
@@ -210,7 +210,7 @@ def test_a_local_decision_leaves_unrelated_items_untouched():
         scope="local", regions=("knee",), exercise_ids=("ssb_squat",),
     )
     out, warning, note, _fallback = prescribe_deload.apply_items(
-        (bench, squat), decision_, config=deload.DeloadConfig(),
+        (bench, squat), decision_, config=deload.DeloadConfig(primary_rir_cap=4),
     )
 
     assert out[0] is bench                      # untouched, not merely equal
@@ -232,7 +232,7 @@ def test_a_local_deload_does_not_multiply_an_existing_ceiling():
         scope="local", regions=("knee",), exercise_ids=("ssb_squat",),
     )
     out, _warning, _note, _fallback = prescribe_deload.apply_items(
-        (squat,), decision_, config=deload.DeloadConfig(),
+        (squat,), decision_, config=deload.DeloadConfig(primary_rir_cap=4),
         prior_load_factors={"ssb_squat": 0.5},
     )
 
@@ -256,7 +256,7 @@ def test_two_regions_merge_into_one_modifier_application(tmp_path):
     assert set(found.regions) == {"knee", "shoulder"}
     out, _warning, _note, _fallback = prescribe_deload.apply_items(
         (item("ssb_squat"), item("bench_press", load=80.0)), found,
-        config=deload.DeloadConfig(),
+        config=deload.DeloadConfig(primary_rir_cap=4),
     )
     # One modifier, applied once: a second regional deload must not cut the same item again.
     assert [row.sets for row in out] == [3, 3]
@@ -313,7 +313,7 @@ def test_overlapping_scopes_apply_the_modifier_once(tmp_path):
 
     assert set(found.regions) == {"knee", "quadriceps"}
     out, _warning, _note, _fallback = prescribe_deload.apply_items(
-        (item("ssb_squat"),), found, config=deload.DeloadConfig(),
+        (item("ssb_squat"),), found, config=deload.DeloadConfig(primary_rir_cap=4),
     )
     assert out[0].sets == 3
     assert out[0].load_kg == 90.0
@@ -349,8 +349,8 @@ def test_the_same_day_is_idempotent(tmp_path):
         assert first == second
 
         items = (item("ssb_squat"), item("bench_press", load=80.0))
-        once = prescribe_deload.apply_items(items, first, config=deload.DeloadConfig())
-        twice = prescribe_deload.apply_items(items, second, config=deload.DeloadConfig())
+        once = prescribe_deload.apply_items(items, first, config=deload.DeloadConfig(primary_rir_cap=4))
+        twice = prescribe_deload.apply_items(items, second, config=deload.DeloadConfig(primary_rir_cap=4))
         assert once[0] == twice[0]
 
 
@@ -364,7 +364,7 @@ def test_the_deload_note_is_json_serialisable(tmp_path):
         found = decision(store, config)
 
     _out, _warning, note, _fallback = prescribe_deload.apply_items(
-        (item("ssb_squat"),), found, config=deload.DeloadConfig(),
+        (item("ssb_squat"),), found, config=deload.DeloadConfig(primary_rir_cap=4),
     )
     # The note is frozen into the prescription record, so it must survive JSON as-is.
     assert json.loads(json.dumps(note))["scope"] == "local"
@@ -388,7 +388,7 @@ def test_local_config_failure_is_structured(monkeypatch):
     diagnostics: dict = {}
     decision = deload.local_decision(
         None, "2024-01-12",
-        config=deload.DeloadConfig(), diagnostics=diagnostics,
+        config=deload.DeloadConfig(primary_rir_cap=4), diagnostics=diagnostics,
     )
     assert decision is None
     assert diagnostics["status"] == "failed"
@@ -401,7 +401,7 @@ def test_an_unexpected_local_error_propagates(monkeypatch):
 
     monkeypatch.setattr(injury_signal.InjuryConfig, "load", broken)
     with pytest.raises(RuntimeError, match="programming error"):
-        deload.local_decision(None, "2024-01-12", config=deload.DeloadConfig())
+        deload.local_decision(None, "2024-01-12", config=deload.DeloadConfig(primary_rir_cap=4))
 
 
 # --- attribution-scoped local deload (DEC-PROGRAMME-15) --------------------
@@ -423,7 +423,7 @@ def test_attribution_narrows_scope_to_the_attributed_lift(tmp_path):
     squat = item("ssb_squat")
     bench = item("bench_press", load=80.0)
     out, warning, note, _fallback = prescribe_deload.apply_items(
-        (squat, bench), found, config=deload.DeloadConfig(),
+        (squat, bench), found, config=deload.DeloadConfig(primary_rir_cap=4),
     )
     assert out[0].sets == 3
     assert out[1] is bench                  # outside the attributed scope
@@ -549,7 +549,7 @@ def test_scope_mapped_restores_the_region_map(tmp_path):
         log_attributed(store.connection, "2024-01-08", 3, exercise_id="ssb_squat")
         found = deload.local_decision(
             store.connection, "2024-01-12",
-            config=deload.DeloadConfig(local_scope="mapped"), injury_config=config,
+            config=deload.DeloadConfig(local_scope="mapped", primary_rir_cap=4), injury_config=config,
         )
 
     assert found.scope_source == "mapped"
@@ -589,7 +589,7 @@ def test_mixed_regions_report_mixed_scope(tmp_path):
     assert "bench_press" in found.exercise_ids
     _out, warning, _note, _fallback = prescribe_deload.apply_items(
         (item("ssb_squat"), item("bench_press", load=80.0)), found,
-        config=deload.DeloadConfig(),
+        config=deload.DeloadConfig(primary_rir_cap=4),
     )
     assert "attribution used where recorded" in warning
 
@@ -602,7 +602,7 @@ def test_diagnostics_report_scope_and_notes(tmp_path):
         diagnostics: dict = {}
         rows = deload.local_deloads(
             store.connection, "2024-01-12",
-            config=deload.DeloadConfig(), injury_config=config,
+            config=deload.DeloadConfig(primary_rir_cap=4), injury_config=config,
             diagnostics=diagnostics,
         )
 

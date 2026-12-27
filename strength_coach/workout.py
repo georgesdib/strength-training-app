@@ -723,7 +723,7 @@ def _summary_special(
             **monitoring.spinal_summary({week: weekly}, session_id),
             "week": week,
             "weekly_cost": float(weekly.get("cost", 0.0)),
-            "weekly_cap": float(rule.params.get("cap", 0)),
+            "weekly_cap": float(registry.spinal_params(rule)["cap"]),
             "heavy_sets": heavy,
             "axial_demand": monitoring.axial_demand_counts(sets, demand_catalogue),
             "label": "ordinal exposure, not lumbar load",

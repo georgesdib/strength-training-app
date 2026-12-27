@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::input::{Role, UndulationLayer};
+use crate::input::{ExposureGroupFact, Role, UndulationLayer};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -95,6 +95,19 @@ pub struct SlotAssignment {
     /// Injury-ceiling / per-lift / deload load reduction applied to
     /// this slot (schema v7, issue #96 PR A).
     pub load_reduction: LoadReduction,
+    /// Final back-flare state for this item (schema v8):
+    /// `none` | `hold` | `reviewed` | `dose`. Conversion stamps it
+    /// on the item exactly as the Python stage left it.
+    pub flare_state: String,
+    /// Erector-dose load ceiling applied to this item, when the
+    /// dose branch ran (full flare): `load_kg` above already is
+    /// this value; conversion reads it to set the load basis
+    /// (bodyweight at 0, external above) and clear any
+    /// unknown-load reason, as the Python dose reducer did.
+    pub dose_load_kg: Option<f64>,
+    /// The automatic load-stack cap raised this item back to the
+    /// supplied floor (schema v8).
+    pub load_stack_capped: bool,
     /// Warm-up ramp.
     pub warmups: Vec<WarmupSet>,
     /// Present only when a top-set structure applies to this slot.
@@ -416,6 +429,106 @@ pub struct PerLiftOutcome {
     pub last_date: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Back-flare outcome: the Python `back_flare_review` note shape.
+/// Lists are template order, judged before the trims (a held item
+/// the spinal trim later removes was still held).
+pub struct BackFlareOutcome {
+    /// Exercises whose RIR the effort hold actually raised.
+    pub held: Vec<String>,
+    /// Hold/dose items reviewed and left unchanged.
+    pub reviewed_unchanged: Vec<String>,
+    /// Exercises whose erector dose actually changed.
+    pub dose: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Automatic load-stack cap outcome (schema v8).
+pub struct LoadStackOutcome {
+    /// Supplied cumulative-factor floor in force.
+    pub floor: f64,
+    /// Exercises raised back to the floor, template order.
+    pub capped: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Trim outcomes (schema v8), one per trim in apply order.
+pub struct TrimOutcome {
+    pub exposure: ExposureTrimOutcome,
+    pub mrv: MrvTrimOutcome,
+    pub spinal: SpinalTrimOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Exposure trim outcome; conversion renders the Python
+/// `exposure_trim` note from it, omitting absent fields exactly
+/// as the Python reducer's note shapes did.
+pub struct ExposureTrimOutcome {
+    pub enabled: bool,
+    pub applied: bool,
+    pub signal: Option<String>,
+    pub ratio: Option<f64>,
+    pub abstain: Vec<String>,
+    /// `no_eligible_accessory` when high but nothing could trim.
+    pub reason: Option<String>,
+    pub trimmed: Vec<String>,
+    pub groups: Vec<ExposureGroupFact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// MRV volume-cap outcome (Python `volume_management` note).
+pub struct MrvTrimOutcome {
+    pub applied: bool,
+    /// `cap_disabled` when the cap is off/unconfigured.
+    pub reason: Option<String>,
+    /// Sets removed per exercise, in trim order (group first
+    /// appearance, then template order) so conversion can render
+    /// the Python note dict in its original insertion order.
+    pub reductions: Vec<MrvReduction>,
+    /// Warnings the cap emitted (over-MRV lines + the trim line).
+    pub warning_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One MRV reduction row.
+pub struct MrvReduction {
+    pub exercise_id: String,
+    pub sets_removed: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Spinal trim outcome (Python `spinal_trim` note, plus
+/// `removed_slots` so the checker can reconstruct the pre-trim
+/// assignment the selection actually chose).
+pub struct SpinalTrimOutcome {
+    pub applied: bool,
+    pub week: String,
+    /// Week cost before any removal, when nothing was removed.
+    pub cost: Option<f64>,
+    pub cap: f64,
+    /// `no_non_essential_spinal_work` | `essential_overage`.
+    pub reason: Option<String>,
+    pub removed: Vec<String>,
+    pub removed_slots: Vec<RemovedSlot>,
+    pub cost_before: Option<f64>,
+    pub cost_after: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One assignment the spinal trim removed whole.
+pub struct RemovedSlot {
+    pub slot_id: String,
+    pub exercise_id: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// First-class diagnostics: exclusions, dwell ordering, search
@@ -452,6 +565,19 @@ pub struct Diagnostics {
     /// Injury-ceiling / per-lift outcome (schema v7): warning pieces
     /// and the per-lift note rows for the chosen items.
     pub load_adjustment: LoadAdjustmentOutcome,
+    /// Back-flare outcome (schema v8): held/reviewed/dose exercise
+    /// lists in template order (the Python `back_flare_review`
+    /// note shape), or `None` when no flare was recorded (or
+    /// infeasible).
+    pub back_flare: Option<BackFlareOutcome>,
+    /// Automatic load-stack cap outcome (schema v8): the supplied
+    /// floor and the exercises raised back to it, template order.
+    pub load_stack: LoadStackOutcome,
+    /// Exposure/MRV/spinal trim outcomes (schema v8), in the
+    /// Python note shapes. `None` only when infeasible: a resolved
+    /// session always states what the trims did, including
+    /// disabled/no-op outcomes.
+    pub trims: Option<TrimOutcome>,
     /// Missing-data limitations that applied to the winning assignment
     /// (or, when infeasible, to the search as a whole), as
     /// `code:slot_id` strings. Missing data is neutral, and each
@@ -482,6 +608,9 @@ impl Diagnostics {
             deload: None,
             deload_suggestion: None,
             load_adjustment: LoadAdjustmentOutcome::default(),
+            back_flare: None,
+            load_stack: LoadStackOutcome::default(),
+            trims: None,
             limitations: Vec::new(),
         }
     }

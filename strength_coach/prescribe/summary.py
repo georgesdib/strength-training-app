@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 from strength_coach.prescribe import templates
-from strength_coach.rules import load_document
+from strength_coach.rules import load_document, registry
 from strength_coach.utils import config_io, exercises
 
 BEGIN = "<!-- BEGIN GENERATED PROGRAMME SUMMARY -->"
@@ -102,9 +102,10 @@ def _slot_work(slot, entities: Mapping[str, Mapping[str, object]]) -> str:
 def _spinal_costs() -> tuple[dict[str, float], set[str], float]:
     rule = load_document().rule("PRG-SPINE-001")
     params = rule.params
-    costs = {str(k): float(v) for k, v in (params.get("costs") or {}).items()}
-    excluded = {str(v) for v in (params.get("excluded_patterns") or ())}
-    cap = float(params.get("cap", 6))
+    params = registry.spinal_params(rule)
+    costs = {str(k): float(v) for k, v in params["costs"].items()}
+    excluded = {str(v) for v in params["excluded_patterns"]}
+    cap = float(params["cap"])
     return costs, excluded, cap
 
 

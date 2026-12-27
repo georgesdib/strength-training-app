@@ -2221,7 +2221,7 @@ def _weekly_spinal_cost(
 def _spinal_cap(context: RuleContext, rule) -> float:
     if context.spinal_cap is not None:
         return float(context.spinal_cap)
-    return float(rule.params.get("cap", 6))
+    return float(rules_registry.spinal_params(rule)["cap"])
 
 
 def _validate_spinal(

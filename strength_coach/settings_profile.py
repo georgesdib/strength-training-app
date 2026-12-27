@@ -442,6 +442,11 @@ def features_from_documents(
     volume = volume_feature.VolumeConfig.from_document(config.volume, config.volume_indirect)
     landmarks = dict(volume.landmarks or {})
     for group in settings_registry.LANDMARK_GROUPS:
+        if group not in landmarks and not any(
+            f"volume.landmarks.{group}.{name}" in overrides
+            for name in ("mev", "mav_low", "mav_high", "mrv")
+        ):
+            continue
         landmark = list(landmarks.get(group) or (0.0, 0.0, 0.0, 0.0))
         for index, name in enumerate(("mev", "mav_low", "mav_high", "mrv")):
             key = f"volume.landmarks.{group}.{name}"
@@ -549,7 +554,7 @@ def features_from_documents(
 
     spinal_base = settings_registry.spinal_defaults_from_document(config.programme_rules)
     spinal_override = overrides.get("spinal.override") or {}
-    spinal_cap = float(spinal_override.get("cap", spinal_base.get("cap", 6)))
+    spinal_cap = float(spinal_override.get("cap", spinal_base["cap"]))
     spinal_costs = {
         **{str(k): float(v) for k, v in (spinal_base.get("costs") or {}).items()},
         **{str(k): float(v) for k, v in (spinal_override.get("costs") or {}).items()},

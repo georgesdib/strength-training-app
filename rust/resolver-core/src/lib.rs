@@ -295,6 +295,9 @@ mod tests {
                 dup_scheme_name: None,
                 under_mev_added_sets: 0,
                 load_reduction: LoadReduction::default(),
+                flare_state: "none".to_string(),
+                dose_load_kg: None,
+                load_stack_capped: false,
                 warmups: vec![WarmupSet {
                     load_kg: Some(55.0),
                     reps: 5,
@@ -390,6 +393,12 @@ mod tests {
                 deload: None,
                 deload_suggestion: None,
                 load_adjustment: LoadAdjustmentOutcome::default(),
+                back_flare: None,
+                load_stack: crate::output::LoadStackOutcome {
+                    floor: 0.8,
+                    capped: Vec::new(),
+                },
+                trims: None,
                 limitations: Vec::new(),
             },
             warnings: Vec::new(),
@@ -500,7 +509,9 @@ mod tests {
                 "undulation",
                 "under_mev",
                 "deload",
-                "settings"
+                "settings",
+                "back_flare",
+                "trims"
             ]
         );
         let fixture: serde_json::Value = serde_json::from_str(FIXTURE_INPUT).unwrap();
@@ -538,6 +549,9 @@ mod tests {
             "top_set_would_apply",
             "injury_regions",
             "load_adjustment",
+            "back_flare_policy",
+            "bodyweight",
+            "decay_factor",
             "equipment",
         ] {
             assert!(

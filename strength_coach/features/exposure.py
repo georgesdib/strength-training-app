@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -50,9 +50,11 @@ class ExposureConfig:
     high_ratio: float = 1.3
     low_ratio: float = 0.7
     gap_days: int = 10
-    trim_max_sets_per_session: int = 2
-    trim_max_sets_per_item: int = 1
-    trim_floor_sets: int = 1
+    #: YAML `trim.*` guardrails (issue #96 PR B): required, no code
+    #: default; a missing key fails fast on both paths.
+    trim_max_sets_per_session: int = field(kw_only=True)
+    trim_max_sets_per_item: int = field(kw_only=True)
+    trim_floor_sets: int = field(kw_only=True)
     source_path: Path = Path()
 
     @classmethod
@@ -66,6 +68,11 @@ class ExposureConfig:
         """
         raw = raw or {}
         trim = raw.get("trim") or {}
+        for key in ("max_sets_per_session", "max_sets_per_item", "floor_sets"):
+            if key not in trim or trim[key] is None:
+                raise ValueError(
+                    f"exposure config missing required key: trim.{key}"
+                )
         return cls(
             acute_days=int(raw.get("acute_days", 7)),
             chronic_days=int(raw.get("chronic_days", 28)),
@@ -75,9 +82,9 @@ class ExposureConfig:
             high_ratio=float(raw.get("high_ratio", 1.3)),
             low_ratio=float(raw.get("low_ratio", 0.7)),
             gap_days=int(raw.get("gap_days", 10)),
-            trim_max_sets_per_session=int(trim.get("max_sets_per_session", 2)),
-            trim_max_sets_per_item=int(trim.get("max_sets_per_item", 1)),
-            trim_floor_sets=int(trim.get("floor_sets", 1)),
+            trim_max_sets_per_session=int(trim["max_sets_per_session"]),
+            trim_max_sets_per_item=int(trim["max_sets_per_item"]),
+            trim_floor_sets=int(trim["floor_sets"]),
             source_path=source or Path(),
         )
 

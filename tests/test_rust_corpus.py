@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 7,
+        "schema_version": 8,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -387,7 +387,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, _output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 7,
+        "schema_version": 8,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -407,6 +407,9 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
         {"deload_suggestion": {"trigger": "scheduled", "applied": False}},
         {"load_adjustment": {"applied": True, "injury_ceiling_applied": True,
                              "lift_reduced": [], "per_lift": {}}},
+        {"back_flare": {"held": [], "reviewed_unchanged": [], "dose": []}},
+        {"trims": {"exposure": {}, "mrv": {}, "spinal": {}}},
+        {"load_stack": {"floor": 0.8, "capped": ["invented_lift"]}},
     ):
         tampered = copy.deepcopy(infeasible)
         tampered["diagnostics"] = {**infeasible["diagnostics"], **diagnostics}
@@ -547,6 +550,35 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
                 w for w in out["warnings"] if w["code"] != "dup_week"
             ]),
             "undulation_mismatch",
+        ),
+        (
+            "flare state tampered",
+            lambda doc, out: out["assignment"][1].update(flare_state="hold"),
+            "back_flare_mismatch",
+        ),
+        (
+            "dose load invented",
+            lambda doc, out: out["assignment"][1].update(dose_load_kg=0.0),
+            "back_flare_mismatch",
+        ),
+        (
+            "load stack capped invented",
+            lambda doc, out: out["assignment"][1].update(load_stack_capped=True),
+            "load_stack_mismatch",
+        ),
+        (
+            "load stack diagnostics tampered",
+            lambda doc, out: out["diagnostics"]["load_stack"].update(
+                capped=["synthetic_ssb_squat"]
+            ),
+            "load_stack_mismatch",
+        ),
+        (
+            "trim diagnostics tampered",
+            lambda doc, out: out["diagnostics"]["trims"]["spinal"].update(
+                applied=True
+            ),
+            "trim_mismatch",
         ),
         (
             "mod-vol-002 warning removed",

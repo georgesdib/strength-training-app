@@ -41,6 +41,7 @@ from strength_coach.features.vbt_settings import VbtSettings
 from strength_coach.prescribe import config as config_mod
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import deload as deload_mod
+from strength_coach.prescribe import flare as flare_mod
 from strength_coach.prescribe import gather, load_guard, loads, resolver_policy, templates, warmup
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schemes as schemes_mod
@@ -442,149 +443,6 @@ def _build_with_resolver(
         raise
     return resolved.prescription
 
-def _reconcile_rust_top_set_groups(
-    before_items: list[PrescriptionItem],
-    after_items: list[PrescriptionItem],
-    *,
-    fallback_above_rir: int,
-    backoff_percent: float,
-    intent: str,
-) -> tuple[list[PrescriptionItem], dict[str, Any] | None, set[str]]:
-    """Reconcile Rust top-set groups with the Python injury/lift reducer.
-
-    In the Python pipeline `_apply_injury_and_lift` runs *before* the
-    top-set stage, so the structure is built from the reduced load/RIR:
-    a one-step RIR rise is absorbed by the top-set ceiling (top RIR +1,
-    capped; back-offs take the raised RIR) and a two-step rise keeps
-    straight sets (`top_set.plan_top_set`). In the Rust path the groups
-    already exist at conversion, so the same semantics are applied to
-    them here: the reducer's summary load is the back-off load, never
-    the top load, so leaving the groups untouched would prescribe the
-    unreduced top set — the heaviest set of the session.
-
-    Returns the reconciled items, a replacement top-set note when a
-    structured item changed (else None), and the exercise ids whose
-    load changed (their warm-up ramps are stale).
-    """
-    out: list[PrescriptionItem] = []
-    note: dict[str, Any] | None = None
-    changed: set[str] = set()
-    for before, after in zip(before_items, after_items, strict=True):
-        if after == before:
-            out.append(after)
-            continue
-        if after.load_kg != before.load_kg or after.set_groups != before.set_groups:
-            changed.add(after.exercise_id)
-        if not before.set_groups:
-            out.append(after)
-            continue
-        bump = (
-            int(after.rir_target) - int(before.rir_target)
-            if after.rir_target is not None and before.rir_target is not None
-            else 0
-        )
-        factor = (
-            after.load_factor / before.load_factor if before.load_factor else 1.0
-        )
-        increment = after.rounding_increment_kg
-        if bump > 1 or after.sets != before.sets:
-            # Straight sets, solved from the reduced e1RM at the raised
-            # RIR — not from the back-off summary load, which is already
-            # the back-off fraction of the top load.
-            straight = after.load_kg
-            if after.e1rm_kg and after.rir_target is not None:
-                straight = loads.solve_load(
-                    float(after.e1rm_kg) * factor,
-                    int(after.reps_low),
-                    int(after.rir_target),
-                    increment,
-                )
-            intensity = (
-                straight / float(after.e1rm_kg)
-                if straight and after.e1rm_kg
-                else after.intensity
-            )
-            out.append(replace(
-                after, set_groups=(), load_kg=straight, intensity=intensity
-            ))
-            changed.add(after.exercise_id)
-            note = {
-                "status": "unsatisfied" if intent == "required" else "fallback",
-                "reason_code": "blocked_by_design",
-                "reason": (
-                    "per-lift adjustment/injury ceiling lowered the working "
-                    f"RIR by {bump} steps; straight sets"
-                    if bump > 1
-                    else "back flare held the primary lift; straight sets"
-                ),
-            }
-            continue
-        if bump == 1 and after.e1rm_kg:
-            top, *rest = before.set_groups
-            top_rir = min(
-                int(top.rir_target or fallback_above_rir) + 1,
-                int(fallback_above_rir),
-            )
-            top_load = loads.solve_load(
-                float(after.e1rm_kg) * factor,
-                int(after.reps_low),
-                top_rir,
-                increment,
-            )
-            backoff_load = loads.round_down(
-                top_load * float(backoff_percent), increment
-            )
-            groups = (
-                replace(top, load_kg=top_load, rir_target=top_rir),
-                *(
-                    replace(group, load_kg=backoff_load, rir_target=after.rir_target)
-                    for group in rest
-                ),
-            )
-            out.append(replace(after, set_groups=groups, load_kg=backoff_load))
-        else:
-            # No RIR rise (or no e1RM to re-solve from): scale every
-            # group by the reducer's summary-load ratio, as the deload
-            # reducer does, so no group keeps the unreduced load.
-            ratio = (
-                float(after.load_kg) / float(before.load_kg)
-                if after.load_kg and before.load_kg
-                else factor
-            )
-            groups = tuple(
-                replace(
-                    group,
-                    load_kg=loads.round_down(
-                        float(group.load_kg) * ratio, increment
-                    ),
-                    rir_target=(
-                        min(int(group.rir_target) + bump, int(fallback_above_rir))
-                        if bump == 1 and index == 0 and group.rir_target is not None
-                        else after.rir_target
-                        if bump == 1 and index > 0
-                        else group.rir_target
-                    ),
-                )
-                if group.load_kg not in (None, 0.0)
-                else group
-                for index, group in enumerate(before.set_groups)
-            )
-            summary_load = groups[-1].load_kg if groups else after.load_kg
-            out.append(replace(after, set_groups=groups, load_kg=summary_load))
-        changed.add(after.exercise_id)
-        final = out[-1]
-        if final.set_groups:
-            note = {
-                "status": "applied",
-                "reason_code": "applied",
-                "reason": "rust resolver top set + back-off set(s)",
-                "top_set_rir": final.set_groups[0].rir_target,
-                "top_set_load_kg": final.set_groups[0].load_kg,
-                "backoff_load_kg": final.set_groups[-1].load_kg,
-            }
-    return out, note, changed
-
-
 def _build_with_rust(
     store: StoreView | DocumentView,
     derived: DerivedInputs,
@@ -794,31 +652,6 @@ def _build_with_rust(
             "calibration relaxation not applied)"
         )
 
-    def reconcile(before_items, after_items):
-        nonlocal top_set_note
-        reconciled, note, changed = _reconcile_rust_top_set_groups(
-            list(before_items),
-            list(after_items),
-            fallback_above_rir=int(settings.top_set_fallback_above_rir),
-            backoff_percent=float(settings.top_set_backoff_percent),
-            intent=str(
-                (document_in.get("constraints") or {})
-                .get("top_set", {})
-                .get("intent")
-                or "preferred"
-            ),
-        )
-        if note is not None:
-            top_set_note = note
-        if changed:
-            reconciled = [
-                replace(item, warmup=warmup.for_item(item, config=features.warmup))
-                if item.exercise_id in changed
-                else item
-                for item in reconciled
-            ]
-        return reconciled
-
     # Adapter-supplied loads the core reduction scaled in conversion
     # lost their builder ramp (it was for the unscaled load); rebuild
     # from the final load, as the Python deload wrapper refreshed.
@@ -826,9 +659,10 @@ def _build_with_rust(
         str(detail.get("exercise_id"))
         for detail in converted.assignment_details
         if detail.get("load_kg") is None
+        and detail.get("dose_load_kg") is None
         and float(
             (detail.get("load_reduction") or {}).get("supplied_load_ratio") or 1.0
-        ) < 1.0
+        ) != 1.0
     }
     if scaled_supplied:
         items = [
@@ -855,29 +689,18 @@ def _build_with_rust(
     if converted.load_adjustment_applied:
         fallback_level = "fatigue_reduced"
 
-    # Back-flare stage (issue #88): the core flare modifier already
-    # floors main/spinal RIR and scales those loads, so the Python
-    # effort hold is a no-op review for covered items (never a second
-    # cut); what the core does not own is the direct-erector dose
-    # ceiling and the hold on essential items it did not floor. Run
-    # the same stage, in the Python order, and reconcile groups.
-    before_flare = items
-    items, flare_note, _post_flare_rir, flare_warnings = _apply_back_flare_stage(
-        context, items, template, resolved_thresholds, _post_adjustment_rir
-    )
-    warnings.extend(flare_warnings)
-    items = reconcile(before_flare, items)
-
-    # Automatic load-stack cap: the same 20% floor the Python pipeline
-    # applies after injury/continuity, over the cumulative factor
-    # (core flare/continuity x injury/lift here; decay is already in
-    # the exported e1RM basis, so it is not in this factor).
-    before_cap = items
-    capped_items, stack_warnings = _cap_automatic_load_stack(
-        tuple(items), floor=resolved_thresholds.automatic_load_stack_floor
-    )
-    warnings.extend(stack_warnings)
-    items = reconcile(before_cap, list(capped_items))
+    # Back-flare, load-stack cap and trims are core-owned (schema
+    # v8, issue #96 PR B): the hold/dose, the automatic stack floor
+    # and the exposure/MRV/spinal trims already ran in the core from
+    # exported facts, in the Python stage order, and conversion
+    # stamped the final items. No Python reducer runs here; the
+    # core notes/warnings are inserted at the positions their
+    # Python stages occupied, preserving warning order parity.
+    flare_note = converted.back_flare_note or {}
+    if converted.back_flare_warning:
+        warnings.append(converted.back_flare_warning)
+    if converted.load_stack_warning:
+        warnings.append(converted.load_stack_warning)
 
     targeted_items, calibration_ids, vbt_note = _attach_vbt_targets(
         context, tuple(items), for_date, fallback_level,
@@ -886,38 +709,14 @@ def _build_with_rust(
     )
     items = list(targeted_items)
 
-    # One-directional volume trims (issue #88), in the Python order.
-    # Under-MEV already ran in the core (issue #96): its added set is
-    # in the ledger/time estimate, and the exposure trim skips the
-    # exercise it touched (DEC-EXPOSURE-02), as in Python.
-    # Exposure/MRV/spinal trims only remove non-essential
-    # sets/exposures, so they preserve semantics post-conversion
-    # (snapshot/ledger remain the core's pre-trim record, as in the
-    # Python resolver path).
     profile = derived.profile or {}
-    exposure_items, exposure_warnings, exposure_note = _apply_exposure_trim(
-        context,
-        tuple(items),
-        for_date,
-        enabled=bool(profile.get("exposure_trim_enabled")),
-        report=derived.exposure_report,
-        skip=set(converted.under_mev_note.get("exercise_ids") or ()),
-        config=exposure_ratio_feature.ExposureConfig.from_document(
-            config.exposure_ratio
-        ),
-    )
-    items = list(exposure_items)
-    warnings.extend(exposure_warnings)
-    capped_volume, volume_cap_warnings, volume_note = _apply_volume_cap(
-        context, tuple(items), for_date, config=features.volume
-    )
-    items = list(capped_volume)
-    warnings.extend(volume_cap_warnings)
-    spine_items, spine_warnings, spine_note = _apply_spinal_trim(
-        context, tuple(items), for_date, rule_document
-    )
-    items = list(spine_items)
-    warnings.extend(spine_warnings)
+    exposure_note = converted.exposure_note or {"enabled": False, "applied": False}
+    warnings.extend(converted.exposure_warnings)
+    volume_note = converted.volume_note or {"applied": False}
+    warnings.extend(converted.volume_warnings)
+    spine_note = converted.spinal_note or {"applied": False}
+    if converted.spinal_warning:
+        warnings.append(converted.spinal_warning)
     under_mev_note = dict(converted.under_mev_note)
 
     items, technique_note, technique_warnings = _apply_technique_throttle_stage(
@@ -993,6 +792,7 @@ def _build_with_rust(
         injury, constraint_report, policy_result, required_minutes,
         time_fit_note, budget_note, budget_config, projected_items,
         projected_sessions, deload_diagnostics, config=config,
+        load_stack_floor=resolved_thresholds.automatic_load_stack_floor,
     )
     warnings.extend(final_warnings)
     for exercise_id, reason in constraint_report.vetoes:
@@ -1933,6 +1733,7 @@ def _finalize_prescription(
     deload_diagnostics: Mapping[str, Any] | None,
     *,
     config: ConfigBundle | None = None,
+    load_stack_floor: float,
 ):
     """Apply final provenance work and compute the read-only session panels.
 
@@ -1965,13 +1766,14 @@ def _finalize_prescription(
         if item.set_groups else item
         for item in items
     ]
-    load_stack = _load_stack(tuple(items))
+    load_stack = _load_stack(tuple(items), floor=load_stack_floor)
     if load_stack:
         worst = load_stack[0]
         final_warnings.append(
             f"combined load reduction {worst['reduction_pct']:.1f}% on "
             f"{worst['exercise_id']} ({', '.join(worst['components'])}); "
-            "the 20% cap covers the per-lift adjustment+continuity only, not e1RM decay or deload"
+            f"the {(1.0 - load_stack_floor) * 100:.0f}% cap covers the per-lift "
+            "adjustment+continuity only, not e1RM decay or deload"
         )
 
     # Injury signals are context, never policy: a flaring region adds a warning naming the
@@ -2784,6 +2586,7 @@ def _build_on_store(
         constraint_report, policy_result, required_minutes, time_fit_note,
         budget_note, budget_config, projected_items, projected_sessions,
         deload_diagnostics, config=config,
+        load_stack_floor=thresholds.automatic_load_stack_floor,
     )
     warnings.extend(final_warnings)
     prescription = Prescription(
@@ -3156,7 +2959,7 @@ def _week_spinal(
         week,
         float(entry.get("cost", 0.0)),
         float(context.spinal_cap if context.spinal_cap is not None
-              else rule.params.get("cap", 3)),
+              else registry.spinal_params(rule)["cap"]),
         mix,
     )
 
@@ -3182,8 +2985,9 @@ def _apply_spinal_trim(
     if cost <= cap:
         return items, (), {"applied": False, **base}
 
-    excluded = {str(p) for p in (rule.params.get("excluded_patterns") or ())}
-    costs = dict(rule.params.get("costs") or {})
+    spinal = registry.spinal_params(rule)
+    excluded = {str(p) for p in spinal["excluded_patterns"]}
+    costs = dict(spinal["costs"])
     costs.update(dict(context.spinal_costs or {}))
     candidates: list[tuple[float, int, int]] = []
     for index, item in enumerate(items):
@@ -3404,8 +3208,14 @@ def _apply_injury_and_lift(
             factors, lift_scores)
 
 
-def _load_stack(items: tuple[PrescriptionItem, ...]) -> list[dict]:
-    """Items whose cumulative load factor is below 0.80, with the visible components."""
+def _load_stack(
+    items: tuple[PrescriptionItem, ...], *, floor: float,
+) -> list[dict]:
+    """Items at/below the YAML automatic load-stack floor, with components.
+
+    The floor is thresholds YAML (`automatic_load_stack_floor`), the
+    same value the cap enforces on both paths; no reporting literal.
+    """
     labels = (
         ("MOD-E1RM-DECAY-001", "e1RM decay"),
         ("injury_ceiling", "injury ceiling"),
@@ -3416,7 +3226,7 @@ def _load_stack(items: tuple[PrescriptionItem, ...]) -> list[dict]:
     )
     rows = []
     for item in items:
-        if item.load_kg in (None, 0) or item.load_factor > 0.80 + 1e-9:
+        if item.load_kg in (None, 0) or item.load_factor > floor + 1e-9:
             continue
         components = [
             label for ref, label in labels if ref in item.rationale_refs
@@ -3436,7 +3246,9 @@ def _cap_automatic_load_stack(
     """Keep automatic load reductions (decay/adjustment/continuity) at or above the floor.
 
     Deload and the explicit technique throttle run later, so a planned reduction can still go
-    below this floor. This prevents the automatic stack from silently exceeding the 20% guard.
+    below this floor. This prevents the automatic stack from silently exceeding the guard.
+    Flag-off only: the Rust core owns this cap on the flag-on path
+    (issue #96 PR B) from the same YAML floor.
     """
     out: list[PrescriptionItem] = []
     warnings: list[str] = []
@@ -3522,10 +3334,10 @@ def _apply_continuity(
         if multiplier < 1.0 and item.load_kg is not None and item.load_kg > 0:
             prior = prior_factors.get(item.exercise_id, 1.0)
             applied = multiplier
-            if prior * multiplier < 0.80:
+            if prior * multiplier < thresholds.automatic_load_stack_floor:
                 # The per-lift adjustment is already on the item; do not let the pair exceed the
-                # 20% combined cap. If the adjustment alone is beyond it, add nothing further.
-                applied = min(1.0, 0.80 / prior)
+                # YAML load-stack floor. If the adjustment alone is beyond it, add nothing further.
+                applied = min(1.0, thresholds.automatic_load_stack_floor / prior)
                 capped = capped or applied > multiplier
             factors_out[item.exercise_id] = prior * applied
             out.append(replace(
@@ -3544,8 +3356,8 @@ def _apply_continuity(
             # `applied` from the branch above left it unbound (DEC-W3-02).
             prior = prior_factors.get(item.exercise_id, 1.0)
             applied = multiplier
-            if prior * multiplier < 0.80:
-                applied = min(1.0, 0.80 / prior)
+            if prior * multiplier < thresholds.automatic_load_stack_floor:
+                applied = min(1.0, thresholds.automatic_load_stack_floor / prior)
                 capped = capped or applied > multiplier
             factors_out[item.exercise_id] = prior * applied
             out.append(replace(
@@ -4275,15 +4087,13 @@ def _resolve_flare_policy(slot, entity, power_exercise: bool, context) -> str:
     high-fatigue spinal lift is held. A 'reviewed' item is eligible but already at the RIR
     floor, so it is recorded in the modifier note rather than cited.
     """
-    if context.symptom_flare is not True or power_exercise:
-        return "none"
-    if slot.flare == "erector_dose" or entity.get("direct_erector", False):
-        return "dose"
-    if slot.flare == "hold_effort":
-        return "hold"
-    if slot.essential or entity.get("high_fatigue_spinal", False):
-        return "hold"
-    return "none"
+    return flare_mod.resolve_flare_policy(
+        slot_flare=slot.flare,
+        essential=bool(slot.essential),
+        entity=entity,
+        power_exercise=power_exercise,
+        symptom_flare=context.symptom_flare,
+    )
 
 
 def _resolve_item_load(
@@ -4599,21 +4409,11 @@ def _resolve_replacement_rust(
 ) -> tuple[PrescriptionItem, tuple[str, ...], dict[str, Any]]:
     """Flag-on substitution/addition through the Rust core (issue #88 B).
 
-    The core load-solves the one forced exercise (flare/continuity
-    modifiers included, exactly as generation); failure raises
-    `ResolverBuildError` with no Python fallback. What remains
-    Python-owned is the same back-flare stage generation runs after
-    conversion: the effort hold is a max-RIR floor, so for an item the
-    core already floored it reviews unchanged and never cuts twice,
-    while a hold case the core does not cover (mild flare on a spinal
-    accessory, high-fatigue-spinal with no spinal cost) is still held;
-    the direct-erector dose ceiling is a Python reducer the core does
-    not own, applied here as in generation (full flare only — a mild
-    flare holds effort and does not cap dose; with the current injury
-    links a direct-erector pick under an active flare refuses earlier
-    as injury-excluded, so the dose binds only if those links or the
-    taxonomy change). Warm-ups rebuild only
-    if that stage moved the load/sets. VBT attaches to the final load
+    The core load-solves the one forced exercise (back-flare
+    hold/dose, load-stack cap and continuity included, exactly as
+    generation — schema v8, issue #96 PR B); failure raises
+    `ResolverBuildError` with no Python fallback and no Python
+    reducer runs afterwards. VBT attaches to the final load
     through the same code as the Python path, so a substituted lift
     with a trustworthy calibration keeps its target and a stale one
     is never carried across.
@@ -4663,26 +4463,6 @@ def _resolve_replacement_rust(
         entity=entity,
         flare_policy=_resolve_flare_policy(slot, entity, power, context),
     )
-    if context.symptom_flare is True:
-        mild = int(context.symptom_level or 0) == 1
-        items, _ = _apply_back_flare_effort(
-            (item,), context, resolved.thresholds,
-            target_rir=(
-                resolved.thresholds.back_flare_mild_main_rir if mild else None
-            ),
-        )
-        if not mild:
-            items, _ = _apply_back_flare_dose(
-                items, context, resolved.thresholds
-            )
-        if items[0] != item:
-            items = (
-                replace(
-                    items[0],
-                    warmup=warmup.for_item(items[0], config=resolved.warmup),
-                ),
-            )
-        item = items[0]
     pending: list[Any] = []
     items, _, vbt_note = _attach_vbt_targets(
         context, (item,), for_date, "full",

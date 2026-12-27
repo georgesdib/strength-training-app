@@ -59,7 +59,10 @@ def test_completion_reps_and_tonnage_exclude_warmups():
     assert monitoring.completed_working_sets(data, "s1") == 2
     assert monitoring.completed_reps(data, "s1") == 8
     assert monitoring.exercise_tonnage(data, "squat") == 640.0
-    assert monitoring.hard_sets(data, exposure.ExposureConfig(effort_max_rir=4)) == 2
+    assert monitoring.hard_sets(data, exposure.ExposureConfig(
+        effort_max_rir=4, trim_max_sets_per_session=2,
+        trim_max_sets_per_item=1, trim_floor_sets=1,
+    )) == 2
     assert monitoring.near_failure_sets(data) == 2
 
 

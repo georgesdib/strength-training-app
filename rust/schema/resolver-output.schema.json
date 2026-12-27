@@ -333,6 +333,29 @@
         },
         "load_adjustment": {
           "$ref": "#/$defs/loadAdjustmentOutcome"
+        },
+        "back_flare": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/backFlareOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "load_stack": {
+          "$ref": "#/$defs/loadStackOutcome"
+        },
+        "trims": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/trimOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -346,7 +369,10 @@
         "under_mev",
         "deload",
         "deload_suggestion",
-        "load_adjustment"
+        "load_adjustment",
+        "back_flare",
+        "load_stack",
+        "trims"
       ],
       "type": "object"
     },
@@ -545,6 +571,18 @@
         },
         "load_reduction": {
           "$ref": "#/$defs/loadReduction"
+        },
+        "flare_state": {
+          "type": "string"
+        },
+        "dose_load_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_stack_capped": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -565,7 +603,10 @@
         "modifier_reasons",
         "dup_scheme_name",
         "under_mev_added_sets",
-        "load_reduction"
+        "load_reduction",
+        "flare_state",
+        "dose_load_kg",
+        "load_stack_capped"
       ],
       "type": "object"
     },
@@ -1038,6 +1079,295 @@
           ]
         }
       }
+    },
+    "backFlareOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "held": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reviewed_unchanged": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dose": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "held",
+        "reviewed_unchanged",
+        "dose"
+      ],
+      "type": "object"
+    },
+    "loadStackOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "floor": {
+          "type": "number"
+        },
+        "capped": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "floor",
+        "capped"
+      ],
+      "type": "object"
+    },
+    "exposureGroupFact": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "acute_hard_sets": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chronic_hard_sets": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "baseline": {
+          "type": "number"
+        },
+        "ratio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "signal": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "acute_hard_sets",
+        "chronic_hard_sets",
+        "baseline",
+        "ratio",
+        "signal"
+      ],
+      "type": "object"
+    },
+    "exposureTrimOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "signal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ratio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "abstain": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trimmed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/$defs/exposureGroupFact"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "enabled",
+        "applied",
+        "signal",
+        "ratio",
+        "abstain",
+        "reason",
+        "trimmed",
+        "groups"
+      ],
+      "type": "object"
+    },
+    "mrvReduction": {
+      "additionalProperties": false,
+      "properties": {
+        "exercise_id": {
+          "type": "string"
+        },
+        "sets_removed": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "exercise_id",
+        "sets_removed"
+      ],
+      "type": "object"
+    },
+    "mrvTrimOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reductions": {
+          "items": {
+            "$ref": "#/$defs/mrvReduction"
+          },
+          "type": "array"
+        },
+        "warning_count": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "applied",
+        "reason",
+        "reductions",
+        "warning_count"
+      ],
+      "type": "object"
+    },
+    "removedSlot": {
+      "additionalProperties": false,
+      "properties": {
+        "slot_id": {
+          "type": "string"
+        },
+        "exercise_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slot_id",
+        "exercise_id"
+      ],
+      "type": "object"
+    },
+    "spinalTrimOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "week": {
+          "type": "string"
+        },
+        "cost": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cap": {
+          "type": "number"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "removed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "removed_slots": {
+          "items": {
+            "$ref": "#/$defs/removedSlot"
+          },
+          "type": "array"
+        },
+        "cost_before": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cost_after": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "applied",
+        "week",
+        "cost",
+        "cap",
+        "reason",
+        "removed",
+        "removed_slots",
+        "cost_before",
+        "cost_after"
+      ],
+      "type": "object"
+    },
+    "trimOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "exposure": {
+          "$ref": "#/$defs/exposureTrimOutcome"
+        },
+        "mrv": {
+          "$ref": "#/$defs/mrvTrimOutcome"
+        },
+        "spinal": {
+          "$ref": "#/$defs/spinalTrimOutcome"
+        }
+      },
+      "required": [
+        "exposure",
+        "mrv",
+        "spinal"
+      ],
+      "type": "object"
     }
   },
   "$id": "resolver-output.schema.json",
@@ -1157,5 +1487,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 7)"
+  "title": "Rust resolver output document (issue #80, schema_version 8)"
 }

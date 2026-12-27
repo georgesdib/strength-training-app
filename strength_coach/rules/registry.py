@@ -224,6 +224,35 @@ def _e1rm_reference(scoped: pd.DataFrame) -> dict[str, float]:
 # --- PRG-SPINE-001 ---------------------------------------------------------
 
 
+def spinal_params(rule: Rule) -> dict[str, Any]:
+    """Validated PRG-SPINE-001 params; YAML authoritative, fail-fast.
+
+    The cap, band factors, costs and excluded patterns are policy
+    (issue #96 PR B): a missing key is a config error, never a
+    compiled default. Individual exercises absent from `costs` still
+    fall back to their taxonomy `spinal_cost` — that coverage
+    mechanism is methodology, not a default for the table itself.
+    """
+    params = rule.params or {}
+    for key in ("cap", "set_factors", "intensity_factors", "costs", "excluded_patterns"):
+        if key not in params or params[key] is None:
+            raise ValueError(
+                f"programme rules missing required key: PRG-SPINE-001.params.{key}"
+            )
+    for key in ("set_factors", "intensity_factors"):
+        bands = params[key]
+        if not bands:
+            raise ValueError(f"programme rules PRG-SPINE-001.params.{key} is empty")
+        for band in bands:
+            for band_key in ("max", "factor"):
+                if band_key not in band or band[band_key] is None:
+                    raise ValueError(
+                        f"programme rules missing required key: "
+                        f"PRG-SPINE-001.params.{key}.{band_key}"
+                    )
+    return dict(params)
+
+
 @predicate("weekly_spinal_cap")
 def weekly_spinal_cap(
     document: RuleDocument, rule: Rule, context: RuleContext
@@ -234,9 +263,9 @@ def weekly_spinal_cap(
     is recorded in the rule's notes. Costs come from the rule document, falling back to the
     taxonomy's ordinal `spinal_cost` so a new exercise is covered by its own properties.
     """
-    params = rule.params
+    params = spinal_params(rule)
     cap = float(
-        context.spinal_cap if context.spinal_cap is not None else params.get("cap", 3)
+        context.spinal_cap if context.spinal_cap is not None else params["cap"]
     )
 
     if context.derived_weekly is not None:
@@ -503,12 +532,12 @@ def spinal_exposures(
     heavy sets do not cost the same as one, while a normal 4-5 set exposure stays near the
     old value. These factors are assumptions, not measured coefficients (LIM-14).
     """
-    params = rule.params
-    costs = dict(params.get("costs") or {})
+    params = spinal_params(rule)
+    costs = dict(params["costs"])
     costs.update(dict(context.spinal_costs or {}))
-    excluded = {str(p) for p in (params.get("excluded_patterns") or ())}
-    set_factors = params.get("set_factors") or ()
-    intensity_factors = params.get("intensity_factors") or ()
+    excluded = {str(p) for p in params["excluded_patterns"]}
+    set_factors = params["set_factors"]
+    intensity_factors = params["intensity_factors"]
 
     exposures: dict[str, dict[tuple[str, str], float]] = defaultdict(dict)
     group_keys = ("week", "session_id", "exercise_id")

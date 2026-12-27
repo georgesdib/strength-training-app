@@ -63,8 +63,29 @@ class LoadAdjustmentConfig:
         )
         if not bands:
             raise ValueError("thresholds config load_adjustment.factor_bands is empty")
+        if any(
+            bands[index].min_score <= bands[index + 1].min_score
+            for index in range(len(bands) - 1)
+        ):
+            raise ValueError(
+                "thresholds config load_adjustment.factor_bands must be "
+                "strictly descending by min_score"
+            )
         lift = req(block, "lift", "load_adjustment.lift")
         weights = req(lift, "weights", "load_adjustment.lift.weights")
+        if not isinstance(weights, Mapping):
+            raise ValueError("thresholds config load_adjustment.lift.weights must be a mapping")
+        for key in ("e1rm", "rir", "vbt"):
+            req(weights, key, f"load_adjustment.lift.weights.{key}")
+        corroborating = tuple(
+            str(v)
+            for v in req(lift, "corroborating", "load_adjustment.lift.corroborating")
+        )
+        if not corroborating or not set(corroborating) <= set(weights):
+            raise ValueError(
+                "thresholds config load_adjustment.lift.corroborating must be "
+                "a non-empty subset of the weight keys"
+            )
         return cls(
             factor_bands=bands,
             rir_cap=int(req(block, "rir_cap", "load_adjustment.rir_cap")),
@@ -86,10 +107,7 @@ class LoadAdjustmentConfig:
             lift_trigger_threshold=float(
                 req(lift, "trigger_threshold", "load_adjustment.lift.trigger_threshold")
             ),
-            lift_corroborating=tuple(
-                str(v)
-                for v in req(lift, "corroborating", "load_adjustment.lift.corroborating")
-            ),
+            lift_corroborating=corroborating,
         )
 
     @classmethod

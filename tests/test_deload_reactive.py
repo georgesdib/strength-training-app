@@ -113,7 +113,7 @@ def _store_with_rows(tmp_path, rows):
 def test_one_week_threshold_is_evaluated_without_indexing_two(store):
     evaluation = deload.reactive_evaluation(
         store.connection, "2024-01-12",
-        config=deload.DeloadConfig(reactive_weeks=1),
+        config=deload.DeloadConfig(reactive_weeks=1, primary_rir_cap=4),
     )
     assert evaluation.status == "activated"
     assert evaluation.trigger == "spinal_overload"
@@ -123,7 +123,7 @@ def test_one_week_threshold_is_evaluated_without_indexing_two(store):
 def test_more_weeks_than_available_is_not_an_error(store):
     evaluation = deload.reactive_evaluation(
         store.connection, "2024-01-12",
-        config=deload.DeloadConfig(reactive_weeks=3),
+        config=deload.DeloadConfig(reactive_weeks=3, primary_rir_cap=4),
     )
     assert evaluation.status == "not_activated"
     assert evaluation.spinal["available_weeks"] == 2
@@ -137,7 +137,7 @@ def test_three_consecutive_weeks_activate(store, tmp_path):
     try:
         evaluation = deload.reactive_evaluation(
             handle.connection, "2024-01-19",
-            config=deload.DeloadConfig(reactive_weeks=3),
+            config=deload.DeloadConfig(reactive_weeks=3, primary_rir_cap=4),
         )
     finally:
         handle.close()
@@ -151,7 +151,7 @@ def test_every_adjacent_pair_must_be_seven_days_apart(store, tmp_path):
     try:
         evaluation = deload.reactive_evaluation(
             handle.connection, "2024-01-26",
-            config=deload.DeloadConfig(reactive_weeks=3),
+            config=deload.DeloadConfig(reactive_weeks=3, primary_rir_cap=4),
         )
     finally:
         handle.close()
