@@ -29,6 +29,12 @@
 //! Input rejection is a separate [`ErrorDocument`]; infeasibility is a
 //! successful output, not an error.
 //!
+//! RIR is typed (schema v11, [`rir`]): absolute effort targets
+//! are [`WorkingRir`] (0..=5, plain integers on the wire) and a
+//! warm-up is [`Rir::WarmUp`] (`"warm_up"`), never the stored
+//! RIR 6 sentinel (DEC-RIR-01/05), which the adapter stamps at
+//! the storage boundary only.
+//!
 //! Full reference: `rust/README.md` in the repository. Principles:
 //! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; tracking issue #80.
 
@@ -41,6 +47,7 @@ pub mod modifiers;
 pub mod output;
 pub mod programme;
 pub mod resolve;
+pub mod rir;
 pub mod role_quality;
 pub mod search;
 pub mod session_fit;
@@ -56,6 +63,7 @@ use serde::{Deserialize, Serialize};
 
 pub use input::{ResolverInput, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
+pub use rir::{Rir, WorkingRir};
 
 /// Typed failure to even attempt resolution. Distinct from infeasibility,
 /// which is a successful output document.
@@ -182,6 +190,7 @@ mod tests {
     use super::*;
     use crate::input::*;
     use crate::output::*;
+    use crate::test_support::rir;
 
     const FIXTURE_INPUT: &str = include_str!("../../fixtures/session-input.json");
     const FIXTURE_OUTPUT: &str = include_str!("../../fixtures/session-output-resolved.json");
@@ -236,6 +245,30 @@ mod tests {
     }
 
     #[test]
+    fn working_rir_above_the_scale_is_rejected_at_decode() {
+        // Schema v11: absolute RIR fields are WorkingRir, so a
+        // supplied 6 — the stored warm-up sentinel (DEC-RIR-01) —
+        // is malformed input wherever it appears, including a
+        // YAML-supplied technique cap: policy cannot widen the
+        // working scale, and no validation pass has to remember
+        // a ceiling check for it.
+        for path in [
+            "/slots/0/scheme/rir_low",
+            "/session_fit/technique/rir_cap",
+            "/session_fit/technique/rir_floor",
+            "/settings/load_adjustment/rir_cap",
+            "/settings/modifiers/flare_rir_floor",
+            "/deload/config/primary_rir_cap",
+            "/constraints/top_set/fallback_above_rir",
+        ] {
+            let mut value = serde_json::to_value(minimal_input()).unwrap();
+            *value.pointer_mut(path).unwrap() = serde_json::json!(6);
+            let err = parse_input(&value.to_string()).unwrap_err();
+            assert_eq!(err.code(), "invalid_input", "{path}");
+        }
+    }
+
+    #[test]
     fn unknown_fields_are_rejected() {
         let mut value = serde_json::to_value(minimal_input()).unwrap();
         value["surprise"] = serde_json::json!(true);
@@ -285,13 +318,13 @@ mod tests {
                 sets: 3,
                 reps_low: 3,
                 reps_high: 5,
-                rir_low: Some(2),
-                rir_high: Some(3),
+                rir_low: Some(rir(2)),
+                rir_high: Some(rir(3)),
                 load_kg: Some(112.5),
                 load_unknown_reason: None,
                 needs_load_basis: false,
                 adjusted_e1rm_kg: Some(140.0),
-                effective_rir: Some(2),
+                effective_rir: Some(rir(2)),
                 modifier_reasons: Vec::new(),
                 dup_scheme_name: None,
                 under_mev_added_sets: 0,
@@ -302,6 +335,7 @@ mod tests {
                 warmups: vec![WarmupSet {
                     load_kg: Some(55.0),
                     reps: 5,
+                    rir: Rir::WarmUp,
                 }],
                 top_set: Some(TopSetBlock {
                     status: TopSetStatus::Applied,
@@ -310,14 +344,14 @@ mod tests {
                         sets: 1,
                         reps_low: 3,
                         reps_high: 5,
-                        rir: Some(1),
+                        rir: Some(rir(1)),
                         load_kg: Some(120.0),
                     }),
                     back_offs: vec![SetGroup {
                         sets: 2,
                         reps_low: 3,
                         reps_high: 5,
-                        rir: Some(2),
+                        rir: Some(rir(2)),
                         load_kg: Some(102.5),
                     }],
                 }),
@@ -582,5 +616,22 @@ mod tests {
             })
             .collect();
         assert_eq!(statuses, ["resolved", "infeasible"]);
+
+        // Schema v11 typed RIR: both schemas pin the version,
+        // bound working RIR at 5, and state warm-up rungs as
+        // "warm_up" — the stored numeric sentinel appears in
+        // neither document.
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 11);
+        for variant in output_schema["oneOf"].as_array().unwrap() {
+            assert_eq!(variant["properties"]["schema_version"]["const"], 11);
+        }
+        for schema in [&input_schema, &output_schema] {
+            let working = &schema["$defs"]["workingRir"];
+            assert_eq!(working["minimum"], 0);
+            assert_eq!(working["maximum"], 5);
+        }
+        let warmup_rir = &output_schema["$defs"]["slotAssignment"]["properties"]["warmups"]
+            ["items"]["properties"]["rir"];
+        assert_eq!(warmup_rir["const"], "warm_up");
     }
 }

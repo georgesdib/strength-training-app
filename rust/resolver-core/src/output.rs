@@ -16,6 +16,7 @@ use crate::input::{
     DeloadScope, DeloadScopeSource, DoseCeiling, ExposureGroupFact, ExposureSignal, Role,
     UndulationLayer,
 };
+use crate::rir::{Rir, WorkingRir};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -70,9 +71,9 @@ pub struct SlotAssignment {
     /// Rep range high.
     pub reps_high: u32,
     /// RIR low.
-    pub rir_low: Option<u32>,
+    pub rir_low: Option<WorkingRir>,
     /// RIR high.
-    pub rir_high: Option<u32>,
+    pub rir_high: Option<WorkingRir>,
     /// Working load in kg. `None` means unknown (no e1RM basis); never invented.
     pub load_kg: Option<f64>,
     /// Why the load is unknown, when it is.
@@ -83,7 +84,7 @@ pub struct SlotAssignment {
     /// e1RM target after clean modifiers, kg; `None` without a basis.
     pub adjusted_e1rm_kg: Option<f64>,
     /// Effective RIR target after modifier RIR adds/floors.
-    pub effective_rir: Option<u32>,
+    pub effective_rir: Option<WorkingRir>,
     /// Modifier reasons that moved (or bounded) this load, in apply order.
     pub modifier_reasons: Vec<String>,
     /// Final DUP scheme name applied to this slot, or `None` when
@@ -100,13 +101,13 @@ pub struct SlotAssignment {
     pub load_reduction: LoadReduction,
     /// Final back-flare state for this item (schema v8; typed in
     /// v10, wire strings unchanged). Conversion stamps it on the
-    /// item exactly as the Python stage left it.
+    /// item exactly as decided here.
     pub flare_state: FlareState,
     /// Erector-dose load ceiling applied to this item, when the
     /// dose branch ran (full flare): `load_kg` above already is
     /// the ceiling's load; conversion reads the typed ceiling to
     /// set the load basis (bodyweight vs external) and clear any
-    /// unknown-load reason, as the Python dose reducer did.
+    /// unknown-load reason, per MOD-BACK-001.
     /// `None` = the dose branch did not run; a bodyweight dose is
     /// `Some(DoseCeiling::Bodyweight)`, never `Some(0.0)`.
     pub dose: Option<DoseCeiling>,
@@ -142,6 +143,12 @@ pub struct WarmupSet {
     pub load_kg: Option<f64>,
     /// Reps.
     pub reps: u32,
+    /// Always `Rir::WarmUp` (wire `"warm_up"`, schema v11): a
+    /// ramp rung states its kind, so no consumer decodes a
+    /// numeric sentinel to tell it from working volume. The
+    /// stored RIR 6 marker (DEC-RIR-01/05) is stamped by the
+    /// adapter at the storage boundary only.
+    pub rir: Rir,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,7 +173,7 @@ pub struct SetGroup {
     /// Rep range high.
     pub reps_high: u32,
     /// RIR target.
-    pub rir: Option<u32>,
+    pub rir: Option<WorkingRir>,
     /// Load kg; `None` unknown, never invented.
     pub load_kg: Option<f64>,
 }
@@ -289,7 +296,7 @@ pub struct DupApplied {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Under-MEV outcome. `changes`/`exercise_ids`/`injury_blocked`
-/// carry the Python note's exact shapes; `blocked` additionally
+/// carry the documented note shapes; `blocked` additionally
 /// records every under group that got no set and why (injury, no
 /// eligible accessory, per-item ceiling, session time target) — a
 /// hard obligation that cannot be met is documented, never silent.
@@ -301,7 +308,7 @@ pub struct UnderMevOutcome {
     /// Exercises that received sets, same order.
     pub exercise_ids: Vec<String>,
     /// Groups blocked by an active injury region where an eligible
-    /// accessory existed (Python note parity).
+    /// accessory existed (note contract).
     pub injury_blocked: Vec<UnderMevInjuryBlock>,
     /// Every under group that received no set, with its reason:
     /// `injury`, `no_eligible_accessory`, `max_sets_per_item` or
@@ -311,7 +318,7 @@ pub struct UnderMevOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One injury-blocked under-MEV group (Python note shape).
+/// One injury-blocked under-MEV group (documented note shape).
 pub struct UnderMevInjuryBlock {
     /// Landmark group key.
     pub key: String,
@@ -371,7 +378,7 @@ pub struct LoadReduction {
     /// Cumulative load factor after the technique cap, when
     /// the throttle changed this item through its load branch:
     /// conversion stamps it as the item factor, exactly as the
-    /// Python throttle recorded the target factor.
+    /// throttle recorded the target factor.
     pub technique_factor: Option<f64>,
     /// Rationale refs conversion stamps on the item, in apply order
     /// (`injury_ceiling:0.60`, `per_lift_adjustment:-0.200`,
@@ -399,8 +406,8 @@ impl Default for LoadReduction {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Deload outcome: the Python `deload` note shape exactly, so note
-/// parity needs no second derivation adapter-side.
+/// Deload outcome: the documented `deload` note shape, so note
+/// documented note needs no second derivation adapter-side.
 pub struct DeloadOutcome {
     pub trigger: String,
     pub reason: String,
@@ -423,7 +430,7 @@ pub struct DeloadOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Suggestion-only deload outcome: the Python `deload_suggestion`
+/// Suggestion-only deload outcome: the documented `deload_suggestion`
 /// note shape. No set, load or RIR changed.
 pub struct DeloadSuggestionOutcome {
     pub trigger: String,
@@ -443,15 +450,15 @@ pub struct LoadAdjustmentOutcome {
     pub injury_ceiling_applied: bool,
     /// Exercises the per-lift step actually lowered, template order.
     pub lift_reduced: Vec<String>,
-    /// Per-lift note rows for the chosen items (Python
+    /// Per-lift note rows for the chosen items (documented
     /// `per_lift_adjustment` note shape), keyed by exercise id.
     pub per_lift: std::collections::BTreeMap<String, PerLiftOutcome>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One lift's adjustment row (note parity; values rounded as the
-/// Python note rounds them).
+/// One lift's adjustment row (documented note shape; values rounded per
+/// the note contract).
 pub struct PerLiftOutcome {
     pub exercise_id: String,
     pub adjustment: f64,
@@ -463,7 +470,7 @@ pub struct PerLiftOutcome {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Back-flare outcome: the Python `back_flare_review` note shape.
+/// Back-flare outcome: the documented `back_flare_review` note shape.
 /// Lists are template order, judged before the trims (a held item
 /// the spinal trim later removes was still held).
 pub struct BackFlareOutcome {
@@ -496,9 +503,9 @@ pub struct TrimOutcome {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Exposure trim outcome; conversion renders the Python
+/// Exposure trim outcome; conversion renders the documented
 /// `exposure_trim` note from it, omitting absent fields exactly
-/// as the Python reducer's note shapes did.
+/// as the documented note shapes require.
 pub struct ExposureTrimOutcome {
     pub enabled: bool,
     pub applied: bool,
@@ -513,14 +520,14 @@ pub struct ExposureTrimOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// MRV volume-cap outcome (Python `volume_management` note).
+/// MRV volume-cap outcome (documented `volume_management` note).
 pub struct MrvTrimOutcome {
     pub applied: bool,
     /// `cap_disabled` when the cap is off/unconfigured.
     pub reason: Option<String>,
     /// Sets removed per exercise, in trim order (group first
     /// appearance, then template order) so conversion can render
-    /// the Python note dict in its original insertion order.
+    /// the note dict in its documented insertion order.
     pub reductions: Vec<MrvReduction>,
     /// Warnings the cap emitted (over-MRV lines + the trim line).
     pub warning_count: u32,
@@ -536,7 +543,7 @@ pub struct MrvReduction {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Spinal trim outcome (Python `spinal_trim` note, plus
+/// Spinal trim outcome (documented `spinal_trim` note, plus
 /// `removed_slots` so the checker can reconstruct the pre-trim
 /// assignment the selection actually chose).
 pub struct SpinalTrimOutcome {
@@ -563,8 +570,8 @@ pub struct RemovedSlot {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Technique-throttle outcome (schema v9): the Python
-/// `technique_throttle` note shape exactly. Lists are template
+/// Technique-throttle outcome (schema v9): the documented
+/// `technique_throttle` note shape. Lists are template
 /// order, judged after the trims and before minimum/time fit
 /// (an item a later stage removes was still throttled).
 pub struct TechniqueOutcome {
@@ -577,19 +584,19 @@ pub struct TechniqueOutcome {
     /// Null, one pattern string, or the sorted scope list.
     pub pattern: serde_json::Value,
     pub load_multiplier: f64,
-    pub rir_floor: u32,
+    pub rir_floor: WorkingRir,
     pub changed: Vec<String>,
     pub load_not_reducible: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Minimum-session outcome (schema v9): the Python
+/// Minimum-session outcome (schema v9): the documented
 /// `minimum_session` note shape, plus `removed_slots` so the
 /// checker can reconstruct the pre-fit assignment. The
 /// executability-gate refusal carries the smaller note shape
 /// (`before_minutes`/`after_minutes`/`removed_sets`/
-/// `removed_exercises` absent, as Python's gate note omitted
+/// `removed_exercises` absent, as the gate note omits
 /// them); conversion omits absent fields.
 pub struct MinimumOutcome {
     pub requested: bool,
@@ -608,7 +615,7 @@ pub struct MinimumOutcome {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Time-fit outcome (schema v9): the Python `time_fit` note
+/// Time-fit outcome (schema v9): the documented `time_fit` note
 /// shape (conversion adds `target_source`), plus
 /// `removed_slots` for checker reconstruction.
 #[allow(clippy::struct_excessive_bools)] // wire note shape, flags read separately
@@ -654,7 +661,7 @@ pub struct Diagnostics {
     /// when DUP did not apply this session (or infeasible).
     pub undulation: Option<UndulationOutcome>,
     /// Under-MEV outcome (schema v6): applied changes, injury blocks
-    /// and every other documented block, so note parity is
+    /// and every other documented block, so the documented notes are
     /// reconstructible from output alone.
     pub under_mev: UnderMevOutcome,
     /// Deload outcome (schema v7): the applied decision's note shape,
@@ -667,7 +674,7 @@ pub struct Diagnostics {
     /// and the per-lift note rows for the chosen items.
     pub load_adjustment: LoadAdjustmentOutcome,
     /// Back-flare outcome (schema v8): held/reviewed/dose exercise
-    /// lists in template order (the Python `back_flare_review`
+    /// lists in template order (the documented `back_flare_review`
     /// note shape), or `None` when no flare was recorded (or
     /// infeasible).
     pub back_flare: Option<BackFlareOutcome>,
@@ -675,7 +682,7 @@ pub struct Diagnostics {
     /// floor and the exercises raised back to it, template order.
     pub load_stack: LoadStackOutcome,
     /// Exposure/MRV/spinal trim outcomes (schema v8), in the
-    /// Python note shapes. `None` only when infeasible: a resolved
+    /// Documented note shapes. `None` only when infeasible: a resolved
     /// session always states what the trims did, including
     /// disabled/no-op outcomes.
     pub trims: Option<TrimOutcome>,

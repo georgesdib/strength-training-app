@@ -24,9 +24,9 @@
 //! the obligation is documented when blocked, never silently
 //! dropped and never allowed to make the session infeasible —
 //! safety (injury) and the session time target outrank added
-//! volume, as the Python safety/injury/time reducers did. There is
-//! no Python under-MEV reducer in the flagged path any more, so
-//! nothing can add the set twice.
+//! volume, (MOD-VOL-002). The obligation is
+//! discharged once, in the core, so nothing can add the set
+//! twice.
 //!
 //! Neither DUP nor under-MEV warnings count in the quality key's
 //! warning component: both are programme facts the athlete always
@@ -47,6 +47,7 @@ use crate::output::{
     MrvTrimOutcome, RemovedSlot, SpinalTrimOutcome, TrimOutcome, UnderMevBlock,
     UnderMevInjuryBlock, UnderMevOutcome, UndulationOutcome, Warning,
 };
+use crate::rir::WorkingRir;
 use crate::role_quality::Chosen;
 
 /// Final DUP scheme for a chosen candidate: name and rep range, or
@@ -93,7 +94,7 @@ pub fn final_reps(slot: &SlotInput, candidate: &Candidate) -> (u32, u32) {
 }
 
 /// DUP diagnostics + warnings for the winning assignment. Warning
-/// messages are the Python path's exact strings (note parity):
+/// messages use the documented wording (DEC-RESOLVER-04):
 /// maximal-hinge warnings first (template order), then the DUP week
 /// line. `None` outcome when no session plan was supplied.
 #[must_use]
@@ -205,9 +206,9 @@ fn added_minutes(input: &ResolverInput, slot: &SlotInput, add: u32) -> f64 {
 /// that would push the estimate over the supplied time target is
 /// blocked (`time_target`) instead of added — the session the
 /// athlete asked for fits its target, and the shortfall is named.
-/// Groups act in sorted order (Python parity); only the first
-/// eligible non-essential item in a group is considered, exactly as
-/// the Python reducer did (a first item at the ceiling blocks the
+/// Groups act in sorted order; only the first
+/// eligible non-essential item in a group is considered
+/// (MOD-VOL-002: a first item at the ceiling blocks the
 /// group rather than moving to the next item).
 #[must_use]
 pub fn under_mev_plan(
@@ -245,7 +246,7 @@ pub fn under_mev_plan(
             continue;
         };
         if let Some(region) = &group.blocked_region {
-            // Python note parity: injury_blocked is recorded only
+            // Note contract: injury_blocked is recorded only
             // when an eligible accessory existed to receive the set.
             plan.outcome.injury_blocked.push(UnderMevInjuryBlock {
                 key: group.group.clone(),
@@ -296,7 +297,7 @@ pub fn under_mev_plan(
     plan
 }
 
-/// Warnings for an under-MEV outcome, Python message parity:
+/// Warnings for an under-MEV outcome (MOD-VOL-002):
 /// `MOD-VOL-002` for additions, `MOD-INJURY-001` for injury blocks.
 #[must_use]
 pub fn under_mev_warnings(outcome: &UnderMevOutcome) -> Vec<Warning> {
@@ -367,7 +368,7 @@ pub fn max_managed_added_sets(input: &ResolverInput) -> f64 {
 mod tests {
     use super::*;
     use crate::input::{DupSlot, Role, UnderMevGroup, UndulationFacts, UndulationLayer};
-    use crate::test_support::{candidate, input, slot};
+    use crate::test_support::{candidate, input, rir, slot};
 
     fn dup_slot() -> DupSlot {
         DupSlot {
@@ -381,8 +382,8 @@ mod tests {
             excluded_exercise_ids: vec!["rdl".to_string(), "trap_bar_deadlift".to_string()],
             override_exercise_ids: vec!["trap_bar_deadlift".to_string()],
             warning_exercise_ids: vec!["trap_bar_deadlift".to_string()],
-            top_rir: Some(1),
-            fallback_top_rir: Some(2),
+            top_rir: Some(rir(1)),
+            fallback_top_rir: Some(rir(2)),
         }
     }
 
@@ -459,8 +460,8 @@ mod tests {
         assert!(plan.outcome.applied);
         assert_eq!(plan.outcome.changes, vec!["horizontal_pull:row+1"]);
         // core: no accessory in group; squat: only the essential main
-        // lift is in group, so no eligible accessory (and, Python
-        // parity, no injury_blocked row without an accessory).
+        // lift is in group, so no eligible accessory (and no
+        // injury_blocked row without an accessory, per note contract).
         assert_eq!(plan.outcome.blocked.len(), 2);
         assert!(plan.outcome.injury_blocked.is_empty());
         let warnings = under_mev_warnings(&plan.outcome);
@@ -522,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn undulation_outcome_warnings_parity() {
+    fn undulation_outcome_warnings_shape() {
         let mut doc = input();
         doc.undulation = Some(UndulationFacts {
             cycle_week: 3,
@@ -571,7 +572,7 @@ pub struct ReducedSlot {
     pub sets: u32,
     /// Final effective RIR (scheme/modifiers, adjustment bump,
     /// deload add); `None` for power/quality work.
-    pub effective_rir: Option<u32>,
+    pub effective_rir: Option<WorkingRir>,
     /// Adjusted e1RM after flare/continuity, the adjustment factor
     /// and the deload ratio, when a basis exists.
     pub adjusted: Option<crate::modifiers::Adjusted>,
@@ -594,7 +595,7 @@ pub struct ReducedSlot {
     pub hold_raised: bool,
     /// The load-stack cap raised this item to the supplied floor.
     pub stack_capped: bool,
-    /// Cumulative load factor the Python item would record after
+    /// Cumulative load factor recorded after
     /// every automatic reduction (schema v9): the technique
     /// throttle compares its multiplier against this, never
     /// multiplying on top of an already-stricter reduction.
@@ -602,8 +603,8 @@ pub struct ReducedSlot {
 }
 
 fn round3(value: f64) -> f64 {
-    // Format-then-parse so note rows round the way the Python note
-    // rounds (half-even at three decimals), not half-away.
+    // Format-then-parse so note rows round half-even at three
+    // decimals (note contract), not half-away.
     format!("{value:.3}").parse().unwrap_or(value)
 }
 
@@ -738,7 +739,7 @@ pub fn reduce_slot(
     // Base RIR: scheme plus flare/continuity only on the e1RM-solved
     // path (the path whose load those modifiers actually scaled);
     // adapter-supplied loads keep the scheme RIR as their base, as
-    // the Python item did before its reducers ran.
+    // the item carried before reductions ran.
     let core_solved = slot.scheme.load_source == crate::input::LoadSource::E1rm
         && candidate.e1rm_basis.is_some()
         && candidate.loadable
@@ -754,7 +755,7 @@ pub fn reduce_slot(
     } else {
         slot.scheme.rir_low
     };
-    let bumped_rir = base_rir.map(|rir| (rir + rir_bump).min(settings.rir_cap));
+    let bumped_rir = base_rir.map(|rir| rir.saturating_add(rir_bump).min(settings.rir_cap));
 
     // Deload: scope + essential gate first; a local decision leaves
     // every item it does not name byte-identical.
@@ -799,11 +800,17 @@ pub fn reduce_slot(
             deload_changed_load = candidate.loadable && !slot.scheme.power;
         }
         if let Some(rir) = effective_rir {
-            let raised = rir + deload_cfg.rir_add;
+            // Saturating add: a deload raises headroom within
+            // the working scale, never onto the warm-up
+            // sentinel. The capped flag still judges the
+            // uncapped raise against the primary cap, so a
+            // raise saturation absorbed at the top of the scale
+            // is reported exactly as a cap-absorbed one is.
+            let raised = rir.saturating_add(deload_cfg.rir_add);
             effective_rir = Some(if candidate.primary_compound {
-                let capped = raised.min(deload_cfg.primary_rir_cap);
-                deload_rir_capped = capped != raised;
-                capped
+                deload_rir_capped =
+                    rir.get() + deload_cfg.rir_add > deload_cfg.primary_rir_cap.get();
+                raised.min(deload_cfg.primary_rir_cap)
             } else {
                 raised
             });
@@ -813,7 +820,7 @@ pub fn reduce_slot(
 
     // Back-flare stage (schema v8, PR B; DEC-BACK-03/DEC-SPINE-07):
     // after the injury/per-lift/deload reduction, as the flag-on
-    // Python stage ran. The effort hold floors RIR at the supplied
+    // documented stage order. The effort hold floors RIR at the supplied
     // flare floor — the core flare modifier already floored
     // main/spinal items, so this binds exactly the items it did
     // not cover (essential support, high-fatigue work with no
@@ -852,7 +859,7 @@ pub fn reduce_slot(
                     }
                 } else {
                     // Quality/power work carries no RIR to hold; the
-                    // policy state stands, unreviewed, as Python left it.
+                    // policy state stands, unreviewed by design.
                     flare_state = FlareState::Hold;
                 }
             }
@@ -886,7 +893,7 @@ pub fn reduce_slot(
 
     // Automatic load-stack cap (schema v8, PR B): independent
     // safety cuts may not compound past the supplied floor. The
-    // cumulative factor is what the Python item recorded — for a
+    // cumulative factor is the recorded one — for a
     // core-solved load, adjusted/basis (flare/continuity, injury
     // factor, deload ratio; decay is already in the basis); for an
     // adapter-supplied load, the builder's decay factor (e1RM
@@ -997,8 +1004,8 @@ pub fn reduce_slot(
     }
 }
 
-/// Warning for the injury/per-lift stage, message-identical to the
-/// Python reducer's. `None` when nothing was reduced.
+/// Warning for the injury/per-lift stage, in the documented
+/// wording (RESOLVER-ALGORITHM.md). `None` when nothing was reduced.
 #[must_use]
 pub fn load_adjustment_warning(outcome: &crate::output::LoadAdjustmentOutcome) -> Option<Warning> {
     if !outcome.applied {
@@ -1023,7 +1030,7 @@ pub fn load_adjustment_warning(outcome: &crate::output::LoadAdjustmentOutcome) -
 
 /// Deload outcome + warning for the winning assignment, or
 /// `(None, None)` when no decision was applied. Warning copy is the
-/// Python reducer's exact wording per scope: the warning is the
+/// documented wording per scope: the warning is the
 /// whole safety story for an automatic scoped change.
 #[must_use]
 pub fn deload_outcome(
@@ -1155,7 +1162,7 @@ pub fn deload_suggestion_outcome(
 
 /// Back-flare outcome + warning for the winning assignment, or
 /// `(None, None)` when no flare was recorded. Warning copy is the
-/// Python stage's exact wording (MOD-BACK-001): held, erector
+/// documented wording (MOD-BACK-001): held, erector
 /// dose and reviewed-unchanged parts in that order.
 #[must_use]
 pub fn back_flare_outcome(
@@ -1214,8 +1221,8 @@ pub fn back_flare_outcome(
     )
 }
 
-/// Load-stack cap outcome + warning. Warning copy is the Python
-/// reducer's exact wording, percent from the supplied floor.
+/// Load-stack cap outcome + warning. Warning copy is the documented
+/// wording, percent from the supplied floor.
 #[must_use]
 pub fn load_stack_outcome(
     input: &ResolverInput,
@@ -1253,7 +1260,7 @@ pub struct TrimItem {
     /// Per-exposure spinal base cost (0 = does not count).
     pub spinal_cost: Option<f64>,
     pub reps_low: u32,
-    pub effective_rir: Option<u32>,
+    pub effective_rir: Option<WorkingRir>,
     /// Under-MEV added a set here: exposure trim skips it.
     pub under_mev_touched: bool,
 }
@@ -1280,7 +1287,7 @@ pub(crate) fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]
 }
 
 /// Apply the exposure, MRV and spinal trims to the winner, in the
-/// Python pipeline order. One-directional: only non-essential
+/// documented order (RESOLVER-ALGORITHM.md). One-directional: only non-essential
 /// sets/exposures are removed, never an essential lift, and the
 /// spinal trim removes an exposure only while removal actually
 /// reduces the week's scaled cost — if essential work carries the
@@ -1290,7 +1297,7 @@ pub(crate) fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]
 /// trimmed session actually prescribed.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-#[allow(clippy::if_not_else)] // disabled-first mirrors Python note shapes
+#[allow(clippy::if_not_else)] // disabled-first follows the documented note shapes
 pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     let mut sets: Vec<u32> = items.iter().map(|item| item.sets).collect();
     let mut removed = vec![false; items.len()];
@@ -1300,7 +1307,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     // Exposure trim (MOD-EXP-001, opt-in): first eligible accessory
     // per high group, session budget, per-item cap and floor from
     // the supplied YAML guardrails. Under-MEV-touched and already
-    // trimmed items are skipped, as Python skipped them.
+    // trimmed items are skipped.
     let exposure_facts = &input.trims.exposure;
     let exposure = if !exposure_facts.enabled {
         ExposureTrimOutcome {
@@ -1400,8 +1407,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     // MRV volume cap (MOD-VOL-001): per landmark group, prior
     // window sets plus this session, trim non-essential sets in
     // template order down to the MRV, never below one set. Group
-    // order is first appearance in the session, as Python's
-    // proposed-groups dict ordered it.
+    // order is first appearance in the session.
     let mrv_facts = &input.trims.mrv;
     let mrv = if !mrv_facts.enabled {
         MrvTrimOutcome {
@@ -1639,7 +1645,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     }
 }
 
-/// Python `%g` formatting for warning copy: six significant
+/// `%g`-style formatting for warning copy: six significant
 /// figures, trailing zeros dropped.
 pub(crate) fn trim_num(value: f64) -> String {
     // Exact-zero check is the point: formatting, not a policy
@@ -1651,7 +1657,7 @@ pub(crate) fn trim_num(value: f64) -> String {
     }
     // Six significant figures: format in scientific notation to
     // learn the decimal exponent, then render fixed or scientific
-    // exactly as Python's `%g` chooses between them.
+    // as `%g` chooses between them.
     let scientific = format!("{value:.5e}");
     let exponent: i32 = scientific
         .split('e')
@@ -1674,7 +1680,7 @@ pub(crate) fn trim_num(value: f64) -> String {
 mod reduction_tests {
     use super::*;
     use crate::input::{DeloadDecisionFact, DeloadSuggestionFact, E1rmBasis, Role};
-    use crate::test_support::{candidate, input, slot};
+    use crate::test_support::{candidate, input, rir, slot};
     use std::collections::BTreeMap;
 
     fn decision(scope: crate::input::DeloadScope, ids: Vec<&str>) -> DeloadDecisionFact {
@@ -1719,7 +1725,7 @@ mod reduction_tests {
         assert!(reduced.lift_stepped);
         assert_eq!(reduced.load_reduction.factor, 0.90);
         assert_eq!(reduced.load_reduction.rir_bump, 1);
-        assert_eq!(reduced.effective_rir, Some(3)); // scheme 2 + bump 1
+        assert_eq!(reduced.effective_rir, Some(rir(3))); // scheme 2 + bump 1
         assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 90.0);
         assert_eq!(
             reduced.load_reduction.rationale_refs,
@@ -1746,7 +1752,7 @@ mod reduction_tests {
         assert_eq!(reduced.load_reduction.factor, 0.85);
         assert_eq!(reduced.load_reduction.rir_bump, 2);
         assert!(!reduced.lift_stepped);
-        assert_eq!(reduced.effective_rir, Some(4)); // 2 + 2, at cap
+        assert_eq!(reduced.effective_rir, Some(rir(4))); // 2 + 2, at cap
     }
 
     #[test]
@@ -1764,7 +1770,7 @@ mod reduction_tests {
         assert!(reduced.deload_changed_sets);
         assert!((reduced.load_reduction.deload_load_ratio - 0.90).abs() < 1e-9);
         assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 180.0);
-        assert_eq!(reduced.effective_rir, Some(3));
+        assert_eq!(reduced.effective_rir, Some(rir(3)));
         assert!(reduced
             .load_reduction
             .rationale_refs
@@ -1783,7 +1789,7 @@ mod reduction_tests {
         assert!(!reduced.deload_changed_load);
         assert_eq!(reduced.adjusted.unwrap().e1rm_kg, 170.0);
         // RIR: scheme 2 + bump 2 = 4, deload +1 capped at primary 4.
-        assert_eq!(reduced.effective_rir, Some(4));
+        assert_eq!(reduced.effective_rir, Some(rir(4)));
         assert!(reduced.deload_rir_capped);
     }
 
@@ -1795,7 +1801,7 @@ mod reduction_tests {
         let cand = candidate("row", "horizontal_pull");
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert_eq!(reduced.sets, 3);
-        assert_eq!(reduced.effective_rir, Some(2));
+        assert_eq!(reduced.effective_rir, Some(rir(2)));
         assert!(!reduced.load_reduction.deload_applied);
         assert!(reduced.load_reduction.rationale_refs.is_empty());
 
@@ -1820,7 +1826,7 @@ mod reduction_tests {
         let cand = candidate("squat", "squat");
         let reduced = reduce_slot(&doc, &main, &cand, None);
         assert_eq!(reduced.sets, 3);
-        assert_eq!(reduced.effective_rir, Some(2));
+        assert_eq!(reduced.effective_rir, Some(rir(2)));
         let (outcome, warning) = deload_suggestion_outcome(&doc);
         assert!(!outcome.unwrap().applied);
         assert_eq!(
@@ -1843,7 +1849,7 @@ mod reduction_tests {
         // ratio = 0.95 * epley(5 reps, RIR 2->3) * 0.90/0.95.
         let expected = 0.90 * (1.0 + 7.0 / 30.0) / (1.0 + 8.0 / 30.0);
         assert!((reduced.load_reduction.supplied_load_ratio - expected).abs() < 1e-9);
-        assert_eq!(reduced.effective_rir, Some(4)); // 2 + 1 bump + 1 deload
+        assert_eq!(reduced.effective_rir, Some(rir(4))); // 2 + 1 bump + 1 deload
     }
 
     fn flare(level: u8) -> crate::input::BackFlareFacts {
@@ -1866,19 +1872,19 @@ mod reduction_tests {
         let mut doc = input();
         doc.back_flare = Some(flare(1));
         let mut acc = slot("acc", Role::Accessory, true, vec![]);
-        acc.scheme.rir_low = Some(1);
+        acc.scheme.rir_low = Some(rir(1));
         let mut cand = candidate("press", "horizontal_push");
         cand.back_flare_policy = BackFlarePolicy::Hold;
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert!(reduced.hold_raised);
-        assert_eq!(reduced.effective_rir, Some(2));
+        assert_eq!(reduced.effective_rir, Some(rir(2)));
         assert_eq!(reduced.flare_state, FlareState::Hold);
         assert!(reduced
             .load_reduction
             .rationale_refs
             .contains(&"MOD-BACK-001".to_string()));
         // Already at the floor: reviewed unchanged, no refs.
-        acc.scheme.rir_low = Some(2);
+        acc.scheme.rir_low = Some(rir(2));
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert!(!reduced.hold_raised);
         assert_eq!(reduced.flare_state, FlareState::Reviewed);
@@ -1979,7 +1985,7 @@ mod reduction_tests {
             sets,
             spinal_cost,
             reps_low: 5,
-            effective_rir: Some(2),
+            effective_rir: Some(rir(2)),
             under_mev_touched: false,
         }
     }

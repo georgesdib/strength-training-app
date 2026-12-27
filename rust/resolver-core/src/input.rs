@@ -14,10 +14,12 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::rir::WorkingRir;
+
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 10;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 11;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -80,7 +82,7 @@ pub struct ResolverInput {
     /// request, the minimum-session request, the required session
     /// time target and the YAML constants all three stages judge
     /// from, resolved adapter-side. The core owns the arithmetic
-    /// and the notes/warnings outcomes; no Python reducer runs
+    /// and the notes/warnings outcomes; no adapter reduction runs
     /// flag-on. Always present, requested or not, so a missing
     /// YAML key fails the export instead of hiding behind an
     /// unrequested stage.
@@ -220,9 +222,12 @@ pub struct Scheme {
     pub reps_low: u32,
     /// Rep range high (seconds for time-based candidates).
     pub reps_high: u32,
-    /// `None` for power / quality-stop work with no RIR target.
-    pub rir_low: Option<u32>,
-    pub rir_high: Option<u32>,
+    /// Working RIR target range (schema v11 typed: 0..=5 on
+    /// the wire as plain integers; a warm-up is never a scheme
+    /// target, DEC-RIR-01). `None` for power / quality-stop
+    /// work with no RIR target.
+    pub rir_low: Option<WorkingRir>,
+    pub rir_high: Option<WorkingRir>,
     /// Rest between sets; feeds time estimate.
     pub rest_seconds: Option<u32>,
     /// Load derivation for this slot.
@@ -238,12 +243,12 @@ pub struct Scheme {
 /// Session DUP facts: the cycle week and the layer->scheme plan the
 /// adapter resolved from the YAML cycle + block anchor. The core
 /// never reads the cycle or the anchor; it reports these back in
-/// diagnostics so notes parity needs no second resolution.
+/// diagnostics so the documented note needs no second resolution.
 pub struct UndulationFacts {
     /// Position in the DUP cycle, 1-based.
     pub cycle_week: u32,
     /// Layer -> scheme plan in configured order (order is part of
-    /// note parity: the DUP week warning lists layers as configured).
+    /// documented note shape: the DUP week warning lists layers as configured).
     pub plan: Vec<UndulationLayer>,
 }
 
@@ -261,7 +266,7 @@ pub struct UndulationLayer {
 #[serde(deny_unknown_fields)]
 /// One slot's resolved DUP scheme. Sets/RIR/rest stay the slot
 /// scheme's; DUP moves reps only. The fallback is the scheme the
-/// Python applicability rule substitutes when the plan scheme does
+/// Applicability rule substitutes when the plan scheme does
 /// not apply to the chosen exercise (excluded, or a main-only scheme
 /// on a non-essential slot — the adapter pre-resolves the latter, so
 /// `scheme_name` here already reflects it; exclusion is the only
@@ -295,11 +300,11 @@ pub struct DupSlot {
     /// Resolved top-set RIR for the plan scheme (main layer), or
     /// `None` when the configured RIR is above the fallback ceiling
     /// (top-set structure then withholds as outside policy, as
-    /// Python). The top set must see the final scheme, so this
+    /// RESOLVER-ALGORITHM.md). The top set must see the final scheme, so this
     /// travels per slot rather than as one session value.
-    pub top_rir: Option<u32>,
+    pub top_rir: Option<WorkingRir>,
     /// Resolved top-set RIR for the fallback scheme.
-    pub fallback_top_rir: Option<u32>,
+    pub fallback_top_rir: Option<WorkingRir>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,7 +360,7 @@ pub struct UnderMevInput {
     /// Per-item set ceiling the addition may not cross.
     pub max_sets_per_item: u32,
     /// Judged landmark groups, adapter order (core acts in sorted
-    /// group order, as Python did).
+    /// group order).
     pub groups: Vec<UnderMevGroup>,
 }
 
@@ -423,7 +428,7 @@ pub struct DeloadDecisionFact {
     pub attribution: Vec<serde_json::Value>,
     pub regions: Vec<String>,
     pub patterns: Vec<String>,
-    /// Evidence rows, carried for note parity.
+    /// Evidence rows, carried for the documented note shape.
     pub evidence: Vec<serde_json::Value>,
     pub policy: String,
     /// Exercises in scope for `local`/`spinal_cost`; empty for `full`.
@@ -480,7 +485,7 @@ pub struct DeloadConfigFacts {
     pub load_multiplier: f64,
     pub rir_add: u32,
     /// Primary-compound RIR cap after the add.
-    pub primary_rir_cap: u32,
+    pub primary_rir_cap: WorkingRir,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -575,7 +580,7 @@ impl DoseCeiling {
 /// Trim facts (schema v8): everything the exposure/MRV/spinal
 /// trims judge from, resolved adapter-side. The core removes only
 /// non-essential sets/exposures from the winner, in this order —
-/// exposure, MRV, spinal — as the Python pipeline did.
+/// exposure, MRV, spinal — per RESOLVER-ALGORITHM.md.
 pub struct TrimFacts {
     pub exposure: ExposureTrimFacts,
     pub mrv: MrvTrimFacts,
@@ -606,8 +611,8 @@ pub enum SuppliedLoad {
 #[serde(deny_unknown_fields)]
 /// PRG-RIR-001 allowed RIR window for one exercise.
 pub struct RirWindow {
-    pub min: u32,
-    pub max: u32,
+    pub min: WorkingRir,
+    pub max: WorkingRir,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -618,7 +623,7 @@ pub struct RirWindow {
 /// adapter; every constant is YAML-owned and supplied — a
 /// missing key fails the export, and no policy number is
 /// compiled into the core. Stage order in the core is the
-/// Python pipeline's: technique, then minimum, then time fit.
+/// documented stage order: technique, minimum, time fit.
 pub struct SessionFitFacts {
     pub technique: TechniqueFacts,
     pub minimum: MinimumFacts,
@@ -647,14 +652,17 @@ pub struct TechniqueFacts {
     /// default main-work scope. An empty list is malformed:
     /// the adapter normalises empty to the default scope.
     pub patterns: Option<Vec<String>>,
-    /// Note-parity pattern value exactly as the Python note
-    /// carried it: null (default scope), one pattern string, or
+    /// Pattern value in the documented note shape: null (default scope), one pattern string, or
     /// the sorted list with `""` first when main work is also
     /// included.
     pub pattern_note: serde_json::Value,
     pub load_multiplier: f64,
-    pub rir_floor: u32,
-    pub rir_cap: u32,
+    /// YAML technique RIR floor/cap as working targets: the
+    /// type bounds both to the effort scale, so a YAML cap
+    /// above 5 is malformed at decode, not a throttle target
+    /// on a warm-up (DEC-RIR-01).
+    pub rir_floor: WorkingRir,
+    pub rir_cap: WorkingRir,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -750,7 +758,7 @@ pub enum ExposureSignal {
 #[serde(deny_unknown_fields)]
 /// MRV volume-cap facts: landmark MRV per group (YAML
 /// `volume.landmarks`) and hard sets already done in the rolling
-/// window the Python cap judged (prior 7 days, same-date session
+/// window the cap judges (prior 7 days, same-date session
 /// excluded as the work being revised).
 pub struct MrvTrimFacts {
     /// `volume.apply_mrv_cap` and landmarks configured.
@@ -779,13 +787,13 @@ pub struct MrvGroupFact {
 /// session's exposures and removes non-essential spinal work
 /// while removal actually reduces the week.
 pub struct SpinalTrimFacts {
-    /// ISO week label, e.g. `2027-W01` (note parity).
+    /// ISO week label, e.g. `2027-W01` (documented note shape).
     pub week: String,
     pub cap: f64,
     pub prior_cost: f64,
     /// Prior exposures this week per exercise (schema v9), so
     /// the minimum gate's spinal-cap issue can name the week's
-    /// composition exactly as the Python validator did.
+    /// composition the documented validator names.
     pub prior_mix: Vec<SpinalMixEntry>,
     pub set_factors: Vec<BandFactor>,
     pub intensity_factors: Vec<BandFactor>,
@@ -809,7 +817,7 @@ pub struct LoadAdjustmentSettings {
     /// per-lift adjustment steps one band down, never further.
     pub factor_bands: Vec<FactorBand>,
     /// RIR target cap after the adjustment bump.
-    pub rir_cap: u32,
+    pub rir_cap: WorkingRir,
     /// Per-lift component weights, keyed `e1rm`/`rir`/`vbt`.
     pub lift_weights: BTreeMap<String, f64>,
     /// Signed adjustment at or below this triggers one step down.
@@ -893,7 +901,7 @@ pub struct E1rmBasis {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-// Mirrors the JSON schema fact-for-fact; the bools are independent facts,
+// Matches the JSON schema fact-for-fact; the bools are independent facts,
 // not a state machine, so they are not folded into an enum.
 #[allow(clippy::struct_excessive_bools)]
 /// One pool candidate with every resolved fact eligibility and
@@ -991,7 +999,7 @@ pub struct Candidate {
     /// core derives the factor/RIR bump from the supplied YAML bands
     /// and weights (`settings.load_adjustment`) — no policy number is
     /// compiled in, and neither fact steers selection: both are load
-    /// reducers applied to the winner, as the Python stage did.
+    /// reducers applied to the winner, per MOD-TECH-001.
     pub load_adjustment: CandidateLoadAdjustment,
     /// Back-flare treatment for this candidate in this slot
     /// (schema v8, issue #96 PR B), resolved adapter-side from the
@@ -1007,7 +1015,7 @@ pub struct Candidate {
     /// e1RM decay factor already applied to `e1rm_basis.kg`
     /// (schema v8; 1.0 = no decay or no basis). The load-stack cap
     /// needs it for adapter-supplied loads, whose cumulative factor
-    /// includes decay exactly as the Python item recorded it;
+    /// includes decay exactly as recorded on the item;
     /// core-solved loads exclude it, as they always have (the basis
     /// itself is post-decay).
     pub decay_factor: f64,
@@ -1118,13 +1126,13 @@ pub struct TopSetConstraint {
     /// Back-off load as a fraction of the top-set load, e.g. 0.85.
     pub backoff_percent: f64,
     /// Ceiling for the top-set RIR.
-    pub fallback_above_rir: u32,
+    pub fallback_above_rir: WorkingRir,
     /// Resolved top-set RIR when no DUP scheme applies (off scheme /
     /// competition peak, resolved in the exporter), before the
     /// fallback cap in core. `None` = configured RIR above the
     /// ceiling: structure withholds as outside policy. With DUP,
     /// the slot's final-scheme RIR (`DupSlot::top_rir`) wins.
-    pub top_rir: Option<u32>,
+    pub top_rir: Option<WorkingRir>,
     /// Session blockers that prevent top-set structure, resolved by
     /// the exporter (competition taper). An applied deload and a
     /// full flare also block structure; the core derives those
@@ -1203,8 +1211,10 @@ pub struct Settings {
 pub struct ModifierSettings {
     /// Full-flare multiplier for main/spinal-loading lifts.
     pub flare_load_multiplier: f64,
-    pub flare_rir_floor: u32,
-    pub mild_flare_rir_floor: u32,
+    /// Full-flare RIR floor (YAML threshold, working target).
+    pub flare_rir_floor: WorkingRir,
+    /// Mild-flare main-lift RIR floor (YAML threshold).
+    pub mild_flare_rir_floor: WorkingRir,
     pub continuity_medium_gap_days: u32,
     pub continuity_long_gap_days: u32,
     pub continuity_medium_multiplier: f64,

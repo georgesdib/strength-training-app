@@ -206,6 +206,16 @@ def test_unmatched_pattern_is_reported_not_applied():
     assert by_id(result, "ssb_squat").load_kg == 100.0
 
 
+def test_config_rejects_a_cap_above_the_working_scale(tmp_path):
+    # The cap is an absolute working target: above RIR 5 there is
+    # no effort level to throttle to (DEC-RIR-01/05), so YAML
+    # stating 6 fails at the loader, not in the resolver.
+    source = tmp_path / "throttle.yaml"
+    source.write_text("load_multiplier: 0.9\nrir_floor: 3\nrir_cap: 6\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="rir_cap"):
+        TechniqueThrottleConfig.load(source)
+
+
 def test_config_rejects_an_impossible_rir_floor(tmp_path):
     source = tmp_path / "throttle.yaml"
     source.write_text("load_multiplier: 0.9\nrir_floor: 5\nrir_cap: 3\n", encoding="utf-8")

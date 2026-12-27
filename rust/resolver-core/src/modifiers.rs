@@ -24,6 +24,7 @@ use crate::evaluator::EPSILON;
 use crate::input::{
     Candidate, FlareReading, FlareSeverity, ModifierInputs, ModifierSettings, Role, SlotInput,
 };
+use crate::rir::WorkingRir;
 
 /// Result of adjusting one candidate's raw e1RM basis.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,7 +36,7 @@ pub struct Adjusted {
     /// RIR to add to the scheme target.
     pub rir_add: u32,
     /// RIR floor, if a flare imposes one.
-    pub rir_floor: Option<u32>,
+    pub rir_floor: Option<WorkingRir>,
     /// Reasons in apply order, e.g. `flare_level_2:x0.900:rir>=3`.
     pub reasons: Vec<String>,
     /// Unknown-input limitations, `code` strings (slot added by caller).
@@ -77,7 +78,7 @@ pub fn adjust(
 ) -> Adjusted {
     let mut factor = 1.0_f64;
     let mut rir_add = 0_u32;
-    let mut rir_floor: Option<u32> = None;
+    let mut rir_floor: Option<WorkingRir> = None;
     let mut reasons = Vec::new();
     let mut limitations = Vec::new();
 
@@ -169,9 +170,12 @@ pub fn adjust(
 
 /// Effective RIR target: scheme RIR plus modifier adds, floored by flare.
 #[must_use]
-pub fn effective_rir(scheme_rir: Option<u32>, adjusted: &Adjusted) -> Option<u32> {
+pub fn effective_rir(scheme_rir: Option<WorkingRir>, adjusted: &Adjusted) -> Option<WorkingRir> {
     scheme_rir.map(|rir| {
-        let raised = rir + adjusted.rir_add;
+        // Saturating: continuity headroom on an already-easy
+        // scheme stays at the top of the working scale; it can
+        // never raise a working target into a warm-up.
+        let raised = rir.saturating_add(adjusted.rir_add);
         match adjusted.rir_floor {
             Some(floor) => raised.max(floor),
             None => raised,
@@ -184,7 +188,7 @@ pub fn effective_rir(scheme_rir: Option<u32>, adjusted: &Adjusted) -> Option<u32
 mod tests {
     use super::*;
     use crate::input::ContinuityAnchor;
-    use crate::test_support::{candidate, input, slot};
+    use crate::test_support::{candidate, input, rir, slot};
 
     fn setup() -> (crate::ResolverInput, SlotInput, Candidate) {
         let doc = input();
@@ -219,7 +223,7 @@ mod tests {
         doc.settings.modifiers.min_factor = 0.85;
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
         assert!((adj.factor - 0.85).abs() < 1e-9);
-        assert_eq!(adj.rir_floor, Some(3));
+        assert_eq!(adj.rir_floor, Some(rir(3)));
         assert!(adj.reasons.iter().any(|r| r.starts_with("flare")));
         assert!(adj.reasons.iter().any(|r| r.starts_with("continuity")));
         assert!(adj.reasons.iter().any(|r| r.starts_with("factor_clamped")));
@@ -251,6 +255,23 @@ mod tests {
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
         assert_eq!(adj.e1rm_kg, 170.0); // anchor cap binds below 200*0.90
         assert_eq!(adj.rir_add, 1);
+    }
+
+    #[test]
+    fn effective_rir_saturates_at_the_working_scale_top() {
+        // Continuity headroom on an already-easy scheme stays a
+        // working target at RIR 5; it never becomes a warm-up.
+        let (doc, slot, mut cand) = setup();
+        cand.continuity = Some(ContinuityAnchor {
+            gap_days: Some(70),
+            anchor_load_kg: Some(140.0),
+            anchor_e1rm_kg: Some(400.0),
+        });
+        let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
+        assert_eq!(adj.rir_add, 1);
+        assert_eq!(effective_rir(Some(rir(5)), &adj), Some(WorkingRir::MAX));
+        assert_eq!(effective_rir(Some(rir(4)), &adj), Some(rir(5)));
+        assert_eq!(effective_rir(None, &adj), None);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 10,
+  "schema_version": 11,
   "assignment": [
     {
       "slot_id": "power",
@@ -75,19 +75,23 @@
       "warmups": [
         {
           "load_kg": 20.0,
-          "reps": 10
+          "reps": 10,
+          "rir": "warm_up"
         },
         {
           "load_kg": 57.0,
-          "reps": 5
+          "reps": 5,
+          "rir": "warm_up"
         },
         {
           "load_kg": 80.0,
-          "reps": 3
+          "reps": 3,
+          "rir": "warm_up"
         },
         {
           "load_kg": 97.0,
-          "reps": 2
+          "reps": 2,
+          "rir": "warm_up"
         }
       ],
       "top_set": {
@@ -146,19 +150,23 @@
       "warmups": [
         {
           "load_kg": 20.0,
-          "reps": 10
+          "reps": 10,
+          "rir": "warm_up"
         },
         {
           "load_kg": 42.5,
-          "reps": 5
+          "reps": 5,
+          "rir": "warm_up"
         },
         {
           "load_kg": 57.5,
-          "reps": 3
+          "reps": 3,
+          "rir": "warm_up"
         },
         {
           "load_kg": 70.0,
-          "reps": 2
+          "reps": 2,
+          "rir": "warm_up"
         }
       ],
       "top_set": null

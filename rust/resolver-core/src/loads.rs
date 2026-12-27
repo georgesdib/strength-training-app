@@ -8,6 +8,7 @@
 use crate::evaluator::EPSILON;
 use crate::input::{Candidate, LoadSource, SlotInput};
 use crate::modifiers::Adjusted;
+use crate::rir::WorkingRir;
 
 /// Precision used when the equipment increment is unknown: loads
 /// round down to 10 g. Mechanism, not policy — it bounds
@@ -26,8 +27,7 @@ pub fn round_down(value: f64, increment: f64) -> f64 {
     ((value + EPSILON) / increment).floor() * increment
 }
 
-/// The Epley divisor: the methodology's defining constant (the
-/// same identity the Python solver uses), not a tunable
+/// The Epley divisor: the methodology's defining constant, not a tunable
 /// threshold. It does not belong in YAML; changing it would
 /// change what e1RM means. Named once here so no call site
 /// restates the formula with its own literal.
@@ -39,19 +39,22 @@ const EPLEY_DIVISOR: f64 = 30.0;
 /// formula. Kept in denominator form so the arithmetic is the
 /// division the methodology states, bit for bit.
 #[must_use]
-pub fn epley_denominator(reps: u32, rir: u32) -> f64 {
-    1.0 + f64::from(reps + rir) / EPLEY_DIVISOR
+pub fn epley_denominator(reps: u32, rir: WorkingRir) -> f64 {
+    1.0 + f64::from(reps + rir.get()) / EPLEY_DIVISOR
 }
 
 /// Fraction of e1RM prescribed for `reps` at `rir`.
 #[must_use]
-pub fn epley_fraction(reps: u32, rir: u32) -> f64 {
+pub fn epley_fraction(reps: u32, rir: WorkingRir) -> f64 {
     1.0 / epley_denominator(reps, rir)
 }
 
 /// Epley inversion: load for `reps` at `rir` from an e1RM target.
+/// The /30 is the methodology's defining constant (the same identity
+/// the documented solver uses), not a tunable threshold: it does not
+/// belong in YAML, and changing it would change what e1RM means.
 #[must_use]
-pub fn epley_load(e1rm_kg: f64, reps: u32, rir: u32) -> f64 {
+pub fn epley_load(e1rm_kg: f64, reps: u32, rir: WorkingRir) -> f64 {
     e1rm_kg / epley_denominator(reps, rir)
 }
 
@@ -62,7 +65,7 @@ pub struct SolvedLoad {
     pub unknown_reason: Option<String>,
     pub needs_load_basis: bool,
     pub adjusted: Option<Adjusted>,
-    pub effective_rir: Option<u32>,
+    pub effective_rir: Option<WorkingRir>,
 }
 
 /// Solve the working load for the winning candidate. `adjusted` is
@@ -76,7 +79,7 @@ pub fn solve(
     slot: &SlotInput,
     candidate: &Candidate,
     adjusted: Option<Adjusted>,
-    effective_rir: Option<u32>,
+    effective_rir: Option<WorkingRir>,
 ) -> SolvedLoad {
     let scheme = &slot.scheme;
     if scheme.power || scheme.rir_low.is_none() {
@@ -115,7 +118,7 @@ pub fn solve(
             effective_rir,
         };
     };
-    let rir = effective_rir.unwrap_or(0);
+    let rir = effective_rir.unwrap_or(WorkingRir::ZERO);
     let raw = epley_load(adj.e1rm_kg, scheme.reps_low, rir);
     let inc = candidate
         .load_increment_kg
@@ -137,11 +140,11 @@ mod tests {
     use super::*;
     use crate::input::{E1rmBasis, Role};
     use crate::modifiers;
-    use crate::test_support::{candidate, input, slot};
+    use crate::test_support::{candidate, input, rir, slot};
 
     #[test]
     fn epley_and_rounding_down() {
-        assert!((epley_load(200.0, 5, 2) - 162.162).abs() < 0.01);
+        assert!((epley_load(200.0, 5, rir(2)) - 162.162).abs() < 0.01);
         assert_eq!(round_down(162.16, 2.5), 160.0);
         assert_eq!(round_down(100.0, 0.0), 100.0);
     }
@@ -151,7 +154,7 @@ mod tests {
         let doc = input();
         let s = slot("main", Role::Main, true, vec![candidate("a", "squat")]);
         let c = candidate("a", "squat");
-        let solved = solve(&s, &c, None, Some(2));
+        let solved = solve(&s, &c, None, Some(rir(2)));
         assert_eq!(solved.load_kg, None);
         assert!(solved.needs_load_basis);
         let _ = doc;
@@ -169,8 +172,8 @@ mod tests {
             selector: "median".into(),
         });
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
-        let solved = solve(&s, &c, Some(adj), Some(2));
+        let solved = solve(&s, &c, Some(adj), Some(rir(2)));
         assert_eq!(solved.load_kg, Some(160.0));
-        assert!(solved.load_kg.unwrap() <= epley_load(200.0, 5, 2));
+        assert!(solved.load_kg.unwrap() <= epley_load(200.0, 5, rir(2)));
     }
 }

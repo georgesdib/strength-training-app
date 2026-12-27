@@ -41,7 +41,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 10
+SUPPORTED_SCHEMA_VERSION = 11
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -53,6 +53,26 @@ UNKNOWN_INCREMENT_KG = 0.01
 # Largest injury/per-lift RIR bump a top set absorbs
 # (DEC-RESOLVER-14 structural rule, restated from the README).
 MAX_ABSORBED_RIR_BUMP = 1
+# Top of the working effort scale (DEC-RIR-01/05, restated from
+# the README): schema v11 types absolute RIR targets/floors/caps
+# as working RIR 0..=5 and states a warm-up as "warm_up". A
+# numeric value above this in either document is malformed, and
+# every re-derived raise saturates here instead of crossing
+# onto the stored warm-up sentinel.
+MAX_WORKING_RIR = 5
+
+
+def _is_working_rir(value: Any) -> bool:
+    return (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and 0 <= value <= MAX_WORKING_RIR
+    )
+
+
+def _saturating_rir_add(rir: int, delta: int) -> int:
+    """Raise a working target by a delta, capped at the scale top."""
+    return min(MAX_WORKING_RIR, int(rir) + int(delta))
 
 # Infeasibility vocabulary of the output document. Mechanism: these
 # names are the contract with the Rust core, not tunable policy.
@@ -470,7 +490,7 @@ def _reduction(
     elif core_solved:
         base_rir = scheme.get("rir_low")
         if base_rir is not None:
-            base_rir = int(base_rir) + flare_rir_add
+            base_rir = _saturating_rir_add(int(base_rir), flare_rir_add)
             if flare_rir_floor is not None:
                 base_rir = max(base_rir, flare_rir_floor)
     else:
@@ -519,7 +539,7 @@ def _reduction(
                 rir_capped = capped != raised
                 effective_rir = capped
             else:
-                effective_rir = raised
+                effective_rir = min(MAX_WORKING_RIR, raised)
         refs.append("MOD-DELOAD-001")
     # Back-flare hold/dose (schema v8), restated: hold floors RIR
     # at the supplied mild/full floor and reviews unchanged at/above
@@ -894,7 +914,7 @@ def _expected_warmups(
     for percent, reps in zip(settings.get("percents") or [], settings.get("reps") or [], strict=False):
         load = _round_down(heaviest_load_kg * float(percent), inc)
         if 0 < load < heaviest_load_kg:
-            rungs.append({"load_kg": load, "reps": int(reps)})
+            rungs.append({"load_kg": load, "reps": int(reps), "rir": "warm_up"})
     rungs.sort(key=lambda rung: rung["load_kg"])
     deduped: list[dict[str, Any]] = []
     for rung in rungs:
@@ -903,7 +923,9 @@ def _expected_warmups(
         deduped.append(rung)
     bar = float(settings.get("bar_kg") or 0.0)
     if bar > 0 and bar < heaviest_load_kg and (not deduped or bar < deduped[0]["load_kg"]):
-        deduped.insert(0, {"load_kg": bar, "reps": int(settings["bar_reps"])})
+        deduped.insert(
+            0, {"load_kg": bar, "reps": int(settings["bar_reps"]), "rir": "warm_up"}
+        )
     return deduped
 
 
@@ -2098,16 +2120,33 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
                 isinstance(value, bool) or not isinstance(value, int)
             ):
                 fail(f"assignment[{index}].{field} is not an integer")
-        for field in ("load_kg", "adjusted_e1rm_kg", "effective_rir"):
+        for field in ("load_kg", "adjusted_e1rm_kg"):
             value = entry.get(field)
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, (int, float))
             ):
                 fail(f"assignment[{index}].{field} is not a number")
+        # Schema v11 typed RIR: absolute targets are working RIR
+        # 0..=5 or null; the stored warm-up sentinel (6) in a
+        # working field is malformed output.
+        for field in ("rir_low", "rir_high", "effective_rir"):
+            value = entry.get(field)
+            if value is not None and not _is_working_rir(value):
+                fail(
+                    f"assignment[{index}].{field} is not a working RIR "
+                    f"(0..={MAX_WORKING_RIR}) or null"
+                )
         if entry.get("warmups") is not None and not is_list_of_dicts(
             entry.get("warmups")
         ):
             fail(f"assignment[{index}].warmups is not a list of JSON objects")
+        elif isinstance(entry.get("warmups"), list):
+            for rung_index, rung in enumerate(entry["warmups"]):
+                if rung.get("rir") != "warm_up":
+                    fail(
+                        f"assignment[{index}].warmups[{rung_index}].rir "
+                        "is not 'warm_up'"
+                    )
         top_set = entry.get("top_set")
         if not is_dict_or_none(top_set):
             fail(f"assignment[{index}].top_set is not a JSON object")
@@ -2120,8 +2159,63 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
                     f"assignment[{index}].top_set.back_offs is not a list "
                     "of JSON objects"
                 )
+            groups = [top_set.get("top_set"), *(back_offs or [])]
+            for group in groups:
+                if isinstance(group, dict):
+                    value = group.get("rir")
+                    if value is not None and not _is_working_rir(value):
+                        fail(
+                            f"assignment[{index}].top_set group rir is not "
+                            f"a working RIR (0..={MAX_WORKING_RIR}) or null"
+                        )
     return violations
 
+
+def _input_working_rir_fields(
+    document: dict[str, Any],
+) -> list[tuple[str, Any]]:
+    """Every absolute RIR field in an input document, named.
+
+    Targets, floors, caps and window bounds only — deltas
+    (`rir_add`, `rir_bump`, `continuity_rir_bump`) are distances
+    and deliberately absent. Nullable fields report `None`,
+    which the caller accepts.
+    """
+    fields: list[tuple[str, Any]] = []
+
+    def add(where: str, block: Any, *keys: str) -> None:
+        if isinstance(block, dict):
+            for key in keys:
+                fields.append((f"{where}.{key}", block.get(key)))
+
+    for slot in document.get("slots") or []:
+        if not isinstance(slot, dict):
+            continue
+        slot_id = slot.get("id")
+        add(f"slots[{slot_id}].scheme", slot.get("scheme"), "rir_low", "rir_high")
+        add(f"slots[{slot_id}].dup", slot.get("dup"), "top_rir", "fallback_top_rir")
+        for candidate in slot.get("candidates") or []:
+            if isinstance(candidate, dict):
+                add(
+                    f"slots[{slot_id}].candidates"
+                    f"[{candidate.get('exercise_id')}].rir_window",
+                    candidate.get("rir_window"),
+                    "min",
+                    "max",
+                )
+    constraints = document.get("constraints") or {}
+    add("constraints.top_set", constraints.get("top_set"),
+        "fallback_above_rir", "top_rir")
+    deload = document.get("deload") or {}
+    add("deload.config", deload.get("config"), "primary_rir_cap")
+    session_fit = document.get("session_fit") or {}
+    add("session_fit.technique", session_fit.get("technique"),
+        "rir_floor", "rir_cap")
+    settings = document.get("settings") or {}
+    add("settings.modifiers", settings.get("modifiers"),
+        "flare_rir_floor", "mild_flare_rir_floor")
+    add("settings.load_adjustment", settings.get("load_adjustment"), "rir_cap")
+    return fields
 
 def validate_output(
     document: dict[str, Any], output: dict[str, Any]
@@ -2165,6 +2259,23 @@ def validate_output(
             f"{SUPPORTED_SCHEMA_VERSION}; checker rules are written for v"
             f"{SUPPORTED_SCHEMA_VERSION}",
         )
+        return violations
+
+    # Schema v11 typed RIR in the input document: every absolute
+    # target/floor/cap/window bound is a working RIR 0..=5. The
+    # core rejects anything above at decode, so such a document
+    # paired with a resolved output is itself a violation; the
+    # re-derivations below also assume the range.
+    violations_before = len(violations)
+    for where, value in _input_working_rir_fields(document):
+        if value is not None and not _is_working_rir(value):
+            fail(
+                "rir_out_of_range",
+                f"input {where} is {value!r}, not a working RIR "
+                f"(0..={MAX_WORKING_RIR}); a warm-up is not an effort "
+                "target (DEC-RIR-01)",
+            )
+    if len(violations) > violations_before:
         return violations
 
     diagnostics = output.get("diagnostics") or {}
@@ -2692,6 +2803,7 @@ def validate_output(
         got_warmups = entry.get("warmups") or []
         if len(got_warmups) != len(expected_warmups) or any(
             got.get("reps") != want["reps"]
+            or got.get("rir") != "warm_up"
             or not _close(got.get("load_kg"), want["load_kg"])
             for got, want in zip(got_warmups, expected_warmups, strict=False)
         ):

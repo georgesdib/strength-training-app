@@ -27,6 +27,20 @@ def test_zero_is_effort_but_suspect():
     assert reading.suspect is True
 
 
+def test_working_rir_invariant_bounds_absolute_targets():
+    # Schema v11 typed RIR: absolute targets/floors/caps live on
+    # the 0..=5 effort scale; 6 is the warm-up state, never a
+    # target (DEC-RIR-01/05).
+    assert rir.MAX_WORKING_RIR == 5
+    for value in range(6):
+        assert rir.is_working_rir(value)
+        assert rir.require_working_rir(value, "x") == value
+    for bad in (6, 7, -1, 2.5, "warm_up", None, True):
+        assert not rir.is_working_rir(bad)
+        with pytest.raises(ValueError, match="working RIR"):
+            rir.require_working_rir(bad, "x")
+
+
 def test_zero_rir_still_counts_as_a_working_set():
     """A suspected value is not a warm-up. Conflating the two would hide violations."""
     assert rir.is_working_set(0) is True

@@ -320,8 +320,7 @@
               "type": "number"
             },
             "fallback_above_rir": {
-              "minimum": 0,
-              "type": "integer"
+              "$ref": "#/$defs/workingRir"
             },
             "intent": {
               "enum": [
@@ -333,8 +332,7 @@
             "top_rir": {
               "anyOf": [
                 {
-                  "type": "integer",
-                  "minimum": 0
+                  "$ref": "#/$defs/workingRir"
                 },
                 {
                   "type": "null"
@@ -487,17 +485,23 @@
           ]
         },
         "rir_high": {
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/workingRir"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "rir_low": {
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/workingRir"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "sets": {
@@ -1352,10 +1356,10 @@
           "type": "number"
         },
         "flare_rir_floor": {
-          "type": "integer"
+          "$ref": "#/$defs/workingRir"
         },
         "mild_flare_rir_floor": {
-          "type": "integer"
+          "$ref": "#/$defs/workingRir"
         },
         "continuity_medium_gap_days": {
           "type": "integer"
@@ -1435,8 +1439,7 @@
         "top_rir": {
           "anyOf": [
             {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/workingRir"
             },
             {
               "type": "null"
@@ -1446,8 +1449,7 @@
         "fallback_top_rir": {
           "anyOf": [
             {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/workingRir"
             },
             {
               "type": "null"
@@ -1776,8 +1778,7 @@
           "minimum": 0
         },
         "primary_rir_cap": {
-          "type": "integer",
-          "minimum": 0
+          "$ref": "#/$defs/workingRir"
         }
       }
     },
@@ -1799,8 +1800,7 @@
           }
         },
         "rir_cap": {
-          "type": "integer",
-          "minimum": 0
+          "$ref": "#/$defs/workingRir"
         },
         "lift_weights": {
           "type": "object",
@@ -2133,19 +2133,8 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "exercise_id",
-          {
-            "type": "string"
-          }
-        ],
-        [
-          "exposures",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ]
+        "exercise_id",
+        "exposures"
       ],
       "properties": {
         "exercise_id": {
@@ -2161,25 +2150,15 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "min",
-          {
-            "type": "integer"
-          }
-        ],
-        [
-          "max",
-          {
-            "type": "integer"
-          }
-        ]
+        "min",
+        "max"
       ],
       "properties": {
         "min": {
-          "type": "integer"
+          "$ref": "#/$defs/workingRir"
         },
         "max": {
-          "type": "integer"
+          "$ref": "#/$defs/workingRir"
         }
       }
     },
@@ -2187,54 +2166,13 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "requested",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "include_main",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "patterns",
-          {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            }
-          }
-        ],
-        [
-          "pattern_note",
-          {}
-        ],
-        [
-          "load_multiplier",
-          {
-            "type": "number"
-          }
-        ],
-        [
-          "rir_floor",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "rir_cap",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ]
+        "requested",
+        "include_main",
+        "patterns",
+        "pattern_note",
+        "load_multiplier",
+        "rir_floor",
+        "rir_cap"
       ],
       "properties": {
         "requested": {
@@ -2257,12 +2195,10 @@
           "type": "number"
         },
         "rir_floor": {
-          "type": "integer",
-          "minimum": 0
+          "$ref": "#/$defs/workingRir"
         },
         "rir_cap": {
-          "type": "integer",
-          "minimum": 0
+          "$ref": "#/$defs/workingRir"
         }
       }
     },
@@ -2270,28 +2206,9 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "requested",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "target_minutes",
-          {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 0
-          }
-        ],
-        [
-          "include_main",
-          {
-            "type": "boolean"
-          }
-        ]
+        "requested",
+        "target_minutes",
+        "include_main"
       ],
       "properties": {
         "requested": {
@@ -2313,19 +2230,8 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "enabled",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "target_minutes",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ]
+        "enabled",
+        "target_minutes"
       ],
       "properties": {
         "enabled": {
@@ -2341,65 +2247,14 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "targets_minutes",
-          {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "minimum": 0
-            }
-          }
-        ],
-        [
-          "default_target_minutes",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "accessory_floor_sets",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "main_lift_floor_sets",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "set_seconds",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "warmup_set_seconds",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "pattern_history_days",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ],
-        [
-          "accessory_max_sets",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ]
+        "targets_minutes",
+        "default_target_minutes",
+        "accessory_floor_sets",
+        "main_lift_floor_sets",
+        "set_seconds",
+        "warmup_set_seconds",
+        "pattern_history_days",
+        "accessory_max_sets"
       ],
       "properties": {
         "targets_minutes": {
@@ -2443,43 +2298,12 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        [
-          "technique",
-          {
-            "$ref": "#/$defs/techniqueFacts"
-          }
-        ],
-        [
-          "minimum",
-          {
-            "$ref": "#/$defs/minimumFacts"
-          }
-        ],
-        [
-          "time_fit",
-          {
-            "$ref": "#/$defs/timeFitFacts"
-          }
-        ],
-        [
-          "config",
-          {
-            "$ref": "#/$defs/sessionFitConfig"
-          }
-        ],
-        [
-          "protect_top_set",
-          {
-            "type": "boolean"
-          }
-        ],
-        [
-          "e1rm_window_days",
-          {
-            "type": "integer",
-            "minimum": 0
-          }
-        ]
+        "technique",
+        "minimum",
+        "time_fit",
+        "config",
+        "protect_top_set",
+        "e1rm_window_days"
       ],
       "properties": {
         "technique": {
@@ -2502,6 +2326,12 @@
           "minimum": 0
         }
       }
+    },
+    "workingRir": {
+      "description": "Working-set RIR target, 0..=5 (schema v11 typed RIR). Above 5 is not effort: a warm-up is \"warm_up\" (DEC-RIR-01/05), never a number in the resolver documents.",
+      "maximum": 5,
+      "minimum": 0,
+      "type": "integer"
     }
   },
   "$id": "resolver-input.schema.json",
@@ -2519,7 +2349,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 10
+      "const": 11
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2584,6 +2414,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 10)",
+  "title": "Rust resolver input document (issue #80, schema_version 11)",
   "type": "object"
 }

@@ -20,6 +20,7 @@ use crate::input::{
 use crate::loads::{epley_load, round_down, UNKNOWN_INCREMENT_KG};
 use crate::modifiers::Adjusted;
 use crate::output::{SetGroup, TopSetBlock, TopSetStatus};
+use crate::rir::WorkingRir;
 
 /// Largest injury/per-lift RIR bump a top set absorbs (the
 /// back-offs take the raised RIR); a larger bump withholds
@@ -55,10 +56,10 @@ fn blocked_status(intent: TopSetIntent, safety_override: bool) -> TopSetStatus {
 /// final sets/reps; `adjusted` is post-reduction; `rir_bump` and
 /// `effective_rir` come from `programme::reduce_slot`;
 /// `deload_applied` is the decision-fact blocker (any applied scope
-/// blocks, as the Python planner did) and `hold_raised` the
+/// blocks, per RESOLVER-ALGORITHM.md) and `hold_raised` the
 /// back-flare effort hold actually raising the main RIR (schema
 /// v8): a safety hold keeps straight sets rather than flattening
-/// into a near-normal top set, as the Python planner ruled.
+/// into a near-normal top set, per RESOLVER-ALGORITHM.md.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn decide(
@@ -70,7 +71,7 @@ pub fn decide(
     deload_applied: bool,
     hold_raised: bool,
     rir_bump: u32,
-    effective_rir: Option<u32>,
+    effective_rir: Option<WorkingRir>,
 ) -> Option<TopSetBlock> {
     if slot.role != Role::Main {
         return None;
@@ -134,7 +135,7 @@ pub fn decide(
     // (competition peak resolves to 1 in the exporter), capped at
     // the fallback ceiling. A supplied `None` means the configured
     // RIR sits above the ceiling: structure withholds as outside
-    // policy, as Python. No readiness raise: readiness is retired
+    // policy (RESOLVER-ALGORITHM.md). No readiness raise: readiness is retired
     // (DEC-READINESS-25).
     let resolved_top_rir = match crate::programme::final_scheme(slot, candidate) {
         Some((_, _, _, fallback_used)) => match slot.dup.as_ref() {
@@ -160,14 +161,13 @@ pub fn decide(
         };
         return Some(block(blocked_status(constraint.intent, safety), &reason));
     }
-    // A one-step bump raises the top RIR by one (still capped at the
-    // fallback ceiling); the back-offs take the raised effective
-    // RIR, so the whole structure sits at the easier effort.
-    let top_rir = (resolved_top_rir + rir_bump).min(constraint.fallback_above_rir);
-    let inc = candidate
-        .load_increment_kg
-        .filter(|i| *i > 0.0)
-        .unwrap_or(UNKNOWN_INCREMENT_KG);
+    // A one-step bump raises the top RIR by one (still capped at
+    // the fallback ceiling); back-offs take the raised effective RIR.
+    let top_rir = resolved_top_rir
+        .saturating_add(rir_bump)
+        .min(constraint.fallback_above_rir);
+    let inc = candidate.load_increment_kg.filter(|i| *i > 0.0);
+    let inc = inc.unwrap_or(UNKNOWN_INCREMENT_KG);
     let top_load = round_down(epley_load(adj.e1rm_kg, slot.scheme.reps_low, top_rir), inc);
     let backoff_load = round_down(top_load * constraint.backoff_percent, inc);
     Some(TopSetBlock {
@@ -200,7 +200,7 @@ mod tests {
     use super::*;
     use crate::input::E1rmBasis;
     use crate::modifiers;
-    use crate::test_support::{candidate, input, slot};
+    use crate::test_support::{candidate, input, rir, slot};
 
     fn setup(intent: TopSetIntent) -> (crate::ResolverInput, SlotInput, Candidate) {
         let mut doc = input();
@@ -230,7 +230,7 @@ mod tests {
             false,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(out.status, TopSetStatus::Applied);
@@ -252,7 +252,7 @@ mod tests {
             true,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(
@@ -269,7 +269,7 @@ mod tests {
             true,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(out.status, TopSetStatus::Unsatisfied);
@@ -283,7 +283,7 @@ mod tests {
             true,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(
@@ -310,7 +310,7 @@ mod tests {
             false,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(
@@ -327,7 +327,7 @@ mod tests {
             false,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(out.status, TopSetStatus::Unsatisfied);
@@ -344,7 +344,7 @@ mod tests {
             false,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(out.status, TopSetStatus::Applied);
@@ -359,7 +359,7 @@ mod tests {
             false,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(
@@ -376,7 +376,7 @@ mod tests {
             false,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(out.status, TopSetStatus::Applied);
@@ -399,7 +399,7 @@ mod tests {
             false,
             false,
             0,
-            Some(2),
+            Some(rir(2)),
         )
         .unwrap();
         assert_eq!(
@@ -452,7 +452,7 @@ mod tests {
             false,
             true,
             0,
-            Some(3),
+            Some(rir(3)),
         )
         .unwrap();
         assert_eq!(

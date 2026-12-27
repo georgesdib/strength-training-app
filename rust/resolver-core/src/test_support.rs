@@ -15,9 +15,18 @@ use crate::input::{
     TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput,
     UnratedMode, VolumeConstraint, VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
+use crate::rir::WorkingRir;
 use crate::ResolverInput;
 
-/// Role-quality settings mirroring `resolver-role-quality.v1.yaml`
+/// A working RIR literal for tests: panics on a value outside
+/// the effort scale, so a test cannot state the warm-up
+/// sentinel as a target either.
+#[must_use]
+pub fn rir(value: u32) -> WorkingRir {
+    WorkingRir::new(value).expect("test RIR literal must be a working RIR (0..=5)")
+}
+
+/// Role-quality settings with the values of `resolver-role-quality.v1.yaml`
 /// (the exporter supplies these in production; tests supply them here).
 #[allow(clippy::too_many_lines)]
 pub fn role_quality_settings() -> RoleQualitySettings {
@@ -181,7 +190,7 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
     }
 }
 
-/// Load-adjustment settings mirroring `thresholds.v1.yaml`
+/// Load-adjustment settings with the values of `thresholds.v1.yaml`
 /// `load_adjustment` (the exporter supplies these in production).
 #[must_use]
 pub fn load_adjustment_settings() -> LoadAdjustmentSettings {
@@ -208,7 +217,7 @@ pub fn load_adjustment_settings() -> LoadAdjustmentSettings {
                 rir_bump: 2,
             },
         ],
-        rir_cap: 4,
+        rir_cap: rir(4),
         lift_weights: BTreeMap::from([
             ("e1rm".to_string(), 0.20),
             ("rir".to_string(), 0.15),
@@ -221,7 +230,7 @@ pub fn load_adjustment_settings() -> LoadAdjustmentSettings {
 
 /// Neutral trim facts: exposure opt-in off, MRV cap on with no
 /// landmark groups, spinal week empty under a cap nothing reaches
-/// (band factors mirror PRG-SPINE-001 params).
+/// (band factors as in the PRG-SPINE-001 params).
 #[must_use]
 pub fn trim_facts() -> TrimFacts {
     TrimFacts {
@@ -276,7 +285,7 @@ pub fn trim_facts() -> TrimFacts {
     }
 }
 
-/// Neutral deload facts mirroring `deload.v1.yaml` `prescription`.
+/// Neutral deload facts with the values of `deload.v1.yaml` `prescription`.
 #[must_use]
 pub fn deload_input() -> DeloadInput {
     DeloadInput {
@@ -288,12 +297,12 @@ pub fn deload_input() -> DeloadInput {
             include_essential: true,
             load_multiplier: 0.90,
             rir_add: 1,
-            primary_rir_cap: 4,
+            primary_rir_cap: rir(4),
         },
     }
 }
 
-/// Neutral session-fit facts mirroring the YAML documents
+/// Neutral session-fit facts with the values of the YAML documents
 /// (technique/minimum unrequested, time target generous).
 #[must_use]
 pub fn session_fit_facts() -> SessionFitFacts {
@@ -304,8 +313,8 @@ pub fn session_fit_facts() -> SessionFitFacts {
             patterns: None,
             pattern_note: serde_json::Value::Null,
             load_multiplier: 0.90,
-            rir_floor: 3,
-            rir_cap: 4,
+            rir_floor: rir(3),
+            rir_cap: rir(4),
         },
         minimum: MinimumFacts {
             requested: false,
@@ -351,8 +360,8 @@ pub fn slot(id: &str, role: Role, essential: bool, candidates: Vec<Candidate>) -
             sets: 3,
             reps_low: 5,
             reps_high: 8,
-            rir_low: Some(2),
-            rir_high: Some(3),
+            rir_low: Some(rir(2)),
+            rir_high: Some(rir(3)),
             rest_seconds: Some(120),
             load_source: LoadSource::E1rm,
             power: role == Role::Power,
@@ -404,8 +413,8 @@ pub fn input() -> ResolverInput {
             top_set: TopSetConstraint {
                 intent: TopSetIntent::Off,
                 backoff_percent: 0.85,
-                fallback_above_rir: 2,
-                top_rir: Some(1),
+                fallback_above_rir: rir(2),
+                top_rir: Some(rir(1)),
                 blockers: TopSetBlockers { taper: false },
             },
         },
@@ -463,8 +472,8 @@ pub fn input() -> ResolverInput {
             },
             modifiers: ModifierSettings {
                 flare_load_multiplier: 0.90,
-                flare_rir_floor: 3,
-                mild_flare_rir_floor: 2,
+                flare_rir_floor: rir(3),
+                mild_flare_rir_floor: rir(2),
                 continuity_medium_gap_days: 28,
                 continuity_long_gap_days: 56,
                 continuity_medium_multiplier: 0.95,

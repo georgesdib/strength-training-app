@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from strength_coach.domain.rir import require_working_rir
+
 
 @dataclass(frozen=True)
 class FactorBand:
@@ -88,7 +90,13 @@ class LoadAdjustmentConfig:
             )
         return cls(
             factor_bands=bands,
-            rir_cap=int(req(block, "rir_cap", "load_adjustment.rir_cap")),
+            # Absolute cap, so the working-RIR invariant bounds
+            # it fail-fast (DEC-RIR-01): YAML cannot widen the
+            # effort scale the core types as WorkingRir.
+            rir_cap=require_working_rir(
+                req(block, "rir_cap", "load_adjustment.rir_cap"),
+                "load_adjustment.rir_cap",
+            ),
             lift_weights=MappingProxyType(
                 {str(k): float(v) for k, v in weights.items()}
             ),
