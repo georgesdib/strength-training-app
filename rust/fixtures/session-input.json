@@ -1,5 +1,5 @@
 {
-  "schema_version": 14,
+  "schema_version": 15,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -75,7 +75,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "power_quality",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": "power_quality_stop_no_load_target"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -196,7 +203,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "e1rm",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": null
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -264,7 +278,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "e1rm",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": null
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -318,7 +339,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "unknown",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": "no_e1rm_basis"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -368,7 +396,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "unknown",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": "no_e1rm_basis"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -419,7 +454,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "unknown",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": "no_e1rm_basis"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -528,7 +570,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "e1rm",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": null
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -584,7 +633,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "unknown",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": "no_e1rm_basis"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -639,7 +695,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "unknown",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": "no_e1rm_basis"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -734,7 +797,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "double_progression",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": "hold_load",
+            "evidence_ref": null,
+            "unknown_reason": "no_working_history"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -789,7 +859,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "double_progression",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": "hold_load",
+            "evidence_ref": null,
+            "unknown_reason": "no_working_history"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -844,7 +921,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "double_progression",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": "hold_load",
+            "evidence_ref": null,
+            "unknown_reason": "no_working_history"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -935,7 +1019,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "unknown",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": "bodyweight_source_mismatch"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -1021,7 +1112,14 @@
           "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
-          "supplied_load": "unknown",
+          "load_fact": {
+            "kind": "time_based",
+            "base_load_kg": null,
+            "prior_load_kg": null,
+            "decision": null,
+            "evidence_ref": null,
+            "unknown_reason": "no_working_history"
+          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5
@@ -1506,6 +1604,7 @@
       "enabled": true,
       "target_minutes": 90
     },
+    "accessory_fallback_enabled": true,
     "config": {
       "targets_minutes": [
         30,
@@ -1518,7 +1617,8 @@
       "set_seconds": 30,
       "warmup_set_seconds": 30,
       "pattern_history_days": 84,
-      "accessory_max_sets": 4
+      "accessory_max_sets": 4,
+      "accessory_fallback_target_minutes": 30
     },
     "protect_top_set": true,
     "e1rm_window_days": 90

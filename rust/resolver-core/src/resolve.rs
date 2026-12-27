@@ -4,8 +4,13 @@
 //! returns a valid assignment with first-class diagnostics, or a
 //! typed infeasibility naming the hard constraint and slot — the
 //! caller decides the fallback; the algorithm never quietly
-//! improvises. Infeasibility is reserved for the main lift: a
-//! main-role slot/group with no eligible candidate, a required
+//! improvises. When the accessory-only rescue is enabled
+//! (schema v15, issue #105) and no eligible main lift exists,
+//! essential slots are omitted with an explicit warning and
+//! accessory sets fill toward the YAML target within the
+//! per-slot/volume/spinal/time caps; if even that session is
+//! infeasible the typed infeasibility says the rescue was
+//! attempted. Infeasibility otherwise covers a required
 //! pattern that cannot be covered by the slots that remain, the
 //! spinal cap, or a node budget that bound before any complete
 //! assignment was reached. A non-main slot/group with an empty
@@ -27,8 +32,9 @@ use crate::input::{
     MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::output::{
-    Diagnostics, DwellOrdering, Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput,
-    SearchStats, SlotAssignment, Warning,
+    AccessoryFillEntry, AccessoryOnlyOutcome, AccessoryOnlyStatus, Diagnostics, DwellOrdering,
+    Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput, SearchStats, SlotAssignment,
+    Warning,
 };
 use crate::role_quality::Chosen;
 use crate::search;
@@ -98,6 +104,10 @@ fn validate_slots(input: &ResolverInput) -> Result<Vec<&str>, ResolveError> {
                 )));
             }
             candidate_ids.push(&candidate.exercise_id);
+            // Typed load facts (schema v15): an inconsistent or
+            // unsupported shape is malformed input, refused
+            // explicitly — never resolved on a guessed load.
+            loads::validate_load_fact(slot, candidate).map_err(invalid)?;
             if let Some(cost) = candidate.spinal_cost {
                 check_finite("spinal_cost", cost)?;
                 if cost < 0.0 {
@@ -721,6 +731,7 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
         || fit_cfg.warmup_set_seconds == 0
         || fit_cfg.pattern_history_days == 0
         || fit_cfg.accessory_max_sets == 0
+        || fit_cfg.accessory_fallback_target_minutes == 0
     {
         return Err(invalid("session_fit.config is malformed".to_string()));
     }
@@ -835,36 +846,182 @@ fn eligibility_and_dwell(
     (ordered, exclusions, dwell_ordering, warnings)
 }
 
-/// Apply the empty-pool rules: a main-role empty unit is typed
-/// infeasibility (returned as `Err` output, not an error); any other
-/// empty unit is omitted with a warning, essential flag or not —
-/// essential marks non-negotiable structure when candidates exist,
-/// it does not hold the session hostage when injury/veto empties a
-/// support pool. Returns searchable units and omitted slot indices.
+/// Accessory-only rescue plan (schema v15, issue #105): decided
+/// from the empty-pool shape before search, filled after the
+/// winner is known. `target_minutes` is the effective fill
+/// target — the YAML rescue target shortened by a requested
+/// minimum or the required time target when either is smaller,
+/// so the rescue never fills past a length the athlete asked for.
+struct AccessoryPlan {
+    main_unit_id: String,
+    omitted_essential: Vec<usize>,
+    target_minutes: u32,
+}
+
+impl AccessoryPlan {
+    fn outcome(&self, input: &ResolverInput, status: AccessoryOnlyStatus) -> AccessoryOnlyOutcome {
+        AccessoryOnlyOutcome {
+            applied: status != AccessoryOnlyStatus::NotApplied,
+            status,
+            main_slot_id: Some(self.main_unit_id.clone()),
+            omitted_essential_slot_ids: self
+                .omitted_essential
+                .iter()
+                .map(|&index| input.slots[index].id.clone())
+                .collect(),
+            target_minutes: self.target_minutes,
+            before_minutes: 0.0,
+            after_minutes: 0.0,
+            added_sets: 0,
+            capped_sets: 0,
+            filled: Vec::new(),
+        }
+    }
+}
+
+fn accessory_target_minutes(input: &ResolverInput) -> u32 {
+    let fit = &input.session_fit;
+    let mut target = fit.config.accessory_fallback_target_minutes;
+    if fit.minimum.requested {
+        if let Some(minimum) = fit.minimum.target_minutes {
+            target = target.min(minimum);
+        }
+    }
+    if fit.time_fit.enabled {
+        target = target.min(fit.time_fit.target_minutes);
+    }
+    target
+}
+
+/// Apply the empty-pool rules. A main-role empty unit triggers
+/// the accessory-only rescue when enabled: every essential slot
+/// is omitted (the session is genuinely accessory-only, not a
+/// main-less session still carrying essential support work) and
+/// the remaining units search as usual. With the rescue disabled
+/// a main-role empty unit is typed infeasibility (returned as
+/// `Err` output, not an error). Any other empty unit is omitted
+/// with a warning, essential flag or not — essential marks
+/// non-negotiable structure when candidates exist, it does not
+/// hold the session hostage when injury/veto empties a support
+/// pool. Returns searchable units, omitted slot indices and the
+/// rescue plan when triggered.
+type SearchableUnits = (Vec<search::Unit>, Vec<usize>, Option<AccessoryPlan>);
+
+#[allow(clippy::too_many_lines)]
 fn searchable_units(
     input: &ResolverInput,
     units: &[search::Unit],
     exclusions: &[Exclusion],
     dwell_ordering: &[DwellOrdering],
     warnings: &mut Vec<Warning>,
-) -> Result<(Vec<search::Unit>, Vec<usize>), Box<ResolverOutput>> {
+) -> Result<SearchableUnits, Box<ResolverOutput>> {
+    let unit_is_group = |unit: &search::Unit| {
+        unit.slot_indices.len() > 1
+            || input
+                .choose_one_groups
+                .iter()
+                .any(|group| group.id == unit.id)
+    };
+    let unit_has_main = |unit: &search::Unit| {
+        unit.slot_indices
+            .iter()
+            .any(|&index| input.slots[index].role == Role::Main)
+    };
+    let plan = if input.session_fit.accessory_fallback_enabled {
+        units
+            .iter()
+            .find(|unit| unit.options.is_empty() && unit_has_main(unit))
+            .map(|unit| AccessoryPlan {
+                main_unit_id: unit.id.clone(),
+                omitted_essential: input
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, slot)| slot.essential)
+                    .map(|(index, _)| index)
+                    .collect(),
+                target_minutes: accessory_target_minutes(input),
+            })
+    } else {
+        None
+    };
+    if let Some(plan) = &plan {
+        let omitted_ids: Vec<&str> = plan
+            .omitted_essential
+            .iter()
+            .map(|&index| input.slots[index].id.as_str())
+            .collect();
+        warnings.push(Warning {
+            code: "accessory_only_fallback".to_string(),
+            message: format!(
+                "accessory-only session: no eligible main lift for the requested {} session; \
+                 essential slot(s) {} omitted, accessory sets fill toward {} minutes within caps",
+                input.session.session_type,
+                omitted_ids.join(", "),
+                plan.target_minutes
+            ),
+            slot_id: units
+                .iter()
+                .find(|unit| unit.id == plan.main_unit_id)
+                .filter(|unit| !unit_is_group(unit))
+                .map(|unit| unit.id.clone()),
+        });
+    }
     let mut searchable: Vec<search::Unit> = Vec::new();
     let mut omitted: Vec<usize> = Vec::new();
     for unit in units {
+        if plan.is_some() {
+            // Rescue: no essential slot is emitted. A choose-one
+            // group keeps its non-essential alternatives.
+            let kept_options: Vec<search::Choice> = unit
+                .options
+                .iter()
+                .filter(|choice| !input.slots[choice.slot_index].essential)
+                .copied()
+                .collect();
+            if !kept_options.is_empty() {
+                let mut kept = unit.clone();
+                kept.options = kept_options;
+                searchable.push(kept);
+                continue;
+            }
+            omitted.extend(unit.slot_indices.iter().copied());
+            if unit.options.is_empty()
+                && !unit
+                    .slot_indices
+                    .iter()
+                    .any(|&index| input.slots[index].essential)
+            {
+                warnings.push(Warning {
+                    code: if unit_is_group(unit) {
+                        "choose_one_group_skipped_no_eligible_candidate".to_string()
+                    } else {
+                        "slot_skipped_no_eligible_candidate".to_string()
+                    },
+                    message: format!(
+                        "{} {} omitted: no eligible candidate (modified session)",
+                        if unit_is_group(unit) {
+                            "choose-one group"
+                        } else {
+                            "slot"
+                        },
+                        unit.id
+                    ),
+                    slot_id: if unit_is_group(unit) {
+                        None
+                    } else {
+                        Some(unit.id.clone())
+                    },
+                });
+            }
+            continue;
+        }
         if !unit.options.is_empty() {
             searchable.push(unit.clone());
             continue;
         }
-        let is_group = unit.slot_indices.len() > 1
-            || input
-                .choose_one_groups
-                .iter()
-                .any(|group| group.id == unit.id);
-        let essential = unit
-            .slot_indices
-            .iter()
-            .any(|&index| input.slots[index].role == Role::Main);
-        if essential {
+        let is_group = unit_is_group(unit);
+        if unit_has_main(unit) {
             let (constraint, slot_id, detail) = if is_group {
                 (
                     InfeasibleConstraint::ChooseOneUnsatisfiable,
@@ -886,47 +1043,16 @@ fn searchable_units(
                     format!("main slot {} has no eligible candidate", unit.id),
                 )
             };
-            return Err(Box::new(ResolverOutput::Infeasible {
-                schema_version: SUPPORTED_SCHEMA_VERSION,
-                infeasibility: Infeasibility {
-                    constraint,
-                    slot_id,
-                    detail,
-                },
-                diagnostics: Diagnostics {
-                    exclusions: exclusions.to_vec(),
-                    dwell_ordering: dwell_ordering.to_vec(),
-                    search: SearchStats {
-                        nodes_visited: 0,
-                        assignments_evaluated: 0,
-                        node_budget: input.settings.node_budget,
-                        budget_bound: false,
-                        exhaustive: false,
-                        pruned_spinal: 0,
-                        pruned_required_pattern: 0,
-                        pruned_bound: 0,
-                    },
-                    quality_key: None,
-                    search_order: Vec::new(),
-                    undulation: None,
-                    under_mev: crate::output::UnderMevOutcome::default(),
-                    deload: None,
-                    deload_suggestion: None,
-                    load_adjustment: crate::output::LoadAdjustmentOutcome::default(),
-                    back_flare: None,
-                    load_stack: crate::output::LoadStackOutcome {
-                        floor: input.settings.modifiers.automatic_load_stack_floor,
-                        capped: Vec::new(),
-                    },
-                    trims: None,
-                    technique: None,
-                    minimum: None,
-                    time_fit: None,
-                    continuity: programme::continuity_outcome(input, &[], &[]).0,
-                    limitations: Vec::new(),
-                },
-                warnings: warnings.clone(),
-            }));
+            return Err(Box::new(infeasible_output(
+                input,
+                constraint,
+                slot_id,
+                detail,
+                exclusions,
+                dwell_ordering,
+                warnings.clone(),
+                AccessoryOnlyOutcome::default(),
+            )));
         }
         omitted.extend(unit.slot_indices.iter().copied());
         warnings.push(Warning {
@@ -947,8 +1073,283 @@ fn searchable_units(
             },
         });
     }
+    if let Some(plan) = &plan {
+        if searchable.is_empty() {
+            // Fail clearly: the rescue was attempted and even the
+            // accessory session has nothing eligible to prescribe.
+            let omitted_ids: Vec<&str> = plan
+                .omitted_essential
+                .iter()
+                .map(|&index| input.slots[index].id.as_str())
+                .collect();
+            return Err(Box::new(infeasible_output(
+                input,
+                InfeasibleConstraint::NoEligibleCandidate,
+                Some(plan.main_unit_id.clone()),
+                format!(
+                    "accessory-only rescue attempted and infeasible: no eligible main lift, \
+                     and no eligible accessory candidate remains after omitting essential \
+                     slot(s) {}",
+                    omitted_ids.join(", ")
+                ),
+                exclusions,
+                dwell_ordering,
+                warnings.clone(),
+                plan.outcome(input, AccessoryOnlyStatus::Infeasible),
+            )));
+        }
+    }
+    Ok((searchable, omitted, plan))
+}
 
-    Ok((searchable, omitted))
+/// Typed infeasibility before search (empty main pool, or an
+/// accessory rescue with nothing left to prescribe).
+#[allow(clippy::too_many_arguments)]
+fn infeasible_output(
+    input: &ResolverInput,
+    constraint: InfeasibleConstraint,
+    slot_id: Option<String>,
+    detail: String,
+    exclusions: &[Exclusion],
+    dwell_ordering: &[DwellOrdering],
+    warnings: Vec<Warning>,
+    accessory_only: AccessoryOnlyOutcome,
+) -> ResolverOutput {
+    ResolverOutput::Infeasible {
+        schema_version: SUPPORTED_SCHEMA_VERSION,
+        infeasibility: Infeasibility {
+            constraint,
+            slot_id,
+            detail,
+        },
+        diagnostics: Diagnostics {
+            exclusions: exclusions.to_vec(),
+            dwell_ordering: dwell_ordering.to_vec(),
+            search: SearchStats {
+                nodes_visited: 0,
+                assignments_evaluated: 0,
+                node_budget: input.settings.node_budget,
+                budget_bound: false,
+                exhaustive: false,
+                pruned_spinal: 0,
+                pruned_required_pattern: 0,
+                pruned_bound: 0,
+            },
+            quality_key: None,
+            search_order: Vec::new(),
+            undulation: None,
+            under_mev: crate::output::UnderMevOutcome::default(),
+            deload: None,
+            deload_suggestion: None,
+            load_adjustment: crate::output::LoadAdjustmentOutcome::default(),
+            back_flare: None,
+            load_stack: crate::output::LoadStackOutcome {
+                floor: input.settings.modifiers.automatic_load_stack_floor,
+                capped: Vec::new(),
+            },
+            trims: None,
+            technique: None,
+            minimum: None,
+            time_fit: None,
+            continuity: programme::continuity_outcome(input, &[], &[]).0,
+            accessory_only,
+            limitations: Vec::new(),
+        },
+        warnings,
+    }
+}
+
+/// Accessory-only fill (schema v15): cap every winning slot at
+/// the YAML per-slot accessory cap, then add sets round-robin in
+/// template order to accessory-role slots only — power/quality
+/// work is never padded to fill the clock — while the estimate
+/// stays under the target and every cap holds: per-slot cap,
+/// weekly volume band high per group and in total, MRV landmark
+/// cap, and the scaled spinal cap. Deterministic; the checker
+/// re-derives it exactly. Returns pre-reduction sets, fill and
+/// capped sets per choice position, and the outcome.
+#[allow(clippy::too_many_lines)]
+fn accessory_fill(
+    input: &ResolverInput,
+    plan: &AccessoryPlan,
+    choices: &[search::Choice],
+    under_mev_added: &[u32],
+) -> (Vec<u32>, Vec<u32>, Vec<u32>, AccessoryOnlyOutcome) {
+    let cfg = &input.session_fit.config;
+    let cap = cfg.accessory_max_sets;
+    let mut sets: Vec<u32> = choices
+        .iter()
+        .enumerate()
+        .map(|(position, choice)| {
+            input.slots[choice.slot_index].scheme.sets
+                + under_mev_added.get(position).copied().unwrap_or(0)
+        })
+        .collect();
+    let mut capped: Vec<u32> = vec![0; choices.len()];
+    for (position, value) in sets.iter_mut().enumerate() {
+        if *value > cap {
+            capped[position] = *value - cap;
+            *value = cap;
+        }
+    }
+    let estimate = |sets: &[u32]| -> f64 {
+        let total: f64 = choices
+            .iter()
+            .zip(sets)
+            .map(|(choice, count)| {
+                let rest = input.slots[choice.slot_index]
+                    .scheme
+                    .rest_seconds
+                    .unwrap_or(0);
+                f64::from(*count) * (f64::from(cfg.set_seconds) + f64::from(rest))
+            })
+            .sum();
+        session_fit::round1(total / 60.0)
+    };
+    let before = estimate(&sets);
+    let group_session_sets = |sets: &[u32], group: &str| -> f64 {
+        choices
+            .iter()
+            .zip(sets)
+            .filter(|(choice, _)| {
+                input.slots[choice.slot_index].candidates[choice.candidate_index]
+                    .volume_target_key
+                    .as_deref()
+                    == Some(group)
+            })
+            .map(|(_, count)| f64::from(*count))
+            .sum()
+    };
+    let spinal_ok = |sets: &[u32]| -> bool {
+        let slots: Vec<crate::input::SlotInput> = choices
+            .iter()
+            .zip(sets)
+            .map(|(choice, count)| {
+                let mut slot = input.slots[choice.slot_index].clone();
+                slot.scheme.sets = *count;
+                slot
+            })
+            .collect();
+        let chosen: Vec<Chosen<'_>> = choices
+            .iter()
+            .zip(&slots)
+            .map(|(choice, slot)| Chosen {
+                slot,
+                candidate: &input.slots[choice.slot_index].candidates[choice.candidate_index],
+                rank: choice.rank,
+            })
+            .collect();
+        evaluator::spinal_total(input, &chosen)
+            .is_ok_and(|total| total <= input.constraints.spinal.cap + evaluator::EPSILON)
+    };
+    let mut fill: Vec<u32> = vec![0; choices.len()];
+    loop {
+        if estimate(&sets) >= f64::from(plan.target_minutes) {
+            break;
+        }
+        let mut progressed = false;
+        for position in 0..choices.len() {
+            if estimate(&sets) >= f64::from(plan.target_minutes) {
+                break;
+            }
+            let choice = &choices[position];
+            let slot = &input.slots[choice.slot_index];
+            let candidate = &slot.candidates[choice.candidate_index];
+            // Accessory-role, non-power work only: quality work
+            // and support structure are never padded for time.
+            if slot.role != Role::Accessory || slot.scheme.power || sets[position] >= cap {
+                continue;
+            }
+            let mut trial = sets.clone();
+            trial[position] += 1;
+            if estimate(&trial) > f64::from(plan.target_minutes) {
+                continue;
+            }
+            if let Some(key) = &candidate.volume_target_key {
+                if let Some(group) = input
+                    .constraints
+                    .volume
+                    .groups
+                    .iter()
+                    .find(|group| &group.group == key)
+                {
+                    let band_high = group.target_sets
+                        + input
+                            .constraints
+                            .volume
+                            .band_min_sets
+                            .max(input.constraints.volume.tolerance * group.target_sets);
+                    if group.done_sets + group_session_sets(&trial, key)
+                        > band_high + evaluator::EPSILON
+                    {
+                        continue;
+                    }
+                }
+                if input.trims.mrv.enabled {
+                    if let Some(fact) = input.trims.mrv.groups.iter().find(|g| &g.group == key) {
+                        if f64::from(fact.prior_sets) + group_session_sets(&trial, key)
+                            > f64::from(fact.mrv) + evaluator::EPSILON
+                        {
+                            continue;
+                        }
+                    }
+                }
+            }
+            if !input.constraints.volume.groups.is_empty() {
+                let total_done: f64 = input
+                    .constraints
+                    .volume
+                    .groups
+                    .iter()
+                    .map(|group| group.done_sets)
+                    .sum();
+                let total_session: f64 = input
+                    .constraints
+                    .volume
+                    .groups
+                    .iter()
+                    .map(|group| group_session_sets(&trial, &group.group))
+                    .sum();
+                if total_done + total_session
+                    > input.constraints.volume.band_high_total_sets + evaluator::EPSILON
+                {
+                    continue;
+                }
+            }
+            if !spinal_ok(&trial) {
+                continue;
+            }
+            sets = trial;
+            fill[position] += 1;
+            progressed = true;
+        }
+        if !progressed {
+            break;
+        }
+    }
+    let after = estimate(&sets);
+    let mut outcome = plan.outcome(
+        input,
+        if after >= f64::from(plan.target_minutes) {
+            AccessoryOnlyStatus::Applied
+        } else {
+            AccessoryOnlyStatus::Partial
+        },
+    );
+    outcome.before_minutes = before;
+    outcome.after_minutes = after;
+    outcome.added_sets = fill.iter().sum();
+    outcome.capped_sets = capped.iter().sum();
+    outcome.filled = choices
+        .iter()
+        .zip(&fill)
+        .filter(|(_, added)| **added > 0)
+        .map(|(choice, added)| AccessoryFillEntry {
+            slot_id: input.slots[choice.slot_index].id.clone(),
+            added_sets: *added,
+        })
+        .collect();
+    (sets, fill, capped, outcome)
 }
 
 /// Classify why no feasible assignment exists: budget, required
@@ -1051,22 +1452,19 @@ fn evaluate_best(
     })
 }
 
-/// Classify one winner's load for the session-fit stages: the
-/// core-solved/dose value when known, else the adapter-supplied
-/// class fact judged against the slot's load source and the
-/// taxonomy bodyweight flag, restating the builder's branches
-/// (power, bodyweight source, e1RM reuse, double progression)
-/// so availability/reducibility match the prescription item. Unknown
-/// reasons carry the builder's exact wording for the minimum
-/// gate's issue list.
+/// Classify one winner's load for the session-fit stages from
+/// the core-known load: the dose ceiling when it governs, else
+/// the solved load (e1RM-solved or the validated supplied base
+/// scaled by the modifier ratio — both core-decided since schema
+/// v15). Unknown loads carry the fact's typed reason in the
+/// wording the minimum gate's issue list states.
 fn classify_fit_load(
     input: &ResolverInput,
-    slot: &crate::input::SlotInput,
     candidate: &crate::input::Candidate,
     reduced: &programme::ReducedSlot,
     solved: &loads::SolvedLoad,
 ) -> (session_fit::FitLoad, Option<f64>) {
-    use crate::input::{LoadSource, SuppliedLoad};
+    use crate::input::LoadUnknownReason;
     use session_fit::FitLoad;
     let exercise_id = &candidate.exercise_id;
     if let Some(dose) = reduced.dose {
@@ -1075,81 +1473,28 @@ fn classify_fit_load(
             DoseCeiling::Bodyweight => (FitLoad::BodyweightTotalZero, Some(0.0)),
         };
     }
-    if slot.scheme.power || slot.scheme.rir_low.is_none() {
-        return if candidate.bodyweight {
-            (FitLoad::BodyweightTotalZero, Some(0.0))
-        } else {
-            (
-                FitLoad::Unknown(format!(
-                    "{exercise_id}: power work is bodyweight/implement-only"
-                )),
-                None,
-            )
-        };
-    }
-    match slot.scheme.load_source {
-        LoadSource::Bodyweight => {
-            if candidate.bodyweight {
-                (FitLoad::BodyweightTotalZero, Some(0.0))
-            } else {
-                (
-                    FitLoad::Unknown(format!(
-                        "{exercise_id}: bodyweight load_source on a non-bodyweight exercise"
-                    )),
-                    None,
-                )
-            }
+    match solved.load_kg {
+        Some(load) if load > 0.0 => (FitLoad::Positive(Some(load)), Some(load)),
+        Some(_) if candidate.bodyweight => (FitLoad::BodyweightTotalZero, Some(0.0)),
+        Some(_) => (FitLoad::Zero, Some(0.0)),
+        None => {
+            let reason = match candidate.load_fact.unknown_reason {
+                Some(LoadUnknownReason::PowerQualityStopNoLoadTarget) => {
+                    format!("{exercise_id}: power work is bodyweight/implement-only")
+                }
+                Some(LoadUnknownReason::BodyweightSourceMismatch) => format!(
+                    "{exercise_id}: bodyweight load_source on a non-bodyweight exercise"
+                ),
+                Some(LoadUnknownReason::NoWorkingHistory) => {
+                    format!("no working history for {exercise_id}")
+                }
+                _ => format!(
+                    "no usable e1RM for {exercise_id} in the last {} days, and no earlier working load",
+                    input.session_fit.e1rm_window_days
+                ),
+            };
+            (FitLoad::Unknown(reason), None)
         }
-        LoadSource::E1rm => {
-            if candidate.e1rm_basis.is_some() {
-                match solved.load_kg {
-                    Some(load) if load > 0.0 => (FitLoad::Positive(Some(load)), Some(load)),
-                    Some(_) => (FitLoad::Zero, Some(0.0)),
-                    // Not loadable / time-based: the builder
-                    // still solves a load from the basis, so the
-                    // supplied load is positive.
-                    None => (FitLoad::Positive(None), None),
-                }
-            } else {
-                match candidate.supplied_load {
-                    SuppliedLoad::Positive => (FitLoad::Positive(None), None),
-                    SuppliedLoad::Zero => {
-                        if candidate.bodyweight {
-                            (FitLoad::BodyweightTotalZero, Some(0.0))
-                        } else {
-                            (FitLoad::Zero, Some(0.0))
-                        }
-                    }
-                    SuppliedLoad::Unknown => (
-                        FitLoad::Unknown(format!(
-                            "no usable e1RM for {exercise_id} in the last {} days, and no earlier working load",
-                            input.session_fit.e1rm_window_days
-                        )),
-                        None,
-                    ),
-                }
-            }
-        }
-        LoadSource::DoubleProgression => match candidate.supplied_load {
-            SuppliedLoad::Positive => (FitLoad::Positive(None), None),
-            SuppliedLoad::Zero => {
-                if candidate.bodyweight {
-                    (FitLoad::BodyweightTotalZero, Some(0.0))
-                } else {
-                    (FitLoad::Zero, Some(0.0))
-                }
-            }
-            SuppliedLoad::Unknown => {
-                if candidate.bodyweight {
-                    (FitLoad::BodyweightTotalZero, Some(0.0))
-                } else {
-                    (
-                        FitLoad::Unknown(format!("no working history for {exercise_id}")),
-                        None,
-                    )
-                }
-            }
-        },
     }
 }
 
@@ -1174,7 +1519,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
     let (ordered, exclusions, dwell_ordering, mut warnings) = eligibility_and_dwell(input);
 
     let units = search::build_units(input, &ordered);
-    let (searchable, omitted) =
+    let (searchable, omitted, accessory_plan) =
         match searchable_units(input, &units, &exclusions, &dwell_ordering, &mut warnings) {
             Ok(pair) => pair,
             Err(output) => return Ok(*output),
@@ -1250,7 +1595,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                             technique,
                             minimum,
                             time_fit,
-                            continuity| Diagnostics {
+                            continuity,
+                            accessory_only| Diagnostics {
         exclusions: exclusions.clone(),
         dwell_ordering: dwell_ordering.clone(),
         search: result.stats,
@@ -1268,6 +1614,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         minimum,
         time_fit,
         continuity,
+        accessory_only,
         limitations,
     };
 
@@ -1294,6 +1641,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 None,
                 None,
                 programme::continuity_outcome(input, &[], &[]).0,
+                accessory_plan
+                    .as_ref()
+                    .map_or_else(AccessoryOnlyOutcome::default, |plan| {
+                        plan.outcome(input, AccessoryOnlyStatus::Infeasible)
+                    }),
             ),
             warnings,
         });
@@ -1336,6 +1688,23 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         // the session actually prescribed, never a pre-trim shape
         // a later reducer would have to reconcile. Selection above
         // saw the pre-reduction programme, reductions run after selection.
+        // Accessory-only fill/cap (schema v15): decided on the
+        // winner before reductions, so every later stage sees
+        // the rescued session's real set counts.
+        let (accessory_sets, accessory_fill_sets, accessory_capped_sets, accessory_outcome) =
+            match &accessory_plan {
+                Some(plan) => {
+                    let (sets, fill, capped, outcome) =
+                        accessory_fill(input, plan, &choices, &evaluation.under_mev_added);
+                    (Some(sets), fill, capped, outcome)
+                }
+                None => (
+                    None,
+                    vec![0; choices.len()],
+                    vec![0; choices.len()],
+                    AccessoryOnlyOutcome::default(),
+                ),
+            };
         let mut load_limitations: Vec<String> = Vec::new();
         let mut reduced_slots: Vec<programme::ReducedSlot> = Vec::new();
         let mut effective_slots: Vec<crate::input::SlotInput> = Vec::new();
@@ -1356,7 +1725,10 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             let mut effective_slot = slot.clone();
             effective_slot.scheme.reps_low = reps_low;
             effective_slot.scheme.reps_high = reps_high;
-            effective_slot.scheme.sets += added;
+            effective_slot.scheme.sets = match &accessory_sets {
+                Some(sets) => sets[position],
+                None => effective_slot.scheme.sets + added,
+            };
             let adjusted = candidate.e1rm_basis.as_ref().map(|basis| {
                 modifiers::adjust(
                     basis.kg,
@@ -1452,6 +1824,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 candidate,
                 reduced.adjusted.clone(),
                 reduced.effective_rir,
+                reduced.load_reduction.supplied_load_ratio,
             );
             if let Some(dose) = reduced.dose {
                 // The erector-dose ceiling is the load, whatever
@@ -1461,7 +1834,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 solved.unknown_reason = None;
                 solved.needs_load_basis = false;
             }
-            let (load, summary_load) = classify_fit_load(input, slot, candidate, reduced, &solved);
+            let (load, summary_load) = classify_fit_load(input, candidate, reduced, &solved);
             let summary_rir = top
                 .as_ref()
                 .filter(|block| {
@@ -1583,8 +1956,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 }
             }
             // The assignment load is the core-known load after
-            // technique (dose ceiling included); adapter-supplied
-            // loads stay null for conversion to supply and scale.
+            // technique (dose ceiling included): e1RM-solved and
+            // validated supplied bases alike, so conversion never
+            // scales a load the core has not decided.
             let load_kg = if item.dose.is_some() {
                 item.dose.map(|dose| dose.load_kg())
             } else if winner.solved.load_kg.is_some() {
@@ -1605,6 +1979,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     .get(position)
                     .copied()
                     .unwrap_or(0),
+                accessory_fill_sets: accessory_fill_sets[position],
+                accessory_capped_sets: accessory_capped_sets[position],
                 load_reduction,
                 flare_state: reduced.flare_state,
                 dose: item.dose,
@@ -1699,12 +2075,20 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 minimum_outcome,
                 time_fit_outcome,
                 continuity_outcome,
+                accessory_outcome.clone(),
             ),
             warnings,
         })
     } else {
         let (constraint, detail) =
             classify_infeasibility(input, &searchable, result.stats, &mut warnings);
+        // Fail clearly: a rescued session that still cannot
+        // resolve names the attempt, never a bare constraint.
+        let detail = if accessory_plan.is_some() {
+            format!("accessory-only rescue attempted and infeasible: {detail}")
+        } else {
+            detail
+        };
         Ok(ResolverOutput::Infeasible {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             infeasibility: Infeasibility {
@@ -1730,6 +2114,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 None,
                 None,
                 programme::continuity_outcome(input, &[], &[]).0,
+                accessory_plan
+                    .as_ref()
+                    .map_or_else(AccessoryOnlyOutcome::default, |plan| {
+                        plan.outcome(input, AccessoryOnlyStatus::Infeasible)
+                    }),
             ),
             warnings,
         })
@@ -1791,6 +2180,164 @@ mod tests {
         assert!(warnings
             .iter()
             .any(|w| w.code == "slot_skipped_no_eligible_candidate"));
+    }
+
+    fn accessory_doc() -> crate::ResolverInput {
+        // Main pool emptied (injury/veto), essential support still
+        // eligible, two accessory slots: the rescue must omit both
+        // essential slots and fill the accessories.
+        let mut doc = input();
+        let mut vetoed = candidate("a", "squat");
+        vetoed.vetoed = true;
+        doc.slots[0].candidates = vec![vetoed];
+        doc.slots.push(slot(
+            "support",
+            Role::Secondary,
+            true,
+            vec![candidate("bench", "horizontal_push")],
+        ));
+        for (id, pattern) in [("row", "horizontal_pull"), ("curl", "elbow_flexion")] {
+            let mut acc = slot(id, Role::Accessory, false, vec![candidate(id, pattern)]);
+            acc.scheme.sets = 2;
+            acc.scheme.rest_seconds = Some(60);
+            doc.slots.push(acc);
+        }
+        doc.constraints.required_patterns = vec!["squat".into()];
+        doc.constraints.volume.groups.clear();
+        doc
+    }
+
+    #[test]
+    fn accessory_only_rescue_omits_essential_and_fills_within_caps() {
+        let doc = accessory_doc();
+        let output = resolve_document(&doc).unwrap();
+        let (assignment, diagnostics, warnings) = resolved(output.clone());
+        assert_eq!(
+            assignment,
+            vec!["row=row".to_string(), "curl=curl".to_string()]
+        );
+        let outcome = &diagnostics.accessory_only;
+        assert!(outcome.applied);
+        assert_eq!(outcome.status, AccessoryOnlyStatus::Partial);
+        assert_eq!(outcome.main_slot_id.as_deref(), Some("main"));
+        assert_eq!(
+            outcome.omitted_essential_slot_ids,
+            vec!["main".to_string(), "support".to_string()]
+        );
+        assert_eq!(outcome.target_minutes, 30);
+        // 2 slots x 2 sets x 90s = 6.0; filled to the per-slot
+        // cap of 4 each = 12.0, short of target: partial.
+        assert_eq!(outcome.before_minutes, 6.0);
+        assert_eq!(outcome.after_minutes, 12.0);
+        assert_eq!(outcome.added_sets, 4);
+        assert!(warnings.iter().any(|w| w.code == "accessory_only_fallback"));
+        if let ResolverOutput::Resolved {
+            assignment,
+            omitted_required_patterns,
+            ..
+        } = &output
+        {
+            assert!(assignment.iter().all(|a| a.accessory_fill_sets == 2));
+            assert_eq!(omitted_required_patterns, &vec!["squat".to_string()]);
+        } else {
+            panic!("expected resolved");
+        }
+    }
+
+    #[test]
+    fn accessory_only_fill_reaches_target_and_caps_template_sets() {
+        let mut doc = accessory_doc();
+        doc.session_fit.config.accessory_fallback_target_minutes = 12;
+        doc.slots[2].scheme.sets = 6; // row: capped to 4, no fill
+        let output = resolve_document(&doc).unwrap();
+        let (_, diagnostics, _) = resolved(output.clone());
+        let outcome = &diagnostics.accessory_only;
+        assert_eq!(outcome.status, AccessoryOnlyStatus::Applied);
+        assert_eq!(outcome.capped_sets, 2);
+        assert_eq!(outcome.after_minutes, 12.0);
+        if let ResolverOutput::Resolved { assignment, .. } = &output {
+            assert_eq!(assignment[0].accessory_capped_sets, 2);
+            assert_eq!(assignment[0].accessory_fill_sets, 0);
+            assert_eq!(assignment[1].accessory_fill_sets, 2);
+        } else {
+            panic!("expected resolved");
+        }
+    }
+
+    #[test]
+    fn accessory_only_disabled_main_empty_stays_infeasible() {
+        let mut doc = accessory_doc();
+        doc.session_fit.accessory_fallback_enabled = false;
+        match resolve_document(&doc).unwrap() {
+            ResolverOutput::Infeasible {
+                infeasibility,
+                diagnostics,
+                ..
+            } => {
+                assert_eq!(
+                    infeasibility.constraint,
+                    InfeasibleConstraint::NoEligibleCandidate
+                );
+                assert_eq!(
+                    diagnostics.accessory_only.status,
+                    AccessoryOnlyStatus::NotApplied
+                );
+            }
+            other => panic!("expected infeasible, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn accessory_only_infeasible_fails_clearly() {
+        // Rescue triggered but every accessory busts the spinal
+        // cap: typed infeasibility naming the attempt.
+        let mut doc = accessory_doc();
+        for slot in &mut doc.slots[2..] {
+            slot.candidates[0].spinal_cost = Some(100.0);
+        }
+        match resolve_document(&doc).unwrap() {
+            ResolverOutput::Infeasible {
+                infeasibility,
+                diagnostics,
+                warnings,
+                ..
+            } => {
+                assert!(
+                    infeasibility
+                        .detail
+                        .starts_with("accessory-only rescue attempted and infeasible:"),
+                    "{}",
+                    infeasibility.detail
+                );
+                assert_eq!(
+                    diagnostics.accessory_only.status,
+                    AccessoryOnlyStatus::Infeasible
+                );
+                assert!(warnings.iter().any(|w| w.code == "accessory_only_fallback"));
+            }
+            other => panic!("expected infeasible, got {other:?}"),
+        }
+        // Nothing accessory eligible at all: same clear failure.
+        let mut doc = input();
+        let mut vetoed = candidate("a", "squat");
+        vetoed.vetoed = true;
+        doc.slots[0].candidates = vec![vetoed];
+        match resolve_document(&doc).unwrap() {
+            ResolverOutput::Infeasible {
+                infeasibility,
+                diagnostics,
+                ..
+            } => {
+                assert!(infeasibility
+                    .detail
+                    .contains("accessory-only rescue attempted and infeasible"));
+                assert_eq!(
+                    diagnostics.accessory_only.status,
+                    AccessoryOnlyStatus::Infeasible
+                );
+            }
+            other => panic!("expected infeasible, got {other:?}"),
+        }
     }
 
     #[test]

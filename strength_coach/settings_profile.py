@@ -20,6 +20,7 @@ from strength_coach.features import injury_signal as injury_signal_feature
 from strength_coach.features import recovery_guard as guard_feature
 from strength_coach.features import vbt_settings as vbt_settings_feature
 from strength_coach.features import volume as volume_feature
+from strength_coach.prescribe import minimum_session as minimum_session_feature
 from strength_coach.prescribe import undulation as undulation_feature
 from strength_coach.prescribe import warmup as warmup_feature
 from strength_coach.prescribe.config import Thresholds
@@ -467,6 +468,7 @@ class FeatureSettings:
     fatigue: fatigue_feature.ModelConfig
     warmup: warmup_feature.WarmupConfig
     guard: guard_feature.RecoveryGuardConfig
+    minimum_session: minimum_session_feature.MinimumSessionConfig
     budget: Any
 
     def injury_config(
@@ -658,6 +660,15 @@ def features_from_documents(
             windows=windows,
         )
 
+    minimum_session = replace(
+        minimum_session_feature.MinimumSessionConfig.from_document(
+            config.minimum_session
+        ),
+        accessory_fallback_target_minutes=int(
+            values["minimum_session.accessory_fallback_target_minutes"]
+        ),
+    )
+
     spinal_base = settings_registry.spinal_defaults_from_document(config.programme_rules)
     spinal_override = overrides.get("spinal.override") or {}
     spinal_cap = float(spinal_override.get("cap", spinal_base["cap"]))
@@ -700,6 +711,7 @@ def features_from_documents(
         fatigue=fatigue,
         warmup=warmup,
         guard=guard,
+        minimum_session=minimum_session,
         budget=budget,
     )
 

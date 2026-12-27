@@ -17,7 +17,8 @@
 //! not extra volume.
 
 use crate::input::{
-    Candidate, FlareSeverity, ModifierInputs, Role, SlotInput, TopSetConstraint, TopSetIntent,
+    Candidate, FlareSeverity, LoadFactKind, ModifierInputs, Role, SlotInput, TopSetConstraint,
+    TopSetIntent,
 };
 use crate::loads::{epley_load, round_down, UNKNOWN_INCREMENT_KG};
 use crate::modifiers::Adjusted;
@@ -54,7 +55,7 @@ fn blocked_status(intent: TopSetIntent, safety_override: bool) -> TopSetStatus {
 /// v8): a safety hold keeps straight sets rather than flattening
 /// into a near-normal top set, per RESOLVER-ALGORITHM.md.
 #[must_use]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn decide(
     slot: &SlotInput,
     candidate: &Candidate,
@@ -104,10 +105,14 @@ pub fn decide(
     // supplied false withholds structure even for a taxonomy main
     // lift; a supplied true applies even if `main_lift` is false.
     // `None` (unknown) is neutral: fall back to the taxonomy flag.
-    let outside_policy = match candidate.top_set_would_apply {
-        Some(applies) => !applies,
-        None => !candidate.main_lift,
-    };
+    // A supplied load shape (bodyweight/power/progression/time/
+    // latest-load) has no e1RM top set to structure, whatever the
+    // supplied fact says.
+    let outside_policy = candidate.load_fact.kind != LoadFactKind::E1rm
+        || match candidate.top_set_would_apply {
+            Some(applies) => !applies,
+            None => !candidate.main_lift,
+        };
     if outside_policy {
         let reason = if safety {
             "safety_override"
@@ -201,6 +206,8 @@ mod tests {
         let s = slot("main", Role::Main, true, vec![candidate("a", "squat")]);
         let mut c = candidate("a", "squat");
         c.main_lift = true;
+        c.load_fact.kind = crate::input::LoadFactKind::E1rm;
+        c.load_fact.unknown_reason = None;
         c.e1rm_basis = Some(E1rmBasis {
             kg: 200.0,
             quality: crate::input::E1rmQuality::Ok,

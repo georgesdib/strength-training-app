@@ -328,6 +328,8 @@ mod tests {
                 modifier_reasons: Vec::new(),
                 dup_scheme_name: None,
                 under_mev_added_sets: 0,
+                accessory_fill_sets: 0,
+                accessory_capped_sets: 0,
                 load_reduction: LoadReduction::default(),
                 flare_state: crate::output::FlareState::None,
                 dose: None,
@@ -438,6 +440,7 @@ mod tests {
                 minimum: None,
                 time_fit: None,
                 continuity: crate::output::ContinuityOutcome::default(),
+                accessory_only: crate::output::AccessoryOnlyOutcome::default(),
                 limitations: Vec::new(),
             },
             warnings: Vec::new(),
@@ -594,7 +597,7 @@ mod tests {
             "bodyweight",
             "decay_factor",
             "equipment",
-            "supplied_load",
+            "load_fact",
             "direct_erector",
             "rir_window",
             "rounding_increment_kg",
@@ -622,9 +625,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 14);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 15);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 14);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 15);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

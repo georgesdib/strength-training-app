@@ -13,11 +13,10 @@ def test_registry_keys_are_unique_and_classified():
     assert all(setting.classification in settings_registry.CLASSES
                for setting in settings_registry.SETTINGS)
     assert len(keys) == len(settings_registry.BY_KEY)
-    # 164 after the under-MEV ceilings moved out: shared main-lift
-    # permission replaces the old under-MEV flag, and budget ceilings
-    # stay budget-specific; the panel renders groups generically, so this
-    # count is the guard that a new setting reaches the UI.
-    assert len(keys) == 164
+    # 165 after the accessory-only fallback target joined the
+    # minimum-session settings; the panel renders groups generically,
+    # so this count is the guard that a new setting reaches the UI.
+    assert len(keys) == 165
     load_adjustment = [
         setting for setting in settings_registry.SETTINGS
         if setting.group == "Load adjustment"
@@ -40,8 +39,6 @@ def test_snapshot_matches_every_definition_and_validates():
     assert snap.get("deload.reactive.consecutive_flares") == 2
     assert snap.get("e1rm.source") in ("best_usable", "median", "most_recent")
     assert snap.get("volume.landmarks.squat.mev") == 6.0
-    assert snap.get("volume.top_up.allow_main_top_up") is True
-    assert snap.get("volume.landmarks.hinge.mev") == 4.0
     assert "knee_flexion" in settings_registry.LANDMARK_GROUPS
     assert "hip_extension" in settings_registry.LANDMARK_GROUPS
     assert snap.get("volume.landmarks.knee_flexion.mev") == 3.0

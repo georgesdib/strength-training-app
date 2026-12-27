@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 14,
+        "schema_version": 15,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -424,7 +424,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 14,
+        "schema_version": 15,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -434,6 +434,8 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
             "search": {"nodes_visited": 5, "node_budget": 100},
             # Schema v14: calibration bands echo, no amended items.
             "continuity": output["diagnostics"]["continuity"],
+            # Schema v15: accessory outcome always present.
+            "accessory_only": output["diagnostics"]["accessory_only"],
         },
         "warnings": [],
     }

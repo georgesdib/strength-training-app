@@ -243,6 +243,7 @@ def test_minimum_session_keys_missing_fail_both_paths() -> None:
         "warmup_set_seconds",
         "pattern_history_days",
         "accessory_max_sets",
+        "accessory_fallback_target_minutes",
     )
     for key in keys:
         document = _thaw(bundle.minimum_session)

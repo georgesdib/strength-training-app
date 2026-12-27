@@ -194,12 +194,8 @@
         "decay_factor": {
           "type": "number"
         },
-        "supplied_load": {
-          "enum": [
-            "unknown",
-            "zero",
-            "positive"
-          ]
+        "load_fact": {
+          "$ref": "#/$defs/loadFact"
         },
         "direct_erector": {
           "type": "boolean"
@@ -253,7 +249,7 @@
         "back_flare_policy",
         "bodyweight",
         "decay_factor",
-        "supplied_load",
+        "load_fact",
         "direct_erector",
         "rir_window",
         "rounding_increment_kg"
@@ -2409,7 +2405,8 @@
         "set_seconds",
         "warmup_set_seconds",
         "pattern_history_days",
-        "accessory_max_sets"
+        "accessory_max_sets",
+        "accessory_fallback_target_minutes"
       ],
       "properties": {
         "targets_minutes": {
@@ -2446,6 +2443,10 @@
         "accessory_max_sets": {
           "type": "integer",
           "minimum": 0
+        },
+        "accessory_fallback_target_minutes": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -2456,6 +2457,7 @@
         "technique",
         "minimum",
         "time_fit",
+        "accessory_fallback_enabled",
         "config",
         "protect_top_set",
         "e1rm_window_days"
@@ -2470,6 +2472,9 @@
         "time_fit": {
           "$ref": "#/$defs/timeFitFacts"
         },
+        "accessory_fallback_enabled": {
+          "type": "boolean"
+        },
         "config": {
           "$ref": "#/$defs/sessionFitConfig"
         },
@@ -2479,6 +2484,68 @@
         "e1rm_window_days": {
           "type": "integer",
           "minimum": 0
+        }
+      }
+    },
+    "loadFact": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "kind",
+        "base_load_kg",
+        "prior_load_kg",
+        "decision",
+        "evidence_ref",
+        "unknown_reason"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "e1rm",
+            "bodyweight",
+            "power_quality",
+            "double_progression",
+            "time_based",
+            "not_loadable",
+            "latest_load",
+            "unknown"
+          ]
+        },
+        "base_load_kg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "prior_load_kg": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "decision": {
+          "enum": [
+            "hold_load",
+            "add_increment",
+            null
+          ]
+        },
+        "evidence_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unknown_reason": {
+          "enum": [
+            "power_quality_stop_no_load_target",
+            "no_e1rm_basis",
+            "no_working_history",
+            "bodyweight_source_mismatch",
+            null
+          ]
         }
       }
     },
@@ -2504,7 +2571,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 14
+      "const": 15
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2569,6 +2636,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 14)",
+  "title": "Rust resolver input document (issue #80, schema_version 15)",
   "type": "object"
 }

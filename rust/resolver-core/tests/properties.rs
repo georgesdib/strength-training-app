@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 use proptest::prelude::*;
 use resolver_core::input::*;
-use resolver_core::output::{InfeasibleConstraint, ResolverOutput};
+use resolver_core::output::{AccessoryOnlyStatus, InfeasibleConstraint, ResolverOutput};
 use resolver_core::{resolve, WorkingRir, SUPPORTED_SCHEMA_VERSION};
 
 /// A working RIR literal for tests (0..=5; the warm-up sentinel
@@ -264,6 +264,7 @@ fn session_fit_facts() -> SessionFitFacts {
             target_minutes: None,
             include_main: false,
         },
+        accessory_fallback_enabled: true,
         time_fit: TimeFitFacts {
             enabled: true,
             target_minutes: 90,
@@ -277,6 +278,7 @@ fn session_fit_facts() -> SessionFitFacts {
             warmup_set_seconds: 30,
             pattern_history_days: 84,
             accessory_max_sets: 4,
+            accessory_fallback_target_minutes: 30,
         },
         protect_top_set: true,
         e1rm_window_days: 90,
@@ -412,7 +414,14 @@ fn candidate(
         back_flare_policy: BackFlarePolicy::None,
         bodyweight: false,
         decay_factor: 1.0,
-        supplied_load: SuppliedLoad::Unknown,
+        load_fact: LoadFact {
+            kind: LoadFactKind::Unknown,
+            base_load_kg: None,
+            prior_load_kg: None,
+            decision: None,
+            evidence_ref: None,
+            unknown_reason: Some(LoadUnknownReason::NoE1rmBasis),
+        },
         direct_erector: false,
         rir_window: None,
         rounding_increment_kg: 2.5,
@@ -708,24 +717,63 @@ proptest! {
                         input.slots.iter().find(|s| &s.id == id).unwrap().role
                             != resolver_core::input::Role::Main
                     });
-                    prop_assert!(no_main);
+                    prop_assert!(no_main || diagnostics.accessory_only.applied);
                 }
             }
-            // Every non-grouped main slot is emitted; a non-main
-            // essential slot may be omitted only with a warning.
+            // Every non-grouped main slot is emitted unless the
+            // accessory-only rescue applied (schema v15): then no
+            // essential slot is emitted, the outcome names every
+            // omitted essential slot, and the warning is present.
+            // A non-main essential slot may otherwise be omitted
+            // only with a warning.
+            let rescue = &diagnostics.accessory_only;
+            if rescue.applied {
+                prop_assert!(matches!(
+                    rescue.status,
+                    AccessoryOnlyStatus::Applied | AccessoryOnlyStatus::Partial
+                ));
+                prop_assert!(warnings
+                    .iter()
+                    .any(|w| w.code == "accessory_only_fallback"));
+                let essential_ids: Vec<&str> = input
+                    .slots
+                    .iter()
+                    .filter(|slot| slot.essential)
+                    .map(|slot| slot.id.as_str())
+                    .collect();
+                prop_assert_eq!(
+                    rescue
+                        .omitted_essential_slot_ids
+                        .iter()
+                        .map(|id| id.as_str())
+                        .collect::<Vec<_>>(),
+                    essential_ids
+                );
+                for slot in &input.slots {
+                    if slot.essential {
+                        prop_assert!(!emitted.contains(&slot.id.as_str()));
+                    }
+                }
+            } else {
+                prop_assert_eq!(rescue.status, AccessoryOnlyStatus::NotApplied);
+                prop_assert!(!warnings
+                    .iter()
+                    .any(|w| w.code == "accessory_only_fallback"));
+            }
             let grouped: Vec<&str> = input.choose_one_groups.iter()
                 .flat_map(|g| g.slot_ids.iter().map(|s| s.as_str())).collect();
             for slot in &input.slots {
                 if grouped.contains(&slot.id.as_str()) {
                     continue;
                 }
-                if slot.role == resolver_core::input::Role::Main {
+                if slot.role == resolver_core::input::Role::Main && !rescue.applied {
                     prop_assert!(emitted.contains(&slot.id.as_str()));
                 } else if slot.essential && !emitted.contains(&slot.id.as_str()) {
-                    let warned = warnings.iter().any(|w| {
-                        w.code == "slot_skipped_no_eligible_candidate"
-                            && w.slot_id.as_deref() == Some(slot.id.as_str())
-                    });
+                    let warned = rescue.applied
+                        || warnings.iter().any(|w| {
+                            w.code == "slot_skipped_no_eligible_candidate"
+                                && w.slot_id.as_deref() == Some(slot.id.as_str())
+                        });
                     prop_assert!(warned);
                 }
             }
@@ -744,12 +792,40 @@ proptest! {
     #[test]
     fn infeasibility_is_only_main_or_required(input in document()) {
         let output = resolve(&input).expect("valid");
-        if let ResolverOutput::Infeasible { infeasibility, .. } = &output {
+        if let ResolverOutput::Infeasible {
+            infeasibility,
+            diagnostics,
+            warnings,
+            ..
+        } = &output
+        {
+            // Accessory rescue attempted-and-infeasible is explicit:
+            // outcome + warning, never a silent empty session.
+            if diagnostics.accessory_only.applied {
+                prop_assert_eq!(
+                    diagnostics.accessory_only.status,
+                    AccessoryOnlyStatus::Infeasible
+                );
+                prop_assert!(warnings
+                    .iter()
+                    .any(|w| w.code == "accessory_only_fallback"));
+            }
             match infeasibility.constraint {
                 InfeasibleConstraint::NoEligibleCandidate => {
                     let slot_id = infeasibility.slot_id.as_ref().expect("slot named");
-                    let slot = input.slots.iter().find(|s| &s.id == slot_id).unwrap();
-                    prop_assert_eq!(slot.role, resolver_core::input::Role::Main);
+                    // The named unit is a main slot, or a choose-one
+                    // group containing a main slot (rescue trigger).
+                    let main_slot = input.slots.iter().any(|s| {
+                        &s.id == slot_id && s.role == resolver_core::input::Role::Main
+                    });
+                    let main_group = input.choose_one_groups.iter().any(|group| {
+                        &group.id == slot_id
+                            && group.slot_ids.iter().any(|id| {
+                                input.slots.iter().find(|s| &s.id == id).unwrap().role
+                                    == resolver_core::input::Role::Main
+                            })
+                    });
+                    prop_assert!(main_slot || main_group);
                 }
                 InfeasibleConstraint::ChooseOneUnsatisfiable => {
                     let any_main = input.choose_one_groups.iter().any(|group| {

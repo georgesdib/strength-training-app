@@ -38,8 +38,8 @@
 use crate::evaluator::EPSILON;
 use crate::input::{
     BackFlarePolicy, Candidate, ContinuityBand, ContinuityBandStatus, DeloadScope,
-    DeloadScopeSource, DoseCeiling, ExposureSignal, FlareSeverity, LandmarkStatus, ResolverInput,
-    SlotInput, SuppliedLoad,
+    DeloadScopeSource, DoseCeiling, ExposureSignal, FlareSeverity, LandmarkStatus, LoadFactKind,
+    ResolverInput, SlotInput,
 };
 use crate::loads::{epley_denominator, epley_fraction};
 use crate::output::{
@@ -782,11 +782,10 @@ pub fn reduce_slot(
     // but not the flare floor, which the back-flare hold stage
     // below owns for exactly the items the core modifier did not
     // cover. Power/quality work has no RIR to raise.
-    let core_solved = slot.scheme.load_source == crate::input::LoadSource::E1rm
-        && candidate.e1rm_basis.is_some()
-        && candidate.loadable
-        && !candidate.time_based
-        && !slot.scheme.power;
+    // The typed fact is the authority: only an e1RM fact is
+    // core-solved from a basis; every supplied shape scales its
+    // validated base by the combined ratio instead.
+    let core_solved = candidate.load_fact.kind == LoadFactKind::E1rm;
     let base_rir = if slot.scheme.power {
         None
     } else if core_solved {
@@ -812,14 +811,14 @@ pub fn reduce_slot(
     // Bodyweight set loss (DEC-CONTINUITY-01): work that cannot
     // shed load loses a set instead when continuity reduces.
     // "Cannot shed" is judged from the supplied facts: taxonomy
-    // bodyweight, no positive adapter-supplied load to scale, and
+    // bodyweight, no positive supplied base load to scale, and
     // not core-solved (a solved added load scales by the factor
     // itself). One set, floor one — a 1-set item stays at 1, the
     // RIR headroom still applies. Runs before deload/dose so
     // their floors and caps compose on the amended shape.
     let bodyweight_set_loss = continuity_factor < 1.0 - EPSILON
         && candidate.bodyweight
-        && candidate.supplied_load != SuppliedLoad::Positive
+        && !candidate.load_fact.has_positive_base()
         && !core_solved;
     let mut sets = if bodyweight_set_loss {
         pre_sets.saturating_sub(1).max(1)
@@ -845,8 +844,8 @@ pub fn reduce_slot(
         // multiplier with the cumulative factor already applied to
         // this item's load. On the e1RM path that is adjusted/basis
         // (flare/continuity + injury factor); on the supplied-load
-        // path the injury factor and continuity factor scaled
-        // the load the adapter will supply (schema v14).
+        // path the injury factor and continuity factor scale
+        // the validated supplied base load in the core (schema v15).
         let prior = if core_solved {
             match (&adjusted, &candidate.e1rm_basis) {
                 (Some(adj), Some(basis)) if basis.kg > 0.0 => adj.e1rm_kg * factor / basis.kg,
@@ -957,10 +956,10 @@ pub fn reduce_slot(
     // cumulative factor is the recorded one — for a
     // core-solved load, adjusted/basis (flare/continuity, injury
     // factor, deload ratio; decay is already in the basis); for an
-    // adapter-supplied load, the builder's decay factor (e1RM
-    // slots with a basis only) times continuity, factor and
-    // deload ratio (schema v14: supplied loads take the
-    // continuity factor exactly as core-solved loads do). The
+    // supplied-base load fact, the decay factor (e1RM slots
+    // with a basis only) times continuity, factor and deload
+    // ratio (supplied bases take the continuity factor exactly
+    // as core-solved loads do). The
     // effort hold does not move the factor (it re-solves at an
     // easier RIR), and a dose-capped item is exempt: the dose is
     // a ceiling, and raising it back to the floor would undo the
@@ -994,15 +993,15 @@ pub fn reduce_slot(
         1.0
     };
 
-    // Combined ratio for an adapter-supplied load: continuity,
+    // Combined ratio for a supplied-base load fact: continuity,
     // the factor, the Epley re-solve ratio for the RIR bump at
     // final reps-low (the load that keeps the same e1RM at the
     // easier RIR), the deload ratio, the back-flare hold re-solve
     // ratio and the load-stack raise. Core-solved loads already
     // include all of it via the scaled adjusted e1RM and final
-    // RIR; conversion scales only loads the core left null, which
-    // are exactly the non-core-solved items, so continuity enters
-    // this ratio once and never twice.
+    // RIR; the core applies this ratio to the validated
+    // supplied base itself (schema v15), so continuity enters
+    // once and never twice and conversion never rescales.
     let resolve_ratio = match (base_rir, bumped_rir) {
         (Some(base), Some(bumped)) if rir_bump > 0 && bumped > base => {
             epley_denominator(slot.scheme.reps_low, base)
@@ -1881,6 +1880,8 @@ mod reduction_tests {
     }
 
     fn basis(cand: &mut Candidate, kg: f64) {
+        cand.load_fact.kind = crate::input::LoadFactKind::E1rm;
+        cand.load_fact.unknown_reason = None;
         cand.e1rm_basis = Some(E1rmBasis {
             kg,
             quality: crate::input::E1rmQuality::Ok,
@@ -2129,13 +2130,25 @@ mod reduction_tests {
         supplied.load_adjustment.injury_ceiling = 0.30;
         supplied.decay_factor = 0.90;
         basis(&mut supplied, 100.0);
+        // A basis may exist as provenance; the load shape is the
+        // supplied double-progression fact, not core-solved.
+        supplied.load_fact = crate::input::LoadFact {
+            kind: crate::input::LoadFactKind::DoubleProgression,
+            base_load_kg: Some(50.0),
+            prior_load_kg: Some(50.0),
+            decision: Some(crate::input::ProgressionDecision::HoldLoad),
+            evidence_ref: Some("set:synthetic/1".to_string()),
+            unknown_reason: None,
+        };
         // Double-progression builder factor is 1.0 (decay only on
         // e1RM slots), so cumulative is the factor alone: no cap.
         let reduced = reduce_slot(&doc, &acc, &supplied, None);
         assert!(!reduced.stack_capped);
         acc.scheme.load_source = crate::input::LoadSource::E1rm;
-        // Not loadable: adapter-supplied load, builder decay counts.
+        // Not loadable: supplied-base load fact, decay counts.
         supplied.loadable = false;
+        supplied.load_fact.kind = crate::input::LoadFactKind::NotLoadable;
+        supplied.load_fact.decision = None;
         let reduced = reduce_slot(&doc, &acc, &supplied, None);
         assert!(reduced.stack_capped);
         // Dose-capped item exempt even when cumulative is deep.
@@ -2159,7 +2172,14 @@ mod reduction_tests {
         // load, so it loses a set and takes the RIR headroom.
         let mut cand = candidate("pull_up", "vertical_pull");
         cand.bodyweight = true;
-        cand.supplied_load = SuppliedLoad::Zero;
+        cand.load_fact = crate::input::LoadFact {
+            kind: crate::input::LoadFactKind::Bodyweight,
+            base_load_kg: Some(0.0),
+            prior_load_kg: None,
+            decision: None,
+            evidence_ref: None,
+            unknown_reason: None,
+        };
         cand.continuity = Some(crate::input::ContinuityAnchor {
             gap_days: Some(40),
             anchor_load_kg: None,
@@ -2195,7 +2215,11 @@ mod reduction_tests {
             anchor_load_kg: None,
             anchor_e1rm_kg: None,
         });
-        cand.supplied_load = SuppliedLoad::Positive;
+        cand.load_fact.kind = crate::input::LoadFactKind::DoubleProgression;
+        cand.load_fact.decision = Some(crate::input::ProgressionDecision::HoldLoad);
+        cand.load_fact.base_load_kg = Some(10.0);
+        cand.load_fact.prior_load_kg = Some(10.0);
+        cand.load_fact.evidence_ref = Some("set:synthetic/1".to_string());
         let reduced = reduce_slot(&doc, &acc, &cand, None);
         assert_eq!(reduced.sets, 3);
         assert!(!reduced.bodyweight_set_loss);

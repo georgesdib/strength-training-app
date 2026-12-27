@@ -114,7 +114,8 @@ impl FitItem {
 /// Needed because the minimum/time-fit targets and notes are
 /// stated at one-decimal precision; comparing unrounded
 /// estimates against them would trim on sub-0.1-minute noise.
-fn round1(value: f64) -> f64 {
+#[must_use]
+pub fn round1(value: f64) -> f64 {
     format!("{value:.1}").parse().unwrap_or(value)
 }
 
