@@ -193,6 +193,30 @@
         },
         "decay_factor": {
           "type": "number"
+        },
+        "supplied_load": {
+          "enum": [
+            "unknown",
+            "zero",
+            "positive"
+          ]
+        },
+        "direct_erector": {
+          "type": "boolean"
+        },
+        "rir_window": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/rirWindow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rounding_increment_kg": {
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [
@@ -228,7 +252,11 @@
         "load_adjustment",
         "back_flare_policy",
         "bodyweight",
-        "decay_factor"
+        "decay_factor",
+        "supplied_load",
+        "direct_erector",
+        "rir_window",
+        "rounding_increment_kg"
       ],
       "type": "object"
     },
@@ -1938,6 +1966,12 @@
             "$ref": "#/$defs/bandFactor"
           },
           "type": "array"
+        },
+        "prior_mix": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/spinalMixEntry"
+          }
         }
       },
       "required": [
@@ -1945,7 +1979,8 @@
         "cap",
         "prior_cost",
         "set_factors",
-        "intensity_factors"
+        "intensity_factors",
+        "prior_mix"
       ],
       "type": "object"
     },
@@ -1968,6 +2003,380 @@
         "spinal"
       ],
       "type": "object"
+    },
+    "spinalMixEntry": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "exercise_id",
+          {
+            "type": "string"
+          }
+        ],
+        [
+          "exposures",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ]
+      ],
+      "properties": {
+        "exercise_id": {
+          "type": "string"
+        },
+        "exposures": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "rirWindow": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "min",
+          {
+            "type": "integer"
+          }
+        ],
+        [
+          "max",
+          {
+            "type": "integer"
+          }
+        ]
+      ],
+      "properties": {
+        "min": {
+          "type": "integer"
+        },
+        "max": {
+          "type": "integer"
+        }
+      }
+    },
+    "techniqueFacts": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "requested",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "include_main",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "patterns",
+          {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        [
+          "pattern_note",
+          {}
+        ],
+        [
+          "load_multiplier",
+          {
+            "type": "number"
+          }
+        ],
+        [
+          "rir_floor",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "rir_cap",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ]
+      ],
+      "properties": {
+        "requested": {
+          "type": "boolean"
+        },
+        "include_main": {
+          "type": "boolean"
+        },
+        "patterns": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "pattern_note": {},
+        "load_multiplier": {
+          "type": "number"
+        },
+        "rir_floor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rir_cap": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "minimumFacts": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "requested",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "target_minutes",
+          {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        ],
+        [
+          "include_main",
+          {
+            "type": "boolean"
+          }
+        ]
+      ],
+      "properties": {
+        "requested": {
+          "type": "boolean"
+        },
+        "target_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "include_main": {
+          "type": "boolean"
+        }
+      }
+    },
+    "timeFitFacts": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "enabled",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "target_minutes",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ]
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "target_minutes": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "sessionFitConfig": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "targets_minutes",
+          {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        [
+          "default_target_minutes",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "accessory_floor_sets",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "main_lift_floor_sets",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "set_seconds",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "warmup_set_seconds",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "pattern_history_days",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "accessory_max_sets",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ]
+      ],
+      "properties": {
+        "targets_minutes": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "default_target_minutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accessory_floor_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "main_lift_floor_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "set_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "warmup_set_seconds": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pattern_history_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accessory_max_sets": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "sessionFitFacts": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "technique",
+          {
+            "$ref": "#/$defs/techniqueFacts"
+          }
+        ],
+        [
+          "minimum",
+          {
+            "$ref": "#/$defs/minimumFacts"
+          }
+        ],
+        [
+          "time_fit",
+          {
+            "$ref": "#/$defs/timeFitFacts"
+          }
+        ],
+        [
+          "config",
+          {
+            "$ref": "#/$defs/sessionFitConfig"
+          }
+        ],
+        [
+          "protect_top_set",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "e1rm_window_days",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ]
+      ],
+      "properties": {
+        "technique": {
+          "$ref": "#/$defs/techniqueFacts"
+        },
+        "minimum": {
+          "$ref": "#/$defs/minimumFacts"
+        },
+        "time_fit": {
+          "$ref": "#/$defs/timeFitFacts"
+        },
+        "config": {
+          "$ref": "#/$defs/sessionFitConfig"
+        },
+        "protect_top_set": {
+          "type": "boolean"
+        },
+        "e1rm_window_days": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   },
   "$id": "resolver-input.schema.json",
@@ -1986,7 +2395,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 8
+      "const": 9
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2031,6 +2440,9 @@
     },
     "trims": {
       "$ref": "#/$defs/trimFacts"
+    },
+    "session_fit": {
+      "$ref": "#/$defs/sessionFitFacts"
     }
   },
   "required": [
@@ -2044,8 +2456,9 @@
     "deload",
     "settings",
     "back_flare",
-    "trims"
+    "trims",
+    "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 8)",
+  "title": "Rust resolver input document (issue #80, schema_version 9)",
   "type": "object"
 }

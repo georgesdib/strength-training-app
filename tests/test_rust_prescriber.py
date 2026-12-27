@@ -108,6 +108,13 @@ def _stub(tmp_path: Path, mode: str) -> Path:
         "                break\n"
         "    elif MODE == 'tamper_pool':\n"
         "        doc['assignment'][0]['exercise_id'] = 'not_in_pool_exercise'\n"
+        "    elif MODE == 'tamper_time_fit':\n"
+        "        doc['diagnostics']['time_fit']['status'] = 'applied'\n"
+        "    elif MODE == 'tamper_technique':\n"
+        "        doc['diagnostics']['technique'] = {'requested': True}\n"
+        "    elif MODE == 'tamper_minimum_removed':\n"
+        "        doc['diagnostics']['minimum'] = {'removed_slots': "
+        "[{'slot_id': 'nope', 'exercise_id': 'nope'}]}\n"
         "    print(json.dumps(doc))\n"
     )
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
@@ -357,6 +364,9 @@ def test_stub_failure_modes_fail(synthetic, tmp_path, mode, failure):
         ("infeasible", "infeasible"),
         ("tamper_load", "validity"),
         ("tamper_pool", "validity"),
+        ("tamper_time_fit", "validity"),
+        ("tamper_technique", "validity"),
+        ("tamper_minimum_removed", "validity"),
     ],
 )
 def test_infeasible_and_tampered_output_fail(synthetic, tmp_path, monkeypatch, mode, failure):
@@ -1595,3 +1605,67 @@ def test_forced_prune_neutralises_programme_facts() -> None:
     assert pruned["trims"]["spinal"]["prior_cost"] == 0.0
     assert pruned["trims"]["spinal"]["cap"] == 1_000_000
     assert pruned["back_flare"] is None
+
+
+@requires_cli
+def test_flag_on_technique_minimum_time_fit_core_owned(synthetic):
+    """#96 PR C: technique/minimum/time fit run in the core flag-on.
+
+    Notes/warnings keep the Python shape; no Python reducer runs
+    (the core outcomes are what conversion surfaces).
+    """
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    prescription = build_prescription(
+        conn,
+        for_date=FOR_DATE,
+        session_type="squat",
+        technique_throttle=True,
+        minimum_session=True,
+        minimum_target_minutes=30,
+        minimum_include_main=True,
+    )
+    notes = prescription.notes
+    technique = notes["technique_throttle"]
+    assert technique["requested"] is True
+    assert technique["load_multiplier"] == pytest.approx(0.90)
+    assert technique["rir_floor"] == 3
+    minimum = notes["minimum_session"]
+    assert minimum["requested"] is True
+    assert minimum["target_minutes"] == 30
+    assert minimum["include_main"] is True
+    assert minimum["status"] in {"applied", "partial", "already_short",
+                                  "unavailable"}
+    time_fit = notes["time_fit"]
+    assert time_fit["target_source"] == "athlete_profile.max_session_minutes"
+    assert time_fit["status"] in {"applied", "partial", "already_within"}
+    warnings = prescription.warnings
+    assert any("MOD-TECH-001" in warning for warning in warnings)
+    assert any("MOD-MIN-001" in warning for warning in warnings)
+    # Technique scope is the main lift by default: essential RIR
+    # is floored at 3 (cap 4) unless the item is power/no-RIR.
+    for item in prescription.items:
+        if item.essential and item.rir_target is not None:
+            assert 3 <= item.rir_target <= 4
+
+
+def test_forced_prune_neutralises_session_fit() -> None:
+    """#96 PR C: a forced amend shape never grows technique/
+    minimum/time trimming; YAML constants stay in the document."""
+    document = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-input.json").read_text()
+    )
+    document["session_fit"]["technique"]["requested"] = True
+    document["session_fit"]["minimum"] = {
+        "requested": True, "target_minutes": 30, "include_main": True,
+    }
+    pruned = rust_prescriber._prune_to_forced_slot(
+        copy.deepcopy(document), "squat_main"
+    )
+    fit = pruned["session_fit"]
+    assert fit["technique"]["requested"] is False
+    assert fit["technique"]["patterns"] is None
+    assert fit["minimum"]["requested"] is False
+    assert fit["time_fit"]["enabled"] is False
+    assert fit["config"]["targets_minutes"] == [30, 45, 60]
+    assert pruned["trims"]["spinal"]["prior_mix"] == []

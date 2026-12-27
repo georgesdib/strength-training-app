@@ -356,6 +356,36 @@
               "type": "null"
             }
           ]
+        },
+        "technique": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/techniqueOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "minimum": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/minimumOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "time_fit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/timeFitOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -372,7 +402,10 @@
         "load_adjustment",
         "back_flare",
         "load_stack",
-        "trims"
+        "trims",
+        "technique",
+        "minimum",
+        "time_fit"
       ],
       "type": "object"
     },
@@ -849,7 +882,9 @@
         "deload_applied",
         "deload_load_ratio",
         "supplied_load_ratio",
-        "rationale_refs"
+        "rationale_refs",
+        "technique_ratio",
+        "technique_factor"
       ],
       "properties": {
         "injury_ceiling": {
@@ -882,6 +917,15 @@
           "items": {
             "type": "string"
           }
+        },
+        "technique_ratio": {
+          "type": "number"
+        },
+        "technique_factor": {
+          "type": [
+            "number",
+            "null"
+          ]
         }
       }
     },
@@ -1368,6 +1412,406 @@
         "spinal"
       ],
       "type": "object"
+    },
+    "techniqueOutcome": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "requested",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "applied",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "status",
+          {
+            "type": "string"
+          }
+        ],
+        [
+          "reason",
+          {
+            "type": "string"
+          }
+        ],
+        [
+          "pattern",
+          {}
+        ],
+        [
+          "load_multiplier",
+          {
+            "type": "number"
+          }
+        ],
+        [
+          "rir_floor",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "changed",
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        [
+          "load_not_reducible",
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      ],
+      "properties": {
+        "requested": {
+          "type": "boolean"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "pattern": {},
+        "load_multiplier": {
+          "type": "number"
+        },
+        "rir_floor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "changed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "load_not_reducible": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "minimumOutcome": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "requested",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "applied",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "status",
+          {
+            "type": "string"
+          }
+        ],
+        [
+          "reason",
+          {
+            "type": "string"
+          }
+        ],
+        [
+          "target_minutes",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "include_main",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "before_minutes",
+          {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        ],
+        [
+          "after_minutes",
+          {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        ],
+        [
+          "removed_sets",
+          {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        ],
+        [
+          "removed_exercises",
+          {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        [
+          "removed_slots",
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/removedSlot"
+            }
+          }
+        ]
+      ],
+      "properties": {
+        "requested": {
+          "type": "boolean"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "target_minutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "include_main": {
+          "type": "boolean"
+        },
+        "before_minutes": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "after_minutes": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "removed_sets": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "removed_exercises": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "removed_slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/removedSlot"
+          }
+        }
+      }
+    },
+    "timeFitOutcome": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        [
+          "target_minutes",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "before_minutes",
+          {
+            "type": "number"
+          }
+        ],
+        [
+          "after_minutes",
+          {
+            "type": "number"
+          }
+        ],
+        [
+          "applied",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "target_met",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "status",
+          {
+            "type": "string"
+          }
+        ],
+        [
+          "reason",
+          {
+            "type": "string"
+          }
+        ],
+        [
+          "removed_sets",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "trimmed_accessory_sets",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "trimmed_essential_sets",
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        [
+          "removed_exercises",
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ],
+        [
+          "removed_slots",
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/removedSlot"
+            }
+          }
+        ],
+        [
+          "main_lifts_preserved",
+          {
+            "type": "boolean"
+          }
+        ],
+        [
+          "main_lift_sets_reduced",
+          {
+            "type": "boolean"
+          }
+        ]
+      ],
+      "properties": {
+        "target_minutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "before_minutes": {
+          "type": "number"
+        },
+        "after_minutes": {
+          "type": "number"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "target_met": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "removed_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "trimmed_accessory_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "trimmed_essential_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "removed_exercises": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "removed_slots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/removedSlot"
+          }
+        },
+        "main_lifts_preserved": {
+          "type": "boolean"
+        },
+        "main_lift_sets_reduced": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "$id": "resolver-output.schema.json",
@@ -1487,5 +1931,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 8)"
+  "title": "Rust resolver output document (issue #80, schema_version 9)"
 }

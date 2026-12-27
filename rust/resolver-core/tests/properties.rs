@@ -209,6 +209,7 @@ fn trim_facts() -> TrimFacts {
             week: "2027-W01".to_string(),
             cap: 6.0,
             prior_cost: 0.0,
+            prior_mix: Vec::new(),
             set_factors: vec![
                 BandFactor {
                     max: 3.0,
@@ -238,6 +239,41 @@ fn trim_facts() -> TrimFacts {
                 },
             ],
         },
+    }
+}
+
+fn session_fit_facts() -> SessionFitFacts {
+    SessionFitFacts {
+        technique: TechniqueFacts {
+            requested: false,
+            include_main: true,
+            patterns: None,
+            pattern_note: serde_json::Value::Null,
+            load_multiplier: 0.90,
+            rir_floor: 3,
+            rir_cap: 4,
+        },
+        minimum: MinimumFacts {
+            requested: false,
+            target_minutes: None,
+            include_main: false,
+        },
+        time_fit: TimeFitFacts {
+            enabled: true,
+            target_minutes: 90,
+        },
+        config: SessionFitConfig {
+            targets_minutes: vec![30, 45, 60],
+            default_target_minutes: 45,
+            accessory_floor_sets: 1,
+            main_lift_floor_sets: 2,
+            set_seconds: 30,
+            warmup_set_seconds: 30,
+            pattern_history_days: 84,
+            accessory_max_sets: 4,
+        },
+        protect_top_set: true,
+        e1rm_window_days: 90,
     }
 }
 
@@ -339,6 +375,10 @@ fn candidate(
         back_flare_policy: BackFlarePolicy::None,
         bodyweight: false,
         decay_factor: 1.0,
+        supplied_load: SuppliedLoad::Unknown,
+        direct_erector: false,
+        rir_window: None,
+        rounding_increment_kg: 2.5,
         equipment: None,
     }
 }
@@ -492,6 +532,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     deload: deload_neutral(),
                     back_flare: None,
                     trims: trim_facts(),
+                    session_fit: session_fit_facts(),
                     settings: Settings {
                         dwell: DwellSettings {
                             target: 7,
@@ -797,6 +838,7 @@ fn document_single_slot() -> ResolverInput {
         deload: deload_neutral(),
         back_flare: None,
         trims: trim_facts(),
+        session_fit: session_fit_facts(),
         settings: Settings {
             dwell: DwellSettings {
                 target: 7,

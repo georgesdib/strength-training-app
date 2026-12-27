@@ -1,4 +1,4 @@
-"""YAML-authoritative fail-fast audit (issue #96, PRs A+B).
+"""YAML-authoritative fail-fast audit (issue #96, PRs A+B+C).
 
 Every policy key the Rust core now owns arithmetic for must come
 from YAML on both paths: flag-off Python and flag-on exporter/core.
@@ -177,3 +177,102 @@ def test_spinal_params_missing_fail_fast() -> None:
         settings_registry.spinal_defaults_from_document(
             {"rules": [{"id": "PRG-SPINE-001", "params": {"costs": {}}}]}
         )
+
+
+def test_technique_throttle_keys_missing_fail_both_paths() -> None:
+    """PR C: technique YAML has no code default on either path."""
+    from strength_coach.prescribe.technique_throttle import (
+        TechniqueThrottleConfig,
+    )
+
+    bundle = load_config_bundle()
+    for key in ("load_multiplier", "rir_floor", "rir_cap"):
+        document = _thaw(bundle.technique_throttle)
+        del document[key]
+        # Flag-off Python config.
+        with pytest.raises(ValueError, match=rf"missing required key: {key}"):
+            TechniqueThrottleConfig.from_document(document)
+        # Flag-on exporter parses the same document even when the
+        # throttle is unrequested, so the missing key cannot hide.
+        store = db.Store(":memory:")
+        try:
+            repositories.append_athlete_profile(
+                store.connection,
+                effective_from="2026-01-01",
+                max_session_minutes=90,
+            )
+            view = StoreView.from_connection(store.connection, "2026-11-02")
+            bad_view = replace(
+                view,
+                config=replace(view.config, technique_throttle=document),
+            )
+            with pytest.raises(
+                ValueError, match=rf"missing required key: {key}"
+            ):
+                rust_export.build_document(
+                    store.connection,
+                    for_date="2026-11-02",
+                    session_type="squat",
+                    store=bad_view,
+                )
+        finally:
+            store.close()
+    # Invalid values fail fast too, never clamp to a literal.
+    document = _thaw(bundle.technique_throttle)
+    document["load_multiplier"] = 1.5
+    with pytest.raises(ValueError, match="load_multiplier"):
+        TechniqueThrottleConfig.from_document(document)
+    document = _thaw(bundle.technique_throttle)
+    document["rir_floor"] = 5
+    document["rir_cap"] = 4
+    with pytest.raises(ValueError, match="rir_floor"):
+        TechniqueThrottleConfig.from_document(document)
+
+
+def test_minimum_session_keys_missing_fail_both_paths() -> None:
+    """PR C: minimum/time-fit YAML has no code default either path."""
+    from strength_coach.prescribe.minimum_session import MinimumSessionConfig
+
+    bundle = load_config_bundle()
+    keys = (
+        "targets_minutes",
+        "default_target_minutes",
+        "accessory_floor_sets",
+        "main_lift_floor_sets",
+        "set_seconds",
+        "warmup_set_seconds",
+        "pattern_history_days",
+        "accessory_max_sets",
+    )
+    for key in keys:
+        document = _thaw(bundle.minimum_session)
+        del document[key]
+        with pytest.raises(ValueError, match=rf"missing required key: {key}"):
+            MinimumSessionConfig.from_document(document)
+        store = db.Store(":memory:")
+        try:
+            repositories.append_athlete_profile(
+                store.connection,
+                effective_from="2026-01-01",
+                max_session_minutes=90,
+            )
+            view = StoreView.from_connection(store.connection, "2026-11-02")
+            bad_view = replace(
+                view, config=replace(view.config, minimum_session=document)
+            )
+            with pytest.raises(
+                ValueError, match=rf"missing required key: {key}"
+            ):
+                rust_export.build_document(
+                    store.connection,
+                    for_date="2026-11-02",
+                    session_type="squat",
+                    store=bad_view,
+                )
+        finally:
+            store.close()
+    # Default target outside the configured targets fails fast.
+    document = _thaw(bundle.minimum_session)
+    document["default_target_minutes"] = 50
+    with pytest.raises(ValueError, match="default_target_minutes"):
+        MinimumSessionConfig.from_document(document)

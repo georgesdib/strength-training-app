@@ -27,7 +27,7 @@ def _items():
 
 
 def test_accessory_work_is_reduced_before_main_lift_sets():
-    cfg = MinimumSessionConfig()
+    cfg = MinimumSessionConfig.load()
     result = time_fit.apply(_items(), target_minutes=20, config=cfg)
     main = next(item for item in result["items"] if item.essential)
     assert main.sets == 5
@@ -40,7 +40,7 @@ def test_accessory_work_is_reduced_before_main_lift_sets():
 
 
 def test_main_lift_sets_reach_the_floor_but_the_exercise_is_kept():
-    cfg = MinimumSessionConfig()
+    cfg = MinimumSessionConfig.load()
     result = time_fit.apply(_items(), target_minutes=10, config=cfg)
     main = next(item for item in result["items"] if item.essential)
     assert main.sets == 2
@@ -51,7 +51,7 @@ def test_main_lift_sets_reach_the_floor_but_the_exercise_is_kept():
 
 
 def test_floors_can_leave_a_partial_result():
-    cfg = MinimumSessionConfig()
+    cfg = MinimumSessionConfig.load()
     result = time_fit.apply(_items(), target_minutes=1, config=cfg)
     main = next(item for item in result["items"] if item.essential)
     assert main.sets == 2

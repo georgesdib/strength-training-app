@@ -26,9 +26,9 @@ MODIFIER = "MOD-TECH-001"
 class TechniqueThrottleConfig:
     """Limits used to throttle technique work when recovery or time is constrained."""
 
-    load_multiplier: float = 0.90
-    rir_floor: int = 3
-    rir_cap: int = 4
+    load_multiplier: float
+    rir_floor: int
+    rir_cap: int
 
     @classmethod
     def from_document(
@@ -40,9 +40,17 @@ class TechniqueThrottleConfig:
         reads a file. `load` delegates here so the two paths cannot validate differently.
         """
         raw = raw or {}
-        multiplier = float(raw.get("load_multiplier", 0.90))
-        floor = int(raw.get("rir_floor", 3))
-        cap = int(raw.get("rir_cap", 4))
+        # YAML is authoritative (issue #96 PR C): every key must be
+        # present in technique-throttle.v1.yaml; there is no code
+        # default on either the flag-off Python path or the exporter
+        # path, and a missing key fails fast instead of silently
+        # throttling at a baked-in depth.
+        for key in ("load_multiplier", "rir_floor", "rir_cap"):
+            if key not in raw or raw[key] is None:
+                raise ValueError(f"technique-throttle config missing required key: {key}")
+        multiplier = float(raw["load_multiplier"])
+        floor = int(raw["rir_floor"])
+        cap = int(raw["rir_cap"])
         if not 0 < multiplier <= 1.0:
             raise ValueError("load_multiplier must be in (0, 1]")
         if not 1 <= floor <= cap:

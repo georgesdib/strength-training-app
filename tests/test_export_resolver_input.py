@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 8
+    assert document["schema_version"] == 9
     assert document["session"] == {"date": FOR_DATE, "session_type": "squat"}
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -206,6 +206,25 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert trims["spinal"]["prior_cost"] == 0.0
     assert trims["spinal"]["set_factors"]
     assert trims["spinal"]["intensity_factors"]
+    # Session-fit facts (schema v9, #96 PR C): YAML constants
+    # supplied fail-fast, neutral request, candidate sign facts.
+    fit = document["session_fit"]
+    assert fit["technique"] == {
+        "requested": False, "include_main": True, "patterns": None,
+        "pattern_note": None, "load_multiplier": 0.9,
+        "rir_floor": 3, "rir_cap": 4,
+    }
+    assert fit["minimum"]["requested"] is False
+    assert fit["time_fit"]["enabled"] is True
+    assert fit["time_fit"]["target_minutes"] == (
+        document["constraints"]["time_target_minutes"]
+    )
+    assert fit["config"]["targets_minutes"] == [30, 45, 60]
+    assert fit["config"]["warmup_set_seconds"] == 30
+    assert ssb["supplied_load"] in {"unknown", "zero", "positive"}
+    assert ssb["direct_erector"] is False
+    assert ssb["rounding_increment_kg"] > 0
+    assert trims["spinal"]["prior_mix"] == []
     assert settings["time"]["warmup_set_seconds"] == 30.0
     assert settings["warmup"]["percents"]
     assert settings["time"]["set_seconds"] > 0

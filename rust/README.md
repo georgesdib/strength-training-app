@@ -413,7 +413,7 @@ core to re-derive meaning from raw config.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `8`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `9`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `slots` | array | Slots in template order. |
 | `choose_one_groups` | array (default `[]`) | Alternative slot groups; exactly one per group emitted. |
@@ -423,7 +423,8 @@ core to re-derive meaning from raw config.
 | `undulation` | object \| null | Resolved DUP session facts (issue #96): `cycle_week` and the ordered `plan` of `{layer, scheme_name}` rows, in configured layer order so the `DUP week …` warning matches the Python path exactly. `null` = no anchor / cycle disabled; template schemes stand. The YAML cycle and block anchor resolve adapter-side; the core never reads them. |
 | `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `max_sets_per_item`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
 | `back_flare` | object \| null | Back-flare facts (schema v8, issue #96 PR B): dated-state `level`/`on` plus YAML erector dose (`erector_sets`, `erector_added_kg`). `null` = no live flare; per-candidate policy below, core owns hold/dose. |
-| `trims` | object | Trim facts (schema v8, issue #96 PR B): `exposure` (opt-in, signal/ratio/abstain/groups + YAML guardrails), `mrv` (enabled + per-group MRV/prior-7-day sets), `spinal` (week, cap, prior scaled cost, YAML band factors). History judged adapter-side; core owns trim arithmetic. |
+| `trims` | object | Trim facts (schema v8, issue #96 PR B): `exposure` (opt-in, signal/ratio/abstain/groups + YAML guardrails), `mrv` (enabled + per-group MRV/prior-7-day sets), `spinal` (week, cap, prior scaled cost, YAML band factors; schema v9 adds `prior_mix` exposure counts for the minimum-session gate composition). History judged adapter-side; core owns trim arithmetic. |
+| `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `config` (all `minimum-session.v1.yaml` values), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
 | `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, load adjustment, warm-up, time. |
 
 ### `session`
@@ -493,6 +494,10 @@ core to re-derive meaning from raw config.
 | `bodyweight` | bool | Taxonomy bodyweight type; judges erector-dose basis match. |
 | `decay_factor` | number | e1RM decay in the basis (1.0 = none); load-stack counts it for adapter-supplied e1RM loads. |
 | `equipment` | string \| null | **Stub: always `null`** (no taxonomy field). |
+| `supplied_load` | enum | `unknown` \| `zero` \| `positive` (schema v9): sign class of the latest clean working load (equivalents included, on/before session date), judged adapter-side. The value stays adapter-side; the core classifies technique/minimum/time behaviour from the sign. |
+| `direct_erector` | bool | Taxonomy direct-erector flag (schema v9); minimum gate hinge-day check. |
+| `rir_window` | object \| null | PRG-RIR-001 window `{min, max}` for this exercise (schema v9), or null. |
+| `rounding_increment_kg` | number | Executable-load rounding increment for every candidate (schema v9), technique scaling + minimum gate. |
 
 ### `choose_one_groups[]`
 
@@ -544,13 +549,13 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `8`. |
-| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV, deload/dose reduction, exposure/MRV trims; spinal-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for adapter-supplied loads, rationale refs), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, `dose_load_kg`, `load_stack_capped`. |
+| `schema_version` | Output version, currently `9`. |
+| `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for adapter-supplied loads (technique ratio folded in), `technique_ratio`/`technique_factor`, rationale refs incl. `MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir`, `modifier_reasons[]`, `warmups[]`, `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, `dose_load_kg`, `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
 | `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Final prescribed sets (template + under-MEV − deload/dose − trims, spinal removals absent); the quality key's volume remains selection-time, pre-reduction, so a deliberate deload does not fight the band that chose the session. Ledger rows exist only for constrained volume groups. |
 | `time_estimate_minutes` | Final sets/rest + warm-up allowance estimate. |
-| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`, plus the programme warnings `dup_week`, maximal-hinge, `under_mev_applied` (`MOD-VOL-002: …`), under-MEV injury (`MOD-INJURY-001: …`) and the load-reduction warnings `load_adjustment`, `deload_applied`, `deload_suggestion`, `back_flare` (`MOD-BACK-001: …`), `load_stack_cap`, trim warnings `exposure_trim`/`volume_cap_over_mrv`/`volume_cap`/`spinal_trim`, Python-identical messages (exposure take is the configured take). Programme/load-reduction warnings do not count in the quality-key warning count, so they cannot steer selection. |
+| `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`, plus the programme warnings `dup_week`, maximal-hinge, `under_mev_applied` (`MOD-VOL-002: …`), under-MEV injury (`MOD-INJURY-001: …`) and the load-reduction warnings `load_adjustment`, `deload_applied`, `deload_suggestion`, `back_flare` (`MOD-BACK-001: …`), `load_stack_cap`, trim warnings `exposure_trim`/`volume_cap_over_mrv`/`volume_cap`/`spinal_trim` and session-fit warnings `technique_throttle`/`minimum_session`/`time_fit`/`top_set_resize`, Python-shaped messages (exposure take is the configured take). Diagnostics carry `technique`/`minimum`/`time_fit` outcomes (null when unrequested/disabled; infeasible always null), including `removed_slots` the checker reconstructs the pre-fit winner from. Programme/load-reduction warnings do not count in the quality-key warning count, so they cannot steer selection. |
 
 ### `status: "infeasible"`
 
@@ -626,7 +631,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[8]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[9]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -639,7 +644,12 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `8`.
+- One integer `schema_version` for input and output; currently `9`.
+  Issue #96 PR C bumped 8 → 9: `session_fit` facts, candidate
+  `supplied_load`/`direct_erector`/`rir_window`/
+  `rounding_increment_kg`, spinal `prior_mix`, assignment
+  `technique_ratio`/`technique_factor`, diagnostics
+  technique/minimum/time-fit outcomes (clean-slate, no shim).
   Issue #96 PR B bumped 7 → 8: `back_flare`/`trims` facts,
   candidate `back_flare_policy`/`bodyweight`/`decay_factor`,
   `settings.modifiers.automatic_load_stack_floor`, assignment
@@ -934,10 +944,13 @@ core diagnostics; no Python undulation, under-MEV, injury/per-lift,
 deload, back-flare, load-stack or trim reducer runs flag-on. Core
 warnings are re-inserted at their Python pipeline positions
 (injury/per-lift after conversion, back-flare, load-stack,
-exposure/MRV/spinal after VBT attachment, deload after minimum
-session, suggestion last). Remaining Python stages: VBT targets,
-technique throttle, minimum session, time fit, finalisation —
-trim/reduce only, never re-select. Top-set structure is decided
+exposure/MRV/spinal after VBT attachment, technique, minimum,
+deload, time fit, top-set resize, suggestion last). Remaining
+Python stages: VBT targets and finalisation — trim/reduce only,
+never re-select. Technique/minimum/time-fit notes come from core
+diagnostics; no Python technique/minimum/time reducer runs
+flag-on. Accessory-only minimum shaping remains unsupported
+flag-on (fails clearly). Top-set structure is decided
 in the core after back-flare/stack/trims at final sets/load/RIR;
 no Python reconcile. Deliberate order deviation: core deload/
 injury precedes back-flare/stack/trims; selection, quality key
@@ -993,7 +1006,7 @@ a parity test asserts flag-off keys are a subset of flag-on.
 | Drop branch, stored selection | Unsupported | Fail clearly (existing behaviour); notes keys present. |
 | Warm-ups | (a) Rust core + rebuilds | Core ramps at final/dose load (exact even when empty); Python rebuilds scaled supplied loads only. |
 | VBT, finalise | (b) Python | As before. |
-| Technique throttle, minimum session, time fit | (b) Python reducers | Move to core in issue #96 PR C. |
+| Technique throttle, minimum session, time fit | (a) Rust core (#96 PR C) | Exporter supplies request scope + YAML constants fail-fast; core compares technique against the cumulative automatic factor (never a second cut), gates minimum on executability, trims minimum then time fit. Deviations from Python, by principle not equivalence: an unknown/power load no longer disables time fit (the estimate needs sets/rest/warm-ups only); the fit estimate counts core warm-up rungs; an adapter-supplied positive load counts as technique-capped even if conversion rounding absorbs it; double-progression supplied-zero is judged zero for the minimum gate (the core cannot see a builder increment); protect-off top-set resize reports fallback. See `docs/technical/methodology/TECHNIQUE-THROTTLE.md` and `RUST-RESOLVER-AS-IMPLEMENTED.md`. |
 | Seed | Adapter | UI override > stored snapshot seed (same date/type, via `build_prescription`: web prescribe, CLI `--force`, iOS worker, pre-generation) > entropy. |
 | Deload | (a) Rust core arithmetic (issue #96 PR A) | Decision supplied as a fact (adapter computes scheduled/reactive/scope/acceptance; derivation in core is #98); core applies sets/load/RIR in scope as the most restrictive single factor, suggestion-only when unconfirmed, and blocks top-set structure. No Python deload reducer flag-on. |
 
@@ -1001,7 +1014,7 @@ a parity test asserts flag-off keys are a subset of flag-on.
 
 Owner decisions: modifiers in core (option B), principles-clean, not a
 copy of the Python stack; load solved at **reps-low** everywhere;
-unknown e1RM → null + `needs_load_basis`; minimum-session deferred;
+unknown e1RM → null + `needs_load_basis`;
 exporter supplies blocker facts; time constants supplied. Standing
 principle: no backward-compatibility debt — schema breaks freely.
 Issue #88 removed the P2-invented readiness/deload/taper
@@ -1259,8 +1272,10 @@ and the owner judged "it works" (2026-12-26).
 - **Issue #96 PR A:** schema v7; deload + injury/per-lift in core.
 - **Issue #96 PR B:** schema v8; back-flare, trims and load-stack
   in core, Python reducers deleted flag-on, checker re-derives.
-  Remaining Python reducers: technique throttle + minimum
-  session + time fit (PR C).
+- **Issue #96 PR C:** schema v9; technique throttle, minimum
+  session and time fit in core, Python reducers deleted flag-on,
+  checker re-derives session fit. No Python policy reducer
+  remains flag-on (VBT/finalise only).
 
 Each phase a PR to `development`.
 

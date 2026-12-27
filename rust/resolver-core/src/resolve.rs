@@ -30,7 +30,7 @@ use crate::output::{
 use crate::role_quality::Chosen;
 use crate::search;
 use crate::ResolveError;
-use crate::{dwell, loads, modifiers, programme, time, top_set, volume, warmup};
+use crate::{dwell, loads, modifiers, programme, session_fit, time, top_set, volume, warmup};
 
 fn invalid(message: String) -> ResolveError {
     ResolveError::InvalidInput { message }
@@ -47,6 +47,7 @@ fn check_finite(name: &str, value: f64) -> Result<(), ResolveError> {
 /// Structural validation beyond serde decoding: duplicate ids,
 /// dangling choose-one references and out-of-range facts are invalid
 /// input, not infeasibility — the document itself is malformed.
+#[allow(clippy::too_many_lines)]
 fn validate_slots(input: &ResolverInput) -> Result<Vec<&str>, ResolveError> {
     let mut slot_ids: Vec<&str> = Vec::new();
     for slot in &input.slots {
@@ -124,6 +125,21 @@ fn validate_slots(input: &ResolverInput) -> Result<Vec<&str>, ResolveError> {
                             candidate.exercise_id
                         )));
                     }
+                }
+            }
+            check_finite("rounding_increment_kg", candidate.rounding_increment_kg)?;
+            if candidate.rounding_increment_kg <= 0.0 {
+                return Err(invalid(format!(
+                    "rounding_increment_kg of {} must be positive",
+                    candidate.exercise_id
+                )));
+            }
+            if let Some(window) = candidate.rir_window {
+                if window.min > window.max {
+                    return Err(invalid(format!(
+                        "rir_window of {} is malformed",
+                        candidate.exercise_id
+                    )));
                 }
             }
             check_finite("decay_factor", candidate.decay_factor)?;
@@ -410,6 +426,93 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             ));
         }
     }
+    // Schema v9 facts: malformed session-fit facts are invalid
+    // input, never a silently neutral stage. YAML constants are
+    // supplied in full; the core compiles in no policy number.
+    let fit = &input.session_fit;
+    check_finite(
+        "session_fit.technique.load_multiplier",
+        fit.technique.load_multiplier,
+    )?;
+    if fit.technique.load_multiplier <= 0.0 || fit.technique.load_multiplier > 1.0 {
+        return Err(invalid(
+            "session_fit.technique.load_multiplier must be within (0, 1]".to_string(),
+        ));
+    }
+    if fit.technique.rir_floor == 0
+        || fit.technique.rir_floor > fit.technique.rir_cap
+        || fit.technique.rir_cap > 5
+    {
+        return Err(invalid(
+            "session_fit.technique rir_floor/rir_cap are malformed".to_string(),
+        ));
+    }
+    match &fit.technique.patterns {
+        None => {
+            if !fit.technique.include_main || !fit.technique.pattern_note.is_null() {
+                return Err(invalid(
+                    "session_fit.technique default scope must include main work with a null pattern note"
+                        .to_string(),
+                ));
+            }
+        }
+        Some(patterns) => {
+            if patterns.is_empty()
+                || patterns.iter().any(String::is_empty)
+                || patterns.windows(2).any(|pair| pair[0] >= pair[1])
+            {
+                return Err(invalid(
+                    "session_fit.technique.patterns must be non-empty, sorted and unique"
+                        .to_string(),
+                ));
+            }
+        }
+    }
+    let fit_cfg = &fit.config;
+    if fit_cfg.targets_minutes.is_empty()
+        || fit_cfg.targets_minutes.contains(&0)
+        || !fit_cfg
+            .targets_minutes
+            .contains(&fit_cfg.default_target_minutes)
+        || fit_cfg.accessory_floor_sets == 0
+        || fit_cfg.main_lift_floor_sets == 0
+        || fit_cfg.set_seconds == 0
+        || fit_cfg.warmup_set_seconds == 0
+        || fit_cfg.pattern_history_days == 0
+        || fit_cfg.accessory_max_sets == 0
+    {
+        return Err(invalid("session_fit.config is malformed".to_string()));
+    }
+    if fit.minimum.requested {
+        match fit.minimum.target_minutes {
+            Some(target) if fit_cfg.targets_minutes.contains(&target) => {}
+            _ => {
+                return Err(invalid(
+                    "session_fit.minimum.target_minutes must be one of config.targets_minutes"
+                        .to_string(),
+                ));
+            }
+        }
+    } else if fit.minimum.target_minutes.is_some() {
+        return Err(invalid(
+            "session_fit.minimum.target_minutes must be null when not requested".to_string(),
+        ));
+    }
+    if fit.time_fit.enabled && fit.time_fit.target_minutes == 0 {
+        return Err(invalid(
+            "session_fit.time_fit.target_minutes must be positive".to_string(),
+        ));
+    }
+    let mut mix_ids: Vec<&str> = Vec::new();
+    for entry in &input.trims.spinal.prior_mix {
+        if entry.exercise_id.is_empty()
+            || entry.exposures == 0
+            || mix_ids.contains(&entry.exercise_id.as_str())
+        {
+            return Err(invalid("trims.spinal.prior_mix is malformed".to_string()));
+        }
+        mix_ids.push(&entry.exercise_id);
+    }
     let under = &input.under_mev;
     if under.enabled && (under.add_sets == 0 || under.max_sets_per_item == 0) {
         return Err(invalid(
@@ -435,6 +538,14 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
         }
     }
     Ok(())
+}
+
+/// Winner work row while session fit runs (schema v9).
+struct WinnerWork {
+    position: usize,
+    slot: crate::input::SlotInput,
+    solved: loads::SolvedLoad,
+    warmups: Vec<crate::output::WarmupSet>,
 }
 
 fn validate(input: &ResolverInput) -> Result<(), ResolveError> {
@@ -567,6 +678,9 @@ fn searchable_units(
                         capped: Vec::new(),
                     },
                     trims: None,
+                    technique: None,
+                    minimum: None,
+                    time_fit: None,
                     limitations: Vec::new(),
                 },
                 warnings: warnings.clone(),
@@ -695,6 +809,109 @@ fn evaluate_best(
     })
 }
 
+/// Classify one winner's load for the session-fit stages: the
+/// core-solved/dose value when known, else the adapter-supplied
+/// class fact judged against the slot's load source and the
+/// taxonomy bodyweight flag, restating the builder's branches
+/// (power, bodyweight source, e1RM reuse, double progression)
+/// so availability/reducibility match the Python item. Unknown
+/// reasons carry the builder's exact wording for the minimum
+/// gate's issue list.
+fn classify_fit_load(
+    input: &ResolverInput,
+    slot: &crate::input::SlotInput,
+    candidate: &crate::input::Candidate,
+    reduced: &programme::ReducedSlot,
+    solved: &loads::SolvedLoad,
+) -> (session_fit::FitLoad, Option<f64>) {
+    use crate::input::{LoadSource, SuppliedLoad};
+    use session_fit::FitLoad;
+    let exercise_id = &candidate.exercise_id;
+    if let Some(dose) = reduced.dose_load_kg {
+        return if dose > 0.0 {
+            (FitLoad::Positive(Some(dose)), Some(dose))
+        } else {
+            (FitLoad::BodyweightTotalZero, Some(0.0))
+        };
+    }
+    if slot.scheme.power || slot.scheme.rir_low.is_none() {
+        return if candidate.bodyweight {
+            (FitLoad::BodyweightTotalZero, Some(0.0))
+        } else {
+            (
+                FitLoad::Unknown(format!(
+                    "{exercise_id}: power work is bodyweight/implement-only"
+                )),
+                None,
+            )
+        };
+    }
+    match slot.scheme.load_source {
+        LoadSource::Bodyweight => {
+            if candidate.bodyweight {
+                (FitLoad::BodyweightTotalZero, Some(0.0))
+            } else {
+                (
+                    FitLoad::Unknown(format!(
+                        "{exercise_id}: bodyweight load_source on a non-bodyweight exercise"
+                    )),
+                    None,
+                )
+            }
+        }
+        LoadSource::E1rm => {
+            if candidate.e1rm_basis.is_some() {
+                match solved.load_kg {
+                    Some(load) if load > 0.0 => (FitLoad::Positive(Some(load)), Some(load)),
+                    Some(_) => (FitLoad::Zero, Some(0.0)),
+                    // Not loadable / time-based: the builder
+                    // still solves a load from the basis, so the
+                    // supplied load is positive.
+                    None => (FitLoad::Positive(None), None),
+                }
+            } else {
+                match candidate.supplied_load {
+                    SuppliedLoad::Positive => (FitLoad::Positive(None), None),
+                    SuppliedLoad::Zero => {
+                        if candidate.bodyweight {
+                            (FitLoad::BodyweightTotalZero, Some(0.0))
+                        } else {
+                            (FitLoad::Zero, Some(0.0))
+                        }
+                    }
+                    SuppliedLoad::Unknown => (
+                        FitLoad::Unknown(format!(
+                            "no usable e1RM for {exercise_id} in the last {} days, and no earlier working load",
+                            input.session_fit.e1rm_window_days
+                        )),
+                        None,
+                    ),
+                }
+            }
+        }
+        LoadSource::DoubleProgression => match candidate.supplied_load {
+            SuppliedLoad::Positive => (FitLoad::Positive(None), None),
+            SuppliedLoad::Zero => {
+                if candidate.bodyweight {
+                    (FitLoad::BodyweightTotalZero, Some(0.0))
+                } else {
+                    (FitLoad::Zero, Some(0.0))
+                }
+            }
+            SuppliedLoad::Unknown => {
+                if candidate.bodyweight {
+                    (FitLoad::BodyweightTotalZero, Some(0.0))
+                } else {
+                    (
+                        FitLoad::Unknown(format!("no working history for {exercise_id}")),
+                        None,
+                    )
+                }
+            }
+        },
+    }
+}
+
 /// Resolve one session document (schema version already checked by
 /// the caller, re-checked here for hand-built documents).
 ///
@@ -788,7 +1005,10 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                             load_adjustment,
                             back_flare,
                             load_stack,
-                            trims| Diagnostics {
+                            trims,
+                            technique,
+                            minimum,
+                            time_fit| Diagnostics {
         exclusions: exclusions.clone(),
         dwell_ordering: dwell_ordering.clone(),
         search: result.stats,
@@ -802,6 +1022,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         back_flare,
         load_stack,
         trims,
+        technique,
+        minimum,
+        time_fit,
         limitations,
     };
 
@@ -823,6 +1046,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     floor: input.settings.modifiers.automatic_load_stack_floor,
                     capped: Vec::new(),
                 },
+                None,
+                None,
+                None,
                 None,
             ),
             warnings,
@@ -950,15 +1176,14 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             .collect();
         let trim_result = programme::apply_trims(input, &trim_items);
 
-        let mut assignment: Vec<SlotAssignment> = Vec::new();
-        let mut emitted: Vec<(crate::input::SlotInput, u32, usize)> = Vec::new();
-        let mut final_session_sets: std::collections::BTreeMap<String, f64> = input
-            .constraints
-            .volume
-            .groups
-            .iter()
-            .map(|group| (group.group.clone(), 0.0))
-            .collect();
+        // Session fit (schema v9, issue #96 PR C): top-set
+        // structure and load solving first (technique scales the
+        // structured groups, as the Python stage did), then
+        // technique, warm-up ramps from the throttled load,
+        // minimum, time fit, and the group resize the fit cuts
+        // can require. Selection never saw any of this.
+        let mut winners: Vec<WinnerWork> = Vec::new();
+        let mut fit_items: Vec<session_fit::FitItem> = Vec::new();
         for (position, choice) in choices.iter().enumerate() {
             if trim_result.removed[position] {
                 continue;
@@ -968,11 +1193,6 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             let mut effective_slot = effective_slots[position].clone();
             effective_slot.scheme.sets = trim_result.sets[position];
             let slot = &effective_slot;
-            if let Some(key) = &candidate.volume_target_key {
-                if let Some(total) = final_session_sets.get_mut(key) {
-                    *total += f64::from(slot.scheme.sets);
-                }
-            }
             let top = top_set::decide(
                 slot,
                 candidate,
@@ -998,7 +1218,105 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 solved.unknown_reason = None;
                 solved.needs_load_basis = false;
             }
-            if solved.needs_load_basis {
+            let (load, summary_load) = classify_fit_load(input, slot, candidate, reduced, &solved);
+            let summary_rir = top
+                .as_ref()
+                .filter(|block| {
+                    block.status == crate::output::TopSetStatus::Applied && block.top_set.is_some()
+                })
+                .and_then(|block| {
+                    block
+                        .back_offs
+                        .last()
+                        .or(block.top_set.as_ref())
+                        .and_then(|group| group.rir)
+                })
+                .or(solved.effective_rir);
+            fit_items.push(session_fit::FitItem {
+                slot_id: slot.id.clone(),
+                exercise_id: candidate.exercise_id.clone(),
+                essential: slot.essential,
+                pattern: candidate.pattern.clone(),
+                power: slot.scheme.power || slot.scheme.rir_low.is_none(),
+                sets: slot.scheme.sets,
+                rest_seconds: slot.scheme.rest_seconds,
+                reps_low: slot.scheme.reps_low,
+                effective_rir: summary_rir,
+                load,
+                load_kg: summary_load,
+                cumulative_factor: reduced.cumulative_factor,
+                rounding_increment_kg: candidate.rounding_increment_kg,
+                top_set: top,
+                warmup_count: 0,
+                spinal_cost: candidate.spinal_cost,
+                direct_erector: candidate.direct_erector,
+                primary_compound: candidate.primary_compound,
+                rir_window: candidate.rir_window,
+                dose_load_kg: reduced.dose_load_kg,
+                technique_ratio: 1.0,
+                technique_factor: None,
+                rationale_refs: Vec::new(),
+            });
+            winners.push(WinnerWork {
+                position,
+                slot: effective_slot,
+                solved,
+                warmups: Vec::new(),
+            });
+        }
+        let (technique_outcome, technique_warning) =
+            session_fit::apply_technique(input, &mut fit_items);
+        // Warm-up ramps derive from the throttled heaviest load,
+        // as the Python attach after the throttle did; the fit
+        // estimate counts the rungs actually prescribed.
+        for (winner, item) in winners.iter_mut().zip(fit_items.iter_mut()) {
+            let candidate = &input.slots[choices[winner.position].slot_index].candidates
+                [choices[winner.position].candidate_index];
+            let heaviest = item
+                .top_set
+                .as_ref()
+                .and_then(|block| block.top_set.as_ref())
+                .and_then(|group| group.load_kg)
+                .or(item.load_kg);
+            winner.warmups =
+                warmup::ramp(&winner.slot, candidate, heaviest, &input.settings.warmup);
+            item.warmup_count = winner.warmups.len();
+        }
+        let mut kept = vec![true; fit_items.len()];
+        let (minimum_outcome, minimum_warning) =
+            session_fit::apply_minimum(input, &mut fit_items, &mut kept);
+        let (time_fit_outcome, time_fit_warning) =
+            session_fit::apply_time_fit(input, &mut fit_items, &mut kept);
+        let resize_warnings =
+            session_fit::resize_top_set_groups(&mut fit_items, input.session_fit.protect_top_set);
+
+        let mut assignment: Vec<SlotAssignment> = Vec::new();
+        let mut emitted: Vec<(crate::input::SlotInput, u32, usize)> = Vec::new();
+        let mut final_session_sets: std::collections::BTreeMap<String, f64> = input
+            .constraints
+            .volume
+            .groups
+            .iter()
+            .map(|group| (group.group.clone(), 0.0))
+            .collect();
+        for (winner, (item, keep)) in winners
+            .into_iter()
+            .zip(fit_items.into_iter().zip(kept.iter()))
+        {
+            if !keep {
+                continue;
+            }
+            let position = winner.position;
+            let candidate = &input.slots[choices[position].slot_index].candidates
+                [choices[position].candidate_index];
+            let reduced = &reduced_slots[position];
+            let slot = &winner.slot;
+            if let Some(key) = &candidate.volume_target_key {
+                if let Some(total) = final_session_sets.get_mut(key) {
+                    *total += f64::from(item.sets);
+                }
+            }
+            if winner.solved.needs_load_basis {
                 warnings.push(Warning {
                     code: "needs_load_basis".to_string(),
                     message: format!(
@@ -1008,23 +1326,33 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     slot_id: Some(slot.id.clone()),
                 });
             }
-            let heaviest = top
-                .as_ref()
-                .and_then(|t| t.top_set.as_ref())
-                .and_then(|g| g.load_kg)
-                .or(solved.load_kg);
-            let warmups = warmup::ramp(slot, candidate, heaviest, &input.settings.warmup);
-            emitted.push((effective_slot.clone(), slot.scheme.sets, warmups.len()));
+            emitted.push((winner.slot.clone(), item.sets, winner.warmups.len()));
             let mut load_reduction = reduced.load_reduction.clone();
-            for reference in &trim_result.rationale_refs[position] {
+            load_reduction.technique_ratio = item.technique_ratio;
+            load_reduction.technique_factor = item.technique_factor;
+            load_reduction.supplied_load_ratio *= item.technique_ratio;
+            for reference in trim_result.rationale_refs[position]
+                .iter()
+                .chain(item.rationale_refs.iter())
+            {
                 if !load_reduction.rationale_refs.contains(reference) {
                     load_reduction.rationale_refs.push(reference.clone());
                 }
             }
+            // The assignment load is the core-known load after
+            // technique (dose ceiling included); adapter-supplied
+            // loads stay null for conversion to supply and scale.
+            let load_kg = if item.dose_load_kg.is_some() {
+                item.dose_load_kg
+            } else if winner.solved.load_kg.is_some() {
+                item.load_kg
+            } else {
+                None
+            };
             assignment.push(SlotAssignment {
                 slot_id: slot.id.clone(),
                 exercise_id: candidate.exercise_id.clone(),
-                sets: slot.scheme.sets,
+                sets: item.sets,
                 reps_low: slot.scheme.reps_low,
                 reps_high: slot.scheme.reps_high,
                 dup_scheme_name: programme::final_scheme(slot, candidate)
@@ -1036,21 +1364,22 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     .unwrap_or(0),
                 load_reduction,
                 flare_state: reduced.flare_state.clone(),
-                dose_load_kg: reduced.dose_load_kg,
+                dose_load_kg: item.dose_load_kg,
                 load_stack_capped: reduced.stack_capped,
                 rir_low: slot.scheme.rir_low,
                 rir_high: slot.scheme.rir_high,
-                load_kg: solved.load_kg,
-                load_unknown_reason: solved.unknown_reason,
-                needs_load_basis: solved.needs_load_basis,
-                adjusted_e1rm_kg: solved.adjusted.as_ref().map(|a| a.e1rm_kg),
-                effective_rir: solved.effective_rir,
-                modifier_reasons: solved
+                load_kg,
+                load_unknown_reason: winner.solved.unknown_reason.clone(),
+                needs_load_basis: winner.solved.needs_load_basis,
+                adjusted_e1rm_kg: winner.solved.adjusted.as_ref().map(|a| a.e1rm_kg),
+                effective_rir: item.effective_rir,
+                modifier_reasons: winner
+                    .solved
                     .adjusted
                     .as_ref()
                     .map_or_default(|a| a.reasons.clone()),
-                warmups,
-                top_set: top,
+                warmups: winner.warmups,
+                top_set: item.top_set,
             });
         }
         // Reduction/trim warnings, message-identical to the Python
@@ -1081,6 +1410,15 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         if let Some(warning) = suggestion_warning {
             warnings.push(warning);
         }
+        // Session-fit warnings (schema v9), in stage order;
+        // conversion separates them for pipeline re-insertion.
+        for warning in [technique_warning, minimum_warning, time_fit_warning]
+            .into_iter()
+            .flatten()
+        {
+            warnings.push(warning);
+        }
+        warnings.extend(resize_warnings);
         let emitted_refs: Vec<(&crate::input::SlotInput, u32, usize)> = emitted
             .iter()
             .map(|(slot, sets, warmups)| (slot, *sets, *warmups))
@@ -1109,6 +1447,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 back_flare_outcome,
                 load_stack_outcome,
                 Some(trim_result.outcome),
+                technique_outcome,
+                minimum_outcome,
+                time_fit_outcome,
             ),
             warnings,
         })
@@ -1135,6 +1476,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     floor: input.settings.modifiers.automatic_load_stack_floor,
                     capped: Vec::new(),
                 },
+                None,
+                None,
+                None,
                 None,
             ),
             warnings,

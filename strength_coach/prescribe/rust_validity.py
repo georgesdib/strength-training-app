@@ -8,11 +8,12 @@ arithmetic, Epley at reps-low, rounding down to the increment), top-set
 structure, warm-up ramp, volume ledger, time estimate, DUP final
 scheme, under-MEV obligation, the injury-ceiling/per-lift/deload
 load reduction and the back-flare hold/dose, automatic load-stack
-cap and exposure/MRV/spinal trims (issue #96). Selection-time facts
-(required coverage, spinal selection total, stable order, programme
+cap, exposure/MRV/spinal trims and technique throttle/minimum
+session/time fit (issue #96). Selection-time facts (required
+coverage, spinal selection total, stable order, programme
 outcomes) are judged on the pre-trim assignment reconstructed from
-the spinal trim's `removed_slots`; ledger/time/loads/top-set are
-judged on the final trimmed assignment actually prescribed.
+the spinal/minimum/time-fit `removed_slots`; ledger/time/loads/
+top-set are judged on the final fitted assignment prescribed.
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -40,7 +41,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 8
+SUPPORTED_SCHEMA_VERSION = 9
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -597,6 +598,7 @@ def _reduction(
         "deload_changed_load": changed_load,
         "deload_rir_capped": rir_capped,
         "flare_state": flare_state,
+        "cumulative_factor": stack_floor if stack_capped else cumulative,
         "dose_load_kg": dose_load_kg,
         "hold_raised": hold_raised,
         "stack_capped": stack_capped,
@@ -1139,6 +1141,735 @@ def _trims(
     return sets, removed, refs, outcome, warnings
 
 
+def _classify_fit_load(
+    document: dict[str, Any],
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+    reduction: dict[str, Any],
+    expected: dict[str, Any],
+) -> tuple[str, float | None, str | None]:
+    """(load class, summary load, unknown reason) restated from README.
+
+    Classes: ``positive`` (value known or adapter-supplied),
+    ``bodyweight_total_zero``, ``zero``, ``unknown``.
+    """
+    exercise_id = candidate.get("exercise_id")
+    dose = reduction["dose_load_kg"]
+    if dose is not None:
+        return ("positive", dose, None) if dose > 0 else ("bodyweight_total_zero", 0.0, None)
+    scheme = slot["scheme"]
+    if scheme.get("power") or scheme.get("rir_low") is None:
+        if candidate.get("bodyweight"):
+            return "bodyweight_total_zero", 0.0, None
+        return "unknown", None, f"{exercise_id}: power work is bodyweight/implement-only"
+    if scheme.get("load_source") == "bodyweight":
+        if candidate.get("bodyweight"):
+            return "bodyweight_total_zero", 0.0, None
+        return (
+            "unknown",
+            None,
+            f"{exercise_id}: bodyweight load_source on a non-bodyweight exercise",
+        )
+    supplied = candidate.get("supplied_load")
+    if scheme.get("load_source") == "e1rm":
+        if candidate.get("e1rm_basis") is not None:
+            load = expected["load_kg"]
+            if load is not None and load > 0:
+                return "positive", load, None
+            if load is not None:
+                return "zero", 0.0, None
+            return "positive", None, None
+        if supplied == "positive":
+            return "positive", None, None
+        if supplied == "zero":
+            return (
+                ("bodyweight_total_zero", 0.0, None)
+                if candidate.get("bodyweight")
+                else ("zero", 0.0, None)
+            )
+        window = (document.get("session_fit") or {}).get("e1rm_window_days")
+        return (
+            "unknown",
+            None,
+            f"no usable e1RM for {exercise_id} in the last {window} days, "
+            "and no earlier working load",
+        )
+    # Double progression.
+    if supplied == "positive":
+        return "positive", None, None
+    if supplied == "zero":
+        return (
+            ("bodyweight_total_zero", 0.0, None)
+            if candidate.get("bodyweight")
+            else ("zero", 0.0, None)
+        )
+    if candidate.get("bodyweight"):
+        return "bodyweight_total_zero", 0.0, None
+    return "unknown", None, f"no working history for {exercise_id}"
+
+
+def _session_fit(
+    document: dict[str, Any],
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+    reductions: list[dict[str, Any]],
+    expected_loads: list[dict[str, Any]],
+    trim_sets: list[int],
+    trim_removed: list[bool],
+) -> tuple[dict[int, dict[str, Any]], dict[str, Any], list[tuple[str, str]]]:
+    """Re-derive technique/minimum/time fit over the post-trim winner.
+
+    Restated from rust/README.md (schema v9): technique compares
+    against the cumulative automatic factor and floors RIR (groups
+    scale together, summary follows back-offs); minimum refuses a
+    non-executable session, then accessory floor, accessory
+    removal, essential floor; time fit trims accessory sets,
+    accessory exercises (never the last item), essential sets.
+    Returns final per-position state, the three outcomes and the
+    warning pairs.
+    """
+    facts = document.get("session_fit") or {}
+    cfg = facts.get("config") or {}
+    items: list[dict[str, Any]] = []
+    for position, (slot, candidate, _entry) in enumerate(chosen):
+        if trim_removed[position]:
+            continue
+        reduction = reductions[position]
+        expected = expected_loads[position]
+        load_class, summary_load, unknown_reason = _classify_fit_load(
+            document, slot, candidate, reduction, expected
+        )
+        top = _expected_top_set(
+            slot,
+            candidate,
+            document,
+            expected["adjusted_e1rm_kg"],
+            effective_sets=trim_sets[position],
+            reduction=reduction,
+        )
+        # Deep-copy the expected block: technique/resize mutate it.
+        top = (
+            {
+                **top,
+                "top_set": dict(top["top_set"]) if top.get("top_set") else None,
+                "back_offs": [dict(group) for group in top.get("back_offs") or []],
+            }
+            if top is not None
+            else None
+        )
+        summary_rir = expected["effective_rir"]
+        if top and top.get("status") == "applied" and top.get("top_set"):
+            summary_group = (top.get("back_offs") or [top["top_set"]])[-1]
+            if summary_group.get("rir") is not None:
+                summary_rir = summary_group["rir"]
+        items.append(
+            {
+                "position": position,
+                "slot_id": slot["id"],
+                "exercise_id": candidate.get("exercise_id"),
+                "essential": bool(slot.get("essential")),
+                "pattern": candidate.get("pattern"),
+                "power": bool(slot["scheme"].get("power"))
+                or slot["scheme"].get("rir_low") is None,
+                "sets": trim_sets[position],
+                "rest_seconds": slot["scheme"].get("rest_seconds"),
+                "reps_low": _final_scheme(slot, candidate)[1],
+                "effective_rir": summary_rir,
+                "load_class": load_class,
+                "load_kg": summary_load,
+                "unknown_reason": unknown_reason,
+                "cumulative_factor": reduction["cumulative_factor"],
+                "rounding_increment_kg": float(
+                    candidate.get("rounding_increment_kg") or 0.0
+                ),
+                "top_set": top,
+                "warmup_count": 0,
+                "spinal_cost": candidate.get("spinal_cost"),
+                "direct_erector": bool(candidate.get("direct_erector")),
+                "primary_compound": bool(candidate.get("primary_compound")),
+                "rir_window": candidate.get("rir_window"),
+                "dose_load_kg": reduction["dose_load_kg"],
+                "technique_ratio": 1.0,
+                "technique_factor": None,
+                "refs": [],
+                "kept": True,
+            }
+        )
+
+    def estimate() -> float:
+        total = 0.0
+        for item in items:
+            if not item["kept"]:
+                continue
+            total += item["sets"] * (
+                float(cfg.get("set_seconds") or 0)
+                + float(item["rest_seconds"] or 0)
+            )
+            total += item["warmup_count"] * float(cfg.get("warmup_set_seconds") or 0)
+        return round(total / 60.0, 1)
+
+    warnings: list[tuple[str, str]] = []
+
+    # --- Technique throttle (MOD-TECH-001) ---
+    technique_facts = facts.get("technique") or {}
+    technique_outcome: dict[str, Any] | None = None
+    if technique_facts.get("requested"):
+        include_main = bool(technique_facts.get("include_main"))
+        patterns = technique_facts.get("patterns")
+
+        def scoped(item: dict[str, Any]) -> bool:
+            if patterns is None:
+                return bool(item["essential"])
+            return item["pattern"] in patterns or (
+                include_main and bool(item["essential"])
+            )
+
+        if not any(scoped(item) for item in items):
+            if patterns is None:
+                reason = "no main-lift item to throttle"
+            elif len(patterns) == 1:
+                reason = (
+                    "no exercise in this session matches pattern "
+                    f"{patterns[0]!r}"
+                )
+            else:
+                reason = (
+                    "no exercise in this session matches patterns "
+                    f"{sorted(patterns)!r}"
+                )
+            technique_outcome = {
+                "requested": True,
+                "applied": False,
+                "status": "no_match",
+                "reason": reason,
+                "pattern": technique_facts.get("pattern_note"),
+                "load_multiplier": technique_facts.get("load_multiplier"),
+                "rir_floor": technique_facts.get("rir_floor"),
+                "changed": [],
+                "load_not_reducible": [],
+            }
+            warnings.append(
+                ("technique_throttle", f"MOD-TECH-001 not applied: {reason}")
+            )
+        else:
+            multiplier = float(technique_facts["load_multiplier"])
+            floor = int(technique_facts["rir_floor"])
+            cap = int(technique_facts["rir_cap"])
+            changed: list[str] = []
+            capped: list[str] = []
+            floored: list[str] = []
+            not_reducible: list[str] = []
+            for item in items:
+                if not scoped(item):
+                    continue
+                if item["power"] or item["effective_rir"] is None:
+                    continue
+                prior_rir = item["effective_rir"]
+                rir = min(cap, max(int(prior_rir), floor))
+                prior_load = item["load_kg"]
+                new_load = prior_load
+                applied = 1.0
+                target_factor = None
+                if item["load_class"] == "positive":
+                    target = min(item["cumulative_factor"], multiplier)
+                    applied = (
+                        target / item["cumulative_factor"]
+                        if item["cumulative_factor"] > 0
+                        else 1.0
+                    )
+                    if applied < 1.0 - 1e-9:
+                        target_factor = target
+                        if prior_load is not None:
+                            new_load = _round_down(
+                                prior_load * applied,
+                                item["rounding_increment_kg"],
+                            )
+                else:
+                    not_reducible.append(item["exercise_id"])
+                group_load_changed = False
+                group_rir_changed = False
+                top = item["top_set"]
+                if top and top.get("status") == "applied" and top.get("top_set"):
+                    groups = [top["top_set"], *(top.get("back_offs") or [])]
+                    for group in groups:
+                        load = group.get("load_kg")
+                        if (
+                            load is not None
+                            and load > 0
+                            and item["load_class"] != "bodyweight_total_zero"
+                            and applied < 1.0 - 1e-9
+                        ):
+                            candidate_load = _round_down(
+                                load * applied, item["rounding_increment_kg"]
+                            )
+                            if abs(candidate_load - load) > 1e-9:
+                                group["load_kg"] = candidate_load
+                                group_load_changed = True
+                        if group.get("rir") is not None:
+                            candidate_rir = min(cap, max(int(group["rir"]), floor))
+                            if candidate_rir != group["rir"]:
+                                group["rir"] = candidate_rir
+                                group_rir_changed = True
+                    summary = (top.get("back_offs") or [top["top_set"]])[-1]
+                    new_load = summary.get("load_kg")
+                    if summary.get("rir") is not None:
+                        rir = summary["rir"]
+                supplied_capped = (
+                    item["load_class"] == "positive"
+                    and prior_load is None
+                    and applied < 1.0 - 1e-9
+                )
+                load_changed = (
+                    group_load_changed
+                    or supplied_capped
+                    or (
+                        new_load is not None
+                        and prior_load is not None
+                        and abs(new_load - prior_load) > 1e-9
+                    )
+                )
+                if load_changed:
+                    capped.append(item["exercise_id"])
+                if group_rir_changed or rir != prior_rir:
+                    floored.append(item["exercise_id"])
+                if (
+                    not load_changed
+                    and rir == prior_rir
+                    and not group_load_changed
+                    and not group_rir_changed
+                ):
+                    continue
+                changed.append(item["exercise_id"])
+                item["load_kg"] = new_load
+                item["effective_rir"] = rir
+                item["technique_ratio"] = applied
+                if target_factor is not None:
+                    item["technique_factor"] = target_factor
+                    dose = item["dose_load_kg"]
+                    if dose is not None and dose > 0:
+                        item["dose_load_kg"] = _round_down(
+                            dose * applied, item["rounding_increment_kg"]
+                        )
+                item["refs"].append("MOD-TECH-001")
+            if changed:
+                pieces = []
+                if capped:
+                    pieces.append(
+                        f"load capped at {multiplier:.2f} on " + ", ".join(capped)
+                    )
+                if floored:
+                    pieces.append(f"RIR floor {floor} on " + ", ".join(floored))
+                if not_reducible:
+                    pieces.append(
+                        "load not reducible on " + ", ".join(not_reducible)
+                    )
+                status, reason = "applied", "; ".join(pieces)
+            elif not_reducible:
+                status = "not_applicable"
+                reason = (
+                    "load not reducible and RIR already at or above the floor on "
+                    + ", ".join(not_reducible)
+                )
+            else:
+                status = "already_reduced"
+                reason = (
+                    f"already at or below the {multiplier:.2f} load factor "
+                    "and RIR floor"
+                )
+            technique_outcome = {
+                "requested": True,
+                "applied": bool(changed),
+                "status": status,
+                "reason": reason,
+                "pattern": technique_facts.get("pattern_note"),
+                "load_multiplier": technique_facts.get("load_multiplier"),
+                "rir_floor": technique_facts.get("rir_floor"),
+                "changed": changed,
+                "load_not_reducible": not_reducible,
+            }
+            warnings.append(
+                (
+                    "technique_throttle",
+                    f"MOD-TECH-001: user-declared technique throttle; {reason}; "
+                    "this session only"
+                    if changed
+                    else f"MOD-TECH-001 not applied: {reason}",
+                )
+            )
+
+    # Warm-up counts from the throttled heaviest load.
+    for item in items:
+        slot, candidate, _entry = chosen[item["position"]]
+        heaviest = None
+        top = item["top_set"]
+        if top and isinstance(top.get("top_set"), dict):
+            heaviest = _num(top["top_set"].get("load_kg"))
+        if heaviest is None:
+            heaviest = _num(item["load_kg"])
+        item["warmups"] = _expected_warmups(slot, candidate, document, heaviest)
+        item["warmup_count"] = len(item["warmups"])
+
+    # --- Minimum session (MOD-MIN-001) ---
+    minimum_facts = facts.get("minimum") or {}
+    minimum_outcome: dict[str, Any] | None = None
+    if minimum_facts.get("requested"):
+        target = int(minimum_facts["target_minutes"])
+        include_main = bool(minimum_facts.get("include_main"))
+        issues: list[str] = []
+        for item in items:
+            if item["load_class"] == "unknown":
+                issues.append(
+                    f"NO_LOAD:{item['exercise_id']}:{item['unknown_reason']}"
+                )
+                continue
+            if item["load_class"] == "bodyweight_total_zero":
+                continue
+            if item["load_class"] == "zero":
+                issues.append(f"LOAD_NOT_POSITIVE:{item['exercise_id']}:0.0")
+            load = item["load_kg"]
+            increment = item["rounding_increment_kg"]
+            if load is not None and load > 0 and increment > 0:
+                remainder = load % increment
+                if remainder > 1e-9 and (increment - remainder) > 1e-9:
+                    issues.append(
+                        f"LOAD_NOT_EXECUTABLE:{item['exercise_id']}:{load} "
+                        f"is not a multiple of {increment}"
+                    )
+            if item["direct_erector"] and (document.get("session") or {}).get(
+                "session_type"
+            ) in {"hinge", "bench_hinge"}:
+                issues.append(f"ERECTOR_ON_HINGE_DAY:{item['exercise_id']}")
+            window = item["rir_window"]
+            if (
+                item["primary_compound"]
+                and not item["power"]
+                and item["effective_rir"] is not None
+                and window
+                and not int(window["min"]) <= int(item["effective_rir"]) <= int(window["max"])
+            ):
+                issues.append(
+                    f"RIR_OUTSIDE_WINDOW:{item['exercise_id']}:"
+                    f"{item['effective_rir']} not in {window['min']}-{window['max']}"
+                )
+        spinal = (document.get("trims") or {}).get("spinal") or {}
+        by_exercise: dict[str, float] = {}
+        mix: dict[str, int] = {}
+        for row in spinal.get("prior_mix") or []:
+            mix[str(row["exercise_id"])] = mix.get(str(row["exercise_id"]), 0) + int(
+                row["exposures"]
+            )
+        proposed: list[str] = []
+        for item in items:
+            base = item["spinal_cost"]
+            if base is not None and float(base) > 0:
+                intensity = (
+                    1.0 / (1.0 + (item["reps_low"] + int(item["effective_rir"])) / 30.0)
+                    if item["effective_rir"] is not None
+                    else None
+                )
+                contribution = (
+                    float(base)
+                    * _band_factor(float(item["sets"]), spinal.get("set_factors") or [])
+                    * _band_factor(intensity, spinal.get("intensity_factors") or [])
+                )
+            else:
+                contribution = 0.0
+            by_exercise[item["exercise_id"]] = contribution
+            if item["exercise_id"] not in proposed:
+                proposed.append(item["exercise_id"])
+        for exercise_id in proposed:
+            if by_exercise.get(exercise_id, 0.0) > 0:
+                mix[exercise_id] = mix.get(exercise_id, 0) + 1
+        cost = float(spinal.get("prior_cost") or 0.0) + sum(by_exercise.values())
+        cap = float(spinal.get("cap") or 0.0)
+        if cost > cap:
+            composition = ", ".join(
+                f"{exercise} x{count}" for exercise, count in sorted(mix.items())
+            )
+            issues.append(
+                f"SPINAL_CAP:{spinal.get('week')}:cost {cost:g} exceeds cap "
+                f"{cap:g}" + (f" ({composition})" if composition else "")
+            )
+        if issues:
+            reason = "prescription is not executable: " + "; ".join(issues)
+            minimum_outcome = {
+                "requested": True,
+                "applied": False,
+                "status": "unavailable",
+                "reason": reason,
+                "target_minutes": target,
+                "include_main": include_main,
+                "before_minutes": None,
+                "after_minutes": None,
+                "removed_sets": None,
+                "removed_exercises": None,
+                "removed_slots": [],
+            }
+            warnings.append(
+                ("minimum_session", f"MOD-MIN-001 not applied: {reason}")
+            )
+        else:
+            before = estimate()
+            if before <= target:
+                reason = f"estimated {before:g} min is already within {target} min"
+                minimum_outcome = {
+                    "requested": True,
+                    "applied": False,
+                    "status": "already_short",
+                    "reason": reason,
+                    "target_minutes": target,
+                    "include_main": include_main,
+                    "before_minutes": before,
+                    "after_minutes": before,
+                    "removed_sets": 0,
+                    "removed_exercises": [],
+                    "removed_slots": [],
+                }
+                warnings.append(
+                    (
+                        "minimum_session",
+                        f"MOD-MIN-001 not applied: already_short; {reason}",
+                    )
+                )
+            else:
+                removed_sets = 0
+                removed_exercises: list[str] = []
+                removed_slots: list[dict[str, Any]] = []
+                accessory_floor = int(cfg["accessory_floor_sets"])
+                main_floor = int(cfg["main_lift_floor_sets"])
+                for item in reversed(items):
+                    if not item["kept"] or item["essential"]:
+                        continue
+                    if item["sets"] > accessory_floor:
+                        removed_sets += item["sets"] - accessory_floor
+                        item["sets"] = accessory_floor
+                        item["refs"].append("MOD-MIN-001")
+                        if estimate() <= target:
+                            break
+                if estimate() > target:
+                    for item in reversed(items):
+                        if not item["kept"] or item["essential"]:
+                            continue
+                        removed_exercises.append(item["exercise_id"])
+                        removed_slots.append(
+                            {
+                                "slot_id": item["slot_id"],
+                                "exercise_id": item["exercise_id"],
+                            }
+                        )
+                        removed_sets += item["sets"]
+                        item["kept"] = False
+                        if estimate() <= target:
+                            break
+                if include_main and estimate() > target:
+                    for item in reversed(items):
+                        if not item["kept"] or not item["essential"]:
+                            continue
+                        if item["sets"] > main_floor:
+                            removed_sets += item["sets"] - main_floor
+                            item["sets"] = main_floor
+                            item["refs"].append("MOD-MIN-001")
+                            if estimate() <= target:
+                                break
+                after = estimate()
+                if after > target:
+                    status = "partial"
+                    reason = (
+                        f"floors reached at an estimated {after:g} min; "
+                        f"target {target} min"
+                    )
+                else:
+                    status = "applied"
+                    reason = (
+                        f"estimated {before:g} -> {after:g} min; "
+                        f"target {target} min"
+                    )
+                applied = bool(removed_sets or removed_exercises)
+                minimum_outcome = {
+                    "requested": True,
+                    "applied": applied,
+                    "status": status,
+                    "reason": reason,
+                    "target_minutes": target,
+                    "include_main": include_main,
+                    "before_minutes": before,
+                    "after_minutes": after,
+                    "removed_sets": removed_sets,
+                    "removed_exercises": removed_exercises,
+                    "removed_slots": removed_slots,
+                }
+                warnings.append(
+                    (
+                        "minimum_session",
+                        f"MOD-MIN-001: {status}; {reason}; load and RIR unchanged"
+                        if applied
+                        else f"MOD-MIN-001 not applied: {status}; {reason}",
+                    )
+                )
+
+    # --- Time fit (MOD-TIME-001) ---
+    time_facts = facts.get("time_fit") or {}
+    time_outcome: dict[str, Any] | None = None
+    if time_facts.get("enabled"):
+        target = int(time_facts["target_minutes"])
+        before = estimate()
+
+        def time_note(
+            status: str,
+            reason: str,
+            after: float,
+            applied: bool,
+            trimmed_accessory: int,
+            trimmed_essential: int,
+            removed_exercises: list[str],
+            removed_slots: list[dict[str, Any]],
+        ) -> dict[str, Any]:
+            return {
+                "target_minutes": target,
+                "before_minutes": before,
+                "after_minutes": after,
+                "applied": applied,
+                "target_met": after <= target,
+                "status": status,
+                "reason": reason,
+                "removed_sets": trimmed_accessory + trimmed_essential,
+                "trimmed_accessory_sets": trimmed_accessory,
+                "trimmed_essential_sets": trimmed_essential,
+                "removed_exercises": removed_exercises,
+                "removed_slots": removed_slots,
+                "main_lifts_preserved": True,
+                "main_lift_sets_reduced": bool(trimmed_essential),
+            }
+
+        if before <= target:
+            reason = f"estimated {before:g} min is already within {target} min"
+            time_outcome = time_note(
+                "already_within", reason, before, False, 0, 0, [], []
+            )
+        else:
+            accessory_floor = int(cfg["accessory_floor_sets"])
+            main_floor = int(cfg["main_lift_floor_sets"])
+            trimmed_accessory = 0
+            trimmed_essential = 0
+            removed_exercises = []
+            removed_slots = []
+            for item in reversed(items):
+                if estimate() <= target:
+                    break
+                if not item["kept"] or item["essential"]:
+                    continue
+                while item["sets"] > accessory_floor and estimate() > target:
+                    item["sets"] -= 1
+                    trimmed_accessory += 1
+                    if "MOD-TIME-001" not in item["refs"]:
+                        item["refs"].append("MOD-TIME-001")
+            for item in reversed(items):
+                if estimate() <= target:
+                    break
+                remaining = sum(1 for row in items if row["kept"])
+                if item["kept"] and not item["essential"] and remaining > 1:
+                    removed_exercises.append(item["exercise_id"])
+                    removed_slots.append(
+                        {
+                            "slot_id": item["slot_id"],
+                            "exercise_id": item["exercise_id"],
+                        }
+                    )
+                    trimmed_accessory += item["sets"]
+                    item["kept"] = False
+            for item in reversed(items):
+                if estimate() <= target:
+                    break
+                if not item["kept"] or not item["essential"]:
+                    continue
+                while item["sets"] > main_floor and estimate() > target:
+                    item["sets"] -= 1
+                    trimmed_essential += 1
+                    if "MOD-TIME-001" not in item["refs"]:
+                        item["refs"].append("MOD-TIME-001")
+            after = estimate()
+            if after <= target:
+                status = "applied"
+                reason = (
+                    f"estimated {before:g} -> {after:g} min; target {target} min"
+                )
+                removed = []
+                if trimmed_accessory:
+                    removed.append(f"{trimmed_accessory} accessory set(s)")
+                if trimmed_essential:
+                    removed.append(f"{trimmed_essential} main-lift set(s)")
+                if removed_exercises:
+                    removed.append("removed " + ", ".join(removed_exercises))
+                message = (
+                    f"MOD-TIME-001: {reason}; "
+                    + ("removed " + " and ".join(removed) + "; " if removed else "")
+                    + "load and RIR unchanged"
+                )
+            else:
+                status = "partial"
+                reason = (
+                    f"floors reached at an estimated {after:g} min; "
+                    f"target {target} min"
+                )
+                message = (
+                    f"MOD-TIME-001: {reason}; main lifts preserved, every set "
+                    "left is at its floor; load and RIR unchanged"
+                )
+            time_outcome = time_note(
+                status,
+                reason,
+                after,
+                True,
+                trimmed_accessory,
+                trimmed_essential,
+                removed_exercises,
+                removed_slots,
+            )
+            warnings.append(("time_fit", message))
+
+    # --- Top-set group resize after the fit cuts ---
+    protect = bool(facts.get("protect_top_set"))
+    for item in items:
+        top = item["top_set"]
+        if not top or top.get("status") != "applied" or not top.get("top_set"):
+            continue
+        if item["sets"] < 2:
+            if not protect:
+                item["top_set"] = {
+                    "status": "fallback",
+                    "reason": "fewer_than_two_sets",
+                    "top_set": None,
+                    "back_offs": [],
+                }
+                continue
+            group = top["top_set"]
+            if item["load_kg"] != group.get("load_kg") or item[
+                "effective_rir"
+            ] != group.get("rir"):
+                warnings.append(
+                    (
+                        "top_set_resize",
+                        f"top set for {item['exercise_id']}: only one set "
+                        "remains; kept the top set",
+                    )
+                )
+            item["sets"] = 1
+            item["load_kg"] = group.get("load_kg")
+            item["effective_rir"] = group.get("rir")
+            top["back_offs"] = []
+        elif top.get("back_offs"):
+            top["back_offs"][-1]["sets"] = item["sets"] - 1
+
+    return (
+        {item["position"]: item for item in items},
+        {
+            "technique": technique_outcome,
+            "minimum": minimum_outcome,
+            "time_fit": time_outcome,
+        },
+        warnings,
+    )
+
+
 def _covers(candidate: dict[str, Any], required: str) -> bool:
     return candidate.get("volume_target_key") == required or candidate.get("pattern") == required
 
@@ -1244,7 +1975,7 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             diagnostics.get("load_adjustment"), dict
         ):
             fail("diagnostics.load_adjustment is not a JSON object")
-        for field in ("back_flare", "trims"):
+        for field in ("back_flare", "trims", "technique", "minimum", "time_fit"):
             if not is_dict_or_none(diagnostics.get(field)):
                 fail(f"diagnostics.{field} is not a JSON object or null")
         if diagnostics.get("load_stack") is not None and not isinstance(
@@ -1447,6 +2178,12 @@ def validate_output(
                 "malformed_infeasible",
                 "infeasible output carries a trim outcome",
             )
+        for field in ("technique", "minimum", "time_fit"):
+            if diagnostics.get(field) is not None:
+                fail(
+                    "malformed_infeasible",
+                    f"infeasible output carries a {field} outcome",
+                )
         stack_floor = (
             ((document.get("settings") or {}).get("modifiers") or {}).get(
                 "automatic_load_stack_floor"
@@ -1511,22 +2248,26 @@ def validate_output(
     # spinal selection total, required coverage, stable order,
     # programme outcomes) judge this list; final-entry, ledger and
     # time checks judge `chosen` (the trimmed session).
-    removed_claimed = (
+    removed_claimed = list(
         ((diagnostics.get("trims") or {}).get("spinal") or {}).get("removed_slots")
         or []
     )
+    for field in ("minimum", "time_fit"):
+        removed_claimed.extend(
+            (diagnostics.get(field) or {}).get("removed_slots") or []
+        )
     pretrim_chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = list(chosen)
     removed_slot_ids: list[str] = []
     for row in removed_claimed:
         if not isinstance(row, dict):
-            fail("trim_mismatch", "diagnostics.trims.spinal.removed_slots row is not an object")
+            fail("trim_mismatch", "removed_slots row is not an object")
             continue
         slot_id = row.get("slot_id")
         slot = slot_by_id.get(slot_id)
         if slot is None or slot_id in seen_slots or slot_id in removed_slot_ids:
             fail(
                 "trim_mismatch",
-                f"spinal removed_slots names {slot_id!r}, not a distinct "
+                f"removed_slots names {slot_id!r}, not a distinct "
                 "unassigned slot",
                 slot_id if isinstance(slot_id, str) else None,
             )
@@ -1542,7 +2283,7 @@ def validate_output(
         if candidate is None:
             fail(
                 "trim_mismatch",
-                f"spinal removed_slots exercise {row.get('exercise_id')!r} "
+                f"removed_slots exercise {row.get('exercise_id')!r} "
                 f"is not in slot {slot_id}'s pool",
                 slot_id,
             )
@@ -1612,6 +2353,14 @@ def validate_output(
     trim_sets, trim_removed, trim_refs, trim_outcome, trim_warnings = _trims(
         document, pretrim_chosen, reductions, under_outcome
     )
+    fit_items, fit_outcomes, fit_warnings = _session_fit(
+        document,
+        pretrim_chosen,
+        reductions,
+        expected_loads,
+        trim_sets,
+        trim_removed,
+    )
     for position, (slot, candidate, entry) in enumerate(pretrim_chosen):
         slot_id = slot["id"]
         reason = hard_exclusion_reason(slot, candidate, eligibility)
@@ -1645,8 +2394,26 @@ def validate_output(
         reduction = reductions[position]
         if trim_removed[position]:
             continue
+        fit = fit_items[position]
+        if not fit["kept"]:
+            if entry:
+                fail(
+                    "session_fit_mismatch",
+                    f"{slot_id} assigned although minimum/time fit "
+                    "recomputation removes it",
+                    slot_id,
+                )
+            continue
+        if not entry:
+            fail(
+                "session_fit_mismatch",
+                f"{slot_id} claimed removed by minimum/time fit but "
+                "recomputation keeps it",
+                slot_id,
+            )
+            continue
         expected_scheme = {
-            "sets": trim_sets[position],
+            "sets": fit["sets"],
             "reps_low": final_low,
             "reps_high": final_high,
             "rir_low": scheme.get("rir_low"),
@@ -1664,8 +2431,13 @@ def validate_output(
                 )
         got_reduction = entry.get("load_reduction") or {}
         want_reduction = dict(reduction["load_reduction"])
+        want_reduction["technique_ratio"] = fit["technique_ratio"]
+        want_reduction["technique_factor"] = fit["technique_factor"]
+        want_reduction["supplied_load_ratio"] = (
+            want_reduction["supplied_load_ratio"] * fit["technique_ratio"]
+        )
         want_refs = list(want_reduction["rationale_refs"])
-        for ref in trim_refs[position]:
+        for ref in [*trim_refs[position], *fit["refs"]]:
             if ref not in want_refs:
                 want_refs.append(ref)
         want_reduction["rationale_refs"] = want_refs
@@ -1682,8 +2454,15 @@ def validate_output(
                     slot_id,
                 )
 
+        want_load = (
+            fit["dose_load_kg"]
+            if fit["dose_load_kg"] is not None
+            else fit["load_kg"]
+            if expected["load_kg"] is not None
+            else None
+        )
         for field in ("load_kg", "adjusted_e1rm_kg"):
-            want = expected[field]
+            want = want_load if field == "load_kg" else expected[field]
             got = entry.get(field)
             if want is None:
                 if got is not None:
@@ -1715,11 +2494,11 @@ def validate_output(
                 f"!= {expected['needs_load_basis']!r}",
                 slot_id,
             )
-        if entry.get("effective_rir") != expected["effective_rir"]:
+        if entry.get("effective_rir") != fit["effective_rir"]:
             fail(
                 "load_inconsistent",
                 f"{slot_id} effective_rir {entry.get('effective_rir')!r} != "
-                f"{expected['effective_rir']!r}",
+                f"{fit['effective_rir']!r}",
                 slot_id,
             )
         if entry.get("flare_state") != reduction["flare_state"]:
@@ -1729,7 +2508,7 @@ def validate_output(
                 f"recomputed {reduction['flare_state']!r}",
                 slot_id,
             )
-        want_dose = reduction["dose_load_kg"]
+        want_dose = fit["dose_load_kg"]
         got_dose = entry.get("dose_load_kg")
         if (want_dose is None) != (got_dose is None) or (
             want_dose is not None and not _close(got_dose, want_dose, tol=1e-9)
@@ -1786,14 +2565,7 @@ def validate_output(
                 slot_id,
             )
 
-        expected_top = _expected_top_set(
-            slot,
-            candidate,
-            document,
-            expected["adjusted_e1rm_kg"],
-            effective_sets=trim_sets[position],
-            reduction=reduction,
-        )
+        expected_top = fit["top_set"]
         got_top = entry.get("top_set")
         if expected_top is None:
             if got_top is not None:
@@ -1858,12 +2630,7 @@ def validate_output(
                             slot_id,
                         )
 
-        heaviest = None
-        if isinstance(got_top, dict) and isinstance(got_top.get("top_set"), dict):
-            heaviest = _num(got_top["top_set"].get("load_kg"))
-        if heaviest is None:
-            heaviest = _num(entry.get("load_kg"))
-        expected_warmups = _expected_warmups(slot, candidate, document, heaviest)
+        expected_warmups = fit["warmups"]
         got_warmups = entry.get("warmups") or []
         if len(got_warmups) != len(expected_warmups) or any(
             got.get("reps") != want["reps"]
@@ -2342,6 +3109,71 @@ def validate_output(
         if got_count != want_count:
             fail(
                 "trim_mismatch",
+                f"{code} warning count {got_count} != recomputed {want_count}",
+            )
+    # Session-fit diagnostics (schema v9): outcomes and warnings
+    # must match recomputation exactly, and the supplied facts
+    # must be internally consistent (pattern note vs scope,
+    # minimum target membership, one time target stated twice).
+    fit_facts = document.get("session_fit") or {}
+    technique_facts = fit_facts.get("technique") or {}
+    patterns = technique_facts.get("patterns")
+    pattern_note = technique_facts.get("pattern_note")
+    if patterns is None:
+        note_consistent = pattern_note is None and bool(
+            technique_facts.get("include_main")
+        )
+    elif isinstance(pattern_note, str):
+        note_consistent = patterns == [pattern_note] and not technique_facts.get(
+            "include_main"
+        )
+    elif isinstance(pattern_note, list):
+        note_consistent = pattern_note == (
+            ["", *patterns] if technique_facts.get("include_main") else patterns
+        )
+    else:
+        note_consistent = False
+    if not note_consistent:
+        fail(
+            "session_fit_mismatch",
+            "session_fit.technique pattern_note/include_main inconsistent "
+            "with patterns",
+        )
+    minimum_facts = fit_facts.get("minimum") or {}
+    if minimum_facts.get("requested") and minimum_facts.get(
+        "target_minutes"
+    ) not in ((fit_facts.get("config") or {}).get("targets_minutes") or []):
+        fail(
+            "session_fit_mismatch",
+            "session_fit.minimum target is not a configured target",
+        )
+    time_facts = fit_facts.get("time_fit") or {}
+    if time_facts.get("enabled") and time_facts.get("target_minutes") != (
+        document.get("constraints") or {}
+    ).get("time_target_minutes"):
+        fail(
+            "session_fit_mismatch",
+            "session_fit.time_fit target disagrees with "
+            "constraints.time_target_minutes",
+        )
+    for field in ("technique", "minimum", "time_fit"):
+        if not _deep_close(diagnostics.get(field), fit_outcomes[field]):
+            fail(
+                "session_fit_mismatch",
+                f"diagnostics.{field} {diagnostics.get(field)!r} != "
+                f"recomputed {fit_outcomes[field]!r}",
+            )
+    for pair in fit_warnings:
+        if pair not in warning_pairs:
+            fail("session_fit_mismatch", f"warning missing: {pair}")
+    for code in (
+        "technique_throttle", "minimum_session", "time_fit", "top_set_resize",
+    ):
+        got_count = sum(1 for got_code, _msg in warning_pairs if got_code == code)
+        want_count = sum(1 for want_code, _msg in fit_warnings if want_code == code)
+        if got_count != want_count:
+            fail(
+                "session_fit_mismatch",
                 f"{code} warning count {got_count} != recomputed {want_count}",
             )
     warning_codes = [w.get("code") for w in output.get("warnings") or []]

@@ -343,6 +343,16 @@ pub struct LoadReduction {
     /// deload ratio. Core-solved e1RM loads already include it and
     /// must not be scaled again.
     pub supplied_load_ratio: f64,
+    /// Technique-throttle load ratio applied on top of the
+    /// reductions above (schema v9; 1.0 = no technique cut).
+    /// Already included in `supplied_load_ratio`; core-solved
+    /// loads and groups already include it too.
+    pub technique_ratio: f64,
+    /// Cumulative load factor after the technique cap, when
+    /// the throttle changed this item through its load branch:
+    /// conversion stamps it as the item factor, exactly as the
+    /// Python throttle recorded the target factor.
+    pub technique_factor: Option<f64>,
     /// Rationale refs conversion stamps on the item, in apply order
     /// (`injury_ceiling:0.60`, `per_lift_adjustment:-0.200`,
     /// `MOD-DELOAD-001`).
@@ -360,6 +370,8 @@ impl Default for LoadReduction {
             deload_applied: false,
             deload_load_ratio: 1.0,
             supplied_load_ratio: 1.0,
+            technique_ratio: 1.0,
+            technique_factor: None,
             rationale_refs: Vec::new(),
         }
     }
@@ -531,6 +543,75 @@ pub struct RemovedSlot {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// Technique-throttle outcome (schema v9): the Python
+/// `technique_throttle` note shape exactly. Lists are template
+/// order, judged after the trims and before minimum/time fit
+/// (an item a later stage removes was still throttled).
+pub struct TechniqueOutcome {
+    pub requested: bool,
+    pub applied: bool,
+    /// `applied` | `no_match` | `not_applicable` |
+    /// `already_reduced`.
+    pub status: String,
+    pub reason: String,
+    /// Null, one pattern string, or the sorted scope list.
+    pub pattern: serde_json::Value,
+    pub load_multiplier: f64,
+    pub rir_floor: u32,
+    pub changed: Vec<String>,
+    pub load_not_reducible: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Minimum-session outcome (schema v9): the Python
+/// `minimum_session` note shape, plus `removed_slots` so the
+/// checker can reconstruct the pre-fit assignment. The
+/// executability-gate refusal carries the smaller note shape
+/// (`before_minutes`/`after_minutes`/`removed_sets`/
+/// `removed_exercises` absent, as Python's gate note omitted
+/// them); conversion omits absent fields.
+pub struct MinimumOutcome {
+    pub requested: bool,
+    pub applied: bool,
+    /// `applied` | `partial` | `already_short` | `unavailable`.
+    pub status: String,
+    pub reason: String,
+    pub target_minutes: u32,
+    pub include_main: bool,
+    pub before_minutes: Option<f64>,
+    pub after_minutes: Option<f64>,
+    pub removed_sets: Option<u32>,
+    pub removed_exercises: Option<Vec<String>>,
+    pub removed_slots: Vec<RemovedSlot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Time-fit outcome (schema v9): the Python `time_fit` note
+/// shape (conversion adds `target_source`), plus
+/// `removed_slots` for checker reconstruction.
+#[allow(clippy::struct_excessive_bools)] // wire note shape, flags read separately
+pub struct TimeFitOutcome {
+    pub target_minutes: u32,
+    pub before_minutes: f64,
+    pub after_minutes: f64,
+    pub applied: bool,
+    pub target_met: bool,
+    /// `applied` | `partial` | `already_within`.
+    pub status: String,
+    pub reason: String,
+    pub removed_sets: u32,
+    pub trimmed_accessory_sets: u32,
+    pub trimmed_essential_sets: u32,
+    pub removed_exercises: Vec<String>,
+    pub removed_slots: Vec<RemovedSlot>,
+    pub main_lifts_preserved: bool,
+    pub main_lift_sets_reduced: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 /// First-class diagnostics: exclusions, dwell ordering, search
 /// statistics and quality-key breakdown.
 pub struct Diagnostics {
@@ -578,6 +659,17 @@ pub struct Diagnostics {
     /// session always states what the trims did, including
     /// disabled/no-op outcomes.
     pub trims: Option<TrimOutcome>,
+    /// Technique-throttle outcome (schema v9), or `None` when
+    /// not requested (or infeasible).
+    pub technique: Option<TechniqueOutcome>,
+    /// Minimum-session outcome (schema v9), or `None` when
+    /// not requested (or infeasible).
+    pub minimum: Option<MinimumOutcome>,
+    /// Time-fit outcome (schema v9): always present on a
+    /// resolved session except a forced substitution/addition
+    /// document, whose shape is already fixed; `None` when
+    /// infeasible.
+    pub time_fit: Option<TimeFitOutcome>,
     /// Missing-data limitations that applied to the winning assignment
     /// (or, when infeasible, to the search as a whole), as
     /// `code:slot_id` strings. Missing data is neutral, and each
@@ -611,6 +703,9 @@ impl Diagnostics {
             back_flare: None,
             load_stack: LoadStackOutcome::default(),
             trims: None,
+            technique: None,
+            minimum: None,
+            time_fit: None,
             limitations: Vec::new(),
         }
     }

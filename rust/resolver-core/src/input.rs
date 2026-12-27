@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 8;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 9;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +68,16 @@ pub struct ResolverInput {
     /// adapter-side from history/config; the core owns removing the
     /// sets/exposures from the winning assignment.
     pub trims: TrimFacts,
+    /// Technique-throttle / minimum-session / time-fit facts
+    /// (schema v9, issue #96 PR C): the user-declared technique
+    /// request, the minimum-session request, the required session
+    /// time target and the YAML constants all three stages judge
+    /// from, resolved adapter-side. The core owns the arithmetic
+    /// and the notes/warnings outcomes; no Python reducer runs
+    /// flag-on. Always present, requested or not, so a missing
+    /// YAML key fails the export instead of hiding behind an
+    /// unrequested stage.
+    pub session_fit: SessionFitFacts,
     /// Algorithm settings, all supplied: criterion order, role-quality
     /// thresholds/classes, modifier constants. The hierarchy shape is
     /// code; every number that can move a comparison is in the document.
@@ -483,6 +493,122 @@ pub struct TrimFacts {
     pub spinal: SpinalTrimFacts,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One prior spinal exposure count for the week.
+pub struct SpinalMixEntry {
+    pub exercise_id: String,
+    pub exposures: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Class of the load only the adapter can supply (schema v9).
+pub enum SuppliedLoad {
+    /// No earlier working load: the supplied load is unknown.
+    Unknown,
+    /// Latest working load was 0 (unweighted bodyweight work).
+    Zero,
+    /// Latest working load was positive (added/external load).
+    Positive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// PRG-RIR-001 allowed RIR window for one exercise.
+pub struct RirWindow {
+    pub min: u32,
+    pub max: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Session-fit facts (schema v9, issue #96 PR C): technique
+/// throttle (MOD-TECH-001), minimum session (MOD-MIN-001) and
+/// time fit (MOD-TIME-001). Request state is stamped by the
+/// adapter; every constant is YAML-owned and supplied — a
+/// missing key fails the export, and no policy number is
+/// compiled into the core. Stage order in the core is the
+/// Python pipeline's: technique, then minimum, then time fit.
+pub struct SessionFitFacts {
+    pub technique: TechniqueFacts,
+    pub minimum: MinimumFacts,
+    pub time_fit: TimeFitFacts,
+    pub config: SessionFitConfig,
+    /// Resolver setting: a structured item cut to one set keeps
+    /// its top set alone instead of becoming a straight set
+    /// (the finalisation resize rule, applied in-core now that
+    /// the core owns the set cuts that can reach one set).
+    pub protect_top_set: bool,
+    /// e1RM window in days (thresholds YAML), for the minimum
+    /// gate's unknown-load wording only.
+    pub e1rm_window_days: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Technique-throttle request + YAML limits
+/// (`technique-throttle.v1.yaml`, always supplied).
+pub struct TechniqueFacts {
+    /// The athlete declared a technique throttle this session.
+    pub requested: bool,
+    /// Essential/main work is in scope.
+    pub include_main: bool,
+    /// Named movement patterns in scope, sorted; `None` is the
+    /// default main-work scope. An empty list is malformed:
+    /// the adapter normalises empty to the default scope.
+    pub patterns: Option<Vec<String>>,
+    /// Note-parity pattern value exactly as the Python note
+    /// carried it: null (default scope), one pattern string, or
+    /// the sorted list with `""` first when main work is also
+    /// included.
+    pub pattern_note: serde_json::Value,
+    pub load_multiplier: f64,
+    pub rir_floor: u32,
+    pub rir_cap: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Minimum-session request. The target is resolved
+/// adapter-side (explicit request or the YAML default) and
+/// must be one of `config.targets_minutes`.
+pub struct MinimumFacts {
+    pub requested: bool,
+    pub target_minutes: Option<u32>,
+    /// Deeper tier: essential sets may fall to the main floor.
+    pub include_main: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Time-fit facts: the athlete profile's required maximum
+/// session minutes. No fallback target exists; `enabled` is
+/// false only for a forced substitution/addition document,
+/// whose rest-of-session shape is already fixed.
+pub struct TimeFitFacts {
+    pub enabled: bool,
+    pub target_minutes: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Minimum-session YAML constants (`minimum-session.v1.yaml`),
+/// supplied in full: targets/default, set floors, the estimate
+/// seconds both fit stages judge from, and the accessory-only
+/// shaping constants the document states honestly even though
+/// that shape stays unsupported flag-on.
+pub struct SessionFitConfig {
+    pub targets_minutes: Vec<u32>,
+    pub default_target_minutes: u32,
+    pub accessory_floor_sets: u32,
+    pub main_lift_floor_sets: u32,
+    pub set_seconds: u32,
+    pub warmup_set_seconds: u32,
+    pub pattern_history_days: u32,
+    pub accessory_max_sets: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Exposure (acute:chronic) trim facts. The report is judged
@@ -555,6 +681,10 @@ pub struct SpinalTrimFacts {
     pub week: String,
     pub cap: f64,
     pub prior_cost: f64,
+    /// Prior exposures this week per exercise (schema v9), so
+    /// the minimum gate's spinal-cap issue can name the week's
+    /// composition exactly as the Python validator did.
+    pub prior_mix: Vec<SpinalMixEntry>,
     pub set_factors: Vec<BandFactor>,
     pub intensity_factors: Vec<BandFactor>,
 }
@@ -769,6 +899,32 @@ pub struct Candidate {
     /// core-solved loads exclude it, as they always have (the basis
     /// itself is post-decay).
     pub decay_factor: f64,
+    /// Adapter-supplied load class (schema v9, issue #96 PR C):
+    /// the latest working load the builder would supply for a
+    /// load the core does not solve (double progression,
+    /// unknown-basis reuse), judged adapter-side over the full
+    /// clean-set history including history equivalents. The core
+    /// needs the class — never the value — to tell an executable
+    /// supplied load from an unknown one (minimum/time-fit
+    /// availability) and a reducible added load from bodyweight
+    /// work (technique throttle). `unknown` is explicit, never
+    /// read as zero.
+    pub supplied_load: SuppliedLoad,
+    /// Taxonomy direct-erector flag (schema v9): the minimum
+    /// stage's executability gate refuses direct-erector work on
+    /// a hinge day (PRG-SCHED-001), so the fact travels.
+    pub direct_erector: bool,
+    /// PRG-RIR-001 effort window for this exercise, resolved
+    /// adapter-side from the rule document (per-exercise override
+    /// or default), or `None` when the rule names no window. The
+    /// minimum gate judges primary compounds against it.
+    pub rir_window: Option<RirWindow>,
+    /// Rounding increment the builder stamps on the item
+    /// (schema v9), supplied for every candidate — loadable or
+    /// not — because technique group scaling and the minimum
+    /// gate's executable-load check judge against it, not
+    /// against the equipment increment above.
+    pub rounding_increment_kg: f64,
     /// Equipment label, if the exporter knows it. Currently always `None`:
     /// the taxonomy carries no equipment field (documented stub).
     pub equipment: Option<String>,

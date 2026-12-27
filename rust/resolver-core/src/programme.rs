@@ -589,6 +589,11 @@ pub struct ReducedSlot {
     pub hold_raised: bool,
     /// The load-stack cap raised this item to the supplied floor.
     pub stack_capped: bool,
+    /// Cumulative load factor the Python item would record after
+    /// every automatic reduction (schema v9): the technique
+    /// throttle compares its multiplier against this, never
+    /// multiplying on top of an already-stricter reduction.
+    pub cumulative_factor: f64,
 }
 
 fn round3(value: f64) -> f64 {
@@ -939,6 +944,8 @@ pub fn reduce_slot(
             deload_applied: in_scope,
             deload_load_ratio: deload_ratio,
             supplied_load_ratio,
+            technique_ratio: 1.0,
+            technique_factor: None,
             rationale_refs,
         },
         per_lift: crate::output::PerLiftOutcome {
@@ -962,6 +969,11 @@ pub fn reduce_slot(
         dose_load_kg,
         hold_raised,
         stack_capped,
+        cumulative_factor: if stack_capped {
+            stack_floor
+        } else {
+            cumulative
+        },
     }
 }
 
@@ -1237,7 +1249,7 @@ pub struct TrimResult {
     pub warnings: Vec<Warning>,
 }
 
-fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
+pub(crate) fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
     let Some(value) = value else { return 1.0 };
     for band in bands {
         if value <= band.max {
@@ -1609,7 +1621,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
 
 /// Python `%g` formatting for warning copy: six significant
 /// figures, trailing zeros dropped.
-fn trim_num(value: f64) -> String {
+pub(crate) fn trim_num(value: f64) -> String {
     if value == 0.0 {
         return "0".to_string();
     }

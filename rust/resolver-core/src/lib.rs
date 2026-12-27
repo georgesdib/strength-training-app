@@ -43,6 +43,7 @@ pub mod programme;
 pub mod resolve;
 pub mod role_quality;
 pub mod search;
+pub mod session_fit;
 pub mod time;
 pub mod top_set;
 pub mod volume;
@@ -399,6 +400,9 @@ mod tests {
                     capped: Vec::new(),
                 },
                 trims: None,
+                technique: None,
+                minimum: None,
+                time_fit: None,
                 limitations: Vec::new(),
             },
             warnings: Vec::new(),
@@ -511,7 +515,8 @@ mod tests {
                 "deload",
                 "settings",
                 "back_flare",
-                "trims"
+                "trims",
+                "session_fit"
             ]
         );
         let fixture: serde_json::Value = serde_json::from_str(FIXTURE_INPUT).unwrap();
@@ -553,6 +558,10 @@ mod tests {
             "bodyweight",
             "decay_factor",
             "equipment",
+            "supplied_load",
+            "direct_erector",
+            "rir_window",
+            "rounding_increment_kg",
         ] {
             assert!(
                 candidate_props.contains_key(field),

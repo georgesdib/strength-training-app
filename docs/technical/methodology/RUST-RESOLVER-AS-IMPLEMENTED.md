@@ -3,9 +3,10 @@
 **Status:** describes the flagged Rust prescriber as built (issues #80
 and #88, stacked PRs #89–#93, part B forced substitution, issue #96
 first PR: DUP + under-MEV in the core, issue #96 PR A: deload +
-injury ceiling/per-lift in the core, and issue #96 PR B:
+injury ceiling/per-lift in the core, issue #96 PR B:
 back-flare, exposure/MRV/spinal trims and load-stack cap in the
-core, schema v8). It is the "what actually runs" companion
+core, and issue #96 PR C: technique throttle, minimum session
+and time fit in the core, schema v9). It is the "what actually runs" companion
 to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md) (the Python
 resolver, still the production authority when the flag is off) and to
 [`rust/README.md`](../../../rust/README.md) (input/output document
@@ -24,15 +25,17 @@ is explicitly not required (owner decision, 2026-12-26).
 ## 1. Shape of the system
 
 ```
-export (Python) → input document (JSON, schema v8)
+export (Python) → input document (JSON, schema v9)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → DUP final scheme + under-MEV sets
                   → injury/per-lift/deload reduction
                   → back-flare hold/dose → load-stack cap → trims
-                  → loads/modifiers/top-set/warm-ups for the winner)
+                  → loads/modifiers/top-set for the winner
+                  → technique throttle → warm-ups → minimum session
+                  → time fit → top-set group resize)
   → independent validity check (Python, rust_validity)
   → conversion to the existing prescription/snapshot format
-  → Python post-conversion reducers (Python pipeline order)
+  → VBT targets (Python)
   → finalise (unchanged)
 ```
 
@@ -82,6 +85,8 @@ flag-off ones. This covers, among others:
 | Exposure trim guardrails | `config/exposure.v1.yaml` `trim:` | `trims.exposure` |
 | MRV landmarks + cap switch | `config/volume.v1.yaml` | `trims.mrv` |
 | Spinal cap/costs/band factors | `PRG-SPINE-001` params + profile overrides | `trims.spinal` + candidate `spinal_cost` |
+| Technique multiplier/RIR floor/cap | `config/technique-throttle.v1.yaml` | `session_fit.technique` (§6); missing key fails fast both paths, requested or not flag-on |
+| Minimum targets/floors/set+warm-up seconds/history/accessory max | `config/minimum-session.v1.yaml` | `session_fit.config` (§6); missing key fails fast both paths; `settings.time.warmup_set_seconds` reads the same YAML value |
 
 Power membership is the registry family, not a compiled pattern set:
 moving a pattern into or out of `family: power` in
@@ -102,7 +107,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 8) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 9) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
 | `EPS` / `EPSILON` float tolerances | validity checker, core evaluator | Representation-error absorption, far below any policy quantity |
@@ -130,7 +135,14 @@ Two values that look alike are deliberately distinct knobs:
   both paths, and registry defaults for those keys derive from
   YAML. The stack
   floor is stricter because it sees more of the stack; the technique
-  throttle runs after it and may still go below.
+  throttle runs after it and may still go below. The same no-default
+  rule covers the PR C keys (technique multiplier/RIR floor/cap,
+  every minimum-session value): the Python config classes require
+  every key, and the exporter parses both YAML documents on every
+  flag-on export, so an unrequested throttle cannot hide a missing
+  key. (Pre-existing defaults in the separate warm-up/volume-budget
+  configs are outside the #96 key set; the fit estimate itself reads
+  only minimum-session YAML seconds.)
 
 Schema breaks are free (clean-slate, no backward-compatibility debt):
 unknown `schema_version` is rejected, never guessed.
@@ -321,14 +333,43 @@ One owner per stage; nothing runs twice. The full table is in
   No Python back-flare/stack/trim reducer or top-set reconcile
   runs flag-on; notes/warnings keep Python parity from core
   diagnostics (exposure warning names the configured take).
-- **Python post-conversion reducers**: VBT targets, technique
-  throttle, minimum session, time fit, finalise. Reducers only
-  trim or reduce; they never re-select. Remaining move:
-  technique throttle + minimum session + time fit (PR C). Core
-  deload/injury/back-flare/stack/trim arithmetic precedes those
-  stages — a deliberate order deviation from the Python pipeline;
-  most-restrictive load factors prevent double cuts, and RIR
-  floors/caps compose in core order.
+- **Technique throttle, minimum session and time fit are
+  core-owned** (issue #96 PR C, schema v9; methodology:
+  [`TECHNIQUE-THROTTLE.md`](TECHNIQUE-THROTTLE.md)): the exporter
+  supplies the request scope (default main lift, named patterns,
+  main+named), YAML constants, per-candidate supplied-load sign
+  class/direct-erector/RIR window/rounding increment and spinal
+  prior mix; the core compares technique against the cumulative
+  automatic factor (most restrictive wins, never a second cut),
+  floors/caps RIR including top-set groups, gates minimum on
+  executability (unknown/non-positive/non-executable load,
+  erector-on-hinge-day, RIR window, scaled spinal cap; chosen
+  candidates cannot be constraint-vetoed, so no veto term), then
+  trims minimum (accessory floor → accessory removal → optional
+  essential floor) and time fit (accessory sets → accessory
+  removal, never the last item → essential sets). Notes/warnings
+  keep Python shape and pipeline position; selection/quality
+  judge the pre-trim winner, ledger/time the final fitted
+  session; the checker reconstructs the winner from
+  spinal+minimum+time `removed_slots` and re-derives every
+  outcome. No Python technique/minimum/time reducer runs
+  flag-on. Accessory-only minimum shaping remains unsupported
+  flag-on and fails clearly.
+  Deliberate deviations from Python, by principle (sanity, not
+  equivalence): an unknown/power load no longer disables time
+  fit — the estimate needs sets/rest/warm-ups only and trimming
+  sets cannot make a load less executable, so the required time
+  ceiling always binds; the fit estimate counts core warm-up
+  rungs (finalisation recomputes its own estimate); an
+  adapter-supplied positive load counts as technique-capped
+  even if conversion rounding absorbs the cut (its value is
+  adapter-side by design); a double-progression supplied-zero
+  is judged zero by the minimum gate (a builder increment is
+  not a core fact); protect-off top-set resize after fit cuts
+  reports `fallback`/`fewer_than_two_sets` instead of keeping
+  an applied note over cleared groups.
+- **Python post-conversion stages**: VBT targets and finalise
+  only. They never re-select.
 - **Top-set structure** is core-owned, gated on blockers plus supplied
   `top_set_would_apply` not false, and sees the final DUP scheme:
   groups use final reps/trimmed sets and the per-final-scheme top
@@ -409,13 +450,15 @@ pick:
    overlay the base. Provenance refs carry `rust_forced_substitution`
    plus `PRG-RIR-001`; Rust warnings surface in the amendment
    warnings.
-5. **Back-flare/stack core-owned, trims neutralised.** The forced
+5. **Back-flare/stack core-owned, trims/session-fit neutralised.**
+   The forced
    candidate carries its hold/dose policy and the session
    back-flare facts, so the core holds/doses and stack-caps the
    single item exactly as in generation; no Python back-flare
-   stage runs. Exposure/MRV/spinal trims are neutralised on
-   prune (session-selection shaping; the rest of the session is
-   fixed). With the current injury links a direct-erector pick
+   stage runs. Exposure/MRV/spinal trims and technique/minimum/
+   time fit are neutralised on prune (session-selection shaping;
+   the rest of the session is fixed; YAML constants remain in
+   the document). With the current injury links a direct-erector pick
    under an active flare refuses earlier as injury-excluded, so
    the dose binds only if those links or the taxonomy change.
    VBT attaches
@@ -548,7 +591,8 @@ resolver's, because app/watch/offline/amend consume it unchanged:
   is never parsed.
 - The persisted `rust` block carries the audit diagnostics:
   exclusions, dwell ordering, search order, search stats, limitations,
-  quality key, undulation and under-MEV outcomes, per-slot modifier
+  quality key, undulation, under-MEV, technique, minimum and
+  time-fit outcomes, per-slot modifier
   reasons / load-unknown reason /
   adjusted e1RM / effective RIR / final sets and reps /
   `dup_scheme_name` / `under_mev_added_sets`, plus seed, schema
@@ -559,12 +603,13 @@ resolver's, because app/watch/offline/amend consume it unchanged:
 - The validity checker (`rust_validity`) independently re-derives hard
   constraints from the input document — including programme shaping:
   final DUP scheme/fallback, under-MEV obligation and blocks,
+  technique/minimum/time-fit outcomes, removals and warnings,
   diagnostics outcomes and programme warnings — and must never raise
   on malformed
   CLI output — malformed shapes return violations, which the prescriber
   converts to a clean `ResolverBuildError`. A well-formed infeasible
-  output carries no undulation outcome and the default under-MEV
-  outcome.
+  output carries no undulation/technique/minimum/time-fit outcome
+  and the default under-MEV outcome.
 
 ## 9. Tests and CI gating
 
