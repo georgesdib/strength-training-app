@@ -58,10 +58,18 @@ export (Python) → input document (JSON, schema v15)
   generation (iOS-requested, web, 02:00 pre-generation, preview) and
   amendment substitution/addition re-resolution (§6.1); the app
   consumes the converted prescription unchanged.
-- **Failure is failure.** Missing binary, timeout, non-zero exit,
+- **Failure is failure (owner decision, 2026-12-27, issue #105
+  item 3c.4).** Missing binary, timeout, non-zero exit,
   unparseable or invalid output, typed infeasibility: the prescribe
   fails with `ResolverBuildError`. There is no Python fallback and no
-  shadow logging. The one rescue is inside the Rust core: when no
+  shadow logging: a silent fallback would mask Rust gaps and break
+  seed/snapshot/diagnostics semantics. The weekly volume-drop /
+  volume-fill session shape is likewise an accepted unsupported
+  shape flag-on (item 3c.1): it fails clearly rather than being
+  approximated. No capability matrix/preflight contract will be
+  built (item 3d accepted as-is for this single-user system); the
+  transparency fix is the web UI labelling Python-only profile
+  settings as such (PR #109). The one rescue is inside the Rust core: when no
   eligible main lift exists, generation may resolve an explicitly
   warned accessory-only session (§6.2); if even that is infeasible it
   fails clearly. Turning the flag off is the way back.

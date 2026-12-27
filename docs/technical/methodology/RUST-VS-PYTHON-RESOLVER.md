@@ -187,4 +187,9 @@ let search evade the programme.
 - Volume-budget profile settings will have no effect; under-MEV,
   band preference and trims do the within-session volume work.
 - Any Rust failure fails the prescribe. Turning the flag off is the
-  way back; there is no silent Python fallback.
+  way back; there is no silent Python fallback (owner decision
+  2026-12-27, #105 item 3c.4). The weekly volume-drop/volume-fill
+  shape is an accepted unsupported shape flag-on and fails clearly
+  (item 3c.1). No capability matrix/preflight will be built
+  (item 3d accepted); Python-only profile settings are labelled in
+  the web UI instead (PR #109).
