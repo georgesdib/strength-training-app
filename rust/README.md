@@ -1397,8 +1397,9 @@ rules.
   under-MEV additions, minus deload reduction): no
   indirect/fractional sets beyond that, rest defaults to 0 only
   when the scheme carries none. Ledger rows cover constrained
-  groups only. Post-conversion trims make the ledger the core's
-  pre-trim record.
+  groups only; deload/dose and exposure/MRV/spinal trims run in the
+  core before the ledger/time are assembled, so they describe the
+  final prescribed session.
 - Accessory-only minimum-session shaping is unsupported flag-on
   and fails clearly; the core minimum stage covers the
   documented shapes.
