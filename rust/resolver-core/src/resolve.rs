@@ -590,9 +590,9 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
         mix_ids.push(&entry.exercise_id);
     }
     let under = &input.under_mev;
-    if under.enabled && (under.add_sets == 0 || under.max_sets_per_item == 0) {
+    if under.enabled && under.add_sets == 0 {
         return Err(invalid(
-            "under_mev add_sets/max_sets_per_item must be positive when enabled".to_string(),
+            "under_mev add_sets must be positive when enabled".to_string(),
         ));
     }
     let mut under_groups: Vec<&str> = Vec::new();

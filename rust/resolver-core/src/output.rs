@@ -311,7 +311,7 @@ pub struct UnderMevOutcome {
     /// accessory existed (note contract).
     pub injury_blocked: Vec<UnderMevInjuryBlock>,
     /// Every under group that received no set, with its reason:
-    /// `injury`, `no_eligible_accessory`, `max_sets_per_item` or
+    /// `injury`, `no_eligible_accessory` or
     /// `time_target`.
     pub blocked: Vec<UnderMevBlock>,
 }
@@ -331,7 +331,7 @@ pub struct UnderMevInjuryBlock {
 /// One under group that received no added set, and why.
 pub struct UnderMevBlock {
     pub group: String,
-    /// `injury` | `no_eligible_accessory` | `max_sets_per_item` |
+    /// `injury` | `no_eligible_accessory` |
     /// `time_target`.
     pub reason: String,
     /// Blocking region when `reason` is `injury`.

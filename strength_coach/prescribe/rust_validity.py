@@ -41,7 +41,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 12
+SUPPORTED_SCHEMA_VERSION = 13
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -297,8 +297,7 @@ def _under_mev_plan(
     """Recompute the under-MEV obligation (issue #96).
 
     First eligible non-essential item per under group (sorted group
-    order), capped per item; injury, no-accessory, ceiling and
-    time-target blocks documented. The time block is judged on the
+    order); injury, no-accessory and time-target blocks documented. The time block is judged on the
     evaluator estimate (template sets + warm-up allowance) plus each
     accepted addition, against the supplied target.
     """
@@ -346,6 +345,16 @@ def _under_mev_plan(
             ),
             None,
         )
+        if position is None and cfg.get("allow_main_top_up"):
+            position = next(
+                (
+                    index
+                    for index, (slot, candidate, _e) in enumerate(chosen)
+                    if slot.get("essential")
+                    and candidate.get("volume_target_key") == group
+                ),
+                None,
+            )
         if position is None:
             outcome["blocked"].append(
                 {
@@ -364,16 +373,7 @@ def _under_mev_plan(
             )
             continue
         slot, candidate, _entry = chosen[position]
-        current = int(slot["scheme"]["sets"]) + added[position]
-        add = min(
-            int(cfg.get("add_sets") or 0),
-            int(cfg.get("max_sets_per_item") or 0) - current,
-        )
-        if add <= 0:
-            outcome["blocked"].append(
-                {"group": group, "reason": "max_sets_per_item", "region": None}
-            )
-            continue
+        add = int(cfg.get("add_sets") or 0)
         cost = (
             add
             * (

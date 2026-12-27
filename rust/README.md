@@ -7,8 +7,8 @@ sanity and principle-conformance. Eventually intended for on-device
 behind the default-off `rust_resolver.enabled` flag (below), which the
 owner enables explicitly.
 
-**Status: P3 implemented and owner-judged ("it works", 2026-12-26);
-exporter optimisation done; flagged Rust prescriber implemented
+  **Status: P3 implemented and owner-judged ("it works", 2026-12-26);
+first real-corpus run on odroid-1 complete (2026-12-26, below); exporter optimisation done; flagged Rust prescriber implemented
 (issue #80 next step 2), default off; issue #96 moves programme
 shaping and load reduction into the core in stacked PRs (DUP +
 under-MEV, then deload + injury ceiling/per-lift, then back-flare +
@@ -24,8 +24,9 @@ automatic load-stack cap (issue #96 PR B), and
 the corpus harness + independent validity checker (P3, below). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-plus `needs_load_basis`, never invented. Schema version is **11**
-(issue #96 typed RIR broke v10 clean-slate: absolute RIR
+  plus `needs_load_basis`, never invented. Schema version is **13**
+  (PR #107 removed the under-MEV per-item ceilings and made the main-lift top-up permission
+  shared; v12 added scaled spinal accounting; issue #96 typed RIR broke v10 clean-slate: absolute RIR
 targets/floors/caps/windows are typed working RIR 0..=5 and
 warm-up rungs state `rir: "warm_up"`; the stored RIR 6 sentinel
 (DEC-RIR-01/05) exists only downstream at the storage boundary.
@@ -36,14 +37,13 @@ v6 DUP + under-MEV facts, v5 role-quality settings supplied
 instead of compiled, and the issue #88 removal of invented
 readiness/deload/taper core modifiers — readiness is retired
 (DEC-READINESS-25) and taper is structure-only; see the stage
-ownership table below). The P3
-harness has run on synthetic history only; the real-corpus verdict
-awaits the owner's odroid-1 run (commands below) — no real data has
-been through it yet, and its report is shared, never committed.
+  ownership table below). The P3 harness has now run on the owner's real history on odroid-1
+  (first result 2026-12-26, below; the report is shared, never committed).
 
 Canonical reference for the principles:
 `docs/technical/methodology/RESOLVER-ALGORITHM.md`. Tracking issue: #80. Mechanism as implemented and stage ownership:
-`docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`.
+`docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`. Plain-language Rust vs Python comparison:
+`docs/technical/methodology/RUST-VS-PYTHON-RESOLVER.md`.
 
 ## Why this exists
 
@@ -416,7 +416,7 @@ core to re-derive meaning from raw config.
 | `modifiers` | object | Core-owned modifier inputs: the typed `flare` reading only (schema v10). Readiness is retired; taper is structure-only. |
 | `deload` | object | Deload facts (schema v7, issue #96 PR A): `applied` decision fact or null, `suggestion` fact or null, and `config` prescription arithmetic from profile-resolved `deload.v1.yaml`. The adapter computes scheduled/reactive/scope/acceptance and stamps the decision; the core owns the arithmetic (derivation in core is issue #98). |
 | `undulation` | object \| null | Resolved DUP session facts (issue #96): `cycle_week` and the ordered `plan` of `{layer, scheme_name}` rows, in configured layer order so the `DUP week …` warning lists layers as configured. `null` = no anchor / cycle disabled; template schemes stand. The YAML cycle and block anchor resolve adapter-side; the core never reads them. |
-| `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `max_sets_per_item`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
+| `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `allow_main_top_up`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
 | `back_flare` | object \| null | Back-flare facts (schema v8, issue #96 PR B): dated-state `level`/`severity`/`on` plus YAML erector dose (`erector_sets`, typed `erector_dose` ceiling, schema v10). `null` = no live flare; per-candidate policy below, core owns hold/dose. |
 | `trims` | object | Trim facts (schema v8, issue #96 PR B): `exposure` (opt-in, signal/ratio/abstain/groups + YAML guardrails), `mrv` (enabled + per-group MRV/prior-7-day sets), `spinal` (week, cap, prior scaled cost, YAML band factors; schema v9 adds `prior_mix` exposure counts for the minimum-session gate composition). History judged adapter-side; core owns trim arithmetic. |
 | `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `config` (all `minimum-session.v1.yaml` values), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
@@ -615,7 +615,7 @@ input document itself is not persisted; only its hash travels.
 | `quality_key` | Lexicographic comparison component-by-component in hierarchy order — no composite score, this *is* the comparison: `band_inside`, `top_set_intent_satisfied` (null off/no-main/unknown), `role_classes[]` (criterion classes in configured order, higher better, missing = neutral), `volume_error` (null not computable), `time_over_target_minutes`, `injury_load` (0–1, null off/no active region), `warning_count` (assignment warnings only), `rank_cost`, plus `spinal_total`, `volume_total_after_sets`, `time_estimate_minutes`, `stable_order`, `limitations`. Null unless resolved. |
 | `limitations[]` | Missing-data limitations for the winning assignment, `code:slot_id` (e.g. `exposure_missing:main`, `stimulus_to_fatigue_missing_rating:acc`). |
 | `undulation` | DUP outcome or `null`: `cycle_week`, ordered `plan`, and `applied[]` per emitted non-power slot (`slot_id`, `exercise_id`, `layer`, final `scheme_name`, final reps, `fallback_used`). Conversion rebuilds the `undulation` plan note and `undulation_week` from this; no Python undulation reducer runs flag-on. |
-| `under_mev` | Under-MEV outcome: `applied`, `changes[]` (`group:exercise+sets`), `exercise_ids[]`, `injury_blocked[]` (`{key, region}` — documented note shape), and `blocked[]` (`{group, reason, region}`) documenting every unmet obligation. Reasons: `injury`, `no_eligible_accessory`, `max_sets_per_item`, `time_target`. An obligation is never silently dropped. |
+| `under_mev` | Under-MEV outcome: `applied`, `changes[]` (`group:exercise+sets`), `exercise_ids[]`, `injury_blocked[]` (`{key, region}` — documented note shape), and `blocked[]` (`{group, reason, region}`) documenting every unmet obligation. Reasons: `injury`, `no_eligible_accessory`, `time_target`. An obligation is never silently dropped. |
 | `deload` | Applied-deload outcome in the documented `deload` note shape (decision fields + config + `items_changed_sets`/`items_changed_loads`/`rir_capped`), or `null`. |
 | `deload_suggestion` | Suggestion-only outcome (`trigger`, `reason`, `block_week`, `applied: false`), or `null`. No set, load or RIR changed. |
 | `load_adjustment` | Injury/per-lift outcome: `applied`, `injury_ceiling_applied`, `lift_reduced[]` (stepped-down exercises, template order), `per_lift` note rows for the chosen items. |
@@ -996,7 +996,7 @@ a test asserts flag-off keys are a subset of flag-on.
 | Back-flare effort hold + erector dose | (a) Rust core (#96 PR B) | Dated-state level/date, YAML dose, per-candidate policy supplied; hold is max-floor/review, dose ceiling exempt from stack raise, raised main hold blocks top-set. |
 | Automatic load-stack cap | (a) Rust core (#96 PR B) | YAML floor supplied; cumulative factor incl. flare/continuity, injury/lift, deload, supplied-load decay. Conversion stamps only real loads. |
 | Weekly volume budget / compensation | (c) Dropped | Core only *selects* among fixed-set slots so done+session total lands in the weekly band (symmetric closeness); it does not move/add/trim sets per group, project remaining sessions, add a compensation exercise, or run the drop template. Enabled flags + not-applied status in notes. |
-| Under-MEV progression | (a) Rust core (issue #96) | Exporter supplies multi-week landmark facts; each under group is a hard obligation: the core adds `min(add_sets, max_sets_per_item − sets)` to the first eligible non-essential assignment in template order whose volume-target key matches (only that item is considered). Injury / no eligible accessory / ceiling / time-target blocks are documented in `diagnostics.under_mev.blocked`, never silently dropped; the time block is judged on the evaluator estimate including earlier additions, so an addition that would breach the time target is blocked up front. Effective sets feed band, ledger, role quality, injury load and time. Documented note/warning shapes: `applied`/`changes`/`exercise_ids`/`injury_blocked`, `MOD-VOL-002`, `MOD-INJURY-001`. Exposure trim skips under-MEV-touched exercises. |
+| Under-MEV progression | (a) Rust core (issue #96) | Exporter supplies multi-week landmark facts; each under group is a hard obligation: the core adds `add_sets` to the first eligible accessory assignment in template order whose volume-target key matches (only that item is considered); the main lift takes it only when the shared `top_up.allow_main_top_up` permission is on and no accessory exists. Injury / no eligible accessory / time-target blocks are documented in `diagnostics.under_mev.blocked`, never silently dropped; the time block is judged on the evaluator estimate including earlier additions, so an addition that would breach the time target is blocked up front. Effective sets feed band, ledger, role quality, injury load and time. Documented note/warning shapes: `applied`/`changes`/`exercise_ids`/`injury_blocked`, `MOD-VOL-002`, `MOD-INJURY-001`. Exposure trim skips under-MEV-touched exercises. |
 | Exposure trim, MRV volume cap, spinal trim | (a) Rust core (#96 PR B) | Signal/groups/prior sets/prior scaled cost + YAML guardrails/landmarks/bands supplied; non-essential only, documented stage order. Spinal planned intensity = Epley ratio. |
 | Undulation (DUP) | (a) Rust core (issue #96) | Exporter resolves the YAML cycle + block anchor to a session plan and per-slot scheme/fallback/exclusion/override/warning facts; the core applies the final scheme per chosen candidate (fallback when excluded and not override-allowed; power untouched) and solves loads/top-set/warm-ups at final reps. The Python undulation reducer no longer runs flag-on. `undulation`/`undulation_week` notes, `DUP week …` and maximal-hinge warnings come from core diagnostics. Forced substitution is neutral: forced slot `dup: null`, session programme facts neutralised on prune. |
 | Recovery guard, same-date session | (b) Python reporting (added) | Advisory notes/warnings, no item change. |
@@ -1084,7 +1084,7 @@ All policy constants are supplied in `settings.modifiers` /
 missing `injury_preference.level_values` entry reads the neutral
 unknown value, never 0.0.
 
-## P3 corpus harness (implemented; owner run pending)
+## P3 corpus harness (implemented; first owner run 2026-12-26)
 
 `tools/rust_corpus.py` compares Rust against Python over the **last 36
 actual sessions** (owner decision): non-voided sessions of a known type
@@ -1229,7 +1229,7 @@ samples. `rust_invalid` is a stop sign (hard-rule breach);
 `different_valid` is the interesting pile for owner judgement;
 `identical` is not required and its absence is not a failure.
 
-**Implemented vs pending:** harness, checker, classification, verdict
+**Implementation status:** harness, checker, classification, verdict
 and synthetic tests are implemented and verified on generated history
 (36 sessions incl. gaps: 28 `different_valid`, 7
 `python_failed_rust_ok`, 1 `both_failed`, 0 `rust_invalid`; budget
@@ -1254,12 +1254,13 @@ and the owner judged "it works" (2026-12-26).
   core modifiers removed), Python-owned stages wired post-conversion
   with the ownership table above, seed reuse on regeneration,
   validity-checker structural hardening, local rust check lane.
-- **P3 (this; owner corpus run pending):** corpus harness over
+- **P3 (this; first real-corpus run 2026-12-26):** corpus harness over
   the last 36 actual sessions: independent validity checker,
   divergence categories (noting the scaled spinal unit
   difference), entropy repeats, raised-budget re-runs and the budget
   verdict rule, sample sessions for owner judgement. Implemented and
-  verified on synthetic history; the real odroid-1 run is the owner's.
+  verified on synthetic history; the first real odroid-1 run produced the result below
+  and the owner judged "it works" (2026-12-26).
 - **Flagged prescriber (issue #80 next step 2, implemented):** the
   default-off `rust_resolver.enabled` path above. Next: the owner
   enables it on odroid-1 and trains on Rust sessions.

@@ -234,6 +234,7 @@ function renderVolumeSettings(data) {
   window.__volumeSettings = data || {};
   const budget = data.budget || {};
   const policy = data.policy || {};
+  const policyHelp = data.policy_help || {};
   const athlete = data.athlete || {};
   const profile = data.profile || {};
   const targets = budget.weekly_target || {};
@@ -268,14 +269,18 @@ function renderVolumeSettings(data) {
   const budgetField = (key, label, step = "0.01", min = "0", max = "") => `
     <label>${esc(label)}<input type="number" step="${step}" min="${min}"${max ? ` max="${max}"` : ""}
       data-volume-budget="${esc(key)}" value="${esc(budgetValue(key) ?? "")}"></label>`;
+  const policyTitle = (key) => {
+    const help = policyHelp[key];
+    return help ? ` title="${esc(help)}"` : "";
+  };
   const policyInput = (key, label, kind, step = "1", min = "0") => `
-    <label>${esc(label)}<input type="number" step="${step}" min="${min}"
+    <label${policyTitle(key)}>${esc(label)}<input type="number" step="${step}" min="${min}"
       data-volume-policy="${esc(key)}" data-kind="${kind}" value="${esc(policy[key] ?? 0)}"></label>`;
   const policyCheck = (key, label) => `
-    <label><input type="checkbox" data-volume-policy="${esc(key)}" data-kind="bool"
+    <label${policyTitle(key)}><input type="checkbox" data-volume-policy="${esc(key)}" data-kind="bool"
       ${policy[key] ? "checked" : ""}> ${esc(label)}</label>`;
   const policySelect = (key, label, choices) => `
-    <label>${esc(label)}<select data-volume-policy="${esc(key)}" data-kind="str">
+    <label${policyTitle(key)}>${esc(label)}<select data-volume-policy="${esc(key)}" data-kind="str">
       ${choices.map((choice) => `<option value="${esc(choice)}"${policy[key] === choice ? " selected" : ""}>${esc(choice)}</option>`).join("")}
     </select></label>`;
   const athleteLine = "Budget " + (athlete.volume_budget_enabled ? "on" : "off")
@@ -289,7 +294,8 @@ function renderVolumeSettings(data) {
     .map((warning) => `<p class="warnbox">${esc(warning)}</p>`).join("");
   $("#settings-volume-fields").innerHTML = `
     <div class="panel" style="margin:0 0 10px">
-      <div class="panel-head"><h3>Targets and caps</h3><span class="muted">weekly and per session</span></div>
+      <div class="panel-head"><h3>Targets and caps</h3><span class="muted">weekly and per session · Python budget, with shared band/time values</span></div>
+      <p class="muted"><strong>Python budget stage.</strong> The trim, top-up, drop and compensation flags are Python-only; flag-on Rust drops the weekly budget. Rust still uses the weekly targets, tolerance, band minimum, set seconds and warm-up estimate for its band and time target.</p>
       <div class="table-scroll"><table><thead><tr><th>movement group</th><th>weekly target</th>
         <th>effective target</th></tr></thead><tbody>${targetRows}</tbody></table></div>
       <p class="muted">Base total <strong id="settings-volume-total"></strong> ·
@@ -304,11 +310,12 @@ function renderVolumeSettings(data) {
         ${budgetField("band_min", "Band minimum", "0.5")}
         ${budgetField("main_lift_floor", "Main-lift floor", "1", "1")}
         ${budgetField("min_accessory_sets", "Accessory floor", "1", "1")}
-        ${budgetField("top_up_max_sets_per_item", "Top-up max", "1", "1")}
+        ${budgetField("top_up_max_sets_per_item_accessory", "Top-up max (accessory, Python only)", "1", "1")}
+        ${budgetField("top_up_max_sets_per_item_main", "Top-up max (main, Python only)", "1", "1")}
       </div>
       <div class="form-row">
-        <label><input type="checkbox" data-volume-budget="trim_enabled" ${budget.trim_enabled ? "checked" : ""}> Trim above target</label>
-        <label><input type="checkbox" data-volume-budget="top_up_enabled" ${budget.top_up_enabled ? "checked" : ""}> Top up below target</label>
+        <label title="Python only: trim non-essential sets above the weekly target band. Flag-on Rust drops this budget stage."><input type="checkbox" data-volume-budget="trim_enabled" ${budget.trim_enabled ? "checked" : ""}> Trim above target (Python only)</label>
+        <label title="Python only: top up under-target groups. Main lifts are eligible only when the shared Top-up: allow main lift flag is on. Flag-on Rust drops this budget stage."><input type="checkbox" data-volume-budget="top_up_enabled" ${budget.top_up_enabled ? "checked" : ""}> Top up below target (Python only)</label>
         ${budgetField("set_seconds", "Seconds per set", "1", "1")}
         ${budgetField("warmup_estimate_minutes", "Warm-up allowance min", "1", "0")}
         <span class="muted">Session target comes from the Athlete profile (fallback 90 min); this panel does not set a competing value.</span>
@@ -320,16 +327,17 @@ function renderVolumeSettings(data) {
     </div>
     <div class="panel" style="margin:0 0 10px">
       <div class="panel-head"><h3>Volume policy</h3><span class="muted">ledger, MRV and under-MEV</span></div>
+      <p class="muted"><strong>Python + Rust.</strong> The MRV, ledger and under-MEV flags feed both paths. The main-lift permission is shared too: Python applies it to under-MEV and the weekly budget; Rust applies it to under-MEV only.</p>
       <div class="form-row">
-        ${policyCheck("volume.apply_mrv_cap", "Apply MRV cap")}
-        ${policySelect("volume.ledger.coverage", "Ledger coverage", ["unknown", "complete"])}
-        ${policySelect("volume.ledger.set_accounting", "Set accounting", ["hard", "effective"])}
+        ${policyCheck("volume.apply_mrv_cap", "Apply MRV cap (Python + Rust)")}
+        ${policySelect("volume.ledger.coverage", "Ledger coverage (Python + Rust)", ["unknown", "complete"])}
+        ${policySelect("volume.ledger.set_accounting", "Set accounting (Python + Rust)", ["hard", "effective"])}
       </div>
       <div class="form-row">
-        ${policyCheck("volume.under_mev.enabled", "Under-MEV progression")}
-        ${policyInput("volume.under_mev.weeks", "Under-MEV weeks", "int", "1", "1")}
-        ${policyInput("volume.under_mev.add_sets", "Under-MEV add sets", "int", "1", "1")}
-        ${policyInput("volume.under_mev.max_sets_per_item", "Under-MEV per-item max", "int", "1", "1")}
+        ${policyCheck("volume.under_mev.enabled", "Under-MEV progression (Python + Rust)")}
+        ${policyInput("volume.under_mev.weeks", "Under-MEV weeks (Python + Rust)", "int", "1", "1")}
+        ${policyInput("volume.under_mev.add_sets", "Under-MEV add sets (Python + Rust)", "int", "1", "1")}
+        ${policyCheck("volume.top_up.allow_main_top_up", "Top-up: allow main lift (accessory first; Python + Rust)")}
       </div>
       <details class="advanced" id="settings-volume-landmarks"><summary>MEV / MAV / MRV landmarks</summary>
         <div class="table-scroll"><table><thead><tr><th>group</th><th>MEV</th><th>MAV low</th>
@@ -337,9 +345,9 @@ function renderVolumeSettings(data) {
       </details>
     </div>
     <div class="panel" style="margin:0 0 10px">
-      <div class="panel-head"><h3>Drop / volume fill</h3><span class="muted">competition and technique branch</span></div>
+      <div class="panel-head"><h3>Drop / volume fill</h3><span class="muted">Python only · competition and technique branch</span></div>
       <div class="form-row">
-        <label><input type="checkbox" data-volume-drop="enabled" ${drop.enabled ? "checked" : ""}> Enable drop</label>
+        <label title="Python only: replace a session with the drop template for competition/technique. Flag-on Rust does not support this branch."><input type="checkbox" data-volume-drop="enabled" ${drop.enabled ? "checked" : ""}> Enable drop (Python only)</label>
         <label>Competition confirm days<input type="number" min="0" max="28" step="1"
           data-volume-drop="competition_confirm_days" value="${esc(drop.competition_confirm_days ?? 7)}"></label>
         <label>Max slots/group<input type="number" min="1" max="4" step="1"
@@ -352,10 +360,10 @@ function renderVolumeSettings(data) {
       </details>
     </div>
     <div class="panel" style="margin:0 0 10px">
-      <div class="panel-head"><h3>Compensation</h3><span class="muted">advanced; cross-group simulation/application</span></div>
+      <div class="panel-head"><h3>Compensation</h3><span class="muted">Python only · advanced cross-group simulation/application</span></div>
       <div class="form-row">
-        <label><input type="checkbox" data-volume-comp="enabled" ${comp.enabled ? "checked" : ""}> Enable preview</label>
-        <label><input type="checkbox" data-volume-comp="apply" ${comp.apply ? "checked" : ""}> Apply compensation slot</label>
+        <label title="Python only: simulate a compensation exercise for an under-target group. Flag-on Rust drops the weekly budget/compensation stage."><input type="checkbox" data-volume-comp="enabled" ${comp.enabled ? "checked" : ""}> Enable preview (Python only)</label>
+        <label title="Python only: allow the simulated compensation slot to change the prescription. Flag-on Rust drops the weekly budget/compensation stage."><input type="checkbox" data-volume-comp="apply" ${comp.apply ? "checked" : ""}> Apply compensation slot (Python only)</label>
         <label>Floor<input type="number" min="0" max="1" step="0.01" data-volume-comp="floor"
           value="${esc(comp.floor ?? 0.1)}"></label>
       </div>

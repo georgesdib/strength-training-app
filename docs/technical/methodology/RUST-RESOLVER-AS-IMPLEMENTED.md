@@ -15,7 +15,9 @@ companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
 [`rust/README.md`](../../../rust/README.md) (input/output document
-reference, exporter, corpus harness). Where this document and the code
+reference, exporter, corpus harness). For a plain-language comparison
+of the two resolvers, especially volume handling, see
+[`RUST-VS-PYTHON-RESOLVER.md`](RUST-VS-PYTHON-RESOLVER.md). Where this document and the code
 disagree, the code wins and this document is the bug.
 
 **Scope rule.** The Rust path keeps the resolver principles —
@@ -560,11 +562,11 @@ Consequences, all explicit in prescription notes rather than silent:
   the session date, declared-break
   reset weeks, injury-blocked groups; unobserved groups carry no
   obligation) and exports it as facts. Each under group is a hard
-  obligation in the core: add `min(add_sets, max_sets_per_item −
-  sets)` to the first eligible non-essential assignment in template
-  order whose volume-target key matches — only that item is
-  considered. Injury, no-eligible-accessory,
-  ceiling and time-target blocks are recorded in
+  obligation in the core: add sets to the first eligible assignment in template
+  order whose volume-target key matches, accessory first; the main
+  lift takes it only when the shared `top_up.allow_main_top_up` policy
+  is on and no accessory exists. Injury, no-eligible-accessory,
+  and time-target blocks are recorded in
   `diagnostics.under_mev.blocked` with reasons, never silently
   dropped; the time block is judged on the evaluator estimate
   including earlier additions, so the obligation and the time

@@ -15,12 +15,11 @@
 //! Under-MEV: the adapter supplies multi-week landmark facts; the
 //! core treats each `under` group as a hard obligation during
 //! evaluation — the first eligible non-essential assignment in the
-//! group (template order) gains `add_sets` sets, capped at
-//! `max_sets_per_item`, and those sets count in the volume ledger,
+//! group (template order) gains `add_sets` sets, and those sets count in the volume ledger,
 //! band gate, role-quality volume classes, injury load and time
 //! estimate exactly like template sets. A group that cannot receive
 //! its set is recorded with its reason (`injury`,
-//! `no_eligible_accessory`, `max_sets_per_item`, `time_target`):
+//! `no_eligible_accessory`, `time_target`):
 //! the obligation is documented when blocked, never silently
 //! dropped and never allowed to make the session infeasible —
 //! safety (injury) and the session time target outrank added
@@ -207,9 +206,7 @@ fn added_minutes(input: &ResolverInput, slot: &SlotInput, add: u32) -> f64 {
 /// blocked (`time_target`) instead of added — the session the
 /// athlete asked for fits its target, and the shortfall is named.
 /// Groups act in sorted order; only the first
-/// eligible non-essential item in a group is considered
-/// (MOD-VOL-002: a first item at the ceiling blocks the
-/// group rather than moving to the next item).
+/// eligible non-essential item in a group is considered (MOD-VOL-002).
 #[must_use]
 pub fn under_mev_plan(
     input: &ResolverInput,
@@ -233,10 +230,25 @@ pub fn under_mev_plan(
     let mut plan = UnderMevPlan::none(assignment.len());
     let mut estimate = base_estimate_minutes;
     for group in under {
-        let position = assignment.iter().position(|chosen| {
-            !chosen.slot.essential
-                && chosen.candidate.volume_target_key.as_deref() == Some(group.group.as_str())
-        });
+        // Accessory first; main only when allowed and no accessory
+        // in the group can take the set.
+        let position = assignment
+            .iter()
+            .position(|chosen| {
+                !chosen.slot.essential
+                    && chosen.candidate.volume_target_key.as_deref() == Some(group.group.as_str())
+            })
+            .or_else(|| {
+                if cfg.allow_main_top_up {
+                    assignment.iter().position(|chosen| {
+                        chosen.slot.essential
+                            && chosen.candidate.volume_target_key.as_deref()
+                                == Some(group.group.as_str())
+                    })
+                } else {
+                    None
+                }
+            });
         let Some(position) = position else {
             plan.outcome.blocked.push(UnderMevBlock {
                 group: group.group.clone(),
@@ -260,18 +272,7 @@ pub fn under_mev_plan(
             continue;
         }
         let chosen = &assignment[position];
-        let current = chosen.slot.scheme.sets + plan.added[position];
-        let add = cfg
-            .add_sets
-            .min(cfg.max_sets_per_item.saturating_sub(current));
-        if add == 0 {
-            plan.outcome.blocked.push(UnderMevBlock {
-                group: group.group.clone(),
-                reason: "max_sets_per_item".to_string(),
-                region: None,
-            });
-            continue;
-        }
+        let add = cfg.add_sets;
         let cost = added_minutes(input, chosen.slot, add);
         if let Some(target) = input.constraints.time_target_minutes {
             if estimate + cost > f64::from(target) + crate::evaluator::EPSILON {
@@ -439,7 +440,6 @@ mod tests {
         let mut doc = input();
         doc.under_mev.enabled = true;
         doc.under_mev.add_sets = 1;
-        doc.under_mev.max_sets_per_item = 8;
         doc.under_mev.groups = vec![
             under_group("horizontal_pull", None),
             under_group("core", None),
@@ -472,7 +472,29 @@ mod tests {
     }
 
     #[test]
-    fn under_mev_injury_time_and_ceiling_blocks() {
+    fn under_mev_main_top_up_only_when_allowed() {
+        let (slots, candidates) = assignment_slots();
+        let assignment: Vec<Chosen<'_>> = slots
+            .iter()
+            .zip(&candidates)
+            .map(|(slot, candidate)| Chosen {
+                slot,
+                candidate,
+                rank: 0,
+            })
+            .collect();
+        // squat group has only the essential main: flag off blocks,
+        // flag on adds the configured sets.
+        let mut doc = input();
+        doc.under_mev.enabled = true;
+        doc.under_mev.groups = vec![under_group("squat", None)];
+        assert_eq!(under_mev_plan(&doc, &assignment, 30.0).added, vec![0, 0]);
+        doc.under_mev.allow_main_top_up = true;
+        assert_eq!(under_mev_plan(&doc, &assignment, 30.0).added, vec![1, 0]);
+    }
+
+    #[test]
+    fn under_mev_injury_and_time_blocks() {
         let (slots, candidates) = assignment_slots();
         let assignment: Vec<Chosen<'_>> = slots
             .iter()
@@ -505,14 +527,6 @@ mod tests {
         let plan = under_mev_plan(&doc, &assignment, 30.0);
         assert_eq!(plan.added, vec![0, 0]);
         assert_eq!(plan.outcome.blocked[0].reason, "time_target");
-
-        // Per-item ceiling: accessory already at max sets.
-        let mut doc = input();
-        doc.under_mev.enabled = true;
-        doc.under_mev.max_sets_per_item = 3;
-        doc.under_mev.groups = vec![under_group("horizontal_pull", None)];
-        let plan = under_mev_plan(&doc, &assignment, 30.0);
-        assert_eq!(plan.outcome.blocked[0].reason, "max_sets_per_item");
 
         // Disabled: no obligation, no outcome.
         let mut doc = input();

@@ -226,7 +226,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -1039,7 +1039,7 @@ def _under_mev_facts(
     document: dict[str, Any] = {
         "enabled": enabled,
         "add_sets": int(cfg.under_mev_add_sets),
-        "max_sets_per_item": int(cfg.under_mev_max_sets),
+        "allow_main_top_up": bool(cfg.top_up_allow_main),
         "groups": [],
     }
     if not enabled:

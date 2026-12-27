@@ -15,12 +15,17 @@ ledger:
 apply_mrv_cap: true
 
 under_mev:
-  # Add one accessory set when a pattern has been below MEV for three weeks. This is a
-  # deterministic programme adjustment, not an experiment; main lifts are never increased here.
+  # Add sets when a pattern has been below MEV for three weeks (accessory preferred;
+  # main only under the shared top_up policy below). This is a deterministic
+  # programme adjustment, not an experiment.
   enabled: true
   weeks: 3
   add_sets: 1
-  max_sets_per_item: 8
+
+# Shared main-lift permission for under-MEV progression and weekly volume-budget top-up.
+# Accessory items are preferred; main lifts are eligible only when allow_main_top_up is on.
+top_up:
+  allow_main_top_up: true
 
 landmarks:
   # pattern: {mev, mav: [low, high], mrv}
@@ -105,9 +110,10 @@ budget:
   tolerance: 0.10
   # A per-group band is at least this many sets, even when tolerance is smaller.
   band_min: 1
-  # Trim floor for an accessory (never below one working set) and the per-item top-up ceiling.
+  # Trim floor for an accessory (never below one working set) and the per-item top-up ceilings.
   min_accessory_sets: 1
-  top_up_max_sets_per_item: 8
+  top_up_max_sets_per_item_accessory: 5
+  top_up_max_sets_per_item_main: 5
   # Time estimate: execution seconds per set plus the item's rest, plus the warm-up allowance.
   set_seconds: 30
   # Warm-ups are attached after deload, so the budget uses a planning allowance instead of the

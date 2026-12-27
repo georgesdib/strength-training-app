@@ -27,9 +27,8 @@ state, constraints, suitability, e1RM overrides, symptoms and the exercise catal
 in the CLI and local web UI; the LLM can narrate or propose within the rules; VBT targets attach
 where the data supports them.
 
-Delivered in v0.2/v0.3: readiness score and overrides, wearable/HRV/RHR baselines, injury signal,
-continuity calibration, cardio capture, measurements, session RPE/length, recent stress,
-per-lift readiness, e1RM decay (the measured-test calibration was retired on 2026-12-25), rolling session types, readiness volume valve,
+Delivered in v0.2/v0.3: injury signal, continuity calibration, cardio capture, measurements, session RPE/length, recent stress,
+e1RM decay (the measured-test calibration was retired on 2026-12-25), rolling session types,
 weekly volume ledger/MRV cap, exercise selection with A/B/C *variant* comparability, and the local web UI
 with import, state, Programme and Exercises (the Terminal page was removed in 2026-10-28, `DEC-WEB-02`). v0.3 and v0.4 are
 complete. v0.4 packaged the audit, documentation and form closeout. **v1.0 beta** packaged the
@@ -47,6 +46,10 @@ impulse/shadow load was retired in 2026 (`DEC-LONGEVITY-03`,
 ROADMAP-RETIRED.md §4.13a); the deeper labelled calibration set is retired
 (`DEC-EVAL-09`, §4.14). Prospective validation remains a future gate, not an active candidate;
 review follow-ups are in ROADMAP §4.19 and §4.20.3.
+
+The readiness score, per-lift readiness inputs and readiness volume valve were retired on
+2026-12-06 (`DEC-READINESS-25`); the per-lift performance adjustment remains. See
+[`docs/archive/readiness/READINESS.md`](docs/archive/readiness/READINESS.md).
 See [ROADMAP.md](ROADMAP.md).
 
 What runs today:
