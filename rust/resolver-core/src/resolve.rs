@@ -30,7 +30,7 @@ use crate::output::{
 use crate::role_quality::Chosen;
 use crate::search;
 use crate::ResolveError;
-use crate::{dwell, loads, modifiers, time, top_set, volume, warmup};
+use crate::{dwell, loads, modifiers, programme, time, top_set, volume, warmup};
 
 fn invalid(message: String) -> ResolveError {
     ResolveError::InvalidInput { message }
@@ -62,6 +62,18 @@ fn validate_slots(input: &ResolverInput) -> Result<Vec<&str>, ResolveError> {
                 "slot {} reps_low exceeds reps_high",
                 slot.id
             )));
+        }
+        if let Some(dup) = &slot.dup {
+            if dup.reps_low == 0
+                || dup.reps_low > dup.reps_high
+                || dup.fallback_reps_low == 0
+                || dup.fallback_reps_low > dup.fallback_reps_high
+                || dup.scheme_name.is_empty()
+                || dup.fallback_name.is_empty()
+                || dup.layer.is_empty()
+            {
+                return Err(invalid(format!("slot {} dup scheme is malformed", slot.id)));
+            }
         }
         if let (Some(low), Some(high)) = (slot.scheme.rir_low, slot.scheme.rir_high) {
             if low > high {
@@ -159,6 +171,7 @@ fn validate_groups(input: &ResolverInput, slot_ids: &[&str]) -> Result<(), Resol
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
     let spinal = &input.constraints.spinal;
     check_finite("spinal.cap", spinal.cap)?;
@@ -230,8 +243,7 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
         && !injury.level_values.contains_key("unknown")
     {
         return Err(invalid(
-            "injury_preference.level_values must carry the supplied unknown value"
-                .to_string(),
+            "injury_preference.level_values must carry the supplied unknown value".to_string(),
         ));
     }
     check_finite("time.set_seconds", input.settings.time.set_seconds)?;
@@ -270,6 +282,47 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
     if let Some(level) = input.modifiers.flare_level {
         if level > 3 {
             return Err(invalid("modifiers.flare_level must be 0..=3".to_string()));
+        }
+    }
+    if let Some(facts) = &input.undulation {
+        if facts.cycle_week == 0 || facts.plan.is_empty() {
+            return Err(invalid(
+                "undulation cycle_week/plan is malformed".to_string(),
+            ));
+        }
+        let mut layers: Vec<&str> = Vec::new();
+        for layer in &facts.plan {
+            if layer.layer.is_empty()
+                || layer.scheme_name.is_empty()
+                || layers.contains(&layer.layer.as_str())
+            {
+                return Err(invalid("undulation plan layer is malformed".to_string()));
+            }
+            layers.push(&layer.layer);
+        }
+    }
+    let under = &input.under_mev;
+    if under.enabled && (under.add_sets == 0 || under.max_sets_per_item == 0) {
+        return Err(invalid(
+            "under_mev add_sets/max_sets_per_item must be positive when enabled".to_string(),
+        ));
+    }
+    let mut under_groups: Vec<&str> = Vec::new();
+    for group in &under.groups {
+        if group.group.is_empty() || under_groups.contains(&group.group.as_str()) {
+            return Err(invalid(format!(
+                "duplicate or empty under_mev group {:?}",
+                group.group
+            )));
+        }
+        under_groups.push(&group.group);
+        check_finite("under_mev.mev", group.mev)?;
+        check_finite("under_mev.average_sets", group.average_sets)?;
+        if group.mev < 0.0 || group.average_sets < 0.0 {
+            return Err(invalid(format!(
+                "under_mev group {} has negative mev/average",
+                group.group
+            )));
         }
     }
     Ok(())
@@ -394,6 +447,8 @@ fn searchable_units(
                     },
                     quality_key: None,
                     search_order: Vec::new(),
+                    undulation: None,
+                    under_mev: crate::output::UnderMevOutcome::default(),
                     limitations: Vec::new(),
                 },
                 warnings: warnings.clone(),
@@ -606,12 +661,14 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
     let input: &ResolverInput = effective_owned.as_ref().unwrap_or(input);
 
     let result = search::search(input, &searchable);
-    let diagnostics_base = |quality_key, limitations| Diagnostics {
+    let diagnostics_base = |quality_key, limitations, undulation, under_mev| Diagnostics {
         exclusions: exclusions.clone(),
         dwell_ordering: dwell_ordering.clone(),
         search: result.stats,
         quality_key,
         search_order: result.order.clone(),
+        undulation,
+        under_mev,
         limitations,
     };
 
@@ -620,7 +677,12 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         return Ok(ResolverOutput::Infeasible {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             infeasibility,
-            diagnostics: diagnostics_base(None, Vec::new()),
+            diagnostics: diagnostics_base(
+                None,
+                Vec::new(),
+                None,
+                crate::output::UnderMevOutcome::default(),
+            ),
             warnings,
         });
     }
@@ -637,13 +699,43 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         }
         warnings.extend(evaluation.warnings.iter().cloned());
 
+        // Programme shaping (issue #96): DUP final schemes and the
+        // under-MEV outcome for the winner. Warnings carry the
+        // Python messages exactly; neither counts in the quality
+        // key (see programme module docs).
+        let chosen: Vec<Chosen<'_>> = choices
+            .iter()
+            .map(|choice| Chosen {
+                slot: &input.slots[choice.slot_index],
+                candidate: &input.slots[choice.slot_index].candidates[choice.candidate_index],
+                rank: choice.rank,
+            })
+            .collect();
+        let (undulation_outcome, dup_warnings) = programme::undulation_outcome(input, &chosen);
+        warnings.extend(dup_warnings);
+        warnings.extend(programme::under_mev_warnings(&evaluation.under_mev));
+
         // P2: modifiers/loads/top-set/warm-ups once, for the winner only.
         let mut assignment: Vec<SlotAssignment> = Vec::new();
-        let mut emitted: Vec<(&crate::input::SlotInput, usize)> = Vec::new();
+        let mut emitted: Vec<(crate::input::SlotInput, u32, usize)> = Vec::new();
         let mut load_limitations: Vec<String> = Vec::new();
-        for choice in &choices {
+        for (position, choice) in choices.iter().enumerate() {
             let slot = &input.slots[choice.slot_index];
             let candidate = &slot.candidates[choice.candidate_index];
+            // Effective slot: DUP final reps and under-MEV final
+            // sets, so load solving, top-set structure and warm-ups
+            // all see the prescribed scheme (issue #96).
+            let (reps_low, reps_high) = programme::final_reps(slot, candidate);
+            let added = evaluation
+                .under_mev_added
+                .get(position)
+                .copied()
+                .unwrap_or(0);
+            let mut effective_slot = slot.clone();
+            effective_slot.scheme.reps_low = reps_low;
+            effective_slot.scheme.reps_high = reps_high;
+            effective_slot.scheme.sets += added;
+            let slot = &effective_slot;
             let adjusted = candidate.e1rm_basis.as_ref().map(|basis| {
                 modifiers::adjust(
                     basis.kg,
@@ -682,13 +774,16 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 .and_then(|g| g.load_kg)
                 .or(solved.load_kg);
             let warmups = warmup::ramp(slot, candidate, heaviest, &input.settings.warmup);
-            emitted.push((slot, warmups.len()));
+            emitted.push((effective_slot.clone(), slot.scheme.sets, warmups.len()));
             assignment.push(SlotAssignment {
                 slot_id: slot.id.clone(),
                 exercise_id: candidate.exercise_id.clone(),
                 sets: slot.scheme.sets,
                 reps_low: slot.scheme.reps_low,
                 reps_high: slot.scheme.reps_high,
+                dup_scheme_name: programme::final_scheme(slot, candidate)
+                    .map(|(name, _, _, _)| name),
+                under_mev_added_sets: added,
                 rir_low: slot.scheme.rir_low,
                 rir_high: slot.scheme.rir_high,
                 load_kg: solved.load_kg,
@@ -704,7 +799,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 top_set: top,
             });
         }
-        let time_estimate = time::estimate_minutes(&emitted, &input.settings.time);
+        let emitted_refs: Vec<(&crate::input::SlotInput, u32, usize)> = emitted
+            .iter()
+            .map(|(slot, sets, warmups)| (slot, *sets, *warmups))
+            .collect();
+        let time_estimate = time::estimate_minutes(&emitted_refs, &input.settings.time);
         let volume_ledger = volume::ledger(input, &evaluation.session_sets);
         let mut limitations = evaluation.breakdown.limitations.clone();
         limitations.extend(load_limitations);
@@ -714,7 +813,12 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             omitted_required_patterns,
             volume_ledger,
             time_estimate_minutes: time_estimate,
-            diagnostics: diagnostics_base(Some(evaluation.breakdown), limitations),
+            diagnostics: diagnostics_base(
+                Some(evaluation.breakdown),
+                limitations,
+                undulation_outcome,
+                evaluation.under_mev.clone(),
+            ),
             warnings,
         })
     } else {
@@ -727,7 +831,12 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 slot_id: None,
                 detail,
             },
-            diagnostics: diagnostics_base(None, Vec::new()),
+            diagnostics: diagnostics_base(
+                None,
+                Vec::new(),
+                None,
+                crate::output::UnderMevOutcome::default(),
+            ),
             warnings,
         })
     }

@@ -347,6 +347,10 @@ class ConvertedSession:
     time_estimate_minutes: float
     diagnostics: dict[str, Any]
     rust_warnings: tuple[dict[str, Any], ...]
+    #: Note-parity programme outcomes from core diagnostics (#96).
+    undulation_note: dict[str, Any]
+    undulation_week: int | None
+    under_mev_note: dict[str, Any]
 
 
 def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -606,7 +610,20 @@ def convert(
         )
         if require_can_do and candidate.get("suitability") is None:
             pending.append(exercise_id)
-        item, item_warnings = item_builder(slot, exercise_id, order_index)
+        # The builder sees the final shape (DUP reps, under-MEV sets)
+        # so Python-supplied loads (double progression, bodyweight)
+        # and warm-up ramps are built for the prescribed scheme, as
+        # the flag-off DUP rebuild did; Rust-solved loads overlay.
+        effective_slot = {
+            **slot,
+            "scheme": {
+                **(slot.get("scheme") or {}),
+                "sets": int(entry["sets"]),
+                "reps_low": int(entry["reps_low"]),
+                "reps_high": int(entry["reps_high"]),
+            },
+        }
+        item, item_warnings = item_builder(effective_slot, exercise_id, order_index)
         warnings.extend(item_warnings)
         item = _apply_rust_entry(item, slot, candidate, entry)
         items.append(item)
@@ -662,10 +679,48 @@ def convert(
             "load_unknown_reason": entry.get("load_unknown_reason"),
             "adjusted_e1rm_kg": entry.get("adjusted_e1rm_kg"),
             "effective_rir": entry.get("effective_rir"),
+            "sets": entry.get("sets"),
+            "reps_low": entry.get("reps_low"),
+            "reps_high": entry.get("reps_high"),
+            "dup_scheme_name": entry.get("dup_scheme_name"),
+            "under_mev_added_sets": entry.get("under_mev_added_sets"),
         }
         for entry in output.get("assignment") or []
         if isinstance(entry, Mapping)
     )
+    diagnostics = output.get("diagnostics") or {}
+    undulation_outcome = diagnostics.get("undulation") or {}
+    undulation_note = {
+        str(row.get("layer")): str(row.get("scheme_name"))
+        for row in undulation_outcome.get("plan") or []
+        if isinstance(row, Mapping)
+    }
+    under_outcome = diagnostics.get("under_mev") or {}
+    if under_outcome.get("changes") or under_outcome.get("injury_blocked"):
+        under_mev_note: dict[str, Any] = {
+            "applied": bool(under_outcome.get("applied")),
+            "changes": list(under_outcome.get("changes") or []),
+            "exercise_ids": list(under_outcome.get("exercise_ids") or []),
+            "injury_blocked": [
+                dict(row) for row in under_outcome.get("injury_blocked") or []
+            ],
+        }
+    elif (document.get("under_mev") or {}).get("enabled"):
+        # Enabled but nothing under / every group blocked without an
+        # injury note: keep the Python note shape, with the core's
+        # documented blocks additive for reconstruction.
+        under_mev_note = {
+            "applied": False,
+            "changes": [],
+            "exercise_ids": [],
+            "injury_blocked": [],
+        }
+        if under_outcome.get("blocked"):
+            under_mev_note["blocked"] = [
+                dict(row) for row in under_outcome.get("blocked") or []
+            ]
+    else:
+        under_mev_note = {"applied": False}
     return ConvertedSession(
         items=tuple(items),
         warnings=tuple(dict.fromkeys(warnings)),
@@ -684,6 +739,13 @@ def convert(
         time_estimate_minutes=float(output.get("time_estimate_minutes") or 0.0),
         diagnostics=dict(output.get("diagnostics") or {}),
         rust_warnings=rust_warnings,
+        undulation_note=undulation_note,
+        undulation_week=(
+            int(undulation_outcome["cycle_week"])
+            if undulation_outcome.get("cycle_week") is not None
+            else None
+        ),
+        under_mev_note=under_mev_note,
     )
 
 
@@ -787,6 +849,10 @@ def _apply_rust_entry(
             updates["rir_target"] = int(entry["effective_rir"])
     # Remaining nulls (power, bodyweight, double progression,
     # not-loadable) keep the Python item exactly as built.
+    if int(entry.get("under_mev_added_sets") or 0) > 0 and (
+        "MOD-VOL-002" not in item.rationale_refs
+    ):
+        updates["rationale_refs"] = item.rationale_refs + ("MOD-VOL-002",)
     item = replace(item, **updates)
     intensity = None
     if item.load_kg not in (None, 0) and item.e1rm_kg not in (None, 0):
@@ -841,16 +907,22 @@ def snapshot_and_metadata(
     digest = input_hash(document, converted.assignment)
     slots_by_id = {str(slot["id"]): slot for slot in document.get("slots") or []}
     snapshot_slots = []
+    details_by_slot = {
+        str(row.get("slot_id")): row for row in converted.assignment_details
+    }
     for slot_id, exercise_id in converted.assignment:
         slot = slots_by_id[slot_id]
         scheme = slot.get("scheme") or {}
+        detail = details_by_slot.get(slot_id) or {}
         snapshot_slots.append(
             {
                 "id": slot_id,
                 "exercise_id": exercise_id,
-                "sets": int(scheme["sets"]),
-                "reps_low": int(scheme["reps_low"]),
-                "reps_high": int(scheme["reps_high"]),
+                # Final shape: DUP reps and under-MEV sets (#96), not
+                # the template scheme the slot started from.
+                "sets": int(detail.get("sets") or scheme["sets"]),
+                "reps_low": int(detail.get("reps_low") or scheme["reps_low"]),
+                "reps_high": int(detail.get("reps_high") or scheme["reps_high"]),
                 "rir_low": scheme.get("rir_low"),
                 "rir_high": scheme.get("rir_high"),
                 "rest_s": scheme.get("rest_seconds"),
@@ -880,6 +952,8 @@ def snapshot_and_metadata(
             "search": converted.diagnostics.get("search") or {},
             "limitations": converted.diagnostics.get("limitations") or [],
             "quality_key": converted.diagnostics.get("quality_key"),
+            "undulation": converted.diagnostics.get("undulation"),
+            "under_mev": converted.diagnostics.get("under_mev"),
         },
         "assignment_details": [dict(row) for row in converted.assignment_details],
         "omitted_slots": [dict(row) for row in converted.omitted_slots],
@@ -1195,6 +1269,16 @@ def _prune_to_forced_slot(
     top_set = constraints.setdefault("top_set", {})
     top_set["intent"] = "off"
     top_set["blockers"] = {"deload": False, "taper": False, "flare": False}
+    # Programme shaping never applies to a forced amend shape (#96):
+    # clear the slot's DUP facts (the exporter already emits dup: null
+    # for a forced slot; clearing here keeps the prune neutral on any
+    # document) and neutralise the session facts too, so no DUP week
+    # warning or under-MEV set can appear.
+    forced[0]["dup"] = None
+    document["undulation"] = None
+    under_mev = document.setdefault("under_mev", {})
+    under_mev["enabled"] = False
+    under_mev["groups"] = []
     return document
 
 

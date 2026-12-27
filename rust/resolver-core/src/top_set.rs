@@ -94,12 +94,31 @@ pub fn decide(
             "no_usable_load",
         ));
     };
-    // Top RIR: the supplied resolved value (competition peak resolves
-    // to 1 in the exporter), capped at the fallback ceiling. No
-    // readiness raise: readiness is retired (DEC-READINESS-25); a
-    // one-step per-lift adjustment is absorbed after conversion by
-    // the adapter reducer after conversion.
-    let top_rir = constraint.top_rir.min(constraint.fallback_above_rir);
+    // Top RIR: the final DUP scheme's resolved value when DUP
+    // applies (issue #96: the top set sees the final scheme,
+    // fallback included), else the session resolved value
+    // (competition peak resolves to 1 in the exporter), capped at
+    // the fallback ceiling. A supplied `None` means the configured
+    // RIR sits above the ceiling: structure withholds as outside
+    // policy, as Python. No readiness raise: readiness is retired
+    // (DEC-READINESS-25).
+    let resolved_top_rir = match crate::programme::final_scheme(slot, candidate) {
+        Some((_, _, _, fallback_used)) => match slot.dup.as_ref() {
+            Some(dup) if fallback_used => dup.fallback_top_rir,
+            Some(dup) => dup.top_rir,
+            None => constraint.top_rir,
+        },
+        None => constraint.top_rir,
+    };
+    let Some(resolved_top_rir) = resolved_top_rir else {
+        let reason = if safety {
+            "safety_override"
+        } else {
+            "outside_policy"
+        };
+        return Some(block(blocked_status(constraint.intent, safety), reason));
+    };
+    let top_rir = resolved_top_rir.min(constraint.fallback_above_rir);
     let inc = candidate
         .load_increment_kg
         .filter(|i| *i > 0.0)

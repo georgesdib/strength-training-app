@@ -283,7 +283,15 @@
               ]
             },
             "top_rir": {
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "blockers": {
               "$ref": "#/$defs/topSetBlockers"
@@ -1022,6 +1030,16 @@
         },
         "scheme": {
           "$ref": "#/$defs/scheme"
+        },
+        "dup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/dupSlot"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -1031,7 +1049,8 @@
         "scheme",
         "permitted_patterns",
         "previous_choice",
-        "candidates"
+        "candidates",
+        "dup"
       ],
       "type": "object"
     },
@@ -1246,6 +1265,197 @@
         "continuity_long_gap_days",
         "continuity_rir_bump"
       ]
+    },
+    "dupSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "layer": {
+          "type": "string"
+        },
+        "scheme_name": {
+          "type": "string"
+        },
+        "reps_low": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reps_high": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fallback_name": {
+          "type": "string"
+        },
+        "fallback_reps_low": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fallback_reps_high": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "excluded_exercise_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "override_exercise_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "warning_exercise_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "top_rir": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fallback_top_rir": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "layer",
+        "scheme_name",
+        "reps_low",
+        "reps_high",
+        "fallback_name",
+        "fallback_reps_low",
+        "fallback_reps_high",
+        "excluded_exercise_ids",
+        "override_exercise_ids",
+        "warning_exercise_ids",
+        "top_rir",
+        "fallback_top_rir"
+      ]
+    },
+    "undulationFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cycle_week": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "plan": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "layer": {
+                "type": "string"
+              },
+              "scheme_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "layer",
+              "scheme_name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "cycle_week",
+        "plan"
+      ]
+    },
+    "underMevInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "add_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_sets_per_item": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "groups": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "group": {
+                "type": "string"
+              },
+              "mev": {
+                "type": "number"
+              },
+              "average_sets": {
+                "type": "number"
+              },
+              "weeks": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "status": {
+                "enum": [
+                  "under",
+                  "within",
+                  "high",
+                  "over",
+                  "insufficient_training",
+                  "untargeted"
+                ]
+              },
+              "blocked_region": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "group",
+              "mev",
+              "average_sets",
+              "weeks",
+              "status",
+              "blocked_region"
+            ]
+          }
+        }
+      },
+      "required": [
+        "enabled",
+        "add_sets",
+        "max_sets_per_item",
+        "groups"
+      ]
     }
   },
   "$id": "resolver-input.schema.json",
@@ -1280,6 +1490,19 @@
     },
     "modifiers": {
       "$ref": "#/$defs/modifierInputs"
+    },
+    "undulation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/undulationFacts"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "under_mev": {
+      "$ref": "#/$defs/underMevInput"
     }
   },
   "required": [
@@ -1288,8 +1511,10 @@
     "slots",
     "constraints",
     "modifiers",
+    "undulation",
+    "under_mev",
     "settings"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 5)",
+  "title": "Rust resolver input document (issue #80, schema_version 6)",
   "type": "object"
 }

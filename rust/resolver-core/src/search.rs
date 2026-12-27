@@ -271,7 +271,12 @@ impl Searcher<'_> {
             BandGate::Inside
         } else {
             let low_possible = self.done_total + managed_sets_so_far + self.suffix_min_sets[depth];
-            let high_possible = self.done_total + managed_sets_so_far + self.suffix_max_sets[depth];
+            // Under-MEV additions can raise the managed total beyond
+            // template sets (issue #96); the bound must stay optimistic.
+            let high_possible = self.done_total
+                + managed_sets_so_far
+                + self.suffix_max_sets[depth]
+                + crate::programme::max_managed_added_sets(self.input);
             if high_possible >= volume.band_low_total_sets - EPSILON
                 && low_possible <= volume.band_high_total_sets + EPSILON
             {

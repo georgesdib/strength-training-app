@@ -4,7 +4,7 @@
 //! as `RESOLVER-ALGORITHM.md` §6.1 specifies. Thresholds, class values,
 //! criterion order and role priority are supplied in
 //! `settings.role_quality` (exported from
-//! `resolver-role-quality.v1.yaml`, schema v5): a config edit moves
+//! `resolver-role-quality.v1.yaml`, since schema v5): a config edit moves
 //! this comparison; YAML is authoritative. Missing data returns
 //! the scale's neutral class and records a limitation — never
 //! evidence of a deficit, a surplus or a complement, and never an
@@ -93,12 +93,20 @@ pub fn classes_for(
     assignment: &[Chosen<'_>],
     position: usize,
     volume_after: &BTreeMap<String, f64>,
+    effective_sets: &[u32],
 ) -> (Vec<CriterionClass>, Vec<String>) {
     let chosen = assignment[position];
     let (criteria, mut limitations) = criteria_for(input, chosen.slot.role);
     let mut classes = Vec::with_capacity(criteria.len());
     for criterion in criteria {
-        let (class, limitation) = class_for(input, assignment, position, &criterion, volume_after);
+        let (class, limitation) = class_for(
+            input,
+            assignment,
+            position,
+            &criterion,
+            volume_after,
+            effective_sets,
+        );
         if let Some(code) = limitation {
             limitations.push(format!("{code}:{}", chosen.slot.id));
         }
@@ -177,10 +185,20 @@ pub fn class_values_for(
     position: usize,
     volume_after: &[f64],
     criteria: &[String],
+    effective_sets: &[u32],
 ) -> Vec<i32> {
     criteria
         .iter()
-        .map(|criterion| class_value(input, assignment, position, criterion, volume_after))
+        .map(|criterion| {
+            class_value(
+                input,
+                assignment,
+                position,
+                criterion,
+                volume_after,
+                effective_sets,
+            )
+        })
         .collect()
 }
 
@@ -190,6 +208,7 @@ fn class_value(
     position: usize,
     criterion: &str,
     volume_after: &[f64],
+    effective_sets: &[u32],
 ) -> i32 {
     let settings = &input.settings.role_quality;
     match criterion {
@@ -211,7 +230,14 @@ fn class_value(
                         .position(|group| &group.group == key)
                 })
                 .and_then(|index| volume_after.get(index).copied());
-            volume_contribution(input, criterion, assignment[position], after).0
+            volume_contribution(
+                input,
+                criterion,
+                assignment[position],
+                after,
+                effective_sets[position],
+            )
+            .0
         }
         "redundancy" => redundancy(settings, assignment, position).0,
         "coverage" => coverage(settings, assignment, position).0,
@@ -226,6 +252,7 @@ fn class_for(
     position: usize,
     criterion: &str,
     volume_after: &BTreeMap<String, f64>,
+    effective_sets: &[u32],
 ) -> (i32, Option<&'static str>) {
     let settings = &input.settings.role_quality;
     match criterion {
@@ -242,6 +269,7 @@ fn class_for(
                 .volume_target_key
                 .as_ref()
                 .and_then(|key| volume_after.get(key).copied()),
+            effective_sets[position],
         ),
         "redundancy" => redundancy(settings, assignment, position),
         "coverage" => coverage(settings, assignment, position),
@@ -377,6 +405,7 @@ fn volume_contribution(
     criterion: &str,
     chosen: Chosen<'_>,
     volume_after: Option<f64>,
+    effective_sets: u32,
 ) -> (i32, Option<&'static str>) {
     let settings = &input.settings.role_quality;
     let scale = if criterion == "productive_volume" {
@@ -400,7 +429,9 @@ fn volume_contribution(
         return (scale.missing, Some("volume_group_missing"));
     };
     let target = group.target_sets;
-    let contribution = f64::from(chosen.slot.scheme.sets);
+    // Effective sets include any under-MEV addition (issue #96):
+    // the added set is real volume and must classify as such.
+    let contribution = f64::from(effective_sets);
     if target <= 0.0 || after <= 0.0 || contribution <= 0.0 {
         return (scale.missing, Some("volume_group_unusable"));
     }
@@ -719,23 +750,28 @@ mod tests {
         let cand = candidate("a", "squat");
         // Target 6, after 6 (3 done + 3 session): fills deficit.
         assert_eq!(
-            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(6.0)).0,
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(6.0), 3).0,
             3
         );
         // After 12: before this candidate already at target.
         assert_eq!(
-            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(12.0)).0,
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(12.0), 3).0,
             1
         );
         // After 8: deficit filled past 15% tolerance (6.9).
         assert_eq!(
-            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0)).0,
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0), 3).0,
             2
         );
         let mut missing = candidate("b", "hinge");
         missing.volume_target_key = None;
-        let (class, limitation) =
-            volume_contribution(&doc, "volume_usefulness", chosen(&s, &missing), Some(8.0));
+        let (class, limitation) = volume_contribution(
+            &doc,
+            "volume_usefulness",
+            chosen(&s, &missing),
+            Some(8.0),
+            3,
+        );
         assert_eq!(class, NEUTRAL);
         assert_eq!(limitation, Some("volume_target_key_missing"));
     }
@@ -804,12 +840,12 @@ mod tests {
         let s = slot("sec", Role::Secondary, true, vec![]);
         let cand = candidate("a", "squat");
         assert_eq!(
-            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0)).0,
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0), 3).0,
             2
         );
         doc.settings.role_quality.volume_usefulness.tolerance = 0.50;
         assert_eq!(
-            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0)).0,
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0), 3).0,
             3
         );
         doc.settings
@@ -818,7 +854,7 @@ mod tests {
             .classes
             .insert("fills_deficit".to_string(), 7);
         assert_eq!(
-            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0)).0,
+            volume_contribution(&doc, "volume_usefulness", chosen(&s, &cand), Some(8.0), 3).0,
             7
         );
         assert_eq!(

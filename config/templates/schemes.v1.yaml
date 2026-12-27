@@ -10,6 +10,12 @@ schema_version: "1.0.0"
 # maximal exclusion for the prescribed hinge main lifts only; it is profile-backed.
 maximal_hinge_allowed: true
 
+# DEC-RESOLVER-04: the prescribed hinge main lifts the override above
+# re-allows on maximal. Accessory/risk hinges stay excluded. This list
+# is policy and lives here, not in code (issue #96): the exporter
+# resolves it into the Rust document's per-slot override fact.
+maximal_hinge_exercise_ids: [trap_bar_deadlift, sumo_deadlift, conventional_deadlift]
+
 schemes:
   maximal:
     label: "maximal strength (1-3 reps)"

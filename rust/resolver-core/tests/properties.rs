@@ -130,6 +130,15 @@ fn role_quality_settings() -> RoleQualitySettings {
     }
 }
 
+fn under_mev_disabled() -> UnderMevInput {
+    UnderMevInput {
+        enabled: false,
+        add_sets: 1,
+        max_sets_per_item: 8,
+        groups: Vec::new(),
+    }
+}
+
 fn modifier_inputs() -> ModifierInputs {
     ModifierInputs {
         flare_level: Some(0),
@@ -310,6 +319,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                                 quality_stop: None,
                             },
                             permitted_patterns: PATTERNS.iter().map(|p| p.to_string()).collect(),
+                            dup: None,
                             previous_choice: None,
                             candidates,
                         }
@@ -362,7 +372,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                             intent: TopSetIntent::Off,
                             backoff_percent: 0.85,
                             fallback_above_rir: 2,
-                            top_rir: 1,
+                            top_rir: Some(1),
                             blockers: TopSetBlockers {
                                 deload: false,
                                 taper: false,
@@ -371,6 +381,8 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                         },
                     },
                     modifiers: modifier_inputs(),
+                    undulation: None,
+                    under_mev: under_mev_disabled(),
                     settings: Settings {
                         dwell: DwellSettings {
                             target: 7,
@@ -628,6 +640,7 @@ fn document_single_slot() -> ResolverInput {
                 quality_stop: None,
             },
             permitted_patterns: vec!["squat".to_string()],
+            dup: None,
             previous_choice: None,
             candidates: vec![candidate(
                 "only".to_string(),
@@ -661,7 +674,7 @@ fn document_single_slot() -> ResolverInput {
                 intent: TopSetIntent::Off,
                 backoff_percent: 0.85,
                 fallback_above_rir: 2,
-                top_rir: 1,
+                top_rir: Some(1),
                 blockers: TopSetBlockers {
                     deload: false,
                     taper: false,
@@ -670,6 +683,8 @@ fn document_single_slot() -> ResolverInput {
             },
         },
         modifiers: modifier_inputs(),
+        undulation: None,
+        under_mev: under_mev_disabled(),
         settings: Settings {
             dwell: DwellSettings {
                 target: 7,

@@ -23,15 +23,6 @@ class SchemeError(ValueError):
     code = "config.schemes"
 
 
-# DEC-RESOLVER-04 allows the prescribed hinge main lifts on maximal. Accessory/risk hinges
-# stay excluded even when the flag is on.
-ALLOWED_HINGE_MAXIMAL = frozenset({
-    "trap_bar_deadlift",
-    "sumo_deadlift",
-    "conventional_deadlift",
-})
-
-
 @dataclass(frozen=True)
 class Scheme:
     """One rep-and-effort scheme available to the prescription engine."""
@@ -52,6 +43,10 @@ class Schemes:
 
     schemes: Mapping[str, Scheme]
     maximal_hinge_allowed: bool = False
+    # DEC-RESOLVER-04 allowlist, YAML-owned (`maximal_hinge_exercise_ids`
+    # in schemes.v1.yaml, issue #96): accessory/risk hinges stay
+    # excluded even when the flag is on.
+    maximal_hinge_exercise_ids: frozenset[str] = frozenset()
 
     def get(self, name: str) -> Scheme:
         try:
@@ -73,7 +68,7 @@ class Schemes:
         if not scheme.allows(exercise_id) and not (
             scheme.name == "maximal"
             and maximal_hinge_allowed
-            and exercise_id in ALLOWED_HINGE_MAXIMAL
+            and exercise_id in self.maximal_hinge_exercise_ids
         ):
             return False
         if scheme.name in ("maximal", "strength"):
@@ -102,9 +97,20 @@ class Schemes:
             )
         if not schemes:
             raise SchemeError("no rep schemes configured")
+        # Fail fast (issue #96): the maximal-hinge allowlist is YAML
+        # policy with no code default; a document without it would
+        # silently change maximal applicability.
+        if "maximal_hinge_exercise_ids" not in raw:
+            raise SchemeError(
+                "schemes document is missing maximal_hinge_exercise_ids; "
+                "the maximal-hinge allowlist is YAML-owned with no code default"
+            )
         return cls(
             schemes=MappingProxyType(schemes),
             maximal_hinge_allowed=bool(raw.get("maximal_hinge_allowed", False)),
+            maximal_hinge_exercise_ids=frozenset(
+                str(x) for x in (raw.get("maximal_hinge_exercise_ids") or ())
+            ),
         )
 
     @classmethod

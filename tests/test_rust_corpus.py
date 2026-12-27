@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 5,
+        "schema_version": 6,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -387,7 +387,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, _output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 5,
+        "schema_version": 6,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -397,6 +397,17 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
         "warnings": [],
     }
     assert validity.validate_output(document, infeasible) == []
+    # #96: an infeasible result has no programme outcome to claim.
+    for diagnostics in (
+        {"undulation": {"cycle_week": 3, "plan": [], "applied": []}},
+        {"under_mev": {"applied": True, "changes": ["x:y+1"],
+                       "exercise_ids": ["y"], "injury_blocked": [],
+                       "blocked": []}},
+    ):
+        tampered = copy.deepcopy(infeasible)
+        tampered["diagnostics"] = {**infeasible["diagnostics"], **diagnostics}
+        codes = [v.code for v in validity.validate_output(document, tampered)]
+        assert "malformed_infeasible" in codes, codes
     error = {"status": "error", "error": {"code": "invalid_input", "message": "x"}}
     assert [v.code for v in validity.validate_output(document, error)] == ["error_output"]
 
@@ -470,6 +481,75 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
             "essential slot dropped",
             lambda doc, out: out["assignment"].pop(1),
             "essential_slot_missing",
+        ),
+        # Issue #96 programme shaping: final DUP scheme, under-MEV
+        # obligation, diagnostics outcomes and warnings are all
+        # re-derived by the checker, so tampering any of them fails.
+        (
+            "dup reps tampered",
+            lambda doc, out: out["assignment"][1].update(reps_low=3, reps_high=5),
+            "scheme_mismatch",
+        ),
+        (
+            "dup scheme name tampered",
+            lambda doc, out: out["assignment"][1].update(dup_scheme_name="strength"),
+            "scheme_mismatch",
+        ),
+        (
+            "power slot given a dup scheme",
+            lambda doc, out: out["assignment"][0].update(dup_scheme_name="maximal"),
+            "scheme_mismatch",
+        ),
+        (
+            "under-mev added sets tampered",
+            lambda doc, out: out["assignment"][3].update(under_mev_added_sets=0),
+            "scheme_mismatch",
+        ),
+        (
+            "under-mev set dropped from assignment",
+            lambda doc, out: out["assignment"][3].update(sets=3),
+            "scheme_mismatch",
+        ),
+        (
+            "ledger ignores under-mev set",
+            lambda doc, out: next(
+                row for row in out["volume_ledger"]
+                if row["group"] == "horizontal_pull"
+            ).update(session_sets=3.0, after_sets=8.0),
+            "volume_ledger",
+        ),
+        (
+            "time estimate ignores under-mev set",
+            lambda doc, out: out.update(
+                time_estimate_minutes=out["time_estimate_minutes"] - 2.5
+            ),
+            "time_estimate",
+        ),
+        (
+            "undulation diagnostics tampered",
+            lambda doc, out: out["diagnostics"]["undulation"].update(cycle_week=2),
+            "undulation_mismatch",
+        ),
+        (
+            "under-mev diagnostics tampered",
+            lambda doc, out: out["diagnostics"]["under_mev"].update(
+                applied=False, changes=[], exercise_ids=[]
+            ),
+            "under_mev_mismatch",
+        ),
+        (
+            "dup week warning removed",
+            lambda doc, out: out.update(warnings=[
+                w for w in out["warnings"] if w["code"] != "dup_week"
+            ]),
+            "undulation_mismatch",
+        ),
+        (
+            "mod-vol-002 warning removed",
+            lambda doc, out: out.update(warnings=[
+                w for w in out["warnings"] if w["code"] != "under_mev_applied"
+            ]),
+            "under_mev_mismatch",
         ),
     ],
 )
@@ -650,12 +730,13 @@ def test_validity_top_set_respects_supplied_would_apply_fact() -> None:
         "status": "fallback", "reason": "outside_policy",
         "top_set": None, "back_offs": [],
     }
-    # Ramp now derives from the straight load (120 kg), not the top set.
+    # Ramp now derives from the straight load (127 kg at maximal
+    # reps-low 1, issue #96), not the top set.
     entry["warmups"] = [
         {"load_kg": 20.0, "reps": 10},
-        {"load_kg": 60.0, "reps": 5},
-        {"load_kg": 84.0, "reps": 3},
-        {"load_kg": 102.0, "reps": 2},
+        {"load_kg": 63.5, "reps": 5},
+        {"load_kg": 88.5, "reps": 3},
+        {"load_kg": 107.5, "reps": 2},
     ]
     assert validity.validate_output(document, output) == []
 

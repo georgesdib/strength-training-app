@@ -12,7 +12,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::input::Role;
+use crate::input::{Role, UndulationLayer};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -83,6 +83,14 @@ pub struct SlotAssignment {
     pub effective_rir: Option<u32>,
     /// Modifier reasons that moved (or bounded) this load, in apply order.
     pub modifier_reasons: Vec<String>,
+    /// Final DUP scheme name applied to this slot, or `None` when
+    /// DUP did not apply (power/forced/no plan). `reps_low/high`
+    /// above are that scheme's reps; loads were solved at them.
+    pub dup_scheme_name: Option<String>,
+    /// Sets added by the under-MEV obligation (0 = none). `sets`
+    /// above includes them; the volume ledger and time estimate do
+    /// too.
+    pub under_mev_added_sets: u32,
     /// Warm-up ramp.
     pub warmups: Vec<WarmupSet>,
     /// Present only when a top-set structure applies to this slot.
@@ -212,6 +220,80 @@ pub enum InfeasibleConstraint {
     SearchBudgetExhausted,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// DUP outcome: what the core applied, per emitted slot.
+pub struct UndulationOutcome {
+    /// Cycle week resolved adapter-side.
+    pub cycle_week: u32,
+    /// Layer -> scheme plan, as supplied (configured order).
+    pub plan: Vec<UndulationLayer>,
+    /// Final scheme per emitted slot that undulated, template order.
+    pub applied: Vec<DupApplied>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One slot's final DUP scheme.
+pub struct DupApplied {
+    pub slot_id: String,
+    pub exercise_id: String,
+    /// Layer the slot undulated on.
+    pub layer: String,
+    /// Final scheme name (fallback when `fallback_used`).
+    pub scheme_name: String,
+    pub reps_low: u32,
+    pub reps_high: u32,
+    /// The plan scheme was excluded for this exercise and the
+    /// fallback scheme applied instead.
+    pub fallback_used: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Under-MEV outcome. `changes`/`exercise_ids`/`injury_blocked`
+/// carry the Python note's exact shapes; `blocked` additionally
+/// records every under group that got no set and why (injury, no
+/// eligible accessory, per-item ceiling, session time target) — a
+/// hard obligation that cannot be met is documented, never silent.
+pub struct UnderMevOutcome {
+    /// At least one set was added.
+    pub applied: bool,
+    /// `group:exercise_id+added` per addition, sorted group order.
+    pub changes: Vec<String>,
+    /// Exercises that received sets, same order.
+    pub exercise_ids: Vec<String>,
+    /// Groups blocked by an active injury region where an eligible
+    /// accessory existed (Python note parity).
+    pub injury_blocked: Vec<UnderMevInjuryBlock>,
+    /// Every under group that received no set, with its reason:
+    /// `injury`, `no_eligible_accessory`, `max_sets_per_item` or
+    /// `time_target`.
+    pub blocked: Vec<UnderMevBlock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One injury-blocked under-MEV group (Python note shape).
+pub struct UnderMevInjuryBlock {
+    /// Landmark group key.
+    pub key: String,
+    /// Active region blocking added volume.
+    pub region: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One under group that received no added set, and why.
+pub struct UnderMevBlock {
+    pub group: String,
+    /// `injury` | `no_eligible_accessory` | `max_sets_per_item` |
+    /// `time_target`.
+    pub reason: String,
+    /// Blocking region when `reason` is `injury`.
+    pub region: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// First-class diagnostics: exclusions, dwell ordering, search
@@ -231,6 +313,14 @@ pub struct Diagnostics {
     /// group id, because the group is one search unit. Skipped empty
     /// non-essential units are not searched and do not appear.
     pub search_order: Vec<String>,
+    /// DUP outcome for the winning assignment (schema v6): cycle
+    /// week, plan and the final scheme per emitted slot. `None`
+    /// when DUP did not apply this session (or infeasible).
+    pub undulation: Option<UndulationOutcome>,
+    /// Under-MEV outcome (schema v6): applied changes, injury blocks
+    /// and every other documented block, so note parity is
+    /// reconstructible from output alone.
+    pub under_mev: UnderMevOutcome,
     /// Missing-data limitations that applied to the winning assignment
     /// (or, when infeasible, to the search as a whole), as
     /// `code:slot_id` strings. Missing data is neutral, and each
@@ -256,6 +346,8 @@ impl Diagnostics {
             },
             quality_key: None,
             search_order: Vec::new(),
+            undulation: None,
+            under_mev: UnderMevOutcome::default(),
             limitations: Vec::new(),
         }
     }

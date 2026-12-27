@@ -36,8 +36,10 @@ use std::collections::BTreeMap;
 
 use crate::input::{DemandLevel, LoadSource, ResolverInput, Role, TopSetIntent};
 use crate::output::{
-    Infeasibility, InfeasibleConstraint, QualityKeyBreakdown, RoleClassEntry, Warning,
+    Infeasibility, InfeasibleConstraint, QualityKeyBreakdown, RoleClassEntry, UnderMevOutcome,
+    Warning,
 };
+use crate::programme::{self, UnderMevPlan};
 use crate::role_quality::{self, Chosen};
 
 /// Tolerance for float hard-constraint comparisons. Mechanism: it
@@ -217,8 +219,13 @@ pub struct Evaluation {
     pub breakdown: QualityKeyBreakdown,
     /// Post-session volume per constrained group.
     pub volume_after: BTreeMap<String, f64>,
-    /// This session's sets per constrained group.
+    /// This session's sets per constrained group (under-MEV
+    /// additions included).
     pub session_sets: BTreeMap<String, f64>,
+    /// Under-MEV added sets per assignment position.
+    pub under_mev_added: Vec<u32>,
+    /// Under-MEV documented outcome.
+    pub under_mev: UnderMevOutcome,
     /// Assignment-specific warnings (counted in the key).
     pub warnings: Vec<Warning>,
 }
@@ -233,6 +240,22 @@ fn micro(value: f64) -> i64 {
 /// count towards no group (and are named as limitations elsewhere).
 #[must_use]
 pub fn session_sets(input: &ResolverInput, assignment: &[Chosen<'_>]) -> BTreeMap<String, f64> {
+    let plan = programme::under_mev_plan(
+        input,
+        assignment,
+        base_time_estimate_minutes(input, assignment),
+    );
+    session_sets_with_plan(input, assignment, &plan)
+}
+
+/// Session sets with a precomputed under-MEV plan (search hot path
+/// computes the plan once per leaf).
+#[must_use]
+pub fn session_sets_with_plan(
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    plan: &UnderMevPlan,
+) -> BTreeMap<String, f64> {
     let mut sets: BTreeMap<String, f64> = input
         .constraints
         .volume
@@ -240,20 +263,43 @@ pub fn session_sets(input: &ResolverInput, assignment: &[Chosen<'_>]) -> BTreeMa
         .iter()
         .map(|group| (group.group.clone(), 0.0))
         .collect();
-    for chosen in assignment {
+    for (position, chosen) in assignment.iter().enumerate() {
         if let Some(key) = &chosen.candidate.volume_target_key {
             if let Some(total) = sets.get_mut(key) {
-                *total += f64::from(chosen.slot.scheme.sets);
+                *total += f64::from(plan.effective_sets(assignment, position));
             }
         }
     }
     sets
 }
 
+/// Effective sets per position (template + under-MEV addition).
+#[must_use]
+pub fn effective_sets(assignment: &[Chosen<'_>], plan: &UnderMevPlan) -> Vec<u32> {
+    (0..assignment.len())
+        .map(|position| plan.effective_sets(assignment, position))
+        .collect()
+}
+
 /// Post-session volume per constrained group: done plus this session.
 #[must_use]
 pub fn volume_after(input: &ResolverInput, assignment: &[Chosen<'_>]) -> BTreeMap<String, f64> {
-    let session = session_sets(input, assignment);
+    let plan = programme::under_mev_plan(
+        input,
+        assignment,
+        base_time_estimate_minutes(input, assignment),
+    );
+    volume_after_with_plan(input, assignment, &plan)
+}
+
+/// Post-session volume with a precomputed under-MEV plan.
+#[must_use]
+pub fn volume_after_with_plan(
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    plan: &UnderMevPlan,
+) -> BTreeMap<String, f64> {
+    let session = session_sets_with_plan(input, assignment, plan);
     input
         .constraints
         .volume
@@ -377,6 +423,39 @@ pub fn uncovered_required(input: &ResolverInput, assignment: &[Chosen<'_>]) -> V
 /// carries none (power/quality work), never invented.
 #[must_use]
 pub fn time_estimate_minutes(input: &ResolverInput, assignment: &[Chosen<'_>]) -> f64 {
+    let base = base_time_estimate_minutes(input, assignment);
+    let plan = programme::under_mev_plan(input, assignment, base);
+    time_estimate_with_plan(input, assignment, &plan)
+}
+
+/// Time estimate with a precomputed under-MEV plan: base estimate
+/// plus each added set at its slot's set+rest cost, so the added
+/// set is never free in the time-over comparison.
+#[must_use]
+pub fn time_estimate_with_plan(
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    plan: &UnderMevPlan,
+) -> f64 {
+    if assignment.is_empty() {
+        return 0.0;
+    }
+    let seconds: f64 = assignment
+        .iter()
+        .enumerate()
+        .map(|(position, chosen)| {
+            f64::from(plan.effective_sets(assignment, position))
+                * (input.settings.time.set_seconds
+                    + f64::from(chosen.slot.scheme.rest_seconds.unwrap_or(0)))
+        })
+        .sum();
+    seconds / 60.0 + input.settings.time.warmup_estimate_minutes
+}
+
+/// Estimate without under-MEV additions: the base the obligation's
+/// time-target block is judged against.
+#[must_use]
+pub fn base_time_estimate_minutes(input: &ResolverInput, assignment: &[Chosen<'_>]) -> f64 {
     if assignment.is_empty() {
         return 0.0;
     }
@@ -401,7 +480,22 @@ pub fn time_estimate_minutes(input: &ResolverInput, assignment: &[Chosen<'_>]) -
 /// active but no `unknown` value is invalid input (see `resolve`).
 #[must_use]
 pub fn injury_load(input: &ResolverInput, assignment: &[Chosen<'_>]) -> (Option<f64>, Vec<String>) {
-    injury_load_inner(input, assignment, true)
+    let plan = programme::under_mev_plan(
+        input,
+        assignment,
+        base_time_estimate_minutes(input, assignment),
+    );
+    injury_load_inner(input, assignment, &plan, true)
+}
+
+/// Injury load with a precomputed under-MEV plan.
+#[must_use]
+pub fn injury_load_with_plan(
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    plan: &UnderMevPlan,
+) -> (Option<f64>, Vec<String>) {
+    injury_load_inner(input, assignment, plan, true)
 }
 
 /// Injury load value only, without limitation strings: the search
@@ -409,21 +503,26 @@ pub fn injury_load(input: &ResolverInput, assignment: &[Chosen<'_>]) -> (Option<
 /// [`injury_load`].
 #[must_use]
 pub fn injury_load_value(input: &ResolverInput, assignment: &[Chosen<'_>]) -> Option<f64> {
-    injury_load_inner(input, assignment, false).0
+    let plan = programme::under_mev_plan(
+        input,
+        assignment,
+        base_time_estimate_minutes(input, assignment),
+    );
+    injury_load_inner(input, assignment, &plan, false).0
 }
 
 fn injury_load_inner(
     input: &ResolverInput,
     assignment: &[Chosen<'_>],
+    plan: &UnderMevPlan,
     collect_limitations: bool,
 ) -> (Option<f64>, Vec<String>) {
     let settings = &input.settings.injury_preference;
     if !settings.enabled || settings.active_regions.is_empty() {
         return (None, Vec::new());
     }
-    let total_sets: f64 = assignment
-        .iter()
-        .map(|chosen| f64::from(chosen.slot.scheme.sets))
+    let total_sets: f64 = (0..assignment.len())
+        .map(|position| f64::from(plan.effective_sets(assignment, position)))
         .sum();
     if total_sets <= 0.0 {
         return (None, Vec::new());
@@ -478,7 +577,7 @@ fn injury_load_inner(
             continue;
         }
         let mut weighted = 0.0;
-        for chosen in assignment {
+        for (position, chosen) in assignment.iter().enumerate() {
             if !chosen.candidate.injury_regions.iter().any(|r| r == region) {
                 continue;
             }
@@ -494,7 +593,8 @@ fn injury_load_inner(
                     weight * level_value(level)
                 })
                 .sum();
-            weighted += f64::from(chosen.slot.scheme.sets) * (score / weight_total);
+            weighted +=
+                f64::from(plan.effective_sets(assignment, position)) * (score / weight_total);
         }
         let load = (weighted / total_sets).clamp(0.0, 1.0);
         best = Some(best.map_or(load, |current: f64| current.max(load)));
@@ -517,7 +617,9 @@ fn role_classes_and_entries(
     input: &ResolverInput,
     assignment: &[Chosen<'_>],
     after: &BTreeMap<String, f64>,
+    plan: &UnderMevPlan,
 ) -> (RoleClasses, Vec<RoleClassEntry>, Vec<String>) {
+    let effective = effective_sets(assignment, plan);
     let mut limitations = Vec::new();
     let mut role_classes = RoleClasses::empty(input);
     let mut role_entries: Vec<RoleClassEntry> = Vec::new();
@@ -526,7 +628,7 @@ fn role_classes_and_entries(
             continue;
         }
         let (criteria, class_limitations) =
-            role_quality::classes_for(input, assignment, position, after);
+            role_quality::classes_for(input, assignment, position, after, &effective);
         limitations.extend(class_limitations);
         let values: Vec<i32> = criteria.iter().map(|entry| entry.class).collect();
         role_classes.extend(input, chosen.slot.role, values);
@@ -700,7 +802,9 @@ fn role_classes_core(
     input: &ResolverInput,
     assignment: &[Chosen<'_>],
     after: &[f64],
+    plan: &UnderMevPlan,
 ) -> RoleClasses {
+    let effective = effective_sets(assignment, plan);
     let mut role_classes = RoleClasses::empty(input);
     for (position, chosen) in assignment.iter().enumerate() {
         if chosen.slot.role == Role::Power {
@@ -712,6 +816,7 @@ fn role_classes_core(
             position,
             after,
             prepared.criteria(chosen.slot.role),
+            &effective,
         );
         role_classes.extend(input, chosen.slot.role, values);
     }
@@ -752,14 +857,21 @@ pub fn key_core(
         return None;
     }
 
+    // Under-MEV obligation (issue #96): planned once per leaf; its
+    // sets count in volume, role classes, time and injury load.
+    let plan = programme::under_mev_plan(
+        input,
+        assignment,
+        base_time_estimate_minutes(input, assignment),
+    );
     // Post-session volume per constrained group, aligned with
     // `constraints.volume.groups`.
     let groups = &input.constraints.volume.groups;
     let mut after: Vec<f64> = groups.iter().map(|group| group.done_sets).collect();
-    for chosen in assignment {
+    for (position, chosen) in assignment.iter().enumerate() {
         if let Some(key) = &chosen.candidate.volume_target_key {
             if let Some(index) = groups.iter().position(|group| &group.group == key) {
-                after[index] += f64::from(chosen.slot.scheme.sets);
+                after[index] += f64::from(plan.effective_sets(assignment, position));
             }
         }
     }
@@ -805,10 +917,10 @@ pub fn key_core(
     };
 
     // 3. Role classes, main then secondary then accessory.
-    let role_classes = role_classes_core(prepared, input, assignment, &after);
+    let role_classes = role_classes_core(prepared, input, assignment, &after, &plan);
 
     // 4-6. Volume closeness (above), recovery/practicality, rank.
-    let estimate = time_estimate_minutes(input, assignment);
+    let estimate = time_estimate_with_plan(input, assignment, &plan);
     let time_over = input
         .constraints
         .time_target_minutes
@@ -833,7 +945,11 @@ pub fn key_core(
         role_classes,
         volume_error_micro: Reverse(volume_error.map(micro)),
         time_over_micro: Reverse(micro(time_over)),
-        injury_load_micro: Reverse(injury_load_value(input, assignment).map(micro)),
+        injury_load_micro: Reverse(
+            injury_load_inner(input, assignment, &plan, false)
+                .0
+                .map(micro),
+        ),
         warning_count: Reverse(warning_count),
         rank_cost: Reverse(rank_cost),
     })
@@ -855,8 +971,13 @@ pub fn evaluate(
     let spinal_total = hard_feasibility(input, assignment)?;
 
     let mut limitations: Vec<String> = Vec::new();
-    let session = session_sets(input, assignment);
-    let after = volume_after(input, assignment);
+    let plan = programme::under_mev_plan(
+        input,
+        assignment,
+        base_time_estimate_minutes(input, assignment),
+    );
+    let session = session_sets_with_plan(input, assignment, &plan);
+    let after = volume_after_with_plan(input, assignment, &plan);
     let volume_total_after: f64 = after.values().sum();
     let total_target: f64 = input
         .constraints
@@ -872,21 +993,21 @@ pub fn evaluate(
 
     // 3. Role classes.
     let (role_classes, role_entries, role_limitations) =
-        role_classes_and_entries(input, assignment, &after);
+        role_classes_and_entries(input, assignment, &after, &plan);
     limitations.extend(role_limitations);
 
     let (warnings, warning_limitations) = assignment_warnings(assignment);
     limitations.extend(warning_limitations);
 
     // 5. Recovery/practicality.
-    let estimate = time_estimate_minutes(input, assignment);
+    let estimate = time_estimate_with_plan(input, assignment, &plan);
     let time_over = if let Some(target) = input.constraints.time_target_minutes {
         (estimate - f64::from(target)).max(0.0)
     } else {
         limitations.push("time_target_missing".to_string());
         0.0
     };
-    let (injury, injury_limitations) = injury_load(input, assignment);
+    let (injury, injury_limitations) = injury_load_with_plan(input, assignment, &plan);
     limitations.extend(injury_limitations);
 
     // 6. Rank cost, then stable order.
@@ -943,6 +1064,8 @@ pub fn evaluate(
         breakdown,
         volume_after: after,
         session_sets: session,
+        under_mev_added: plan.added.clone(),
+        under_mev: plan.outcome.clone(),
         warnings,
     })
 }
@@ -1115,8 +1238,7 @@ mod tests {
         let mut doc = input();
         doc.settings.injury_preference.enabled = true;
         doc.settings.injury_preference.active_regions = vec!["low_back".into()];
-        doc.settings.injury_preference.level_values =
-            BTreeMap::from([("high".to_string(), 1.0)]);
+        doc.settings.injury_preference.level_values = BTreeMap::from([("high".to_string(), 1.0)]);
         doc.settings.injury_preference.region_weights = BTreeMap::from([(
             "low_back".to_string(),
             BTreeMap::from([("axial_spinal".to_string(), 1.0)]),

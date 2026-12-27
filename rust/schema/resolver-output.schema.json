@@ -297,6 +297,19 @@
           "items": {
             "type": "string"
           }
+        },
+        "undulation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/undulationOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "under_mev": {
+          "$ref": "#/$defs/underMevOutcome"
         }
       },
       "required": [
@@ -305,7 +318,9 @@
         "search",
         "quality_key",
         "search_order",
-        "limitations"
+        "limitations",
+        "undulation",
+        "under_mev"
       ],
       "type": "object"
     },
@@ -487,6 +502,20 @@
           "items": {
             "type": "string"
           }
+        },
+        "dup_scheme_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "under_mev_added_sets": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
@@ -504,7 +533,9 @@
         "needs_load_basis",
         "adjusted_e1rm_kg",
         "effective_rir",
-        "modifier_reasons"
+        "modifier_reasons",
+        "dup_scheme_name",
+        "under_mev_added_sets"
       ],
       "type": "object"
     },
@@ -582,6 +613,158 @@
         "slot_id"
       ],
       "type": "object"
+    },
+    "undulationOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cycle_week": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "plan": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "layer": {
+                "type": "string"
+              },
+              "scheme_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "layer",
+              "scheme_name"
+            ]
+          }
+        },
+        "applied": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "slot_id": {
+                "type": "string"
+              },
+              "exercise_id": {
+                "type": "string"
+              },
+              "layer": {
+                "type": "string"
+              },
+              "scheme_name": {
+                "type": "string"
+              },
+              "reps_low": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reps_high": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "fallback_used": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "slot_id",
+              "exercise_id",
+              "layer",
+              "scheme_name",
+              "reps_low",
+              "reps_high",
+              "fallback_used"
+            ]
+          }
+        }
+      },
+      "required": [
+        "cycle_week",
+        "plan",
+        "applied"
+      ]
+    },
+    "underMevOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "changes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exercise_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "injury_blocked": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "region"
+            ]
+          }
+        },
+        "blocked": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "group": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "region": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "group",
+              "reason",
+              "region"
+            ]
+          }
+        }
+      },
+      "required": [
+        "applied",
+        "changes",
+        "exercise_ids",
+        "injury_blocked",
+        "blocked"
+      ]
     }
   },
   "$id": "resolver-output.schema.json",
@@ -701,5 +884,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 5)"
+  "title": "Rust resolver output document (issue #80, schema_version 6)"
 }
