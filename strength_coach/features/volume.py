@@ -35,7 +35,7 @@ class VolumeConfig:
     under_mev_weeks: int = 3
     under_mev_add_sets: int = 1
     under_mev_allow_main_top_up: bool = False
-    under_mev_max_sets_accessory: int = 8
+    under_mev_max_sets_accessory: int = 5
     under_mev_max_sets_main: int = 5
     source_path: Path = Path()
 

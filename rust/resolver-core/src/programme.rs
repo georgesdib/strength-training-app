@@ -457,7 +457,7 @@ mod tests {
         let mut doc = input();
         doc.under_mev.enabled = true;
         doc.under_mev.add_sets = 1;
-        doc.under_mev.max_sets_per_item_accessory = 8;
+        doc.under_mev.max_sets_per_item_accessory = 5;
         doc.under_mev.groups = vec![
             under_group("horizontal_pull", None),
             under_group("core", None),
@@ -502,7 +502,7 @@ mod tests {
             })
             .collect();
         // squat group has only the essential main: flag off blocks,
-        // flag on adds under the lower main ceiling.
+        // flag on adds under the main ceiling.
         let mut doc = input();
         doc.under_mev.enabled = true;
         doc.under_mev.groups = vec![under_group("squat", None)];

@@ -155,7 +155,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert document["under_mev"]["enabled"] is True
     assert document["under_mev"]["add_sets"] == 1
     assert document["under_mev"]["allow_main_top_up"] is False
-    assert document["under_mev"]["max_sets_per_item_accessory"] == 8
+    assert document["under_mev"]["max_sets_per_item_accessory"] == 5
     assert document["under_mev"]["max_sets_per_item_main"] == 5
     assert all("dup" in slot for slot in document["slots"])
     # Blockers are structure-only facts; readiness is retired and
@@ -660,7 +660,7 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
     # No observed landmark history: enabled, but no obligation groups.
     assert document["under_mev"] == {
         "enabled": True, "add_sets": 1, "allow_main_top_up": False,
-        "max_sets_per_item_accessory": 8, "max_sets_per_item_main": 5, "groups": []
+        "max_sets_per_item_accessory": 5, "max_sets_per_item_main": 5, "groups": []
     }
 
 

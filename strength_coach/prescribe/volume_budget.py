@@ -172,7 +172,7 @@ class BudgetConfig:
     band_min: float = 1.0
     min_accessory_sets: int = 1
     allow_main_top_up: bool = False
-    top_up_max_sets_per_item_accessory: int = 8
+    top_up_max_sets_per_item_accessory: int = 5
     top_up_max_sets_per_item_main: int = 5
     set_seconds: float = SET_SECONDS
     session_cap_total: int = 30
@@ -396,7 +396,7 @@ class BudgetConfig:
         if band_min < 0:
             raise ValueError("volume budget band_min must be non-negative")
         min_sets = int(body.get("min_accessory_sets", 1))
-        max_sets = int(body.get("top_up_max_sets_per_item_accessory", 8))
+        max_sets = int(body.get("top_up_max_sets_per_item_accessory", 5))
         max_main = int(body.get("top_up_max_sets_per_item_main", 5))
         if min_sets < 1 or max_sets < 1 or max_main < 1 or min_sets > max_sets:
             raise ValueError(

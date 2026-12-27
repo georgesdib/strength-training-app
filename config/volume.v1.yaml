@@ -22,7 +22,7 @@ under_mev:
   add_sets: 1
   # Main-lift top-up is opt-in; accessory items are preferred when both exist.
   allow_main_top_up: false
-  max_sets_per_item_accessory: 8
+  max_sets_per_item_accessory: 5
   max_sets_per_item_main: 5
 
 landmarks:
@@ -111,7 +111,7 @@ budget:
   # Trim floor for an accessory (never below one working set) and the per-item top-up ceiling.
   min_accessory_sets: 1
   allow_main_top_up: false
-  top_up_max_sets_per_item_accessory: 8
+  top_up_max_sets_per_item_accessory: 5
   top_up_max_sets_per_item_main: 5
   # Time estimate: execution seconds per set plus the item's rest, plus the warm-up allowance.
   set_seconds: 30

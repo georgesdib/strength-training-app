@@ -360,7 +360,7 @@ pub struct UnderMevInput {
     pub allow_main_top_up: bool,
     /// Accessory per-item set ceiling.
     pub max_sets_per_item_accessory: u32,
-    /// Main-lift per-item set ceiling (lower than accessory).
+    /// Main-lift per-item set ceiling.
     pub max_sets_per_item_main: u32,
     /// Judged landmark groups, adapter order (core acts in sorted
     /// group order).
