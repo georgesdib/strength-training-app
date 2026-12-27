@@ -44,10 +44,10 @@ fn blocked_status(intent: TopSetIntent, safety_override: bool) -> TopSetStatus {
 /// final sets/reps; `adjusted` is post-reduction; `rir_bump` and
 /// `effective_rir` come from `programme::reduce_slot`;
 /// `deload_applied` is the decision-fact blocker (any applied scope
-/// blocks, as the Python planner did) and `hold_raised` the
+/// blocks, per RESOLVER-ALGORITHM.md) and `hold_raised` the
 /// back-flare effort hold actually raising the main RIR (schema
 /// v8): a safety hold keeps straight sets rather than flattening
-/// into a near-normal top set, as the Python planner ruled.
+/// into a near-normal top set, per RESOLVER-ALGORITHM.md.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn decide(
@@ -120,7 +120,7 @@ pub fn decide(
     // (competition peak resolves to 1 in the exporter), capped at
     // the fallback ceiling. A supplied `None` means the configured
     // RIR sits above the ceiling: structure withholds as outside
-    // policy, as Python. No readiness raise: readiness is retired
+    // policy (RESOLVER-ALGORITHM.md). No readiness raise: readiness is retired
     // (DEC-READINESS-25).
     let resolved_top_rir = match crate::programme::final_scheme(slot, candidate) {
         Some((_, _, _, fallback_used)) => match slot.dup.as_ref() {

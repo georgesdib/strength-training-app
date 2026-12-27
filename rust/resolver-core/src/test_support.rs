@@ -8,9 +8,10 @@ use crate::input::{
     BackFlarePolicy, BandFactor, Candidate, CandidateLoadAdjustment, ClassScale, Constraints,
     DeloadConfigFacts, DeloadInput, DemandLevel, DwellSettings, EligibilitySettings,
     ExposureSettings, ExposureTrimFacts, FactorBand, InjuryPreferenceSettings,
-    LoadAdjustmentSettings, LoadSource, ModifierInputs, ModifierSettings, MrvTrimFacts, Role,
-    RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session, Settings, SlotInput,
-    SpinalConstraint, SpinalTrimFacts, Suitability, SuitabilityClasses, TaxMandatoryAxes,
+    LoadAdjustmentSettings, LoadSource, MinimumFacts, ModifierInputs, ModifierSettings,
+    MrvTrimFacts, Role, RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session,
+    SessionFitConfig, SessionFitFacts, Settings, SlotInput, SpinalConstraint, SpinalTrimFacts,
+    Suitability, SuitabilityClasses, SuppliedLoad, TaxMandatoryAxes, TechniqueFacts, TimeFitFacts,
     TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput,
     UnratedMode, VolumeConstraint, VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
@@ -172,6 +173,10 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
         back_flare_policy: BackFlarePolicy::None,
         bodyweight: false,
         decay_factor: 1.0,
+        supplied_load: SuppliedLoad::Unknown,
+        direct_erector: false,
+        rir_window: None,
+        rounding_increment_kg: 2.5,
         equipment: None,
     }
 }
@@ -238,6 +243,7 @@ pub fn trim_facts() -> TrimFacts {
             week: "2027-W01".to_string(),
             cap: 6.0,
             prior_cost: 0.0,
+            prior_mix: Vec::new(),
             set_factors: vec![
                 BandFactor {
                     max: 3.0,
@@ -284,6 +290,44 @@ pub fn deload_input() -> DeloadInput {
             rir_add: 1,
             primary_rir_cap: 4,
         },
+    }
+}
+
+/// Neutral session-fit facts mirroring the YAML documents
+/// (technique/minimum unrequested, time target generous).
+#[must_use]
+pub fn session_fit_facts() -> SessionFitFacts {
+    SessionFitFacts {
+        technique: TechniqueFacts {
+            requested: false,
+            include_main: true,
+            patterns: None,
+            pattern_note: serde_json::Value::Null,
+            load_multiplier: 0.90,
+            rir_floor: 3,
+            rir_cap: 4,
+        },
+        minimum: MinimumFacts {
+            requested: false,
+            target_minutes: None,
+            include_main: false,
+        },
+        time_fit: TimeFitFacts {
+            enabled: true,
+            target_minutes: 90,
+        },
+        config: SessionFitConfig {
+            targets_minutes: vec![30, 45, 60],
+            default_target_minutes: 45,
+            accessory_floor_sets: 1,
+            main_lift_floor_sets: 2,
+            set_seconds: 30,
+            warmup_set_seconds: 30,
+            pattern_history_days: 84,
+            accessory_max_sets: 4,
+        },
+        protect_top_set: true,
+        e1rm_window_days: 90,
     }
 }
 
@@ -380,6 +424,7 @@ pub fn input() -> ResolverInput {
         deload: deload_input(),
         back_flare: None,
         trims: trim_facts(),
+        session_fit: session_fit_facts(),
         settings: Settings {
             dwell: DwellSettings {
                 target: 7,

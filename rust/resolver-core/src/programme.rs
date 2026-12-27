@@ -24,9 +24,9 @@
 //! the obligation is documented when blocked, never silently
 //! dropped and never allowed to make the session infeasible —
 //! safety (injury) and the session time target outrank added
-//! volume, as the Python safety/injury/time reducers did. There is
-//! no Python under-MEV reducer in the flagged path any more, so
-//! nothing can add the set twice.
+//! volume, (MOD-VOL-002). The obligation is
+//! discharged once, in the core, so nothing can add the set
+//! twice.
 //!
 //! Neither DUP nor under-MEV warnings count in the quality key's
 //! warning component: both are programme facts the athlete always
@@ -88,7 +88,7 @@ pub fn final_reps(slot: &SlotInput, candidate: &Candidate) -> (u32, u32) {
 }
 
 /// DUP diagnostics + warnings for the winning assignment. Warning
-/// messages are the Python path's exact strings (note parity):
+/// messages use the documented wording (DEC-RESOLVER-04):
 /// maximal-hinge warnings first (template order), then the DUP week
 /// line. `None` outcome when no session plan was supplied.
 #[must_use]
@@ -200,9 +200,9 @@ fn added_minutes(input: &ResolverInput, slot: &SlotInput, add: u32) -> f64 {
 /// that would push the estimate over the supplied time target is
 /// blocked (`time_target`) instead of added — the session the
 /// athlete asked for fits its target, and the shortfall is named.
-/// Groups act in sorted order (Python parity); only the first
-/// eligible non-essential item in a group is considered, exactly as
-/// the Python reducer did (a first item at the ceiling blocks the
+/// Groups act in sorted order; only the first
+/// eligible non-essential item in a group is considered
+/// (MOD-VOL-002: a first item at the ceiling blocks the
 /// group rather than moving to the next item).
 #[must_use]
 pub fn under_mev_plan(
@@ -240,7 +240,7 @@ pub fn under_mev_plan(
             continue;
         };
         if let Some(region) = &group.blocked_region {
-            // Python note parity: injury_blocked is recorded only
+            // Note contract: injury_blocked is recorded only
             // when an eligible accessory existed to receive the set.
             plan.outcome.injury_blocked.push(UnderMevInjuryBlock {
                 key: group.group.clone(),
@@ -291,7 +291,7 @@ pub fn under_mev_plan(
     plan
 }
 
-/// Warnings for an under-MEV outcome, Python message parity:
+/// Warnings for an under-MEV outcome (MOD-VOL-002):
 /// `MOD-VOL-002` for additions, `MOD-INJURY-001` for injury blocks.
 #[must_use]
 pub fn under_mev_warnings(outcome: &UnderMevOutcome) -> Vec<Warning> {
@@ -454,8 +454,8 @@ mod tests {
         assert!(plan.outcome.applied);
         assert_eq!(plan.outcome.changes, vec!["horizontal_pull:row+1"]);
         // core: no accessory in group; squat: only the essential main
-        // lift is in group, so no eligible accessory (and, Python
-        // parity, no injury_blocked row without an accessory).
+        // lift is in group, so no eligible accessory (and no
+        // injury_blocked row without an accessory, per note contract).
         assert_eq!(plan.outcome.blocked.len(), 2);
         assert!(plan.outcome.injury_blocked.is_empty());
         let warnings = under_mev_warnings(&plan.outcome);
@@ -589,11 +589,16 @@ pub struct ReducedSlot {
     pub hold_raised: bool,
     /// The load-stack cap raised this item to the supplied floor.
     pub stack_capped: bool,
+    /// Cumulative load factor recorded after
+    /// every automatic reduction (schema v9): the technique
+    /// throttle compares its multiplier against this, never
+    /// multiplying on top of an already-stricter reduction.
+    pub cumulative_factor: f64,
 }
 
 fn round3(value: f64) -> f64 {
-    // Format-then-parse so note rows round the way the Python note
-    // rounds (half-even at three decimals), not half-away.
+    // Format-then-parse so note rows round half-even at three
+    // decimals (note contract), not half-away.
     format!("{value:.3}").parse().unwrap_or(value)
 }
 
@@ -719,7 +724,7 @@ pub fn reduce_slot(
     // Base RIR: scheme plus flare/continuity only on the e1RM-solved
     // path (the path whose load those modifiers actually scaled);
     // adapter-supplied loads keep the scheme RIR as their base, as
-    // the Python item did before its reducers ran.
+    // the item carried before reductions ran.
     let core_solved = slot.scheme.load_source == crate::input::LoadSource::E1rm
         && candidate.e1rm_basis.is_some()
         && candidate.loadable
@@ -794,7 +799,7 @@ pub fn reduce_slot(
 
     // Back-flare stage (schema v8, PR B; DEC-BACK-03/DEC-SPINE-07):
     // after the injury/per-lift/deload reduction, as the flag-on
-    // Python stage ran. The effort hold floors RIR at the supplied
+    // documented stage order. The effort hold floors RIR at the supplied
     // flare floor — the core flare modifier already floored
     // main/spinal items, so this binds exactly the items it did
     // not cover (essential support, high-fatigue work with no
@@ -830,7 +835,7 @@ pub fn reduce_slot(
                     }
                 } else {
                     // Quality/power work carries no RIR to hold; the
-                    // policy state stands, unreviewed, as Python left it.
+                    // policy state stands, unreviewed, unreviewed by design.
                     flare_state = "hold".to_string();
                 }
             }
@@ -861,7 +866,7 @@ pub fn reduce_slot(
 
     // Automatic load-stack cap (schema v8, PR B): independent
     // safety cuts may not compound past the supplied floor. The
-    // cumulative factor is what the Python item recorded — for a
+    // cumulative factor is the recorded one — for a
     // core-solved load, adjusted/basis (flare/continuity, injury
     // factor, deload ratio; decay is already in the basis); for an
     // adapter-supplied load, the builder's decay factor (e1RM
@@ -939,6 +944,8 @@ pub fn reduce_slot(
             deload_applied: in_scope,
             deload_load_ratio: deload_ratio,
             supplied_load_ratio,
+            technique_ratio: 1.0,
+            technique_factor: None,
             rationale_refs,
         },
         per_lift: crate::output::PerLiftOutcome {
@@ -962,11 +969,16 @@ pub fn reduce_slot(
         dose_load_kg,
         hold_raised,
         stack_capped,
+        cumulative_factor: if stack_capped {
+            stack_floor
+        } else {
+            cumulative
+        },
     }
 }
 
-/// Warning for the injury/per-lift stage, message-identical to the
-/// Python reducer's. `None` when nothing was reduced.
+/// Warning for the injury/per-lift stage, in the documented
+/// wording (RESOLVER-ALGORITHM.md). `None` when nothing was reduced.
 #[must_use]
 pub fn load_adjustment_warning(outcome: &crate::output::LoadAdjustmentOutcome) -> Option<Warning> {
     if !outcome.applied {
@@ -991,7 +1003,7 @@ pub fn load_adjustment_warning(outcome: &crate::output::LoadAdjustmentOutcome) -
 
 /// Deload outcome + warning for the winning assignment, or
 /// `(None, None)` when no decision was applied. Warning copy is the
-/// Python reducer's exact wording per scope: the warning is the
+/// documented wording per scope: the warning is the
 /// whole safety story for an automatic scoped change.
 #[must_use]
 pub fn deload_outcome(
@@ -1123,7 +1135,7 @@ pub fn deload_suggestion_outcome(
 
 /// Back-flare outcome + warning for the winning assignment, or
 /// `(None, None)` when no flare was recorded. Warning copy is the
-/// Python stage's exact wording (MOD-BACK-001): held, erector
+/// documented wording (MOD-BACK-001): held, erector
 /// dose and reviewed-unchanged parts in that order.
 #[must_use]
 pub fn back_flare_outcome(
@@ -1182,8 +1194,8 @@ pub fn back_flare_outcome(
     )
 }
 
-/// Load-stack cap outcome + warning. Warning copy is the Python
-/// reducer's exact wording, percent from the supplied floor.
+/// Load-stack cap outcome + warning. Warning copy is the documented
+/// wording, percent from the supplied floor.
 #[must_use]
 pub fn load_stack_outcome(
     input: &ResolverInput,
@@ -1237,7 +1249,7 @@ pub struct TrimResult {
     pub warnings: Vec<Warning>,
 }
 
-fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
+pub(crate) fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
     let Some(value) = value else { return 1.0 };
     for band in bands {
         if value <= band.max {
@@ -1248,7 +1260,7 @@ fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
 }
 
 /// Apply the exposure, MRV and spinal trims to the winner, in the
-/// Python pipeline order. One-directional: only non-essential
+/// documented order (RESOLVER-ALGORITHM.md). One-directional: only non-essential
 /// sets/exposures are removed, never an essential lift, and the
 /// spinal trim removes an exposure only while removal actually
 /// reduces the week's scaled cost — if essential work carries the
@@ -1258,7 +1270,7 @@ fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
 /// trimmed session actually prescribed.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-#[allow(clippy::if_not_else)] // disabled-first mirrors Python note shapes
+#[allow(clippy::if_not_else)] // disabled-first mirrors documented note shapes
 pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     let mut sets: Vec<u32> = items.iter().map(|item| item.sets).collect();
     let mut removed = vec![false; items.len()];
@@ -1268,7 +1280,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     // Exposure trim (MOD-EXP-001, opt-in): first eligible accessory
     // per high group, session budget, per-item cap and floor from
     // the supplied YAML guardrails. Under-MEV-touched and already
-    // trimmed items are skipped, as Python skipped them.
+    // trimmed items are skipped.
     let exposure_facts = &input.trims.exposure;
     let exposure = if !exposure_facts.enabled {
         ExposureTrimOutcome {
@@ -1368,8 +1380,7 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     // MRV volume cap (MOD-VOL-001): per landmark group, prior
     // window sets plus this session, trim non-essential sets in
     // template order down to the MRV, never below one set. Group
-    // order is first appearance in the session, as Python's
-    // proposed-groups dict ordered it.
+    // order is first appearance in the session.
     let mrv_facts = &input.trims.mrv;
     let mrv = if !mrv_facts.enabled {
         MrvTrimOutcome {
@@ -1607,15 +1618,15 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     }
 }
 
-/// Python `%g` formatting for warning copy: six significant
+/// `%g`-style formatting for warning copy: six significant
 /// figures, trailing zeros dropped.
-fn trim_num(value: f64) -> String {
+pub(crate) fn trim_num(value: f64) -> String {
     if value == 0.0 {
         return "0".to_string();
     }
     // Six significant figures: format in scientific notation to
     // learn the decimal exponent, then render fixed or scientific
-    // exactly as Python's `%g` chooses between them.
+    // as `%g` chooses between them.
     let scientific = format!("{value:.5e}");
     let exponent: i32 = scientific
         .split('e')

@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 8,
+  "schema_version": 9,
   "assignment": [
     {
       "slot_id": "power",
@@ -27,6 +27,8 @@
         "deload_applied": false,
         "deload_load_ratio": 1.0,
         "supplied_load_ratio": 1.0,
+        "technique_ratio": 1.0,
+        "technique_factor": null,
         "rationale_refs": []
       },
       "flare_state": "none",
@@ -60,6 +62,8 @@
         "deload_applied": false,
         "deload_load_ratio": 1.0,
         "supplied_load_ratio": 0.873529411764706,
+        "technique_ratio": 1.0,
+        "technique_factor": null,
         "rationale_refs": [
           "injury_ceiling:0.60",
           "per_lift_adjustment:-0.400"
@@ -132,6 +136,8 @@
         "deload_applied": false,
         "deload_load_ratio": 1.0,
         "supplied_load_ratio": 1.0,
+        "technique_ratio": 1.0,
+        "technique_factor": null,
         "rationale_refs": []
       },
       "flare_state": "none",
@@ -182,6 +188,8 @@
         "deload_applied": false,
         "deload_load_ratio": 1.0,
         "supplied_load_ratio": 0.8780487804878049,
+        "technique_ratio": 1.0,
+        "technique_factor": null,
         "rationale_refs": [
           "injury_ceiling:0.50"
         ]
@@ -217,6 +225,8 @@
         "deload_applied": false,
         "deload_load_ratio": 1.0,
         "supplied_load_ratio": 1.0,
+        "technique_ratio": 1.0,
+        "technique_factor": null,
         "rationale_refs": []
       },
       "flare_state": "none",
@@ -700,6 +710,24 @@
         "cost_before": null,
         "cost_after": null
       }
+    },
+    "technique": null,
+    "minimum": null,
+    "time_fit": {
+      "target_minutes": 90,
+      "before_minutes": 46.5,
+      "after_minutes": 46.5,
+      "applied": false,
+      "target_met": true,
+      "status": "already_within",
+      "reason": "estimated 46.5 min is already within 90 min",
+      "removed_sets": 0,
+      "trimmed_accessory_sets": 0,
+      "trimmed_essential_sets": 0,
+      "removed_exercises": [],
+      "removed_slots": [],
+      "main_lifts_preserved": true,
+      "main_lift_sets_reduced": false
     },
     "limitations": [
       "stimulus_to_fatigue_missing_rating:core_anti_extension"

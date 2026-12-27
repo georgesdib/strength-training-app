@@ -25,14 +25,14 @@ ACCESSORY_SESSION_TYPE = "accessory"
 class MinimumSessionConfig:
     """Requirements for retaining a safe minimum session after reductions."""
 
-    targets_minutes: tuple[int, ...] = (30, 45, 60)
-    default_target_minutes: int = 45
-    accessory_floor_sets: int = 1
-    main_lift_floor_sets: int = 2
-    set_seconds: int = 30
-    warmup_set_seconds: int = 30
-    pattern_history_days: int = 84
-    accessory_max_sets: int = 4
+    targets_minutes: tuple[int, ...]
+    default_target_minutes: int
+    accessory_floor_sets: int
+    main_lift_floor_sets: int
+    set_seconds: int
+    warmup_set_seconds: int
+    pattern_history_days: int
+    accessory_max_sets: int
 
     @classmethod
     def from_document(cls, raw: Mapping[str, Any] | None) -> MinimumSessionConfig:
@@ -42,21 +42,39 @@ class MinimumSessionConfig:
         reads a file. `load` delegates here so the two paths cannot validate differently.
         """
         raw = raw or {}
-        targets = tuple(int(value) for value in (raw.get("targets_minutes") or (30, 45, 60)))
-        default = int(raw.get("default_target_minutes") or 45)
+        # YAML is authoritative (issue #96 PR C): every key must be
+        # present in minimum-session.v1.yaml. The same document feeds
+        # the flag-off minimum/time-fit reducers, the flag-on
+        # exporter's session-fit facts and the finalisation estimate,
+        # so no path keeps a code default or a silent clamp that
+        # would mask a missing or invalid value.
+        for key in (
+            "targets_minutes", "default_target_minutes", "accessory_floor_sets",
+            "main_lift_floor_sets", "set_seconds", "warmup_set_seconds",
+            "pattern_history_days", "accessory_max_sets",
+        ):
+            if key not in raw or raw[key] is None:
+                raise ValueError(f"minimum-session config missing required key: {key}")
+        targets = tuple(int(value) for value in raw["targets_minutes"])
+        default = int(raw["default_target_minutes"])
         if not targets or any(value <= 0 for value in targets):
             raise ValueError("minimum-session targets must be positive")
         if default not in targets:
             raise ValueError("default_target_minutes must be one of targets_minutes")
+        values = {
+            key: int(raw[key])
+            for key in (
+                "accessory_floor_sets", "main_lift_floor_sets", "set_seconds",
+                "warmup_set_seconds", "pattern_history_days", "accessory_max_sets",
+            )
+        }
+        for key, value in values.items():
+            if value < 1:
+                raise ValueError(f"minimum-session {key} must be at least 1")
         return cls(
             targets_minutes=targets,
             default_target_minutes=default,
-            accessory_floor_sets=max(1, int(raw.get("accessory_floor_sets", 1))),
-            main_lift_floor_sets=max(1, int(raw.get("main_lift_floor_sets", 2))),
-            set_seconds=max(1, int(raw.get("set_seconds", 30))),
-            warmup_set_seconds=max(1, int(raw.get("warmup_set_seconds", 30))),
-            pattern_history_days=max(1, int(raw.get("pattern_history_days", 84))),
-            accessory_max_sets=max(1, int(raw.get("accessory_max_sets", 4))),
+            **values,
         )
 
     @classmethod

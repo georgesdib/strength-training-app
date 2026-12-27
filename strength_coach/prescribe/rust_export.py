@@ -101,8 +101,7 @@ Known stubs (also in rust/README.md):
   history frame is bounded to the e1RM window, so a lift whose last
   session predates it exports neutral components where the flag-off
   full-history compute might still see them; continuity owns the
-  return-after-gap reduction for those lifts. Minimum-session
-  shaping remains deferred.
+  return-after-gap reduction for those lifts.
 * Role-quality policy (since schema v5, issue #88): role priority, criterion
   order, thresholds and ordinal class values are exported from
   `resolver-role-quality.v1.yaml` via `RoleQualityConfig`, so a config
@@ -130,6 +129,17 @@ Known stubs (also in rust/README.md):
   here from YAML/history; the core owns the hold/dose, the cap and
   the trim arithmetic, so no Python back-flare/stack/trim reducer
   runs flag-on. Missing YAML keys fail the export (fail-fast).
+* Technique/minimum/time fit (schema v9, issue #96 PR C): the
+  technique-throttle and minimum-session YAML constants (always
+  supplied, missing keys fail the export), the profile's required
+  time target, the top-set protect setting, and per-candidate
+  supplied-load class / direct-erector / PRG-RIR-001 window /
+  rounding-increment facts are resolved here; request state
+  (technique scope, minimum target) is stamped by the prescriber.
+  The core owns all three stages, so no Python technique/minimum/
+  time-fit reducer runs flag-on. Accessory-only minimum shaping
+  remains unsupported flag-on (the shaping constants travel in
+  the document, the shape does not).
 * Power policy: a forced slot is power work exactly when its pattern's
   family in `config/patterns.v1.yaml` is `power`, and its quality-stop
   wording is that document's `quality_stop_default`. No pattern set or
@@ -180,12 +190,19 @@ from strength_coach.prescribe import (
     volume_budget,
 )
 from strength_coach.prescribe import (
+    minimum_session as minimum_session_mod,
+)
+from strength_coach.prescribe import (
     schemes as schemes_mod,
+)
+from strength_coach.prescribe import (
+    technique_throttle as technique_throttle_mod,
 )
 from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.inputs import override_in_force
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
+from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
 from strength_coach.utils import exercises
 
@@ -193,7 +210,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 @dataclass(frozen=True)
@@ -469,6 +486,8 @@ def _candidate(
     load_adjustment: Mapping[str, Any],
     back_flare_policy: str,
     decay_factor: float,
+    supplied_load: str,
+    rir_window: Mapping[str, Any] | None,
     dup: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
@@ -552,6 +571,19 @@ def _candidate(
         "back_flare_policy": back_flare_policy,
         "bodyweight": bool(entity.get("bodyweight_type")),
         "decay_factor": float(decay_factor),
+        # Session-fit facts (schema v9, issue #96 PR C): supplied
+        # load class from full clean-set history, direct-erector
+        # taxonomy flag, PRG-RIR-001 window and the builder's
+        # rounding increment. The core owns technique/minimum/
+        # time fit; neither fact steers selection.
+        "supplied_load": supplied_load,
+        "direct_erector": bool(entity.get("direct_erector")),
+        "rir_window": (
+            {"min": int(rir_window["min"]), "max": int(rir_window["max"])}
+            if rir_window
+            else None
+        ),
+        "rounding_increment_kg": float(thresholds.increment_for(exercise_id)),
         # Stub: the taxonomy has no equipment field to resolve this from.
         "equipment": None,
     }
@@ -755,6 +787,8 @@ def _forced_slot_document(
     load_adjustment: Mapping[str, Any],
     symptom_flare: bool | None,
     decay_factor: float,
+    supplied_load: str,
+    rir_window: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """The appended amendment slot: one forced candidate, amend shape.
 
@@ -861,6 +895,8 @@ def _forced_slot_document(
                     symptom_flare=symptom_flare,
                 ),
                 decay_factor=decay_factor,
+                supplied_load=supplied_load,
+                rir_window=rir_window,
             )
         ],
     }
@@ -1117,15 +1153,21 @@ def _trim_facts(
     }
     params = rules_registry.spinal_params(spinal_rule)
     week = rules_registry.iso_week(for_date)
-    prior_cost = float(
-        rules_registry.weekly_spinal_costs(
-            spinal_rule, context.prior_to(for_date)
-        ).get(week, {}).get("cost", 0.0)
-    )
+    prior_week = rules_registry.weekly_spinal_costs(
+        spinal_rule, context.prior_to(for_date)
+    ).get(week, {})
     spinal = {
         "week": week,
         "cap": float(view.features.spinal_cap),
-        "prior_cost": prior_cost,
+        "prior_cost": float(prior_week.get("cost", 0.0)),
+        # Prior exposure composition (schema v9): the minimum
+        # gate's spinal-cap issue names the whole week.
+        "prior_mix": [
+            {"exercise_id": str(exercise_id), "exposures": int(count)}
+            for exercise_id, count in sorted(
+                (prior_week.get("exercises") or {}).items()
+            )
+        ],
         "set_factors": [
             {"max": float(band["max"]), "factor": float(band["factor"])}
             for band in params["set_factors"]
@@ -1136,6 +1178,139 @@ def _trim_facts(
         ],
     }
     return {"exposure": exposure, "mrv": mrv, "spinal": spinal}
+
+
+
+def _supplied_load_classes(
+    conn: sqlite3.Connection,
+    taxonomy: Mapping[str, Any],
+    exercise_ids: list[str],
+    for_date: str,
+) -> dict[str, str]:
+    """Latest working-load class per candidate (schema v9).
+
+    Restates the builder's `_last_working_set` over the full
+    clean-set history (the exporter's bounded frame would miss a
+    double-progression load older than the e1RM window): clean,
+    non-voided, non-superseded working sets with a load, history
+    equivalents included, latest by (date, set_id) at or before
+    the session date — the builder context's own bound. Only the
+    class travels; the value stays adapter-side.
+    """
+    equivalents_of: dict[str, list[str]] = {}
+    for candidate, props in taxonomy.items():
+        target = props.get("history_equivalent_of")
+        if isinstance(target, str):
+            equivalents_of.setdefault(target, []).append(candidate)
+    wanted: dict[str, tuple[str, ...]] = {
+        exercise_id: (exercise_id, *equivalents_of.get(exercise_id, ()))
+        for exercise_id in exercise_ids
+    }
+    query_ids = sorted({eid for ids in wanted.values() for eid in ids})
+    latest: dict[str, tuple[str, int, float]] = {}
+    if query_ids:
+        placeholders = ", ".join("?" for _ in query_ids)
+        rows = conn.execute(
+            "SELECT s.exercise_id, s.occurred_on, s.set_id, s.load_kg"
+            " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
+            " JOIN session sess ON sess.session_id = s.session_id"
+            " WHERE s.voided = 0 AND sess.voided = 0"
+            " AND NOT EXISTS (SELECT 1 FROM clean_set child"
+            " WHERE child.supersedes_id = s.set_id)"
+            " AND s.is_working_set = 1 AND s.load_kg IS NOT NULL"
+            f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})",
+            (for_date, *query_ids),
+        )
+        for exercise_id, occurred_on, set_id, load_kg in rows:
+            key = str(exercise_id)
+            stamp = (str(occurred_on), int(set_id), float(load_kg))
+            if key not in latest or stamp[:2] > latest[key][:2]:
+                latest[key] = stamp
+    classes: dict[str, str] = {}
+    for exercise_id, equivalents in wanted.items():
+        found = [latest[eid] for eid in equivalents if eid in latest]
+        if not found:
+            classes[exercise_id] = "unknown"
+        else:
+            load = max(found, key=lambda stamp: stamp[:2])[2]
+            classes[exercise_id] = "positive" if load > 0 else "zero"
+    return classes
+
+
+def _rir_windows(
+    view: StoreView, exercise_ids: list[str]
+) -> dict[str, Mapping[str, Any] | None]:
+    """PRG-RIR-001 window per candidate, from the rule document.
+
+    Per-exercise override or the rule default, exactly as the
+    Python validator resolves it; no window in the rule means
+    `None`, never an invented band.
+    """
+    document = rules_loader.load_document_text(view.config.rule_document)
+    params = document.rule("PRG-RIR-001").params
+    per_exercise = params.get("per_exercise_rir") or {}
+    default = params.get("default_rir")
+    return {
+        exercise_id: per_exercise.get(exercise_id, default)
+        for exercise_id in exercise_ids
+    }
+
+
+def _session_fit_facts(
+    view: StoreView,
+    *,
+    settings: Any,
+    thresholds: Thresholds,
+    required_minutes: int,
+) -> dict[str, Any]:
+    """Technique/minimum/time-fit facts (schema v9, issue #96 PR C).
+
+    YAML constants are parsed through the same fail-fast config
+    classes the flag-off reducers use, always — requested or
+    not — so a missing technique/minimum key fails the export
+    instead of hiding behind an unrequested stage. Request state
+    is stamped by the prescriber; the exporter alone emits the
+    unrequested shape. The time target is the profile's required
+    maximum (no fallback exists).
+    """
+    technique_cfg = technique_throttle_mod.TechniqueThrottleConfig.from_document(
+        view.config.technique_throttle
+    )
+    minimum_cfg = minimum_session_mod.MinimumSessionConfig.from_document(
+        view.config.minimum_session
+    )
+    return {
+        "technique": {
+            "requested": False,
+            "include_main": True,
+            "patterns": None,
+            "pattern_note": None,
+            "load_multiplier": float(technique_cfg.load_multiplier),
+            "rir_floor": int(technique_cfg.rir_floor),
+            "rir_cap": int(technique_cfg.rir_cap),
+        },
+        "minimum": {
+            "requested": False,
+            "target_minutes": None,
+            "include_main": False,
+        },
+        "time_fit": {
+            "enabled": True,
+            "target_minutes": int(required_minutes),
+        },
+        "config": {
+            "targets_minutes": [int(v) for v in minimum_cfg.targets_minutes],
+            "default_target_minutes": int(minimum_cfg.default_target_minutes),
+            "accessory_floor_sets": int(minimum_cfg.accessory_floor_sets),
+            "main_lift_floor_sets": int(minimum_cfg.main_lift_floor_sets),
+            "set_seconds": int(minimum_cfg.set_seconds),
+            "warmup_set_seconds": int(minimum_cfg.warmup_set_seconds),
+            "pattern_history_days": int(minimum_cfg.pattern_history_days),
+            "accessory_max_sets": int(minimum_cfg.accessory_max_sets),
+        },
+        "protect_top_set": bool(settings.top_set_protect_top_set),
+        "e1rm_window_days": int(thresholds.e1rm_window_days),
+    }
 
 
 def build_document(
@@ -1251,6 +1426,8 @@ def build_document(
     e1rm_bases, decay_factors = _e1rm_bases(
         view, context, thresholds, all_candidates, for_date
     )
+    supplied_loads = _supplied_load_classes(conn, taxonomy, all_candidates, for_date)
+    rir_windows = _rir_windows(view, all_candidates)
     # Load-reduction facts (schema v7, issue #96 PR A): injury
     # ceiling per candidate from the resolved signal + YAML link
     # table (low back excluded inside load_guard, MOD-BACK-001 owns
@@ -1429,6 +1606,8 @@ def build_document(
                             symptom_flare=context.symptom_flare,
                         ),
                         decay_factor=decay_factors.get(exercise_id, 1.0),
+                        supplied_load=supplied_loads[exercise_id],
+                        rir_window=rir_windows.get(exercise_id),
                         dup=dup_by_slot.get(slot.id),
                     )
                     for exercise_id in raw_pools[slot.id]
@@ -1463,6 +1642,8 @@ def build_document(
                 load_adjustment=load_adjustment_facts[forced_slot.exercise_id],
                 symptom_flare=context.symptom_flare,
                 decay_factor=decay_factors.get(forced_slot.exercise_id, 1.0),
+                supplied_load=supplied_loads[forced_slot.exercise_id],
+                rir_window=rir_windows.get(forced_slot.exercise_id),
             )
         )
 
@@ -1486,6 +1667,13 @@ def build_document(
         )
     panel = volume_budget.week_panel_from_store(
         view, for_date, [], session_type=session_type
+    )
+    required_minutes = int(view.required_target())
+    session_fit = _session_fit_facts(
+        view,
+        settings=settings,
+        thresholds=thresholds,
+        required_minutes=required_minutes,
     )
     flare_level = _flare_level_as_of(conn, for_date=for_date)
     injury_preference_doc = view.config.injury_preference or {}
@@ -1522,7 +1710,7 @@ def build_document(
                 "tolerance": float(view.budget.tolerance),
                 "band_min_sets": float(view.budget.band_min),
             },
-            "time_target_minutes": int(view.required_target()),
+            "time_target_minutes": required_minutes,
             "top_set": {
                 "intent": str(settings.top_set_mode),
                 "backoff_percent": float(settings.top_set_backoff_percent),
@@ -1552,6 +1740,7 @@ def build_document(
         "undulation": undulation_doc,
         "under_mev": under_mev_doc,
         "back_flare": _back_flare_facts(context, thresholds),
+        "session_fit": session_fit,
         "trims": _trim_facts(
             view,
             context,
@@ -1637,10 +1826,10 @@ def build_document(
             "time": {
                 "set_seconds": float(view.budget.set_seconds),
                 "warmup_estimate_minutes": float(view.budget.warmup_estimate_minutes),
+                # Minimum-session YAML, fail-fast parsed above:
+                # no code default for the warm-up estimate.
                 "warmup_set_seconds": float(
-                    (view.config.minimum_session or {}).get(
-                        "warmup_set_seconds", 30
-                    )
+                    session_fit["config"]["warmup_set_seconds"]
                 ),
             },
             "modifiers": {

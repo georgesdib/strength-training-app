@@ -347,16 +347,22 @@ def export_document(
     deload_decision: Any | None = None,
     deload_suggestion: Any | None = None,
     forced_slot: rust_export.ForcedSlot | None = None,
+    technique_throttle: bool = False,
+    technique_throttle_pattern: Any | None = None,
+    minimum_session: bool = False,
+    minimum_target_minutes: int | None = None,
+    minimum_include_main: bool = False,
+    required_minutes: int | None = None,
 ) -> dict[str, Any]:
     """The input document for one build, with per-request facts injected.
 
     The exporter resolves template/pools/history facts; the request
-    facts it cannot see are stamped here: the top-set intent override
-    and the deload decision/suggestion (schema v7, issue #96 PR A:
-    the decision is supplied as a fact and the core owns the
-    sets/load/RIR arithmetic, so no Python deload reducer runs
-    flag-on and nothing can double-apply). Competition taper/peak
-    are exporter-resolved.
+    facts it cannot see are stamped here: the top-set intent override,
+    the deload decision/suggestion (schema v7, issue #96 PR A) and
+    the technique/minimum request state (schema v9, issue #96 PR C:
+    the request is supplied as a fact and the core owns the
+    arithmetic, so no Python reducer runs flag-on and nothing can
+    double-apply). Competition taper/peak are exporter-resolved.
     """
     from strength_coach.prescribe.time_fit import SessionTargetRequired
 
@@ -387,6 +393,41 @@ def export_document(
     suggestion = _deload_suggestion_fact(deload_suggestion)
     if suggestion is not None:
         document["deload"]["suggestion"] = suggestion
+    session_fit = document["session_fit"]
+    if technique_throttle:
+        from strength_coach.prescribe import technique_throttle as technique_mod
+
+        include_main, scope = technique_mod._scope_patterns(
+            technique_throttle_pattern
+        )
+        session_fit["technique"].update(
+            {
+                "requested": True,
+                "include_main": bool(include_main),
+                "patterns": sorted(scope) if scope is not None else None,
+                "pattern_note": technique_mod._note_pattern(
+                    technique_throttle_pattern, include_main, scope
+                ),
+            }
+        )
+    if minimum_session:
+        session_fit["minimum"].update(
+            {
+                "requested": True,
+                # Explicit target or the YAML default the exporter
+                # supplied; the core validates membership.
+                "target_minutes": int(
+                    minimum_target_minutes
+                    or session_fit["config"]["default_target_minutes"]
+                ),
+                "include_main": bool(minimum_include_main),
+            }
+        )
+    if required_minutes is not None:
+        # One target, stated twice (selection constraint and
+        # time-fit fact) so the two can never disagree.
+        session_fit["time_fit"]["target_minutes"] = int(required_minutes)
+        document["constraints"]["time_target_minutes"] = int(required_minutes)
     return document
 
 
@@ -435,6 +476,17 @@ class ConvertedSession:
     volume_warnings: tuple[str, ...] = ()
     spinal_note: dict[str, Any] | None = None
     spinal_warning: str | None = None
+    #: Technique/minimum/time-fit outcomes (schema v9, #96 PR C):
+    #: notes in the Python shapes, warnings separated so the
+    #: engine inserts each at the pipeline position its Python
+    #: stage occupied (deload warning between minimum and time).
+    technique_note: dict[str, Any] | None = None
+    technique_warning: str | None = None
+    minimum_note: dict[str, Any] | None = None
+    minimum_warning: str | None = None
+    time_fit_note: dict[str, Any] | None = None
+    time_fit_warning: str | None = None
+    top_set_resize_warnings: tuple[str, ...] = ()
 
 
 def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -726,6 +778,41 @@ def _spinal_note(outcome: Mapping[str, Any]) -> dict[str, Any]:
     return note
 
 
+def _minimum_note(outcome: Any) -> dict[str, Any] | None:
+    """Python `minimum_session` note shape (absent fields omitted)."""
+    if not isinstance(outcome, Mapping):
+        return None
+    note = {
+        key: outcome.get(key)
+        for key in (
+            "requested", "applied", "status", "reason",
+            "target_minutes", "include_main",
+        )
+    }
+    for key in ("before_minutes", "after_minutes", "removed_sets", "removed_exercises"):
+        if outcome.get(key) is not None:
+            note[key] = outcome[key]
+    return note
+
+
+def _time_fit_note(outcome: Any) -> dict[str, Any] | None:
+    """Python `time_fit` note shape (`removed_slots` stays core-side)."""
+    if not isinstance(outcome, Mapping):
+        return None
+    note = {
+        key: outcome.get(key)
+        for key in (
+            "target_minutes", "before_minutes", "after_minutes", "applied",
+            "target_met", "status", "reason", "removed_sets",
+            "trimmed_accessory_sets", "trimmed_essential_sets",
+            "removed_exercises", "main_lifts_preserved",
+            "main_lift_sets_reduced",
+        )
+    }
+    note["target_source"] = "athlete_profile.max_session_minutes"
+    return note
+
+
 def convert(
     document: Mapping[str, Any],
     output: Mapping[str, Any],
@@ -845,6 +932,8 @@ def convert(
             "load_adjustment", "deload_applied", "deload_suggestion",
             "back_flare", "load_stack_cap", "exposure_trim",
             "volume_cap_over_mrv", "volume_cap", "spinal_trim",
+            "technique_throttle", "minimum_session", "time_fit",
+            "top_set_resize",
         ):
             reduction_warnings.setdefault(code, message)
             trim_warnings.setdefault(code, []).append(message)
@@ -993,6 +1082,17 @@ def convert(
             (diagnostics.get("trims") or {}).get("spinal") or {}
         ),
         spinal_warning=reduction_warnings.get("spinal_trim"),
+        technique_note=(
+            dict(diagnostics["technique"])
+            if isinstance(diagnostics.get("technique"), Mapping)
+            else None
+        ),
+        technique_warning=reduction_warnings.get("technique_throttle"),
+        minimum_note=_minimum_note(diagnostics.get("minimum")),
+        minimum_warning=reduction_warnings.get("minimum_session"),
+        time_fit_note=_time_fit_note(diagnostics.get("time_fit")),
+        time_fit_warning=reduction_warnings.get("time_fit"),
+        top_set_resize_warnings=tuple(trim_warnings.get("top_set_resize") or ()),
     )
 
 
@@ -1168,6 +1268,13 @@ def _apply_rust_entry(
     )
     if stack_stamped:
         updates["load_factor"] = float(stack_floor)
+    # Technique cap stamp (schema v9): the core recorded the
+    # target cumulative factor when the throttle changed the
+    # item through its load branch, exactly as the Python
+    # throttle recorded it. It wins over the stack floor: the
+    # throttle ran after the cap and may go below it.
+    if reduction.get("technique_factor") is not None:
+        updates["load_factor"] = float(reduction["technique_factor"])
     refs = item.rationale_refs
     if int(entry.get("under_mev_added_sets") or 0) > 0 and "MOD-VOL-002" not in refs:
         refs = refs + ("MOD-VOL-002",)
@@ -1285,6 +1392,9 @@ def snapshot_and_metadata(
             "back_flare": converted.diagnostics.get("back_flare"),
             "load_stack": converted.diagnostics.get("load_stack"),
             "trims": converted.diagnostics.get("trims"),
+            "technique": converted.diagnostics.get("technique"),
+            "minimum": converted.diagnostics.get("minimum"),
+            "time_fit": converted.diagnostics.get("time_fit"),
         },
         "assignment_details": [dict(row) for row in converted.assignment_details],
         "omitted_slots": [dict(row) for row in converted.omitted_slots],
@@ -1640,7 +1750,25 @@ def _prune_to_forced_slot(
     mrv["groups"] = []
     spinal = trims.setdefault("spinal", {})
     spinal["prior_cost"] = 0.0
+    spinal["prior_mix"] = []
     spinal["cap"] = 1_000_000.0
+    # Session fit never applies to a forced amend shape either
+    # (schema v9): technique/minimum are user requests against a
+    # whole session and time fit would trim the shape the
+    # amendment fixed, so all three are neutralised; the YAML
+    # constants stay stated honestly in the document.
+    session_fit = document.setdefault("session_fit", {})
+    technique = session_fit.setdefault("technique", {})
+    technique["requested"] = False
+    technique["include_main"] = True
+    technique["patterns"] = None
+    technique["pattern_note"] = None
+    minimum = session_fit.setdefault("minimum", {})
+    minimum["requested"] = False
+    minimum["target_minutes"] = None
+    minimum["include_main"] = False
+    time_fit = session_fit.setdefault("time_fit", {})
+    time_fit["enabled"] = False
     return document
 
 

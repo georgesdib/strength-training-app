@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from strength_coach.prescribe.minimum_session import (
     MinimumSessionConfig,
     apply,
@@ -49,7 +51,7 @@ def test_accessory_tier_keeps_main_lift_sets_and_load():
 
 def test_deeper_tier_can_reduce_main_lift_to_floor():
     before = _items()
-    cfg = MinimumSessionConfig(targets_minutes=(15,), default_target_minutes=15)
+    cfg = replace(MinimumSessionConfig.load(), targets_minutes=(15,), default_target_minutes=15)
     result = apply(before, target_minutes=15, include_main=True, config=cfg)
     main = next(item for item in result["items"] if item.essential)
     assert main.sets == 2

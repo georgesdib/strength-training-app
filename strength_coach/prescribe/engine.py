@@ -480,10 +480,13 @@ def _build_with_rust(
 ) -> Prescription:
     """Build through the flagged Rust prescriber (issue #80, next step 2).
 
-    Export -> Rust CLI -> independent validity check -> conversion, then
-    the remaining Python-owned reducers (back-flare review, load-stack
-    cap, volume trims, technique throttle, minimum session, time fit)
-    and finalisation, so the result is an ordinary prescription.
+    Export -> Rust CLI -> independent validity check -> conversion,
+    then finalisation, so the result is an ordinary prescription.
+    Every reducer is core-owned (issue #96): injury/per-lift/deload
+    (PR A), back-flare/load-stack/trims (PR B) and technique
+    throttle/minimum session/time fit (PR C, schema v9) all ran in
+    the core from exported facts; the core notes/warnings are
+    inserted below at the positions their Python stages occupied.
     Modifier ownership: the core owns flare/continuity and, since
     schema v7 (issue #96 PR A), the injury-ceiling/per-lift/deload
     arithmetic from exported facts; readiness is retired; taper only
@@ -541,6 +544,12 @@ def _build_with_rust(
         top_set_intent=top_set_intent,
         deload_decision=deload_decision,
         deload_suggestion=deload_suggestion,
+        technique_throttle=technique_throttle,
+        technique_throttle_pattern=technique_throttle_pattern,
+        minimum_session=minimum_session,
+        minimum_target_minutes=minimum_target_minutes,
+        minimum_include_main=minimum_include_main,
+        required_minutes=required_minutes,
     )
     output = rust_prescriber.run_rust_cli(
         settings.rust_cli_path, settings.rust_timeout_seconds, document_in
@@ -719,24 +728,23 @@ def _build_with_rust(
         warnings.append(converted.spinal_warning)
     under_mev_note = dict(converted.under_mev_note)
 
-    items, technique_note, technique_warnings = _apply_technique_throttle_stage(
-        context, items, technique_throttle, technique_throttle_pattern, config=config,
-    )
-    warnings.extend(technique_warnings)
-    if technique_note and technique_note.get("applied"):
-        # The throttle changed loads after the Rust ramp was computed;
-        # rebuild ramps from the final loads like the Python path does.
-        items = list(warmup.attach(tuple(items), config=features.warmup))
-
+    # Technique throttle, minimum session and time fit are
+    # core-owned (schema v9, issue #96 PR C): the request facts
+    # were stamped on the exported document and the core applied
+    # all three stages after the trims, in pipeline order. No
+    # Python reducer runs here; the core notes/warnings are
+    # inserted at the positions their Python stages occupied,
+    # preserving warning order parity (deload between minimum
+    # and time fit, as before).
+    technique_note = converted.technique_note
+    if converted.technique_warning:
+        warnings.append(converted.technique_warning)
     constraint_report = _constraint_report(
         derived, [item.exercise_id for item in items], entities=context.entities
     )
-    items, minimum_note, minimum_warnings = _apply_minimum_session_stage(
-        context, items, rule_document, session_type, for_date, minimum_session,
-        minimum_target_minutes, minimum_include_main, constraint_report,
-        config=config,
-    )
-    warnings.extend(minimum_warnings)
+    minimum_note = converted.minimum_note
+    if converted.minimum_warning:
+        warnings.append(converted.minimum_warning)
     # Deload outcome from the core (schema v7): the warning is
     # inserted where the Python deload stage sat; the arithmetic
     # already happened in the core, before the trims above.
@@ -745,10 +753,10 @@ def _build_with_rust(
         warnings.append(converted.deload_warning)
     if deload_note is not None:
         fallback_level = "fatigue_reduced"
-    items, time_fit_note, time_fit_warnings = _apply_time_fit_stage(
-        items, required_minutes, constraint_report, config=config,
-    )
-    warnings.extend(time_fit_warnings)
+    time_fit_note = converted.time_fit_note or {}
+    if converted.time_fit_warning:
+        warnings.append(converted.time_fit_warning)
+    warnings.extend(converted.top_set_resize_warnings)
 
     budget_config = replace(
         budget,
@@ -4411,7 +4419,8 @@ def _resolve_replacement_rust(
 
     The core load-solves the one forced exercise (back-flare
     hold/dose, load-stack cap and continuity included, exactly as
-    generation — schema v8, issue #96 PR B); failure raises
+    generation — schema v9, issue #96 PRs B+C, session fit
+    neutralised); failure raises
     `ResolverBuildError` with no Python fallback and no Python
     reducer runs afterwards. VBT attaches to the final load
     through the same code as the Python path, so a substituted lift

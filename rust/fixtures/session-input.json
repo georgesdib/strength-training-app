@@ -1,5 +1,5 @@
 {
-  "schema_version": 8,
+  "schema_version": 9,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat"
@@ -73,7 +73,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         }
       ]
     },
@@ -190,7 +194,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         },
         {
           "exercise_id": "synthetic_front_squat",
@@ -254,7 +262,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         },
         {
           "exercise_id": "synthetic_belt_squat",
@@ -304,7 +316,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         },
         {
           "exercise_id": "synthetic_paused_squat",
@@ -350,7 +366,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         },
         {
           "exercise_id": "synthetic_squat_to_box",
@@ -397,7 +417,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         }
       ]
     },
@@ -502,7 +526,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         },
         {
           "exercise_id": "synthetic_paused_bench",
@@ -554,7 +582,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         },
         {
           "exercise_id": "synthetic_floor_press",
@@ -605,7 +637,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         }
       ]
     },
@@ -696,7 +732,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         },
         {
           "exercise_id": "synthetic_cable_row",
@@ -747,7 +787,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         },
         {
           "exercise_id": "synthetic_lat_pulldown",
@@ -798,7 +842,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         }
       ]
     },
@@ -885,7 +933,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         }
       ]
     },
@@ -967,7 +1019,11 @@
           "top_set_safety_override": false,
           "back_flare_policy": "none",
           "bodyweight": false,
-          "decay_factor": 1.0
+          "decay_factor": 1.0,
+          "supplied_load": "unknown",
+          "direct_erector": false,
+          "rir_window": null,
+          "rounding_increment_kg": 2.5
         }
       ]
     }
@@ -1354,7 +1410,44 @@
           "max": 10,
           "factor": 1.15
         }
-      ]
+      ],
+      "prior_mix": []
     }
+  },
+  "session_fit": {
+    "technique": {
+      "requested": false,
+      "include_main": true,
+      "patterns": null,
+      "pattern_note": null,
+      "load_multiplier": 0.9,
+      "rir_floor": 3,
+      "rir_cap": 4
+    },
+    "minimum": {
+      "requested": false,
+      "target_minutes": null,
+      "include_main": false
+    },
+    "time_fit": {
+      "enabled": true,
+      "target_minutes": 90
+    },
+    "config": {
+      "targets_minutes": [
+        30,
+        45,
+        60
+      ],
+      "default_target_minutes": 45,
+      "accessory_floor_sets": 1,
+      "main_lift_floor_sets": 2,
+      "set_seconds": 30,
+      "warmup_set_seconds": 30,
+      "pattern_history_days": 84,
+      "accessory_max_sets": 4
+    },
+    "protect_top_set": true,
+    "e1rm_window_days": 90
   }
 }
