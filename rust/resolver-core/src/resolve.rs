@@ -35,6 +35,12 @@ use crate::search;
 use crate::ResolveError;
 use crate::{dwell, loads, modifiers, programme, session_fit, time, top_set, volume, warmup};
 
+/// Highest RIR that still denotes a working set: RIR 6 is the
+/// warm-up sentinel (DEC-RIR-01/DEC-RIR-05), so working targets
+/// live in 0..=5. Mechanism, not policy — the throttle's actual
+/// cap is YAML-supplied in `session_fit.technique.rir_cap`.
+const MAX_WORKING_RIR: u32 = 5;
+
 fn invalid(message: String) -> ResolveError {
     ResolveError::InvalidInput { message }
 }
@@ -475,9 +481,14 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             "session_fit.technique.load_multiplier must be within (0, 1]".to_string(),
         ));
     }
+    // rir_cap is the YAML-supplied policy value
+    // (technique-throttle.v1.yaml). The ceiling check is not
+    // policy: a supplied cap above the working range would let
+    // the throttle target the warm-up sentinel, so it is
+    // malformed input whatever YAML says (DEC-RIR-01).
     if fit.technique.rir_floor == 0
         || fit.technique.rir_floor > fit.technique.rir_cap
-        || fit.technique.rir_cap > 5
+        || fit.technique.rir_cap > MAX_WORKING_RIR
     {
         return Err(invalid(
             "session_fit.technique rir_floor/rir_cap are malformed".to_string(),
@@ -850,7 +861,7 @@ fn evaluate_best(
 /// class fact judged against the slot's load source and the
 /// taxonomy bodyweight flag, restating the builder's branches
 /// (power, bodyweight source, e1RM reuse, double progression)
-/// so availability/reducibility match the Python item. Unknown
+/// so availability/reducibility match the prescription item. Unknown
 /// reasons carry the builder's exact wording for the minimum
 /// gate's issue list.
 fn classify_fit_load(
@@ -1104,7 +1115,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
 
         // Programme shaping (issue #96): DUP final schemes and the
         // under-MEV outcome for the winner. Warnings carry the
-        // Python messages exactly; neither counts in the quality
+        // documented warning wording; neither counts in the quality
         // key (see programme module docs).
         let chosen: Vec<Chosen<'_>> = choices
             .iter()
@@ -1126,8 +1137,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         // from the heaviest final load — structure and ramps see
         // the session actually prescribed, never a pre-trim shape
         // a later reducer would have to reconcile. Selection above
-        // saw the pre-reduction programme, as the Python pipeline's
-        // reducers also ran after selection.
+        // saw the pre-reduction programme, reductions run after selection.
         let mut load_limitations: Vec<String> = Vec::new();
         let mut reduced_slots: Vec<programme::ReducedSlot> = Vec::new();
         let mut effective_slots: Vec<crate::input::SlotInput> = Vec::new();
@@ -1186,7 +1196,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         // Trims (schema v8): exposure, MRV, spinal, in pipeline
         // order, over the reduced winner. A spinal-removed slot
         // leaves the assignment whole; its reduction provenance
-        // stays in diagnostics, as the Python notes kept it.
+        // stays in diagnostics, as the notes require.
         let trim_items: Vec<programme::TrimItem> = choices
             .iter()
             .enumerate()
@@ -1213,7 +1223,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
 
         // Session fit (schema v9, issue #96 PR C): top-set
         // structure and load solving first (technique scales the
-        // structured groups, as the Python stage did), then
+        // structured groups, per MOD-TECH-001), then
         // technique, warm-up ramps from the throttled load,
         // minimum, time fit, and the group resize the fit cuts
         // can require. Selection never saw any of this.
@@ -1302,7 +1312,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         let (technique_outcome, technique_warning) =
             session_fit::apply_technique(input, &mut fit_items);
         // Warm-up ramps derive from the throttled heaviest load,
-        // as the Python attach after the throttle did; the fit
+        // per MOD-TECH-001; the fit
         // estimate counts the rungs actually prescribed.
         for (winner, item) in winners.iter_mut().zip(fit_items.iter_mut()) {
             let candidate = &input.slots[choices[winner.position].slot_index].candidates
@@ -1417,9 +1427,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 top_set: item.top_set,
             });
         }
-        // Reduction/trim warnings, message-identical to the Python
-        // reducers'. Conversion re-inserts each at the pipeline
-        // position its Python stage occupied; core order here is
+        // Reduction/trim warnings, in the documented wording.
+        // Conversion re-inserts each at its documented pipeline
+        // position; core order here is
         // injury/per-lift, back-flare, load-stack, trims, deload,
         // suggestion.
         if let Some(warning) = programme::load_adjustment_warning(&load_adjustment_outcome) {

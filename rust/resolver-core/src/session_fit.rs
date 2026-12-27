@@ -1,15 +1,14 @@
 //! Technique throttle, minimum session and time fit (schema v9,
-//! issue #96 PR C): the last Python post-conversion reducers move
-//! into the core.
+//! issue #96 PR C): the final post-conversion reductions
+//! live in the core.
 //!
-//! Stage order is the Python pipeline's: technique throttle
+//! Stage order: technique throttle
 //! (MOD-TECH-001, user-declared, one session), then the minimum
 //! session (MOD-MIN-001, user-selected volume-only trim), then
 //! time fit (MOD-TIME-001, the automatic fit to the profile's
 //! required maximum). All three run on the winner after the
-//! exposure/MRV/spinal trims and top-set structure, exactly where
-//! the Python stages sat relative to the reducers that moved in
-//! PR A/B: technique sees the cumulative automatic load factor
+//! exposure/MRV/spinal trims and top-set structure, after the
+//! reductions that moved in PR A/B: technique sees the cumulative automatic load factor
 //! and compares against it (never multiplying on top), minimum
 //! and time fit only take sets/exercises away and never change
 //! load, RIR, reps, rest or identity.
@@ -18,9 +17,9 @@
 //! (MOD-TECH-001) and the minimum/time-fit rules in
 //! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; constants
 //! are YAML-owned and supplied in `session_fit` facts, never
-//! compiled in. Notes and warnings carry the Python shapes and
-//! wording; conversion re-inserts each warning at the pipeline
-//! position its Python stage occupied.
+//! compiled in. Notes and warnings carry the documented shapes and
+//! wording (RESOLVER-ALGORITHM.md); conversion re-inserts each
+//! warning at its documented pipeline position.
 
 use crate::evaluator::EPSILON;
 use crate::input::{DoseCeiling, ResolverInput, RirWindow};
@@ -44,7 +43,7 @@ pub enum FitLoad {
     BodyweightTotalZero,
     /// A known zero that is not bodyweight work.
     Zero,
-    /// No executable load; the reason is the Python item's
+    /// No executable load; the reason is the item's
     /// unknown-load wording, for the minimum gate's issue list.
     Unknown(String),
 }
@@ -52,7 +51,7 @@ pub enum FitLoad {
 /// One winning item as the session-fit stages see it: post-trim
 /// sets, top-set structure decided, load solved or classified,
 /// warm-up ramp counted after technique (the ramp derives from
-/// the final load, as the Python attach did).
+/// the final load, as documented in RESOLVER-ALGORITHM.md).
 #[derive(Debug, Clone, PartialEq)]
 #[allow(clippy::struct_excessive_bools)] // independent item facts, each read separately
 pub struct FitItem {
@@ -109,9 +108,11 @@ impl FitItem {
     }
 }
 
-/// Python `round(value, 1)` for the estimate: half-even at one
-/// decimal, via format-then-parse like the note rounding in
-/// `programme`.
+/// Round the estimate to one decimal, half-even, via
+/// format-then-parse like the note rounding in `programme`.
+/// Needed because the minimum/time-fit targets and notes are
+/// stated at one-decimal precision; comparing unrounded
+/// estimates against them would trim on sub-0.1-minute noise.
 fn round1(value: f64) -> f64 {
     format!("{value:.1}").parse().unwrap_or(value)
 }
@@ -119,9 +120,8 @@ fn round1(value: f64) -> f64 {
 /// The minimum/time-fit planning estimate over the kept items:
 /// `sum(sets * (set_seconds + rest)) + warmups * warmup_seconds`,
 /// minutes rounded to one decimal. Constants are the
-/// minimum-session YAML values supplied in `session_fit.config`
-/// (the same document the Python estimate read), not the volume
-/// budget's time constants.
+/// minimum-session YAML values supplied in `session_fit.config`,
+/// not the volume budget's time constants.
 #[must_use]
 pub fn estimate_minutes(input: &ResolverInput, items: &[FitItem], kept: &[bool]) -> f64 {
     let cfg = &input.session_fit.config;
@@ -240,7 +240,7 @@ pub fn apply_technique(
         }
 
         // Structured groups scale/floor with the summary; the
-        // summary then follows the back-off group, as Python.
+        // summary then follows the back-off group.
         let mut group_load_changed = false;
         let mut group_rir_changed = false;
         if item.groups_applied() {
@@ -383,10 +383,13 @@ pub fn apply_technique(
     )
 }
 
-/// Python `str(float)` for the gate's issue wording: `0.0`,
-/// `2.5`, never a bare integer.
-fn py_float(value: f64) -> String {
-    // Exact integer-valued check is the point (Python str(float)).
+/// Format a float for the gate's issue wording: `0.0`,
+/// `2.5`, never a bare integer. Needed because issue strings
+/// are a stable, machine-read vocabulary (checker and notes
+/// match them exactly), so integral loads must not render as
+/// bare integers.
+fn float_wording(value: f64) -> String {
+    // Exact integer-valued check is the point (stable wording).
     #[allow(clippy::float_cmp)]
     if value == value.trunc() && value.is_finite() && value.abs() < 1e16 {
         format!("{value:.1}")
@@ -403,8 +406,8 @@ fn is_multiple(load: f64, increment: f64) -> bool {
     remainder <= EPSILON || (increment - remainder) <= EPSILON
 }
 
-/// Executability issues for the minimum gate, in the Python
-/// validator's order and wording: per item (unknown load,
+/// Executability issues for the minimum gate, in the
+/// documented order and wording (MOD-MIN-001): per item (unknown load,
 /// non-positive load, non-executable increment, direct erector
 /// on a hinge day, primary-compound RIR outside its window),
 /// then the weekly spinal cap on the scaled cost. A hard veto
@@ -431,8 +434,8 @@ pub fn executability_issues(input: &ResolverInput, items: &[FitItem]) -> Vec<Str
                 issues.push(format!(
                     "LOAD_NOT_EXECUTABLE:{}:{} is not a multiple of {}",
                     item.exercise_id,
-                    py_float(load),
-                    py_float(item.rounding_increment_kg)
+                    float_wording(load),
+                    float_wording(item.rounding_increment_kg)
                 ));
             }
         }
@@ -454,8 +457,7 @@ pub fn executability_issues(input: &ResolverInput, items: &[FitItem]) -> Vec<Str
     }
     // Weekly spinal cap on the scaled cost the rule itself uses
     // (prior cost + this session's exposures, set/intensity band
-    // factors), judged post-technique as the Python stage judged
-    // the throttled items.
+    // factors), judged post-technique on the throttled items.
     let spinal = &input.trims.spinal;
     let mut by_exercise: std::collections::BTreeMap<&str, f64> = std::collections::BTreeMap::new();
     let mut mix: std::collections::BTreeMap<&str, u32> = std::collections::BTreeMap::new();
@@ -510,7 +512,7 @@ pub fn executability_issues(input: &ResolverInput, items: &[FitItem]) -> Vec<Str
 /// `kept` tracks whole-exercise removals across minimum and
 /// time fit. Returns `(None, None)` when not requested.
 ///
-/// Reduction order is the Python tier order: non-essential sets
+/// Reduction order (MOD-MIN-001 tiers): non-essential sets
 /// to the accessory floor (reverse template order, estimate
 /// checked after each item), then non-essential exercises whole,
 /// then — only with the deeper tier — essential sets to the
@@ -691,7 +693,7 @@ pub fn apply_minimum(
 /// `(None, None)` only for a forced document (`enabled` false),
 /// whose shape is already fixed.
 ///
-/// Reduction order is the Python order: accessory sets one at a
+/// Reduction order (MOD-TIME-001): accessory sets one at a
 /// time to the floor, accessory exercises whole (never the last
 /// remaining item), then essential sets one at a time to the
 /// main floor. An unknown load does not disable the fit (see
@@ -734,8 +736,8 @@ pub fn apply_time_fit(
         main_lifts_preserved: true,
         main_lift_sets_reduced: trimmed_essential > 0,
     };
-    // Deliberate deviation from the Python stage (owner principle:
-    // sanity over equivalence): an unknown load does not disable
+    // Deliberate design choice (owner principle: sanity and
+    // safety over equivalence): an unknown load does not disable
     // the time ceiling. The estimate needs sets/rest/warm-ups
     // only, and trimming sets cannot make an unknown load less
     // executable; power/bodyweight work therefore no longer
