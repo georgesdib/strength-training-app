@@ -57,7 +57,7 @@ def add_e1rm(
     frame: pd.DataFrame,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> pd.DataFrame:
-    """Vectorised e1RM, mirroring `domain.e1rm` exactly including the rep caps.
+    """Vectorised e1RM via `domain.e1rm.epley_denominator`, with its rep caps.
 
     Warm-up sets (DEC-RIR-01) contribute no RIR adjustment: extrapolating a warm-up to a
     maximum is meaningless. They are excluded by requiring `rir_class == "effort"`.
@@ -74,8 +74,8 @@ def add_e1rm(
         & out["e1rm_applicable"].fillna(False).astype(bool)
     )
 
-    plain = load * (1.0 + reps / e1rm_mod.EPLEY_DIVISOR)
-    adjusted = load * (1.0 + (reps + rir) / e1rm_mod.EPLEY_DIVISOR)
+    plain = load * e1rm_mod.epley_denominator(reps)
+    adjusted = load * e1rm_mod.epley_denominator(reps, rir)
 
     out["e1rm_kg"] = np.where(valid, np.where(rir_usable, adjusted, plain), np.nan)
     out["e1rm_method"] = np.where(

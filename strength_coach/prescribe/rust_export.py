@@ -177,6 +177,7 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.domain.athlete_state import suitability_values
+from strength_coach.domain.e1rm import epley_denominator
 from strength_coach.domain.rir import require_working_rir
 from strength_coach.domain.symptoms import flare_severity
 from strength_coach.features import demands as demands_feature
@@ -464,7 +465,7 @@ def _exposure_inputs(
     rir_low = slot.rir_low
     reps_low = _dup_final_reps_low(dup, exercise_id, int(slot.reps_low))
     intensity = (
-        1.0 / (1.0 + (reps_low + int(rir_low)) / 30.0)
+        1.0 / epley_denominator(reps_low, int(rir_low))
         if rir_low is not None
         else None
     )
@@ -1421,7 +1422,13 @@ def build_document(
     registry = generator._registry_for(view, taxonomy)
     main_slot = generator._main_slot(template, taxonomy)
     settings = view.resolver_settings
-    thresholds = Thresholds.from_document(view.config.thresholds)
+    # Profile-resolved thresholds, not the raw YAML document: the
+    # feature resolution already parsed config.thresholds fail-fast
+    # and applied registry overrides (e1RM window/source and the
+    # load_adjustment block), exactly as the flag-off engine reads
+    # resolved.thresholds. Reading the document here would silently
+    # drop those overrides flag-on.
+    thresholds = view.features.thresholds
     tax_config = selection_tax.TaxConfig.from_document(view.config.selection_tax)
     demand_catalogue = demands_feature.DemandCatalogue.from_document(view.demands)
 
@@ -1503,7 +1510,10 @@ def build_document(
     # frame with the profile VBT calibration — the same calibration
     # the flag-off injury stage builds. One grouped pass for every
     # pool candidate; the core derives adjustment/trigger/factor.
-    injury_config = (
+    # Link table from the bundle; ceiling values profile-resolved
+    # (YAML snapshot when unoverridden), matching the flag-off
+    # engine's load guard.
+    injury_config = view.features.injury_config(
         injury_signal.InjuryConfig.from_document(
             view.config.injuries, taxonomy=view.taxonomy
         )
@@ -1951,9 +1961,10 @@ def build_document(
                     thresholds.automatic_load_stack_floor
                 ),
             },
-            # Injury-ceiling bands + per-lift policy from
-            # thresholds.v1.yaml (fail-fast in Thresholds parsing);
-            # no number is compiled in here or in the core.
+            # Injury-ceiling bands + per-lift policy: thresholds
+            # YAML defaults with any profile override applied in
+            # feature resolution; no number is compiled in here or
+            # in the core.
             "load_adjustment": thresholds.load_adjustment.as_document(),
         },
     }

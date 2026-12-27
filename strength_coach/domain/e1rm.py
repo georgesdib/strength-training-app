@@ -48,9 +48,25 @@ class E1RMEstimate:
         return self.quality in {"ok", "degraded"}
 
 
+def epley_denominator(reps: float, rir: float = 0.0) -> float:
+    """The Epley denominator for `reps` at `rir`: 1 + (reps + RIR)/30.
+
+    The single Python definition of the identity (the Rust core's
+    `loads::epley_denominator` is its cross-language twin): an e1RM
+    is load times this, a prescribed load is e1RM divided by it,
+    and every re-solve ratio is a quotient of two denominators.
+    Call sites must not restate the formula. The one deliberate
+    exception is `prescribe.rust_validity`, which imports nothing
+    from the package so its check stays independent. No float()
+    cast: the vectorised caller (`features.derived`) passes pandas
+    Series through the same arithmetic.
+    """
+    return 1.0 + (reps + rir) / EPLEY_DIVISOR
+
+
 def epley(load_kg: float, reps: int) -> float:
     """Epley: load * (1 + reps/30). Assumes the set was taken to failure."""
-    return float(load_kg) * (1.0 + float(reps) / EPLEY_DIVISOR)
+    return float(load_kg) * epley_denominator(reps)
 
 
 def epley_rir_adjusted(load_kg: float, reps: int, rir: int) -> float:
@@ -60,7 +76,7 @@ def epley_rir_adjusted(load_kg: float, reps: int, rir: int) -> float:
     so the set is treated as reps+2 taken to failure. This is the standard practical
     convention and is an approximation — hence the separate method tag.
     """
-    return float(load_kg) * (1.0 + (float(reps) + float(rir)) / EPLEY_DIVISOR)
+    return float(load_kg) * epley_denominator(reps, rir)
 
 
 def estimate_e1rm(
@@ -120,7 +136,7 @@ def load_for_reps(e1rm_kg: float, reps: int, rir: int) -> float:
     """
     if e1rm_kg <= 0:
         raise ValueError(f"e1RM must be positive, got {e1rm_kg}")
-    return float(e1rm_kg) / (1.0 + (float(reps) + float(rir)) / EPLEY_DIVISOR)
+    return float(e1rm_kg) / epley_denominator(reps, rir)
 
 
 def percent_of_e1rm(load_kg: float, e1rm_kg: float) -> float | None:

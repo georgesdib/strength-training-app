@@ -2301,14 +2301,20 @@ def _build_on_store(
 ) -> Prescription:
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
-    injury_config = (
+    features = store.features
+    # Region/link table from the bundle document; ceiling values
+    # from the resolved profile (YAML snapshot when unoverridden),
+    # so a settings override moves the flag-off load guard. A
+    # bundle without the injuries document (old saved inputs) falls
+    # back to the file the load guard itself would have read, still
+    # with the profile ceilings applied.
+    injury_config = features.injury_config(
         injury_signal_mod.InjuryConfig.from_document(
             config.injuries, taxonomy=store.taxonomy
         )
         if config.injuries is not None
-        else None
+        else injury_signal_mod.InjuryConfig.load()
     )
-    features = store.features
     budget = store.budget
     pending = [] if pending is None else pending
     required_minutes = derived.required_minutes

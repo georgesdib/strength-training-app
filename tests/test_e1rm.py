@@ -19,6 +19,28 @@ def test_rir_adjusted_treats_rir_as_unperformed_reps():
     assert e1rm.epley_rir_adjusted(100, 5, 2) == pytest.approx(e1rm.epley(100, 7))
 
 
+def test_epley_denominator_is_the_single_identity():
+    """Forward, RIR-adjusted and inverse forms are one denominator.
+
+    `epley_denominator` is the canonical Python definition (the
+    Rust core has its cross-language twin); call sites restating
+    `1 + (reps + rir) / 30` would let the forms drift apart.
+    """
+    assert e1rm.epley_denominator(5) == pytest.approx(1 + 5 / 30)
+    assert e1rm.epley_denominator(5, 2) == pytest.approx(1 + 7 / 30)
+    assert e1rm.epley(100, 5) == pytest.approx(100 * e1rm.epley_denominator(5))
+    assert e1rm.epley_rir_adjusted(100, 5, 2) == pytest.approx(
+        100 * e1rm.epley_denominator(5, 2)
+    )
+    assert e1rm.load_for_reps(200, 5, 2) == pytest.approx(
+        200 / e1rm.epley_denominator(5, 2)
+    )
+    # Re-solve ratio form: quotient of two denominators.
+    assert e1rm.load_for_reps(200, 5, 3) / e1rm.load_for_reps(200, 5, 2) == (
+        pytest.approx(e1rm.epley_denominator(5, 2) / e1rm.epley_denominator(5, 3))
+    )
+
+
 def test_estimate_uses_rir_when_available():
     estimate = e1rm.estimate_e1rm(100, 5, 2)
     assert estimate.method == "epley_plus_rir"

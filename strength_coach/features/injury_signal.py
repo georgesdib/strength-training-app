@@ -253,6 +253,19 @@ class InjuryConfig:
                 raise InjuryConfigError(
                     f"injuries config missing required key: load_ceiling.{key}"
                 )
+            value = ceiling[key]
+            # A ceiling is a load fraction: above 1 it would raise a
+            # load on a flaring region, at or below 0 it would erase
+            # it. Fail fast rather than clamp (issue #96).
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not 0.0 < float(value) <= 1.0
+            ):
+                raise InjuryConfigError(
+                    f"injuries config load_ceiling.{key} must be in (0, 1], "
+                    f"got {value!r}"
+                )
         return cls(
             regions=MappingProxyType(regions),
             ceiling_direct=float(ceiling["direct"]),

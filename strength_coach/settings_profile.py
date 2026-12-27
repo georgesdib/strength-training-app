@@ -11,10 +11,12 @@ from dataclasses import asdict, dataclass, replace
 from typing import Any, cast
 
 from strength_coach import settings_registry
+from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import continuity_calibration as continuity_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import e1rm_decay as decay_feature
 from strength_coach.features import fatigue_fitness as fatigue_feature
+from strength_coach.features import injury_signal as injury_signal_feature
 from strength_coach.features import recovery_guard as guard_feature
 from strength_coach.features import vbt_settings as vbt_settings_feature
 from strength_coach.features import volume as volume_feature
@@ -202,7 +204,55 @@ def _validate_overrides(
         BudgetConfig.load(profile_budget=clean["budget"])
     if any(str(key).startswith("vbt.") for key in clean):
         _vbt_settings(resolved_registry(clean))
+    if any(
+        str(key).startswith(("load_adjustment.", "injuries.load_ceiling."))
+        for key in clean
+    ):
+        # Kind/range checks cannot see inside the factor-band list or
+        # the corroborating subset; constructing the effective config
+        # from the merged registry fails fast at save time instead of
+        # at the next prescribe (issue #96).
+        _load_adjustment_from_values(resolved_registry(clean))
     return clean
+
+
+def _load_adjustment_from_values(
+    values: Mapping[str, Any],
+) -> LoadAdjustmentConfig:
+    """The effective load-adjustment config from resolved registry values.
+
+    Rebuilds the thresholds document shape and lets
+    `LoadAdjustmentConfig.from_document` validate it, so a profile
+    override is held to exactly the YAML rules (descending
+    downward-only bands, corroborating subset, working-RIR cap).
+    Values may be frozen tuples/mappingproxies from an input
+    document; the constructor accepts both.
+    """
+    return LoadAdjustmentConfig.from_document({
+        "load_adjustment": {
+            "factor_bands": values["load_adjustment.factor_bands"],
+            "rir_cap": values["load_adjustment.rir_cap"],
+            "lift": {
+                "weights": {
+                    "e1rm": values["load_adjustment.lift.weights.e1rm"],
+                    "rir": values["load_adjustment.lift.weights.rir"],
+                    "vbt": values["load_adjustment.lift.weights.vbt"],
+                },
+                "rir_reference": values["load_adjustment.lift.rir_reference"],
+                "e1rm_tolerance": values["load_adjustment.lift.e1rm_tolerance"],
+                "velocity_tolerance": values[
+                    "load_adjustment.lift.velocity_tolerance"
+                ],
+                "prior_window_days": values[
+                    "load_adjustment.lift.prior_window_days"
+                ],
+                "trigger_threshold": values[
+                    "load_adjustment.lift.trigger_threshold"
+                ],
+                "corroborating": values["load_adjustment.lift.corroborating"],
+            },
+        },
+    })
 
 
 def resolved_registry(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -379,6 +429,13 @@ class FeatureSettings:
     deload: deload_feature.DeloadConfig
     volume: volume_feature.VolumeConfig
     thresholds: Thresholds
+    # Injury load ceiling (injuries.v1.yaml `load_ceiling`, profile-
+    # overridable). Carried as scalars, not a whole InjuryConfig:
+    # the region/link table stays with the config bundle each
+    # prescription path already builds, and only the ceiling values
+    # are profile policy.
+    injury_ceiling_direct: float
+    injury_ceiling_indirect: float
     vbt: vbt_settings_feature.VbtSettings
     decay: decay_feature.DecayConfig
     continuity: continuity_feature.CalibrationConfig
@@ -386,6 +443,24 @@ class FeatureSettings:
     warmup: warmup_feature.WarmupConfig
     guard: guard_feature.RecoveryGuardConfig
     budget: Any
+
+    def injury_config(
+        self, base: injury_signal_feature.InjuryConfig,
+    ) -> injury_signal_feature.InjuryConfig:
+        """`base` (region/link table from the bundle) with the
+        profile-resolved ceiling values applied.
+
+        Both prescription paths build their InjuryConfig from the
+        config bundle and pass it through here, so an override moves
+        the flag-off load guard and the flag-on exporter's ceiling
+        facts together; the YAML values apply when no override is
+        stored because the registry snapshot carries them.
+        """
+        return replace(
+            base,
+            ceiling_direct=float(self.injury_ceiling_direct),
+            ceiling_indirect=float(self.injury_ceiling_indirect),
+        )
 
 
 def features_from_documents(
@@ -466,6 +541,11 @@ def features_from_documents(
     )
 
     # --- e1RM estimation and plausibility ---
+    # Thresholds.from_document still parses (and fail-fast validates)
+    # the YAML load_adjustment block; the resolved registry values
+    # then replace it, so a profile override is the effective config
+    # on the flag-off path and, via the exporter's
+    # view.features.thresholds, in the flag-on document.
     thresholds = Thresholds.from_document(config.thresholds)
     thresholds = replace(
         thresholds,
@@ -478,6 +558,7 @@ def features_from_documents(
         plausibility_max_above_reference=float(
             values["e1rm.plausibility.max_above_reference"]
         ),
+        load_adjustment=_load_adjustment_from_values(values),
     )
 
     # --- velocity-based training and load decay ---
@@ -570,6 +651,8 @@ def features_from_documents(
         deload=deload,
         volume=volume,
         thresholds=thresholds,
+        injury_ceiling_direct=float(values["injuries.load_ceiling.direct"]),
+        injury_ceiling_indirect=float(values["injuries.load_ceiling.indirect"]),
         vbt=vbt,
         decay=decay,
         continuity=continuity,
