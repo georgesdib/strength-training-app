@@ -76,6 +76,21 @@ def test_squat_selection_ranks_collection_members_against_the_default():
     assert {"ssb_squat", "competition_squat"} <= {c.exercise_id for c in squat.candidates}
 
 
+def test_power_slot_ranks_its_collection_and_has_tax_metadata():
+    with store_with() as store:
+        context = RuleContext.from_store(store.connection, end="2024-01-15")
+        rows = selection.select(
+            store.connection, context, "2024-01-15", "squat", include_different=True,
+        )
+    power = next(row for row in rows if row.slot_id == "power")
+    assert power.current == "box_jump"
+    assert {"box_jump", "broad_jump", "depth_jumps", "jump_squats"} == {
+        c.exercise_id for c in power.candidates
+    }
+    assert power.current_tax is not None
+    assert all(c.tax is not None for c in power.candidates)
+
+
 def test_collections_are_keyed_by_name_not_session_slot():
     raw = yaml.safe_load(paths.config_dir("catalogue.v1.yaml").read_text(encoding="utf-8"))
     assert "squat_main" in raw["collections"]

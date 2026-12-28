@@ -160,9 +160,11 @@ Start is gated. Rated preference blocks stay suggestion-only and are not promote
 automatic pool. If a slot has no eligible candidate at all, generation fails field-level rather
 than falling back to the blueprint.
 
-A power slot is special only in being fixed. It is still checked against the same eligibility
-rules. If its fixed exercise is vetoed, injured or unsuitable, generation fails; power work is
-never silently substituted.
+A power slot is quality-limited: it carries no RIR target and is not load-progressed, so
+role-quality comparisons exclude it. Otherwise it is selected from its collection's members
+under the same eligibility and viability rules as every other slot. If no eligible candidate
+exists, generation fails field-level; power work is never supplied by a silent blueprint or
+default fallback.
 
 ## 5. Dwell filtering
 

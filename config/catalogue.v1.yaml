@@ -190,6 +190,16 @@ tax:
     systemic: 1
     skill: 2
     rom: 2
+  box_jump:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 1
+  broad_jump:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 1
   close_grip_pulldown:
     axial: 1
     systemic: 1
@@ -235,6 +245,11 @@ tax:
     systemic: 2
     skill: 2
     rom: 3
+  depth_jumps:
+    axial: 2
+    systemic: 2
+    skill: 3
+    rom: 1
   dumbbell_bench_press:
     axial: 1
     systemic: 1
@@ -300,6 +315,11 @@ tax:
     systemic: 1
     skill: 2
     rom: 2
+  jump_squats:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 1
   landmine_press:
     axial: 1
     systemic: 1
@@ -320,6 +340,11 @@ tax:
     systemic: 1
     skill: 1
     rom: 2
+  medicine_ball_chest_pass:
+    axial: 1
+    systemic: 1
+    skill: 2
+    rom: 1
   overhead_press_behind_the_neck:
     axial: 1
     systemic: 1
