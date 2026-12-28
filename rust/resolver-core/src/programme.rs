@@ -103,7 +103,7 @@ pub fn undulation_outcome(
     input: &ResolverInput,
     assignment: &[Chosen<'_>],
 ) -> (Option<UndulationOutcome>, Vec<Warning>) {
-    let Some(facts) = &input.undulation else {
+    let Some(facts) = &input.resolved_undulation else {
         return (None, Vec::new());
     };
     let mut applied = Vec::new();
@@ -541,7 +541,7 @@ mod tests {
     #[test]
     fn undulation_outcome_warnings_shape() {
         let mut doc = input();
-        doc.undulation = Some(UndulationFacts {
+        doc.resolved_undulation = Some(UndulationFacts {
             cycle_week: 3,
             plan: vec![
                 UndulationLayer {

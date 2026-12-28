@@ -1792,14 +1792,12 @@ def _prune_to_forced_slot(
     volume["band_high_total_sets"] = 1_000_000.0
     top_set = constraints.setdefault("top_set", {})
     top_set["intent"] = "off"
-    top_set["blockers"] = {"taper": False}
-    # Programme shaping never applies to a forced amend shape (#96):
-    # clear the slot's DUP facts (the exporter already emits dup: null
-    # for a forced slot; clearing here keeps the prune neutral on any
-    # document) and neutralise the session facts too, so no DUP week
-    # warning or under-MEV set can appear.
-    forced[0]["dup"] = None
-    document["undulation"] = None
+    # Programme shaping never applies to a forced amend shape (#96, #98):
+    # disable the raw DUP policy (and the forced slot's top-set/exposure
+    # gate) and neutralise the session facts too, so no DUP week warning,
+    # top set or under-MEV set can appear.
+    forced[0]["allow_top_set"] = False
+    document.setdefault("undulation", {})["enabled"] = False
     under_mev = document.setdefault("under_mev", {})
     under_mev["enabled"] = False
     under_mev["groups"] = []

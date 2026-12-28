@@ -146,7 +146,7 @@ def test_day_b_template_has_no_erector_work():
 def test_template_without_prescription_block_is_rejected(tmp_path):
     path = tmp_path / "session-types.yaml"
     path.write_text(
-        yaml.safe_dump({"schema_version": "2.0.0",
+        yaml.safe_dump({"schema_version": "2.1.0",
                         "session_types": {"hinge": {"required_lifts": []}}}),
         encoding="utf-8",
     )
@@ -158,8 +158,8 @@ def test_template_with_a_typo_in_reps_is_rejected(tmp_path):
     path = tmp_path / "session-types.yaml"
     path.write_text(
         yaml.safe_dump({
-            "schema_version": "2.0.0",
-            "session_types": {"hinge": {"prescription": {"slots": [
+            "schema_version": "2.1.0",
+            "session_types": {"hinge": {"hinge_day": False, "prescription": {"slots": [
                 {"id": "x", "collection": "hinge_main",
                  "default_exercise": "trap_bar_deadlift", "role": "primary",
                  "essential": True, "sets": 3,

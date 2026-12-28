@@ -14,13 +14,20 @@
 //!
 //! P1 delivered the selection core; P2 adds clean modifiers, load
 //! solving, top-set structure, warm-ups, volume ledger and time —
-//! computed once for the winning assignment, never in search.
+//! computed once for the winning assignment, never in search. Issue #98
+//! PR 1 adds the [`prepare`] pass: the adapter supplies raw dated facts and
+//! resolved YAML policy, and the core derives the hinge day, block week,
+//! DUP plan/scheme, competition window and top-set RIR, top-set eligibility,
+//! exposure and continuity before selection.
 //!
 //! # Document contract
 //!
-//! Input ([`input::ResolverInput`]) is fully resolved facts: session, slots
-//! with finite raw candidate pools, choose-one groups, constraints and
-//! settings. Nothing requires interpreting config, YAML or history. Unknown
+//! The input document ([`input::ResolverInput`], schema v18) carries raw
+//! dated facts and resolved YAML policy: session and session-type mapping,
+//! calendar facts, raw undulation/scheme policy, slots with finite raw
+//! candidate pools, choose-one groups, constraints and settings. [`resolve`]
+//! runs `prepare` and then the selection pipeline;
+//! [`resolve::resolve_document`] expects already prepared input. Unknown
 //! schema versions and unknown fields are rejected, never guessed.
 //! Output ([`output::ResolverOutput`]) is a resolved assignment or a typed
 //! infeasibility naming the hard constraint and slot. Diagnostics — exclusions with reasons,
@@ -38,6 +45,7 @@
 //! Full reference: `rust/README.md` in the repository. Principles:
 //! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; tracking issue #80.
 
+pub mod dates;
 pub mod dwell;
 pub mod eligibility;
 pub mod evaluator;
@@ -45,6 +53,7 @@ pub mod input;
 pub mod loads;
 pub mod modifiers;
 pub mod output;
+pub mod prepare;
 pub mod programme;
 pub mod resolve;
 pub mod rir;
@@ -172,7 +181,8 @@ pub fn parse_input(json: &str) -> Result<ResolverInput, ResolveError> {
 /// document. Hard-constraint failure is the `infeasible` output
 /// variant, not an error.
 pub fn resolve(input: &ResolverInput) -> Result<ResolverOutput, ResolveError> {
-    resolve::resolve_document(input)
+    let prepared = prepare::prepare(input)?;
+    resolve::resolve_document(&prepared)
 }
 
 /// Convenience for shells: JSON text in, output-or-error document out.
@@ -203,7 +213,11 @@ mod tests {
 
     #[test]
     fn input_round_trips_through_json() {
-        let input = minimal_input();
+        let mut input = minimal_input();
+        // Core-derived fields are not on the wire; this test round-trips
+        // the raw document, so clear the one test-support default that is
+        // normally filled by `prepare`.
+        input.constraints.top_set.top_rir = None;
         let json = serde_json::to_string(&input).unwrap();
         let back = parse_input(&json).unwrap();
         assert_eq!(input, back);
@@ -555,7 +569,8 @@ mod tests {
                 "settings",
                 "back_flare",
                 "trims",
-                "session_fit"
+                "session_fit",
+                "calendar"
             ]
         );
         let fixture: serde_json::Value = serde_json::from_str(FIXTURE_INPUT).unwrap();
@@ -588,9 +603,6 @@ mod tests {
             "e1rm_basis",
             "load_increment_kg",
             "stimulus_rating",
-            "exposure",
-            "top_set_would_apply",
-            "top_set_lift_ineligible",
             "injury_regions",
             "load_adjustment",
             "back_flare_policy",
@@ -604,6 +616,17 @@ mod tests {
             assert!(
                 candidate_props.contains_key(field),
                 "candidate missing {field}"
+            );
+        }
+        for field in [
+            "exposure",
+            "top_set_would_apply",
+            "top_set_lift_ineligible",
+            "continuity",
+        ] {
+            assert!(
+                !candidate_props.contains_key(field),
+                "core-derived candidate field {field} must not be on the wire"
             );
         }
 
@@ -624,9 +647,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 17);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 18);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 17);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 18);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

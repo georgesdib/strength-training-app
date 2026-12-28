@@ -47,6 +47,12 @@ class Schemes:
     # in schemes.v1.yaml, issue #96): accessory/risk hinges stay
     # excluded even when the flag is on.
     maximal_hinge_exercise_ids: frozenset[str] = frozenset()
+    #: Schemes that are valid only on an essential/main-layer slot.
+    main_only_schemes: frozenset[str] = frozenset()
+    #: The scheme whose exclusion list carries the maximal-hinge override.
+    maximal_hinge_scheme: str = "maximal"
+    #: Taxonomy patterns that earn the maximal-hinge warning on an essential lift.
+    maximal_hinge_warning_patterns: frozenset[str] = frozenset()
 
     def get(self, name: str) -> Scheme:
         try:
@@ -66,12 +72,12 @@ class Schemes:
         """
         scheme = self.get(name)
         if not scheme.allows(exercise_id) and not (
-            scheme.name == "maximal"
+            scheme.name == self.maximal_hinge_scheme
             and maximal_hinge_allowed
             and exercise_id in self.maximal_hinge_exercise_ids
         ):
             return False
-        if scheme.name in ("maximal", "strength"):
+        if scheme.name in self.main_only_schemes:
             return essential
         return True
 
@@ -97,19 +103,48 @@ class Schemes:
             )
         if not schemes:
             raise SchemeError("no rep schemes configured")
-        # Fail fast (issue #96): the maximal-hinge allowlist is YAML
-        # policy with no code default; a document without it would
-        # silently change maximal applicability.
-        if "maximal_hinge_exercise_ids" not in raw:
+        # Fail fast (issue #96 and #98 PR 1): the maximal-hinge allowlist
+        # and the scheme/pattern policy are YAML-owned with no code default.
+        required = (
+            "maximal_hinge_exercise_ids",
+            "main_only_schemes",
+            "maximal_hinge_scheme",
+            "maximal_hinge_warning_patterns",
+        )
+        for key in required:
+            if key not in raw:
+                raise SchemeError(
+                    f"schemes document is missing {key}; "
+                    "the scheme policy is YAML-owned with no code default"
+                )
+        main_only = raw.get("main_only_schemes") or []
+        warning_patterns = raw.get("maximal_hinge_warning_patterns") or []
+        if not isinstance(main_only, (list, tuple)) or not isinstance(
+            warning_patterns, (list, tuple)
+        ):
             raise SchemeError(
-                "schemes document is missing maximal_hinge_exercise_ids; "
-                "the maximal-hinge allowlist is YAML-owned with no code default"
+                "main_only_schemes and maximal_hinge_warning_patterns must be lists"
             )
+        maximal_hinge_scheme = str(raw["maximal_hinge_scheme"])
+        if maximal_hinge_scheme not in schemes:
+            raise SchemeError(
+                f"maximal_hinge_scheme {maximal_hinge_scheme!r} is not a configured scheme"
+            )
+        for name in main_only:
+            if str(name) not in schemes:
+                raise SchemeError(
+                    f"main_only_schemes contains unknown rep scheme {str(name)!r}"
+                )
         return cls(
             schemes=MappingProxyType(schemes),
             maximal_hinge_allowed=bool(raw.get("maximal_hinge_allowed", False)),
             maximal_hinge_exercise_ids=frozenset(
                 str(x) for x in (raw.get("maximal_hinge_exercise_ids") or ())
+            ),
+            main_only_schemes=frozenset(str(x) for x in main_only),
+            maximal_hinge_scheme=maximal_hinge_scheme,
+            maximal_hinge_warning_patterns=frozenset(
+                str(x) for x in warning_patterns
             ),
         )
 

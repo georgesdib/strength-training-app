@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 17,
+        "schema_version": 18,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -424,7 +424,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 17,
+        "schema_version": 18,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -433,7 +433,10 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
         "diagnostics": {
             "search": {"nodes_visited": 5, "node_budget": 100},
             # Schema v14: calibration bands echo, no amended items.
-            "continuity": output["diagnostics"]["continuity"],
+            "continuity": {
+                **output["diagnostics"]["continuity"],
+                "items": [],
+            },
             # Schema v15: accessory outcome always present.
             "accessory_only": output["diagnostics"]["accessory_only"],
         },
@@ -815,8 +818,8 @@ def test_validity_top_set_respects_supplied_would_apply_fact() -> None:
     chosen = next(
         c for c in main_slot["candidates"] if c["exercise_id"] == "synthetic_ssb_squat"
     )
-    assert chosen["main_lift"] is True and chosen["top_set_would_apply"] is True
-    chosen["top_set_would_apply"] = False
+    assert chosen["main_lift"] is True and chosen["primary_compound"] is True
+    chosen["primary_compound"] = False
     # Fixture output still claims an applied top set: now invalid.
     codes = [v.code for v in validity.validate_output(document, output)]
     assert "top_set_structure" in codes
@@ -848,8 +851,7 @@ def test_validity_safety_override_uses_final_injury_load() -> None:
     chosen = next(
         c for c in main_slot["candidates"] if c["exercise_id"] == "synthetic_ssb_squat"
     )
-    chosen["top_set_would_apply"] = False
-    chosen["top_set_lift_ineligible"] = True
+    chosen["primary_compound"] = False
     entry = next(e for e in output["assignment"] if e["slot_id"] == main_slot["id"])
     entry["top_set"] = {
         "status": "fallback",

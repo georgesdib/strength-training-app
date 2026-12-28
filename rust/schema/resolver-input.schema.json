@@ -36,25 +36,6 @@
           "minimum": 1,
           "maximum": 3
         },
-        "exposure": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/exposureInputs"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "top_set_would_apply": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "top_set_lift_ineligible": {
-          "type": "boolean"
-        },
         "injury_regions": {
           "type": "array",
           "items": {
@@ -156,16 +137,6 @@
             "null"
           ]
         },
-        "continuity": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/continuityAnchor"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "load_adjustment": {
           "$ref": "#/$defs/candidateLoadAdjustment"
         },
@@ -226,11 +197,7 @@
         "load_increment_kg",
         "lift_group_family",
         "stimulus_rating",
-        "exposure",
-        "top_set_would_apply",
-        "top_set_lift_ineligible",
         "injury_regions",
-        "continuity",
         "load_adjustment",
         "back_flare_policy",
         "bodyweight",
@@ -329,18 +296,14 @@
               "minimum": 0,
               "type": "integer"
             },
-            "top_rir": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/workingRir"
-                },
-                {
-                  "type": "null"
-                }
-              ]
+            "rir_by_scheme": {
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/$defs/workingRir"
+              }
             },
-            "blockers": {
-              "$ref": "#/$defs/topSetBlockers"
+            "default_rir": {
+              "$ref": "#/$defs/workingRir"
             }
           },
           "required": [
@@ -348,8 +311,8 @@
             "backoff_percent",
             "fallback_above_rir",
             "max_absorbed_rir_bump",
-            "top_rir",
-            "blockers"
+            "rir_by_scheme",
+            "default_rir"
           ],
           "type": "object"
         },
@@ -566,15 +529,18 @@
           "minLength": 1,
           "type": "string"
         },
-        "hinge_day": {
-          "type": "boolean",
-          "description": "Judged hinge-day fact (PRG-SCHED-001); session-type vocabulary stays adapter-side."
+        "hinge_day_by_type": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "description": "YAML-authoritative hinge-day flag per session type; the core derives session.hinge_day."
         }
       },
       "required": [
         "date",
         "session_type",
-        "hinge_day"
+        "hinge_day_by_type"
       ],
       "type": "object"
     },
@@ -1072,6 +1038,9 @@
         },
         "load_adjustment": {
           "$ref": "#/$defs/loadAdjustmentSettings"
+        },
+        "competition": {
+          "$ref": "#/$defs/competitionSettings"
         }
       },
       "required": [
@@ -1083,7 +1052,8 @@
         "warmup",
         "time",
         "modifiers",
-        "load_adjustment"
+        "load_adjustment",
+        "competition"
       ],
       "type": "object"
     },
@@ -1125,15 +1095,9 @@
         "scheme": {
           "$ref": "#/$defs/scheme"
         },
-        "dup": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/dupSlot"
-            },
-            {
-              "type": "null"
-            }
-          ]
+        "allow_top_set": {
+          "type": "boolean",
+          "description": "Whether this slot may take top-set structure and main-candidate exposure inputs; false for forced amendment slots."
         }
       },
       "required": [
@@ -1144,7 +1108,7 @@
         "permitted_patterns",
         "previous_choice",
         "candidates",
-        "dup"
+        "allow_top_set"
       ],
       "type": "object"
     },
@@ -1208,43 +1172,6 @@
         }
       }
     },
-    "exposureInputs": {
-      "additionalProperties": false,
-      "type": "object",
-      "required": [
-        "intensity",
-        "e1rm_quality",
-        "e1rm_age_days"
-      ],
-      "properties": {
-        "intensity": {
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "e1rm_quality": {
-          "anyOf": [
-            {
-              "type": "string",
-              "enum": [
-                "ok",
-                "degraded"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "e1rm_age_days": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      }
-    },
     "modifierInputs": {
       "type": "object",
       "additionalProperties": false,
@@ -1287,35 +1214,6 @@
       "required": [
         "flare",
         "continuity_calibration"
-      ]
-    },
-    "continuityAnchor": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "gap_days": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "anchor_load_kg": {
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "anchor_e1rm_kg": {
-          "type": [
-            "number",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "gap_days",
-        "anchor_load_kg",
-        "anchor_e1rm_kg"
       ]
     },
     "continuityBandEstimate": {
@@ -1446,19 +1344,6 @@
         "allow_relax_fixed"
       ]
     },
-    "topSetBlockers": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "taper": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "taper"
-      ],
-      "description": "Deload/flare blockers are derived in-core from their own facts, never restamped."
-    },
     "modifierSettings": {
       "type": "object",
       "additionalProperties": false,
@@ -1518,122 +1403,6 @@
         "continuity_long_gap_days",
         "continuity_rir_bump",
         "automatic_load_stack_floor"
-      ]
-    },
-    "dupSlot": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "layer": {
-          "type": "string"
-        },
-        "scheme_name": {
-          "type": "string"
-        },
-        "reps_low": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "reps_high": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "fallback_name": {
-          "type": "string"
-        },
-        "fallback_reps_low": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "fallback_reps_high": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "excluded_exercise_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "override_exercise_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "warning_exercise_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "top_rir": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/workingRir"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "fallback_top_rir": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/workingRir"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "layer",
-        "scheme_name",
-        "reps_low",
-        "reps_high",
-        "fallback_name",
-        "fallback_reps_low",
-        "fallback_reps_high",
-        "excluded_exercise_ids",
-        "override_exercise_ids",
-        "warning_exercise_ids",
-        "top_rir",
-        "fallback_top_rir"
-      ]
-    },
-    "undulationFacts": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cycle_week": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "plan": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "layer": {
-                "type": "string"
-              },
-              "scheme_name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "layer",
-              "scheme_name"
-            ]
-          }
-        }
-      },
-      "required": [
-        "cycle_week",
-        "plan"
       ]
     },
     "underMevInput": {
@@ -2528,6 +2297,231 @@
       "maximum": 5,
       "minimum": 0,
       "type": "integer"
+    },
+    "calendar": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "block_start_date",
+        "last_session_date",
+        "session_dates",
+        "measured_override_dates",
+        "break_intervals",
+        "competition_date",
+        "long_gap_days"
+      ],
+      "properties": {
+        "block_start_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Declared block anchor, if any."
+        },
+        "last_session_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Most recent non-voided session date before this session."
+        },
+        "session_dates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "measured_override_dates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "break_intervals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/breakInterval"
+          }
+        },
+        "competition_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Declared competition date, if any."
+        },
+        "long_gap_days": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "breakInterval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "starts_on",
+        "ends_on"
+      ],
+      "properties": {
+        "starts_on": {
+          "type": "string"
+        },
+        "ends_on": {
+          "type": "string"
+        }
+      }
+    },
+    "undulationInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "cycle_weeks",
+        "weeks",
+        "schemes",
+        "main_only_schemes",
+        "fallback_main",
+        "fallback_accessory",
+        "maximal_hinge_scheme",
+        "maximal_hinge_allowed",
+        "maximal_hinge_exercise_ids",
+        "hinge_warning_patterns"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "cycle_weeks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "weeks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/undulationWeek"
+          }
+        },
+        "schemes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/schemePolicy"
+          }
+        },
+        "main_only_schemes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fallback_main": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallback_accessory": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maximal_hinge_scheme": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maximal_hinge_allowed": {
+          "type": "boolean"
+        },
+        "maximal_hinge_exercise_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hinge_warning_patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "undulationWeek": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "week",
+        "plan"
+      ],
+      "properties": {
+        "week": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "plan": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "layer": {
+                "type": "string"
+              },
+              "scheme_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "layer",
+              "scheme_name"
+            ]
+          }
+        }
+      }
+    },
+    "schemePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reps_low",
+        "reps_high",
+        "exclude"
+      ],
+      "properties": {
+        "reps_low": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reps_high": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "competitionSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "override_enabled",
+        "peak_weeks",
+        "taper_days"
+      ],
+      "properties": {
+        "override_enabled": {
+          "type": "boolean"
+        },
+        "peak_weeks": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "taper_days": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   },
   "$id": "resolver-input.schema.json",
@@ -2545,7 +2539,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 17
+      "const": 18
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2563,14 +2557,7 @@
       "$ref": "#/$defs/modifierInputs"
     },
     "undulation": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/undulationFacts"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/undulationInput"
     },
     "under_mev": {
       "$ref": "#/$defs/underMevInput"
@@ -2593,6 +2580,9 @@
     },
     "session_fit": {
       "$ref": "#/$defs/sessionFitFacts"
+    },
+    "calendar": {
+      "$ref": "#/$defs/calendar"
     }
   },
   "required": [
@@ -2608,7 +2598,8 @@
     "settings",
     "back_flare",
     "trims",
-    "session_fit"
+    "session_fit",
+    "calendar"
   ],
   "title": "Rust resolver input document (issue #80, schema_version 17)",
   "type": "object"

@@ -414,6 +414,7 @@ pub fn slot(id: &str, role: Role, essential: bool, candidates: Vec<Candidate>) -
                 .then(|| "Maximal intent; stop when quality drops".to_string()),
         },
         permitted_patterns,
+        allow_top_set: true,
         dup: None,
         previous_choice: None,
         candidates,
@@ -429,7 +430,22 @@ pub fn input() -> ResolverInput {
         session: Session {
             date: "2027-01-04".to_string(),
             session_type: "squat".to_string(),
+            hinge_day_by_type: BTreeMap::from([
+                ("squat".to_string(), false),
+                ("hinge".to_string(), true),
+                ("bench_squat".to_string(), false),
+                ("bench_hinge".to_string(), true),
+            ]),
             hinge_day: false,
+        },
+        calendar: crate::input::CalendarInput {
+            block_start_date: None,
+            last_session_date: None,
+            session_dates: Vec::new(),
+            measured_override_dates: Vec::new(),
+            break_intervals: Vec::new(),
+            competition_date: None,
+            long_gap_days: 56,
         },
         slots: vec![slot(
             "main",
@@ -472,6 +488,11 @@ pub fn input() -> ResolverInput {
                 // exporter supplies it; tests that judge the limit
                 // restate it explicitly.
                 max_absorbed_rir_bump: 1,
+                rir_by_scheme: BTreeMap::from([
+                    ("maximal".to_string(), rir(1)),
+                    ("strength".to_string(), rir(2)),
+                ]),
+                default_rir: rir(2),
                 top_rir: Some(rir(1)),
                 blockers: TopSetBlockers { taper: false },
             },
@@ -483,7 +504,19 @@ pub fn input() -> ResolverInput {
             }),
             continuity_calibration: continuity_calibration(),
         },
-        undulation: None,
+        undulation: crate::input::UndulationInput {
+            enabled: false,
+            cycle_weeks: 0,
+            weeks: Vec::new(),
+            schemes: BTreeMap::new(),
+            main_only_schemes: Vec::new(),
+            fallback_main: "strength".to_string(),
+            fallback_accessory: "accessory".to_string(),
+            maximal_hinge_scheme: "maximal".to_string(),
+            maximal_hinge_allowed: false,
+            maximal_hinge_exercise_ids: Vec::new(),
+            hinge_warning_patterns: Vec::new(),
+        },
         under_mev: UnderMevInput {
             enabled: false,
             add_sets: 1,
@@ -544,7 +577,13 @@ pub fn input() -> ResolverInput {
                 max_factor: 1.0,
                 automatic_load_stack_floor: 0.80,
             },
+            competition: crate::input::CompetitionSettings {
+                override_enabled: true,
+                peak_weeks: 4,
+                taper_days: 7,
+            },
             load_adjustment: load_adjustment_settings(),
         },
+        resolved_undulation: None,
     }
 }

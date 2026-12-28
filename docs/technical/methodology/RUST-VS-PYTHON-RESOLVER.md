@@ -33,11 +33,14 @@ bugs.
 
 The Python wrapper around Rust is adapter, not policy: exporter
 (DB/config → document), conversion (output → prescription/snapshot),
-independent validity checker, request handling. Decision *derivation*
-(deload scheduled/reactive decision, injury/flare state, e1RM/exposure/
-dwell history, eligibility facts, DUP cycle resolution) is still
-adapter-side and supplied as typed facts; moving derivation itself is
-issue [#98](https://github.com/georgesdib/strength-training-app/issues/98).
+independent validity checker, request handling. Issue #98 PR 1 moved
+the hinge day, block week, DUP cycle/scheme, competition window and
+top-set RIR, top-set eligibility facts, exposure inputs and continuity
+gap/anchor into the core; those are derived from raw policy/calendar
+facts (schema v18). Still adapter-side: deload decision, injury/flare
+state, e1RM basis/dwell history, eligibility/veto/suitability history,
+per-lift components, history-derived volume/trim facts and continuity/VBT
+calibration fits (PR 2-5 of [#98](https://github.com/georgesdib/strength-training-app/issues/98)).
 The field-by-field ownership ledger is
 [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
 cross-repository host-adapter contract is
@@ -125,10 +128,11 @@ let search evade the programme.
 
 ## 3. Other policy differences
 
-- **DUP/undulation:** exporter resolves the YAML cycle and block anchor
-  to a per-slot scheme; the core solves loads at final DUP reps.
-  Python applied undulation as a post-selection reducer rescaling
-  loads. Same schemes, jointly consistent loads in Rust.
+- **DUP/undulation:** the core derives the block week, cycle week,
+  plan and per-slot scheme from the raw YAML policy and calendar facts
+  (issue #98 PR 1), then solves loads at final DUP reps. Python applied
+  undulation as a post-selection reducer rescaling loads. Same schemes,
+  jointly consistent loads in Rust.
 - **Deload:** arithmetic in core (scoped sets/load/RIR); the
   scheduled/reactive *decision* is a supplied fact (derivation is
   #98). Suggestion-only until confirmed, as in Python.
