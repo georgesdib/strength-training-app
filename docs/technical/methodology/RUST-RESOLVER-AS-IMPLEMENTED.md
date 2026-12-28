@@ -33,7 +33,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (Python) → input document (JSON, schema v15)
+export (adapter) → input document (JSON, schema v15)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -61,7 +61,7 @@ export (Python) → input document (JSON, schema v15)
 - **Failure is failure (owner decision, 2026-12-27, issue #105
   item 3c.4).** Missing binary, timeout, non-zero exit,
   unparseable or invalid output, typed infeasibility: the prescribe
-  fails with `ResolverBuildError`. There is no Python fallback and no
+  fails with `ResolverBuildError`. There is no fallback to the other resolver and no
   shadow logging: a silent fallback would mask Rust gaps and break
   seed/snapshot/diagnostics semantics. The weekly volume-drop /
   volume-fill session shape is likewise an accepted unsupported
@@ -631,10 +631,11 @@ explicit everywhere it matters:
   non-power slots in deterministic round-robin slot order. Power/
   quality work is not padded to fill the clock. There is no
   separate fallback length: the effective target is the requested
-  minimum target when minimum is requested, else the YAML
-  `default_target_minutes`, capped by the time-fit target when
-  time fit is enabled. The flag-off fallback uses the same
-  minimum default/requested target capped by the profile maximum. Fill minutes use session-fit `set_seconds + rest_seconds`
+  minimum target when minimum is requested, else the smallest
+  YAML minimum-session target (a rescue is the minimum viable
+  session), capped by the time-fit target when time fit is
+  enabled. The flag-off fallback uses the same smallest
+  target/requested target capped by the profile maximum. Fill minutes use session-fit `set_seconds + rest_seconds`
   per set, rounded to one decimal; warm-ups are not counted in the
   fill estimate because ramps are not yet known, and final time fit
   still judges the fitted session.
@@ -654,7 +655,7 @@ explicit everywhere it matters:
   attempted and infeasible, with diagnostics status `infeasible` and
   the warning present. Conversion error details include
   `accessory_only: true` when rescue was applied/attempted. There is
-  no Python fallback.
+  no fallback to the other resolver.
 
 An explicitly requested accessory-only/minimum session is a different
 shape and remains unsupported flag-on; §6.2 is rescue for an otherwise

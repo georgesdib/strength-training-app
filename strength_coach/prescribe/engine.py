@@ -148,7 +148,7 @@ def _accessory_fallback(
     # profile time-fit maximum when the options carry one.
     target_minutes = int(
         getattr(options, "minimum_target_minutes", None)
-        or store.features.minimum_session.default_target_minutes
+        or min(store.features.minimum_session.targets_minutes)
     )
     required = getattr(derived, "required_minutes", None)
     if required:
@@ -504,7 +504,7 @@ def _build_with_rust(
     blocks top-set structure (exporter-resolved competition window).
     No Python injury/per-lift/deload reducer runs here, so nothing
     can double-apply. Any Rust failure raises
-    `ResolverBuildError`: there is deliberately no Python fallback.
+    `ResolverBuildError`: there is deliberately no fallback to the other resolver.
     When no eligible main lift exists the core rescues with an
     accessory-only session within the requested template
     (schema v15, issue #105); an explicit accessory-only/minimum

@@ -153,7 +153,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     mark("deload")
 
     target_minutes = (
-        resolved.minimum_session.default_target_minutes
+        min(resolved.minimum_session.targets_minutes)
         if accessory_fallback else settings.get("minimum_target_minutes")
     )
     # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete

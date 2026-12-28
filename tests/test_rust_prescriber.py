@@ -1019,7 +1019,7 @@ def test_flag_on_broader_forced_shapes_resolve_via_core(
     Bodyweight, power/quality-stop, time-based, not-loadable and
     no-e1RM-basis picks reach the core as typed load facts; the
     core validates them and decides the load (zero, unknown with
-    a typed reason, or the latest working load) — no Python
+    a typed reason, or the latest working load) — no adapter
     solve bypasses it and no load is invented.
     """
     conn = synthetic.connection
@@ -1874,7 +1874,7 @@ def test_flag_on_accessory_only_rescue_when_main_pool_empty():
         assert note is not None
         assert note["fallback"] == "accessory_only"
         assert note["requested_session_type"] == "squat"
-        assert note["target_minutes"] == 45
+        assert note["target_minutes"] == 30  # smallest minimum target
         omitted = {row["slot"] for row in note["omitted_slots"]}
         assert "squat_main" in omitted
         diagnostics = notes["resolver"]["rust"]["diagnostics"]

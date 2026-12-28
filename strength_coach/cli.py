@@ -739,8 +739,7 @@ def _cmd_run(args) -> int:
             accessory_fallback = True
             args.minimum_session = True
             args.target_minutes = (
-                minimum_session_mod.MinimumSessionConfig.load()
-                .default_target_minutes
+                min(minimum_session_mod.MinimumSessionConfig.load().targets_minutes)
             )
         # Resolve deload before building: the engine must apply it before minimum session and
         # final validation, not after validation.

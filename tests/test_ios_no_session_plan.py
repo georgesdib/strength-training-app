@@ -42,7 +42,8 @@ def _seed(path):
             training_sha256=importer.sha256_frame(training),
         )
         repositories.append_athlete_profile(
-            store.connection, effective_from=TODAY, sessions_per_week_target=3
+            store.connection, effective_from=TODAY, sessions_per_week_target=3,
+            max_session_minutes=60
         )
         settings_profile.save(
             store.connection, set_values={"resolver.enabled": True},
