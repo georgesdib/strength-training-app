@@ -988,6 +988,16 @@ fn searchable_units(
                 .copied()
                 .collect();
             if !kept_options.is_empty() {
+                // Every essential slot is omitted by the rescue, even
+                // when a choose-one unit keeps a non-essential
+                // alternative; required-pattern relaxation must count
+                // the filtered essential slots as omitted too.
+                omitted.extend(
+                    unit.slot_indices
+                        .iter()
+                        .copied()
+                        .filter(|&index| input.slots[index].essential),
+                );
                 let mut kept = unit.clone();
                 kept.options = kept_options;
                 searchable.push(kept);
@@ -2375,6 +2385,34 @@ mod tests {
                 );
             }
             other => panic!("expected infeasible, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rescue_relaxes_required_pattern_from_filtered_essential_group_option() {
+        let mut doc = accessory_doc();
+        doc.choose_one_groups = vec![ChooseOneGroup {
+            id: "support_pick".into(),
+            slot_ids: vec!["support".into(), "row".into()],
+        }];
+        doc.constraints.required_patterns = vec!["squat".into(), "horizontal_push".into()];
+        match resolve_document(&doc).unwrap() {
+            ResolverOutput::Resolved {
+                assignment,
+                omitted_required_patterns,
+                diagnostics,
+                ..
+            } => {
+                assert!(diagnostics.accessory_only.applied);
+                assert_eq!(
+                    diagnostics.accessory_only.omitted_essential_slot_ids,
+                    vec!["main".to_string(), "support".to_string()]
+                );
+                assert!(assignment.iter().any(|entry| entry.slot_id == "row"));
+                assert!(omitted_required_patterns.contains(&"squat".to_string()));
+                assert!(omitted_required_patterns.contains(&"horizontal_push".to_string()));
+            }
+            other => panic!("expected resolved, got {other:?}"),
         }
     }
 

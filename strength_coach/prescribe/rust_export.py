@@ -1556,6 +1556,11 @@ def _load_fact(
         if loadable and e1rm_basis is not None:
             return fact("e1rm", None, with_prior=False)
         if not loadable:
+            if bodyweight:
+                # Bodyweight work has no external load to solve from a
+                # basis; keep it a zero-added-load bodyweight fact even
+                # when the slot's default load source is e1rm.
+                return fact("bodyweight", 0.0)
             if prior is not None:
                 return fact("not_loadable", _round_down(prior, increment_kg))
             return fact("not_loadable", None, unknown_reason="no_working_history")

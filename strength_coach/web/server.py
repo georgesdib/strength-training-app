@@ -8260,8 +8260,8 @@ class Handler(BaseHTTPRequestHandler):
         if accessory_fallback:
             minimum_session = True
             minimum_accessories_only = True
-            target_minutes = (
-                min(minimum_session_mod.MinimumSessionConfig.load().targets_minutes)
+            target_minutes = minimum_session_mod.fallback_target_minutes(
+                required_minutes=time_fit_mod.required_target(conn, for_date),
             )
         top_set_raw = body.get("top_set_intent")
         if top_set_raw in (None, ""):

@@ -145,14 +145,13 @@ def _accessory_fallback(
     """Build the safe accessory-only session used when no main lift is eligible."""
     # No separate fallback length: reuse the minimum-session
     # default target (minimum-session.v1.yaml), capped by the
-    # profile time-fit maximum when the options carry one.
-    target_minutes = int(
-        getattr(options, "minimum_target_minutes", None)
-        or min(store.features.minimum_session.targets_minutes)
+    # profile time-fit maximum when the options carry one. One
+    # shared rule for every fallback entry point.
+    target_minutes = minimum_session_mod.fallback_target_minutes(
+        store.features.minimum_session,
+        requested=getattr(options, "minimum_target_minutes", None),
+        required_minutes=getattr(derived, "required_minutes", None),
     )
-    required = getattr(derived, "required_minutes", None)
-    if required:
-        target_minutes = min(target_minutes, int(required))
     fallback_options = replace(
         options,
         minimum_session=True,

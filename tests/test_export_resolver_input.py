@@ -1014,6 +1014,16 @@ def test_load_fact_shapes_from_evidence() -> None:
     )
     assert bodyweight["kind"] == "bodyweight"
     assert bodyweight["base_load_kg"] == 0.0
+    bodyweight_e1rm = exporter._load_fact(
+        slot=slot("e1rm"),
+        entity={**entity, "bodyweight_type": True, "loadable": False},
+        e1rm_basis=None,
+        evidence=evidence,
+        increment_kg=2.5,
+        forced_hold=False,
+    )
+    assert bodyweight_e1rm["kind"] == "bodyweight"
+    assert bodyweight_e1rm["base_load_kg"] == 0.0
     power = exporter._load_fact(
         slot=slot("bodyweight", power=True), entity=entity,
         e1rm_basis=None, evidence=evidence, increment_kg=2.5,

@@ -74,6 +74,7 @@ from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schedule as schedule_mod
 from strength_coach.prescribe import selection as selection_mod
 from strength_coach.prescribe import shadow as shadow_feature
+from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.evaluator import EvaluationInputs
 from strength_coach.rules import RuleContext
@@ -738,8 +739,8 @@ def _cmd_run(args) -> int:
             session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
             accessory_fallback = True
             args.minimum_session = True
-            args.target_minutes = (
-                min(minimum_session_mod.MinimumSessionConfig.load().targets_minutes)
+            args.target_minutes = minimum_session_mod.fallback_target_minutes(
+                required_minutes=time_fit_mod.required_target(conn, args.date),
             )
         # Resolve deload before building: the engine must apply it before minimum session and
         # final validation, not after validation.
