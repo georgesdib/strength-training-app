@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import config_write, exercise_collections, exercises, paths
+from strength_coach.utils import config_write, exercise_collections, exercises, paths, pattern_registry
 
 # Ids are slug keys, not Python identifiers. A leading digit is fine (`1_arm_row` is a real
 # exercise); the only restriction is that the key is lower-case ASCII with digits/underscores.
@@ -359,7 +359,10 @@ def _derived_day_roles() -> dict[str, list[str]]:
     catalogue = yaml.safe_load(catalogue_path.read_text(encoding="utf-8")) or {}
     try:
         collections = exercise_collections.parse_collections(catalogue)
-    except exercise_collections.CollectionError:
+    except (exercise_collections.CollectionError, pattern_registry.PatternRegistryError):
+        # Day roles are a best-effort catalogue projection: if the catalogue's
+        # pattern/role policy does not agree with the taxonomy in view, the
+        # catalogue still loads; only the derived role labels are unavailable.
         return {}
     out: dict[str, set[str]] = {}
     for session_type, body in (raw.get("session_types") or {}).items():
