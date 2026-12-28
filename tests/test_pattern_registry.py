@@ -241,3 +241,51 @@ def test_history_identity_unchanged_by_registry() -> None:
         str(e["pattern"]) for e in taxonomy.values() if e.get("pattern")
     }
     assert taxonomy["ab_wheel"]["pattern"] == "core_anti_extension"
+
+
+def test_volume_key_is_config_owned_and_fail_fast() -> None:
+    # Issue #113 stage 2: the pattern -> volume target key mapping lives
+    # in config/patterns.v1.yaml, explicit for every pattern.
+    registry = pattern_registry.PatternRegistry.load()
+    assert registry.volume_key("squat_unilateral") == "squat"
+    assert registry.volume_key("hinge_ballistic") == "hinge"
+    assert registry.volume_key("horizontal_push_bw") == "horizontal_push"
+    assert registry.volume_key("squat") == "squat"
+    assert len(registry.volume_keys()) == 34
+    with pytest.raises(pattern_registry.PatternRegistryError, match="volume_key"):
+        registry.volume_key("impossible_pattern")
+    for bad in (None, "", "   "):
+        doc = _document()
+        if bad is None:
+            del doc["patterns"]["squat"]["volume_key"]
+        else:
+            doc["patterns"]["squat"]["volume_key"] = bad
+        with pytest.raises(pattern_registry.PatternRegistryError, match="volume_key"):
+            pattern_registry.PatternRegistry.from_document(doc)
+        with pytest.raises(pattern_registry.PatternRegistryError, match="volume_key"):
+            pattern_registry.volume_keys_from_document(doc)
+
+
+def test_pattern_admin_volume_key_round_trip_and_partial_save(tmp_path) -> None:
+    target = tmp_path / "patterns.v1.yaml"
+    target.write_text(yaml.safe_dump(_document()), encoding="utf-8")
+    result = pattern_admin.save(
+        {"squat_unilateral": {"volume_key": "squat_unilateral"}},
+        path=target, backups=tmp_path / "backups",
+    )
+    row = next(r for r in result["patterns"] if r["pattern"] == "squat_unilateral")
+    assert row["volume_key"] == "squat_unilateral"
+    # A partial save preserves the other field instead of dropping it.
+    assert row["enabled"] is True
+    result = pattern_admin.save(
+        {"squat_unilateral": {"enabled": False}},
+        path=target, backups=tmp_path / "backups",
+    )
+    row = next(r for r in result["patterns"] if r["pattern"] == "squat_unilateral")
+    assert row["enabled"] is False
+    assert row["volume_key"] == "squat_unilateral"
+    with pytest.raises(pattern_registry.PatternRegistryError):
+        pattern_admin.save(
+            {"squat": {"volume_key": "  "}}, path=target,
+            backups=tmp_path / "backups",
+        )

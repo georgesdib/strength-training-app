@@ -112,7 +112,6 @@ pub fn role_quality_settings() -> RoleQualitySettings {
         specificity: scale(
             &[
                 ("same_lift", 3),
-                ("same_lift_group", 2),
                 ("same_pattern", 1),
                 ("other_permitted_pattern", 0),
             ],
@@ -132,14 +131,7 @@ pub fn role_quality_settings() -> RoleQualitySettings {
             unrated: 2,
             eligible_with_caution: 1,
         },
-        complementarity: scale(
-            &[
-                ("same_pattern", 1),
-                ("same_family", 1),
-                ("complementary", 3),
-            ],
-            2,
-        ),
+        complementarity: scale(&[("same_pattern", 1), ("complementary", 3)], 2),
         volume_usefulness: volume_scale(),
         redundancy: scale(
             &[
@@ -180,7 +172,6 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
     Candidate {
         exercise_id: exercise_id.to_string(),
         pattern: Some(pattern.to_string()),
-        lift_group_family: Some(pattern.to_string()),
         volume_target_key: Some(pattern.to_string()),
         primary_muscles: vec![format!("{pattern}_muscle")],
         main_lift: false,

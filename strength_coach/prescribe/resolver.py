@@ -49,6 +49,8 @@ def _minimum_required_patterns(
     retained_ids: set[str],
     omitted_ids: set[str],
     candidate_patterns: Mapping[str, Mapping[str, str | None]],
+    registry=None,
+    blueprint_patterns: set[str] | None = None,
 ) -> tuple[list[str], list[str], set[str], set[str]]:
     """Filter required patterns using actual eligible candidate patterns, not slot defaults."""
     retained_patterns: set[str] = set()
@@ -59,15 +61,39 @@ def _minimum_required_patterns(
     # Compare on the volume-ledger key, not the raw taxonomy pattern: aliases such as
     # core_anti_extension -> core and squat_unilateral -> squat would otherwise look missing
     # even when an omitted slot carried them.
-    retained_keys = {volume_feature.volume_target_key(p) for p in retained_patterns}
-    omitted_keys = {volume_feature.volume_target_key(p) for p in omitted_patterns}
+    retained_keys = {
+        volume_feature.volume_target_key(p, registry=registry, unregistered="raw")
+        for p in retained_patterns
+    }
+    omitted_keys = {
+        volume_feature.volume_target_key(p, registry=registry, unregistered="raw")
+        for p in omitted_patterns
+    }
     kept: list[str] = []
     dropped: list[str] = []
     for pattern in required.get(session_type, ()):
-        key = volume_feature.volume_target_key(pattern)
+        key = volume_feature.volume_target_key(
+            pattern, registry=registry, unregistered="raw"
+        )
         if key in retained_keys:
             kept.append(pattern)
-        elif key in omitted_keys:
+        elif key in omitted_keys or (
+            blueprint_patterns is not None
+            and key in {
+                volume_feature.volume_target_key(
+                    p, registry=registry, unregistered="raw"
+                )
+                for p in blueprint_patterns
+            }
+        ):
+            # Dropped, not an integrity error: a retained multi-pattern
+            # collection slot can survive on another pattern while every
+            # candidate covering this requirement is ineligible (issue
+            # #113 stage 2 widened accessory collections make this
+            # reachable, e.g. the row slot surviving on rear-delt work
+            # while horizontal-pull candidates are blocked). The caller
+            # records the pattern in omitted_required_patterns, so the
+            # degraded shape is never silent.
             dropped.append(pattern)
         else:
             raise ResolverBuildError(
@@ -143,7 +169,13 @@ def _prune_empty_slots(
     omitted_ids = {slot.id for slot in pools.template.slots} - retained_ids
     kept_patterns, dropped, _retained, _omitted = _minimum_required_patterns(
         dict(policy.required_patterns), session_type, retained_ids, omitted_ids,
-        patterns_view,
+        patterns_view, pools.pattern_registry,
+        blueprint_patterns={
+            str(pattern)
+            for slot in pools.template.slots
+            for exercise_id in slot.members
+            if (pattern := (taxonomy.get(exercise_id) or {}).get("pattern"))
+        },
     )
     new_policy = replace(
         policy,
@@ -541,8 +573,19 @@ def _apply_minimum_session_shape(
             patterns_view = all_pools.candidate_patterns
         retained_ids = {slot.id for slot in shape.template.slots}
         omitted_ids = {slot.id for slot in all_pools.template.slots} - retained_ids
+        _taxonomy = (
+            store.taxonomy.entities if store.taxonomy is not None
+            else exercises.taxonomy().entities
+        )
         kept, dropped, retained_patterns, _omitted_patterns = _minimum_required_patterns(
             required, session_type, retained_ids, omitted_ids, patterns_view,
+            all_pools.pattern_registry,
+            blueprint_patterns={
+                str(pattern)
+                for slot in all_pools.template.slots
+                for exercise_id in slot.members
+                if (pattern := (_taxonomy.get(exercise_id) or {}).get("pattern"))
+            },
         )
         required[session_type] = tuple(kept)
         shape.note["retained_patterns"] = sorted(retained_patterns)

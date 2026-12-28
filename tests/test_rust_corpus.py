@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 17,
+        "schema_version": 18,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -424,7 +424,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 17,
+        "schema_version": 18,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,

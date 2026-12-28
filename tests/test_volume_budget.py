@@ -594,7 +594,9 @@ def test_reduce_caps_every_item_of_a_filled_group_accessories_first():
         rows, completed={"squat": 10}, effective={"squat": 10},
         config=volume_budget.BudgetConfig(), policy="reduce",
         entities={
-            "ssb_squat": {"main_lift": True},
+            # primary_compound is the compound classification (#113
+            # stage 2); the row's main_lift flag alone floors nothing.
+            "ssb_squat": {"main_lift": True, "primary_compound": True},
             "box_jump": {},
             "split_squat": {"primary_compound": True},
         },
@@ -1143,3 +1145,19 @@ def test_report_uses_the_actual_accessory_session_rows():
             session_items=[{"exercise_id": "ab_wheel", "sets": 2}],
         )
     assert data["today"]["sets"]["core"] == 2
+
+
+def test_main_lift_flag_alone_does_not_floor_the_cap():
+    # Issue #113 stage 2: primary_compound is the only compound
+    # classification for the cap floor; a main_lift-only row trims to
+    # the accessory floor.
+    rows = [
+        {"exercise_id": "tracked_only", "sets": 5, "essential": True,
+         "main_lift": True, "key": "squat", "rest_s": 180},
+    ]
+    result = volume_budget.cap_session_sets(
+        rows, completed={"squat": 10}, effective={"squat": 10},
+        config=volume_budget.BudgetConfig(), policy="reduce",
+        entities={"tracked_only": {"main_lift": True}},
+    )
+    assert [row["sets"] for row in result["rows"]] == [1]

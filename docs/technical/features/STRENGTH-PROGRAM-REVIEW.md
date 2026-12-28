@@ -9,7 +9,7 @@
 > exists. Statements in this document that treat readiness as a live prescription input are
 > historical; the live statement is [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
 
-## Current state (2026-12-27)
+## Current state (2026-12-28)
 
 This document is the historical 2026-10-20 programme review, not the current specification.
 The generated block in §1 and the current code/config are authoritative; the retired items below
@@ -34,6 +34,11 @@ are history.
 - **Resolvers:** the dynamic resolver is enabled by default; the Rust resolver is opt-in
   (`rust_resolver.enabled`, default off). The paths differ as documented in
   [`RUST-VS-PYTHON-RESOLVER.md`](../methodology/RUST-VS-PYTHON-RESOLVER.md).
+- **Grouping (issue #113 stage 2):** candidate membership is collection-derived (stage 1);
+  role-quality grouping and the generated table below use the volume target key configured
+  per pattern in `config/patterns.v1.yaml`. Optional accessories are structural `choose_one`
+  groups; five accessory collections were widened by adding patterns, main/support
+  collections unchanged (`DEC-RESOLVER-50`).
 
 ## Historical review (2026-10-20)
 
@@ -76,7 +81,7 @@ after a template change. A stale block fails `tests/test_programme_summary.py`.
 not the single-leg RDL.
 
 <!-- BEGIN GENERATED PROGRAMME SUMMARY -->
-<!-- source:sha256:81d6ec8405ef4013 -->
+<!-- source:sha256:da5bb76b36582897 -->
 
 | session type | work | sets | spinal cost |
 |---|---|---|---:|
@@ -88,24 +93,26 @@ not the single-leg RDL.
 Over six sessions (two weeks): squat, hinge, bench+squat, squat, hinge, bench+hinge.
 Planned average is **76.5 working sets/week** across three sessions.
 
-| lift group | sets/week |
+| volume key | sets/week |
 |---|---:|
-| squat (SSB main + competition support) | 4.5 |
-| bench (main + support) | 9 |
-| trap-bar deadlift | 3 |
-| sumo deadlift | 1.5 |
-| back extension | 3 |
-| horizontal row | 9 |
-| vertical pull | 4.5 |
-| overhead press | 3 |
-| split squat | 3 |
-| single-leg RDL | 3 |
-| hip extension | 3 |
-| knee-flexion hamstrings | 6 |
+| power_jump | 9 |
+| squat | 7.5 |
+| horizontal_push | 9 |
+| erector_extension | 3 |
+| horizontal_pull | 9 |
+| knee_flexion | 6 |
 | core | 6 |
-| optional accessory | 9 |
-| power | 9 |
+| elbow_flexion | 9 |
+| hinge | 4.5 |
+| vertical_pull | 4.5 |
+| hinge_unilateral | 3 |
+| hip_extension | 3 |
+| vertical_push | 3 |
 | **total** | **76.5** |
+
+Slot structure: each `choose_one` group emits exactly one alternative (the first is shown in the session table and counted under its volume key above).
+- `accessory_optional` choose_one in squat, hinge, bench_squat, bench_hinge: accessory_arms | accessory_shoulder | accessory_lower_leg | accessory_pull_isolation | accessory_knee_extension | accessory_push_isolation | accessory_hinge_ballistic
+- `core` choose_one in squat, bench_squat, bench_hinge: core_anti_extension | core_isometric | core_flexion | core_stability | core_dynamic | core_carry
 
 Counted spinal cost: **4** for the first week (squat, hinge, bench+squat) and **5.5** for the second (squat, hinge, bench+hinge), against a cap of **6**.
 <!-- END GENERATED PROGRAMME SUMMARY -->

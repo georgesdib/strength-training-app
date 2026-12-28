@@ -355,19 +355,19 @@ named limitation (`code:slot_id` in `diagnostics.limitations` and
 Role classes (§6.1; class values and thresholds supplied from
 `resolver-role-quality.v1.yaml`):
 
-- **Main specificity:** same lift 3, same lift-group family 2, same
-  pattern 1, another permitted pattern 0; unknown previous choice
+- **Main specificity:** same lift 3, same pattern 1, another
+  permitted pattern 0; unknown previous choice
   neutral 2. **Exposure:** intensity ≥ 0.80 with `ok` e1RM quality
   aged ≤ 14d is 2, partial (age ≤ 45d) 1, missing 1, below band 0.
   **Suitability:** explicit positive 3, unrated 2, caution 1.
 - **Secondary complementarity** vs the main lift actually selected:
-  same pattern / volume-target key / lift-group family 1, different
+  same pattern / volume-target key 1, different
   pattern 3, missing taxonomy 2. **Volume usefulness:** deficit
   filled within 15% tolerance 3, already at target 1, filled past
   tolerance 2, missing 2. **Redundancy** vs main + other selected
-  non-power work: duplicate pattern/key/family (or same exercise) 1,
+  non-power work: duplicate pattern/key (or same exercise) 1,
   shared primary muscle 2, complementary 3, missing 2.
-- **Accessory coverage:** pattern/family already supplied by other
+- **Accessory coverage:** pattern/volume-target key already supplied by other
   selected work 1, uncovered 3, missing 2 (own slot excluded,
   symmetric across accessories). **Productive volume:** same deficit
   rule as volume usefulness. **Stimulus-to-fatigue:** supplied
@@ -450,7 +450,7 @@ Until those PRs land, this section describes the current schema.
 | `scheme` | object | Template prescription for whoever fills the slot. Belongs to the slot alternative, not the exercise. Final reps may differ under DUP (`dup`, below); sets change via under-MEV addition and deload reduction. |
 | `dup` | object \| null | Resolved DUP facts for this slot (issue #96): `layer`, plan `scheme_name` + reps, `fallback_name` + reps, `excluded_exercise_ids`, `override_exercise_ids` (maximal-hinge allowlist from YAML, only when the override is on), `warning_exercise_ids` (maximal-hinge warning set), and per-final-scheme `top_rir` / `fallback_top_rir` (nullable: configured RIR above the ceiling withholds top-set structure). The core applies the fallback exactly when the chosen exercise is excluded and not override-allowed; a main-only scheme on a non-essential slot is pre-resolved to its fallback by the exporter. Power and forced slots carry `null`, and the core defensively ignores DUP on power slots. |
 | `permitted_patterns` | array of string | Patterns allowed to fill this slot. Hard eligibility (`pattern_not_permitted`). |
-| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `lift_group_family`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
+| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
 | `candidates` | array | Finite explicit pool in catalogue order (final tie-break). **Raw:** ineligible candidates stay in with excluding facts, so core owns eligibility and diagnostics name every exclusion. Nothing outside may be chosen. |
 
 ### `slots[].scheme`
@@ -473,7 +473,6 @@ Until those PRs land, this section describes the current schema.
 |---|---|---|
 | `exercise_id` | string | Canonical id; history keys off it. |
 | `pattern` | string \| null | Fine taxonomy pattern; `null` unclassified, eligibility decides. |
-| `lift_group_family` | string \| null | Lift-group family (`summary.LIFT_GROUPS` label) — the family specificity/complementarity/redundancy/coverage compare. |
 | `volume_target_key` | string \| null | Materialised volume-target key: weekly ledger group its sets count towards and required-pattern coverage key. `null` (no pattern) counts towards no group. |
 | `primary_muscles` | array of string | Feeds complementarity/redundancy. |
 | `main_lift` / `primary_compound` | bool | Taxonomy flags. |
@@ -638,7 +637,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[17]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[18]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -651,7 +650,9 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `17`.
+- One integer `schema_version` for input and output; currently `18`.
+  Schema v18: candidate/previous-choice `lift_group_family` removed;
+  role-quality grouping is the volume-target key (issue #113 stage 2).
   Schema v17: coarse candidate/previous-choice `family` removed; pattern
   families were retired in favour of collections (Python-side config).
   Schema v16: candidate `top_set_safety_override` replaced by
@@ -717,7 +718,7 @@ written, no production change.
 
 Resolves facts through the production paths: template/policy/catalogue/registry/roles/permitted patterns/raw
 pools from `prescribe.generator`; suitability/dwell/last-used/vetoes/
-injury/previous choices via `StoreView`; P1 facts (lift-group family,
+injury/previous choices via `StoreView`; P1 facts (volume-target key,
 stimulus rating, exposure inputs, top-set fact, injury regions) from
 production taxonomy/role-quality/policy paths; spinal cap from feature
 settings with spent in scaled units and band factors supplied;
@@ -778,8 +779,8 @@ aggregate timings only):
   (gap days) comes from its own queries.
 - Sets/overrides/withdrawals grouped by exercise once; the selector
   receives only the candidate's history-equivalent rows, in frame
-  order. History-equivalents and lift-group family are single-pass
-  indexes instead of per-candidate scans.
+  order. History-equivalents are a single-pass index instead of
+  per-candidate scans.
 - Fully-injected resolver-policy parses cached by a digest of every
   input document (policy, taxonomy, templates, catalogue, patterns):
   any edit changes the digest and re-parses, validation errors are

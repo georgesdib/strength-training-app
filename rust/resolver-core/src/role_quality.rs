@@ -280,8 +280,8 @@ fn class_for(
     }
 }
 
-/// Main: same lift / same lift-group family / same pattern / another
-/// permitted pattern, on the supplied specificity scale; unknown
+/// Main: same lift / same pattern / another permitted pattern, on
+/// the supplied specificity scale; unknown
 /// previous choice is the scale's neutral.
 fn specificity(settings: &RoleQualitySettings, chosen: Chosen<'_>) -> (i32, Option<&'static str>) {
     let scale = &settings.specificity;
@@ -291,11 +291,6 @@ fn specificity(settings: &RoleQualitySettings, chosen: Chosen<'_>) -> (i32, Opti
     let candidate = chosen.candidate;
     if candidate.exercise_id == previous.exercise_id {
         return (scale.value("same_lift"), None);
-    }
-    if candidate.lift_group_family.is_some()
-        && candidate.lift_group_family == previous.lift_group_family
-    {
-        return (scale.value("same_lift_group"), None);
     }
     match (&candidate.pattern, &previous.pattern) {
         (Some(pattern), Some(previous_pattern)) => {
@@ -363,8 +358,8 @@ fn main_chosen<'a>(assignment: &[Chosen<'a>]) -> Option<Chosen<'a>> {
 }
 
 /// Secondary: relative to the main lift actually selected. Sharing the
-/// main lift's pattern, volume-target key or lift-group family is
-/// redundant; a different permitted pattern is complementary; missing
+/// main lift's pattern or volume-target key is redundant; a different
+/// permitted pattern is complementary; missing
 /// taxonomy on either side is neutral. Classes supplied.
 fn complementarity(
     settings: &RoleQualitySettings,
@@ -386,11 +381,6 @@ fn complementarity(
         && candidate.volume_target_key == main.candidate.volume_target_key
     {
         return (scale.value("same_pattern"), None);
-    }
-    if candidate.lift_group_family.is_some()
-        && candidate.lift_group_family == main.candidate.lift_group_family
-    {
-        return (scale.value("same_family"), None);
     }
     (scale.value("complementary"), None)
 }
@@ -462,7 +452,7 @@ fn others<'a>(assignment: &[Chosen<'a>], position: usize) -> Vec<Chosen<'a>> {
 }
 
 /// Secondary redundancy, relative to the main lift and the other
-/// selected non-power exercises: duplicate pattern/key/family 1,
+/// selected non-power exercises: duplicate pattern/key 1,
 /// shared primary muscle without a duplicate 2, complementary 3,
 /// missing classification neutral 2.
 fn redundancy(
@@ -472,7 +462,7 @@ fn redundancy(
 ) -> (i32, Option<&'static str>) {
     let scale = &settings.redundancy;
     let candidate = assignment[position].candidate;
-    if candidate.pattern.is_none() && candidate.lift_group_family.is_none() {
+    if candidate.pattern.is_none() {
         return (scale.missing, Some("redundancy_missing_taxonomy"));
     }
     let mut comparable = false;
@@ -488,12 +478,6 @@ fn redundancy(
                 || (candidate.volume_target_key.is_some()
                     && candidate.volume_target_key == other.volume_target_key)
             {
-                return (scale.value("duplicate"), None);
-            }
-        }
-        if candidate.lift_group_family.is_some() && other.lift_group_family.is_some() {
-            comparable = true;
-            if candidate.lift_group_family == other.lift_group_family {
                 return (scale.value("duplicate"), None);
             }
         }
@@ -517,9 +501,10 @@ fn redundancy(
     }
 }
 
-/// Accessory coverage: a pattern/family already supplied by the main
-/// lift or another selected exercise is covered (1); an otherwise
-/// uncovered pattern is 3. Missing candidate taxonomy is neutral, and
+/// Accessory coverage: a pattern or volume-target key already supplied
+/// by the main lift or another selected exercise is covered (1); an
+/// otherwise uncovered pattern is 3. Primary-muscle overlap alone does
+/// not cover a pattern. Missing candidate taxonomy is neutral, and
 /// missing taxonomy on every other exercise cannot establish a new
 /// uncovered pattern. Symmetric: multiple accessories see each other.
 fn coverage(
@@ -535,14 +520,14 @@ fn coverage(
     let mut comparable = false;
     for other in others(assignment, position) {
         let other = other.candidate;
-        if other.pattern.is_some() || other.lift_group_family.is_some() {
+        if other.pattern.is_some() {
             comparable = true;
         }
         if other.pattern.as_ref() == Some(pattern) {
             return (scale.value("covered"), None);
         }
-        if candidate.lift_group_family.is_some()
-            && candidate.lift_group_family == other.lift_group_family
+        if candidate.volume_target_key.is_some()
+            && candidate.volume_target_key == other.volume_target_key
         {
             return (scale.value("covered"), None);
         }
@@ -632,7 +617,6 @@ mod tests {
         s.previous_choice = Some(PreviousChoice {
             exercise_id: "a".into(),
             pattern: Some("squat".into()),
-            lift_group_family: Some("squat".into()),
             volume_target_key: Some("squat".into()),
             primary_muscles: Vec::new(),
         });
@@ -641,22 +625,22 @@ mod tests {
             3,
             "same lift"
         );
-        let mut family = candidate("b", "squat_unilateral");
-        family.lift_group_family = Some("squat".into());
+        // A different pattern sharing the volume-target key is another
+        // permitted pattern: specificity has no intermediate grouping.
+        let mut keyed = candidate("b", "squat_unilateral");
+        keyed.volume_target_key = Some("squat".into());
         assert_eq!(
-            specificity(&role_quality_settings(), chosen(&s, &family)).0,
-            2,
-            "same family"
+            specificity(&role_quality_settings(), chosen(&s, &keyed)).0,
+            0,
+            "same volume key, different pattern"
         );
-        let mut pattern = candidate("c", "squat");
-        pattern.lift_group_family = Some("other".into());
+        let pattern = candidate("c", "squat");
         assert_eq!(
             specificity(&role_quality_settings(), chosen(&s, &pattern)).0,
             1,
             "same pattern"
         );
-        let mut other = candidate("d", "hinge");
-        other.lift_group_family = Some("hinge".into());
+        let other = candidate("d", "hinge");
         assert_eq!(
             specificity(&role_quality_settings(), chosen(&s, &other)).0,
             0,
@@ -719,7 +703,6 @@ mod tests {
         let main = candidate("ssb", "squat");
         let mut split = candidate("split", "squat_unilateral");
         split.volume_target_key = Some("squat".into());
-        split.lift_group_family = Some("squat".into());
         split.primary_muscles = vec!["quadriceps".into()];
         let bench = candidate("bench", "horizontal_push");
         let assignment = vec![
@@ -745,7 +728,7 @@ mod tests {
         assert_eq!(
             coverage(&role_quality_settings(), &assignment, 2).0,
             1,
-            "family covered by main"
+            "volume key covered by main"
         );
         // Bench duplicates nothing; muscles differ from squat/split.
         assert_eq!(redundancy(&role_quality_settings(), &assignment, 1).0, 3);

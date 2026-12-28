@@ -19,7 +19,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 17;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 18;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -169,7 +169,7 @@ pub struct ChooseOneGroup {
 #[serde(deny_unknown_fields)]
 /// The previous performed choice for a slot, resolved to the facts the
 /// main-lift specificity class compares against (same lift, same
-/// lift-group family, same pattern, another permitted pattern). Carrying
+/// pattern, another permitted pattern). Carrying
 /// the facts, not just the id, keeps the core free of taxonomy lookups:
 /// a previous exercise outside today's pool still classifies correctly.
 pub struct PreviousChoice {
@@ -177,8 +177,6 @@ pub struct PreviousChoice {
     pub exercise_id: String,
     /// Its taxonomy pattern, if classified.
     pub pattern: Option<String>,
-    /// Its lift-group family (`summary.LIFT_GROUPS` label), if grouped.
-    pub lift_group_family: Option<String>,
     /// Its materialised volume-target key, if it has a pattern.
     pub volume_target_key: Option<String>,
     /// Its primary muscles.
@@ -1009,11 +1007,8 @@ pub struct Candidate {
     /// Taxonomy movement pattern; `None` when unclassified (neutral, not permitted
     /// by default: eligibility decides).
     pub pattern: Option<String>,
-    /// Lift-group family (`summary.LIFT_GROUPS` label), if grouped. This
-    /// is the family specificity/complementarity/redundancy/coverage
-    /// compare.
-    pub lift_group_family: Option<String>,
-    /// Materialised volume-target key (`volume_target_key(pattern)`):
+    /// Materialised volume-target key (the pattern registry's configured
+    /// `volume_key` for the candidate's pattern):
     /// the weekly ledger group this exercise's sets count towards, and
     /// the key required-pattern coverage matches. `None` when the
     /// candidate has no pattern; its sets then count towards no group.
@@ -1605,14 +1600,14 @@ pub struct RoleQualitySettings {
     pub role_priority: Vec<String>,
     /// Criterion order per role.
     pub criteria: RoleQualityCriteria,
-    /// Specificity scale (`same_lift`/`same_lift_group`/`same_pattern`/
+    /// Specificity scale (`same_lift`/`same_pattern`/
     /// `other_permitted_pattern` + missing).
     pub specificity: ClassScale,
     /// Exposure band settings.
     pub exposure: ExposureSettings,
     /// Suitability classes.
     pub suitability: SuitabilityClasses,
-    /// Complementarity scale (`same_pattern`/`same_family`/`complementary`).
+    /// Complementarity scale (`same_pattern`/`complementary`).
     pub complementarity: ClassScale,
     /// Volume-usefulness scale + tolerance.
     pub volume_usefulness: ClassScale,

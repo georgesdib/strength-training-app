@@ -549,15 +549,16 @@ def evaluate_assignment(
         if store_taxonomy is not None
         else exercises.taxonomy().entities
     )
+    registry = pattern_registry.registry_from_config(
+        build_inputs.config.patterns if build_inputs.config is not None else None,
+        entities=taxonomy_entities,
+    )
     structural_violations = generator.required_pattern_violations(
         template,
         dict(validated),
         policy,
         taxonomy_entities,
-        pattern_registry.registry_from_config(
-            build_inputs.config.patterns if build_inputs.config is not None else None,
-            entities=taxonomy_entities,
-        ),
+        registry,
     )
     build_kwargs = {
         key: value
@@ -728,6 +729,7 @@ def evaluate_assignment(
             previous_slot_ids=(
                 derived.template_slot_ids if document_ranked and derived is not None else None
             ),
+            registry=registry,
         )
     return AssignmentEvaluation(
         assignment=validated,

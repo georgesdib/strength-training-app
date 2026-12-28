@@ -56,7 +56,7 @@ step).
 
 ### Document, session and slots
 
-| Field(s) | Current derivation (v16) | Target owner | PR |
+| Field(s) | Current derivation (v18) | Target owner | PR |
 |---|---|---|---|
 | `schema_version` | Exporter constant; core rejects unknown versions | Permanent adapter (wire contract) | - |
 | `session.date`, `session.session_type` | Request facts | Adapter fact | - |
@@ -71,9 +71,9 @@ step).
 
 ### Candidates
 
-| Field(s) | Current derivation (v16) | Target owner | PR |
+| Field(s) | Current derivation (v18) | Target owner | PR |
 |---|---|---|---|
-| `exercise_id`, `pattern`, `family`, `lift_group_family`, `volume_target_key`, `primary_muscles`, `main_lift`, `primary_compound`, `loadable`, `time_based`, `bodyweight`, `direct_erector` | Taxonomy, registry and catalogue lookups | Adapter fact (catalogue projection) | - |
+| `exercise_id`, `pattern`, `volume_target_key`, `primary_muscles`, `main_lift`, `primary_compound`, `loadable`, `time_based`, `bodyweight`, `direct_erector` | Taxonomy, registry and catalogue lookups | Adapter fact (catalogue projection) | - |
 | `spinal_cost` | Base cost from YAML costs/excluded patterns and taxonomy | Adapter fact (config projection; code-defined mapping flagged) | - |
 | `selection_tax`, `demands`, `stimulus_rating` | Selection-tax/demand/role-quality config and taxonomy | Adapter fact (catalogue/config projection; stimulus-rating mapping flagged) | - |
 | `load_increment_kg`, `rounding_increment_kg` | Threshold increment mapping | Adapter fact (resolved YAML) | - |
@@ -96,7 +96,7 @@ step).
 
 ### Constraints
 
-| Field(s) | Current derivation (v16) | Target owner | PR |
+| Field(s) | Current derivation (v18) | Target owner | PR |
 |---|---|---|---|
 | `constraints.required_patterns` | Policy, session type and registry | Adapter fact (pre-existing structure; out of #98 scope) | - |
 | `constraints.spinal.cap`, `set_factors`, `intensity_factors` | Profile setting and YAML factors | Adapter fact (resolved config) | - |
@@ -109,7 +109,7 @@ step).
 
 ### Modifiers and programme/state inputs
 
-| Field(s) | Current derivation (v16) | Target owner | PR |
+| Field(s) | Current derivation (v18) | Target owner | PR |
 |---|---|---|---|
 | `modifiers.flare` | Latest symptom reading known as of the date plus severity mapping | Core, from raw symptom rows | PR2 |
 | `modifiers.continuity_calibration` | Fit over full working-set history plus YAML gates | Core | PR3 |
@@ -131,7 +131,7 @@ step).
 
 ### Settings
 
-| Field(s) | Current derivation (v16) | Target owner | PR |
+| Field(s) | Current derivation (v18) | Target owner | PR |
 |---|---|---|---|
 | `settings.dwell.target`, `tau`, `probability`, `exploration_floor` | Resolved settings/YAML | Adapter fact | - |
 | `settings.dwell.seed` | Entropy or caller pin | Permanent adapter | - |
@@ -165,12 +165,13 @@ step).
   and pool membership/order are the explicit finite-pool input contract. Moving them is not part
   of #98; an on-device host would need to reproduce the same config/template resolution, and that
   is a separate decision.
-- **Catalogue/config projections stay adapter facts for now.** `family`, `lift_group_family`,
-  `volume_target_key`, `spinal_cost`, `selection_tax`, `demands`, `stimulus_rating`, increments
-  and `rir_window` are projections of the taxonomy/catalogue and resolved configuration. Several
-  are code-defined mappings (`lift_group_family` from `summary.LIFT_GROUPS`, `volume_target_key`,
-  `stimulus_rating`, `quality_stop` defaults) and should be reviewed for YAML authority in a
-  separate follow-up; they are not moved by this stack.
+- **Catalogue/config projections stay adapter facts for now.** `volume_target_key`,
+  `spinal_cost`, `selection_tax`, `demands`, `stimulus_rating`, increments
+  and `rir_window` are projections of the taxonomy/catalogue and resolved configuration.
+  `volume_target_key` is the pattern registry's configured `volume_key` (issue #113 stage 2;
+  no code-defined mapping remains for it). `stimulus_rating` and `quality_stop` defaults are
+  code-defined mappings and should be reviewed for YAML authority in a separate follow-up;
+  they are not moved by this stack.
 - **`previous_choice` is host plan state.** It is exported as a raw row plus taxonomy projection;
   the core does not reconstruct a prior prescribed plan from set history. The phone adapter
   would supply it from its own plan record.

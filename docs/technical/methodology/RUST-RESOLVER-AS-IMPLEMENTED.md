@@ -12,7 +12,9 @@ schema v10), and the typed-RIR follow-up: absolute RIR
 targets/floors/caps typed as working RIR 0..=5, warm-ups stated
 as `"warm_up"`, schema v11, and continuity calibration in the
 for broader forced shapes, schema v15, issue #105 item 3c, and the
-top-set safety override plus dead input-stub removal, schema v17). It is the "what actually runs"
+top-set safety override plus dead input-stub removal, schema v17;
+`lift_group_family` removal and volume-key role-quality grouping,
+schema v18, issue #113 stage 2). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -33,7 +35,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v17)
+export (adapter) → input document (JSON, schema v18)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +

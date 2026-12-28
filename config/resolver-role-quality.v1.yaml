@@ -29,29 +29,30 @@ criteria:
     - stimulus_to_fatigue
 
 specificity:
-  # Family membership uses the existing review groups, not a new map.
-  family_source: strength_coach.prescribe.summary.LIFT_GROUPS
+  # Exact lift, then same taxonomy pattern, then another permitted
+  # pattern (issue #113 stage 2: the former lift-group family class is
+  # removed; grouping is the volume target key, below).
   pattern_source: taxonomy.pattern
   classes:
     same_lift: 3
-    same_lift_group: 2
     same_pattern: 1
     other_permitted_pattern: 0
   # Unknown previous choice / pattern is neutral: neither continuity
-  # evidence nor a deficit, so it sits with same_lift_group, not at an end.
+  # evidence nor a deficit, so it sits between same_lift and
+  # same_pattern, not at an end.
   missing: 2
 
 complementarity:
-  # Relative to the main lift selected for this assignment, never "is any family known".
-  # The materialised volume key (features.volume.volume_target_key) supplies the existing
-  # relationship between named patterns; LIFT_GROUPS supplies the display family. A candidate
-  # that shares the main lift's pattern, ledger key or family is redundant, not complementary.
-  family_source: strength_coach.prescribe.summary.LIFT_GROUPS
+  # Relative to the main lift selected for this assignment. Pattern, the
+  # volume target key (the configured `volume_key` per pattern in
+  # config/patterns.v1.yaml) and primary muscles are the comparison
+  # inputs (issue #113 stage 2). A candidate that shares the main lift's
+  # pattern or volume key is redundant, not complementary; a shared
+  # primary muscle without a pattern/key duplicate is the same class.
   pattern_source: taxonomy.pattern
-  key_source: strength_coach.features.volume.volume_target_key
+  key_source: config/patterns.v1.yaml volume_key
   classes:
     same_pattern: 1
-    same_family: 1
     complementary: 3
   missing: 2
 
@@ -69,7 +70,7 @@ volume_usefulness:
 
 redundancy:
   # Compared with the main lift and the other selected exercises, excluding the candidate's
-  # own slot. Pattern, ledger key and lift family are duplicates; a shared primary muscle
+  # own slot. Pattern and volume target key are duplicates; a shared primary muscle
   # without a duplicate pattern is a partial overlap. Prescribed set count is not a signal.
   classes:
     duplicate: 1
@@ -79,8 +80,10 @@ redundancy:
 
 coverage:
   # Accessories only: the candidate's own slot is excluded from the coverage set, so an
-  # exercise cannot cover itself. Missing taxonomy is neutral and is never counted as a new
-  # uncovered pattern.
+  # exercise cannot cover itself. Pattern or volume target key already supplied by other
+  # selected work is covered — so optional pushups (horizontal_push key) and kettlebell
+  # swings (hinge key) may be judged covered by main work (accepted, issue #113 stage 2).
+  # Missing taxonomy is neutral and is never counted as a new uncovered pattern.
   classes:
     uncovered: 3
     covered: 1
@@ -99,8 +102,10 @@ productive_volume:
 stimulus:
   # Ordinal productive-stimulus rating for the accessory stimulus-to-fatigue criterion.
   # Derived at runtime from the evidence-graded local_muscular demand profile
-  # (config/exercises/demands.v1.yaml) plus the current taxonomy primary_compound/main_lift
-  # flags, through the rubric below. There is no stored per-exercise rating; an exercise with
+  # (config/exercises/demands.v1.yaml) plus the taxonomy primary_compound
+  # flag (the single compound classification; main_lift is only the tracked
+  # reference set and no longer a compound fallback, issue #113 stage 2),
+  # through the rubric below. There is no stored per-exercise rating; an exercise with
   # unknown demand or no rubric entry is unknown and neutral. Reviewed 2026-11-21
   # (DEC-RESOLVER-32); derived from live taxonomy and demands by DEC-RESOLVER-49.
   source: config/exercises/demands.v1.yaml

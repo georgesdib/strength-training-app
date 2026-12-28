@@ -144,12 +144,6 @@
         "vetoed": {
           "type": "boolean"
         },
-        "lift_group_family": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "volume_target_key": {
           "type": [
             "string",
@@ -224,7 +218,6 @@
         "pattern_disabled",
         "e1rm_basis",
         "load_increment_kg",
-        "lift_group_family",
         "stimulus_rating",
         "exposure",
         "top_set_would_apply",
@@ -1174,7 +1167,6 @@
       "required": [
         "exercise_id",
         "pattern",
-        "lift_group_family",
         "volume_target_key",
         "primary_muscles"
       ],
@@ -1183,12 +1175,6 @@
           "type": "string"
         },
         "pattern": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "lift_group_family": {
           "type": [
             "string",
             "null"
@@ -2545,7 +2531,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 17
+      "const": 18
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2610,6 +2596,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 17)",
+  "title": "Rust resolver input document (issue #80, schema_version 18)",
   "type": "object"
 }

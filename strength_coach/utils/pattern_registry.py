@@ -1,4 +1,4 @@
-"""Pattern registry: global per-pattern enablement and power-work policy.
+"""Pattern registry: per-pattern enablement, power-work policy, volume key.
 
 Fine taxonomy patterns stay the history/analytics/injury labels. This registry
 adds an ``enabled`` flag and the explicit ``power_patterns`` policy. A disabled
@@ -14,8 +14,10 @@ fallback wording.
 
 Validation fails loudly: every taxonomy pattern must have exactly one entry,
 unknown patterns are rejected, ``power_patterns`` must name registered patterns,
-and ``quality_stop_default`` must be a non-empty string. Silently dropping a
-pattern would make exercises unreachable without anyone noticing.
+``quality_stop_default`` must be a non-empty string, and every entry must state
+its ``volume_key`` explicitly. Silently dropping a pattern would make exercises
+unreachable without anyone noticing, and a missing volume key must never fall
+back to an identity mapping compiled into code (issue #113 stage 2).
 """
 
 from __future__ import annotations
@@ -39,11 +41,13 @@ class PatternRegistryError(ValueError):
 
 @dataclass(frozen=True)
 class PatternEntry:
-    """One fine pattern's enablement and power-work classification."""
+    """One fine pattern's enablement, power classification and volume key."""
 
     pattern: str
     enabled: bool
     power: bool
+    #: Volume target key this pattern's sets count toward (config-owned).
+    volume_key: str
 
 
 @dataclass(frozen=True)
@@ -116,14 +120,24 @@ class PatternRegistry:
                 raise PatternRegistryError(f"patterns: duplicate pattern {pattern!r}")
             if not isinstance(raw_entry, Mapping):
                 raise PatternRegistryError(f"patterns.{pattern}: entry must be a mapping")
-            extra = sorted(set(raw_entry) - {"enabled"})
+            extra = sorted(set(raw_entry) - {"enabled", "volume_key"})
             if extra:
                 raise PatternRegistryError(f"patterns.{pattern}: unknown keys {extra}")
             enabled = raw_entry.get("enabled")
             if not isinstance(enabled, bool):
                 raise PatternRegistryError(f"patterns.{pattern}: enabled must be a boolean")
+            volume_key = raw_entry.get("volume_key")
+            if not isinstance(volume_key, str) or not volume_key.strip():
+                raise PatternRegistryError(
+                    f"patterns.{pattern}: volume_key must be a non-empty string; "
+                    "the pattern -> volume target key mapping is config-owned "
+                    "and has no code default"
+                )
             entries[pattern] = PatternEntry(
-                pattern=pattern, enabled=enabled, power=pattern in power_patterns
+                pattern=pattern,
+                enabled=enabled,
+                power=pattern in power_patterns,
+                volume_key=volume_key.strip(),
             )
         missing = sorted(known - set(entries))
         if missing:
@@ -177,6 +191,26 @@ class PatternRegistry:
         pattern = (entities.get(exercise_id) or {}).get("pattern")
         return self.is_enabled(str(pattern)) if pattern else False
 
+    def volume_keys(self) -> Mapping[str, str]:
+        """The full configured pattern -> volume target key mapping."""
+        return MappingProxyType(
+            {pattern: entry.volume_key for pattern, entry in self.entries.items()}
+        )
+
+    def volume_key(self, pattern: str) -> str:
+        """The configured volume target key for a registered pattern.
+
+        Fail fast: an unregistered pattern has no mapping, and inventing
+        an identity key in code would silently move its sets into a
+        ledger group nobody configured.
+        """
+        entry = self.entries.get(str(pattern))
+        if entry is None:
+            raise PatternRegistryError(
+                f"patterns: no volume_key mapping for unregistered pattern {pattern!r}"
+            )
+        return entry.volume_key
+
     def disabled_patterns(self) -> tuple[str, ...]:
         return tuple(sorted(p for p, e in self.entries.items() if not e.enabled))
 
@@ -204,3 +238,35 @@ def registry_from_config(
     if document is None:
         return PatternRegistry.load(entities=entities)
     return PatternRegistry.from_document(document, entities=entities)
+
+
+def volume_keys_from_document(
+    document: Mapping[str, Any] | None,
+) -> Mapping[str, str]:
+    """Extract the pattern -> volume_key mapping from a registry document.
+
+    No taxonomy read: callers that hold only the gathered document (the
+    volume config on a document build) get the mapping without touching
+    the config directory. Full registry validation (every taxonomy
+    pattern present, no unknowns) stays with `PatternRegistry`; here a
+    missing/blank `volume_key` still fails fast, never identity.
+    """
+    if document is None:
+        raise PatternRegistryError("patterns: document is missing")
+    body = document.get("patterns")
+    if not isinstance(body, Mapping):
+        raise PatternRegistryError("patterns: 'patterns' must be a mapping")
+    keys: dict[str, str] = {}
+    for raw_pattern, raw_entry in body.items():
+        pattern = str(raw_pattern)
+        if not isinstance(raw_entry, Mapping):
+            raise PatternRegistryError(f"patterns.{pattern}: entry must be a mapping")
+        volume_key = raw_entry.get("volume_key")
+        if not isinstance(volume_key, str) or not volume_key.strip():
+            raise PatternRegistryError(
+                f"patterns.{pattern}: volume_key must be a non-empty string; "
+                "the pattern -> volume target key mapping is config-owned "
+                "and has no code default"
+            )
+        keys[pattern] = volume_key.strip()
+    return dict(keys)
