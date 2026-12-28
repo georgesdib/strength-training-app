@@ -52,17 +52,14 @@
             "null"
           ]
         },
+        "top_set_lift_ineligible": {
+          "type": "boolean"
+        },
         "injury_regions": {
           "type": "array",
           "items": {
             "type": "string"
           }
-        },
-        "equipment": {
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "exercise_id": {
           "minLength": 1,
@@ -175,9 +172,6 @@
             }
           ]
         },
-        "top_set_safety_override": {
-          "type": "boolean"
-        },
         "load_adjustment": {
           "$ref": "#/$defs/candidateLoadAdjustment"
         },
@@ -237,14 +231,13 @@
         "pattern_disabled",
         "e1rm_basis",
         "load_increment_kg",
-        "equipment",
         "lift_group_family",
         "stimulus_rating",
         "exposure",
         "top_set_would_apply",
+        "top_set_lift_ineligible",
         "injury_regions",
         "continuity",
-        "top_set_safety_override",
         "load_adjustment",
         "back_flare_policy",
         "bodyweight",
@@ -2566,7 +2559,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 15
+      "const": 16
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2631,6 +2624,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 15)",
+  "title": "Rust resolver input document (issue #80, schema_version 16)",
   "type": "object"
 }

@@ -28,13 +28,13 @@
 use crate::eligibility;
 use crate::evaluator;
 use crate::input::{
-    ContinuityBandStatus, DoseCeiling, ExposureSignal, FlareSeverity, ResolverInput, Role,
-    MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
+    Candidate, ContinuityBandStatus, DoseCeiling, ExposureSignal, FlareSeverity, ResolverInput,
+    Role, MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::output::{
     AccessoryFillEntry, AccessoryOnlyOutcome, AccessoryOnlyStatus, Diagnostics, DwellOrdering,
     Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput, SearchStats, SlotAssignment,
-    Warning,
+    TopSetStatus, Warning,
 };
 use crate::role_quality::Chosen;
 use crate::search;
@@ -1925,6 +1925,12 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             session_fit::resize_top_set_groups(&mut fit_items, input.session_fit.protect_top_set);
 
         let mut assignment: Vec<SlotAssignment> = Vec::new();
+        // Injury-preference top-set safety override (issue #105):
+        // derive it from the final prescribed sets so the active
+        // injury load describes the session actually prescribed.
+        let mut main_assignment_index: Option<usize> = None;
+        let mut main_candidate: Option<&Candidate> = None;
+        let mut final_items: Vec<(&Candidate, f64)> = Vec::new();
         let mut emitted: Vec<(crate::input::SlotInput, u32, usize)> = Vec::new();
         let mut final_session_sets: std::collections::BTreeMap<String, f64> = input
             .constraints
@@ -1950,6 +1956,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     *total += f64::from(item.sets);
                 }
             }
+            if slot.role == Role::Main && main_assignment_index.is_none() {
+                main_assignment_index = Some(assignment.len());
+                main_candidate = Some(candidate);
+            }
+            final_items.push((candidate, f64::from(item.sets)));
             if winner.solved.needs_load_basis {
                 warnings.push(Warning {
                     code: "needs_load_basis".to_string(),
@@ -2018,6 +2029,23 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 warmups: winner.warmups,
                 top_set: item.top_set,
             });
+        }
+        if let (Some(index), Some(candidate)) = (main_assignment_index, main_candidate) {
+            let lift_not_eligible = candidate.top_set_lift_ineligible;
+            let injury_load_active =
+                evaluator::injury_load_for_sets(input, &final_items).is_some_and(|load| load > 0.0);
+            if lift_not_eligible && injury_load_active {
+                if let Some(block) = assignment[index].top_set.as_mut() {
+                    // Outside policy becomes fallback/safety_override
+                    // under either intent (RESOLVER-ALGORITHM.md
+                    // §8.2, DEC-RESOLVER-40); other blockers keep
+                    // their existing statuses.
+                    if block.reason.as_deref() == Some("outside_policy") {
+                        block.status = TopSetStatus::Fallback;
+                        block.reason = Some("safety_override".to_string());
+                    }
+                }
+            }
         }
         // Reduction/trim warnings, in the documented wording.
         // Conversion re-inserts each at its documented pipeline
@@ -2691,5 +2719,70 @@ mod tests {
         assert!(warnings
             .iter()
             .any(|w| w.code == "continuity" && w.message.contains("14-day short gap, x1.000")));
+    }
+
+    #[test]
+    fn injury_preference_safety_override_waives_required_outside_policy_top_set() {
+        use crate::input::{DemandLevel, TopSetIntent};
+        use std::collections::BTreeMap;
+
+        fn doc(active: bool, intent: TopSetIntent) -> ResolverInput {
+            let mut doc = input();
+            doc.constraints.top_set.intent = intent;
+            let mut only = candidate("a", "squat");
+            only.top_set_would_apply = Some(false);
+            only.top_set_lift_ineligible = true;
+            only.injury_regions = vec!["low_back".into()];
+            only.demands
+                .insert("axial_spinal".into(), DemandLevel::High);
+            doc.slots[0].candidates = vec![only];
+            if active {
+                doc.settings.injury_preference.enabled = true;
+                doc.settings.injury_preference.active_regions = vec!["low_back".into()];
+                doc.settings.injury_preference.level_values = BTreeMap::from([
+                    ("low".to_string(), 0.0),
+                    ("moderate".to_string(), 0.5),
+                    ("high".to_string(), 1.0),
+                    ("unknown".to_string(), 0.5),
+                ]);
+                doc.settings.injury_preference.region_weights = BTreeMap::from([(
+                    "low_back".to_string(),
+                    BTreeMap::from([("axial_spinal".to_string(), 1.0)]),
+                )]);
+            }
+            doc
+        }
+
+        fn top_block(output: ResolverOutput) -> (TopSetStatus, Option<String>) {
+            match output {
+                ResolverOutput::Resolved { assignment, .. } => {
+                    let block = assignment[0].top_set.as_ref().unwrap();
+                    (block.status, block.reason.clone())
+                }
+                other => panic!("expected resolved, got {other:?}"),
+            }
+        }
+
+        assert_eq!(
+            top_block(resolve_document(&doc(true, TopSetIntent::Required)).unwrap()),
+            (TopSetStatus::Fallback, Some("safety_override".to_string()))
+        );
+
+        // Without an active injury load the required top set stays
+        // unsatisfied/outside_policy.
+        assert_eq!(
+            top_block(resolve_document(&doc(false, TopSetIntent::Required)).unwrap()),
+            (
+                TopSetStatus::Unsatisfied,
+                Some("outside_policy".to_string())
+            )
+        );
+
+        // Preferred intent follows the same outside-policy safety
+        // waive per the policy (RESOLVER-ALGORITHM.md §8.2).
+        assert_eq!(
+            top_block(resolve_document(&doc(true, TopSetIntent::Preferred)).unwrap()),
+            (TopSetStatus::Fallback, Some("safety_override".to_string()))
+        );
     }
 }

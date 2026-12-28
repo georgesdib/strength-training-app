@@ -591,12 +591,12 @@ mod tests {
             "stimulus_rating",
             "exposure",
             "top_set_would_apply",
+            "top_set_lift_ineligible",
             "injury_regions",
             "load_adjustment",
             "back_flare_policy",
             "bodyweight",
             "decay_factor",
-            "equipment",
             "load_fact",
             "direct_erector",
             "rir_window",
@@ -625,9 +625,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 15);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 16);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 15);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 16);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

@@ -212,9 +212,9 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
         stimulus_rating: Some(2),
         exposure: None,
         top_set_would_apply: None,
+        top_set_lift_ineligible: false,
         injury_regions: Vec::new(),
         continuity: None,
-        top_set_safety_override: false,
         load_adjustment: CandidateLoadAdjustment::default(),
         back_flare_policy: BackFlarePolicy::None,
         bodyweight: false,
@@ -232,7 +232,6 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
         direct_erector: false,
         rir_window: None,
         rounding_increment_kg: 2.5,
-        equipment: None,
     }
 }
 

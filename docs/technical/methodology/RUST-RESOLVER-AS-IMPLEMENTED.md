@@ -11,8 +11,8 @@ and time fit in the core, the typed-policy-facts follow-up
 schema v10), and the typed-RIR follow-up: absolute RIR
 targets/floors/caps typed as working RIR 0..=5, warm-ups stated
 as `"warm_up"`, schema v11, and continuity calibration in the
-core, schema v14, and accessory-only rescue plus typed load facts
-for broader forced shapes, schema v15, issue #105 item 3c). It is the "what actually runs"
+for broader forced shapes, schema v15, issue #105 item 3c, and the
+top-set safety override plus dead input-stub removal, schema v16). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -33,7 +33,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v15)
+export (adapter) → input document (JSON, schema v16)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -129,7 +129,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 15) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 16) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
@@ -471,7 +471,12 @@ One owner per stage; nothing runs twice. The full table is in
   RIR (fallback RIR for a fallback candidate; null resolved RIR
   withholds as outside policy). Blocked required intent is
   `unsatisfied`, preferred is `fallback` — the evaluator gate and the
-  emitted structure cannot contradict.
+  emitted structure cannot contradict. After the final session fit,
+  an active injury-preference load (computed from the final
+  prescribed sets) and a supplied `top_set_lift_ineligible` primary
+  waive an `outside_policy` top set to `fallback`/`safety_override`
+  under either intent (`RESOLVER-ALGORITHM.md` §8.2,
+  `DEC-RESOLVER-40`); other blockers keep their existing statuses.
 
 On-device packaging is a later, separate decision.
 

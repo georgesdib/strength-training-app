@@ -1992,6 +1992,22 @@ def test_invalid_load_fact_amendment_fails_409(synthetic, monkeypatch):
     assert "invalid load fact" in excinfo.value.message
 
 
+def test_top_set_note_maps_core_safety_override_reason_code() -> None:
+    """#105: a core safety-override outcome keeps the frozen
+    reason code instead of collapsing to blocked_by_design."""
+    note = rust_prescriber._top_set_note(
+        {
+            "status": "fallback",
+            "reason": "safety_override",
+            "top_set": None,
+            "back_offs": [],
+        }
+    )
+    assert note["status"] == "fallback"
+    assert note["reason_code"] == "safety_override"
+    assert "injury preference" in note["reason"]
+
+
 def test_load_fact_error_allows_bodyweight_fact_in_e1rm_slot() -> None:
     from strength_coach.prescribe import rust_validity
 

@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 15,
+        "schema_version": 16,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -424,7 +424,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 15,
+        "schema_version": 16,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -835,6 +835,43 @@ def test_validity_top_set_respects_supplied_would_apply_fact() -> None:
         {"load_kg": 77.5, "reps": 3, "rir": "warm_up"},
         {"load_kg": 94.0, "reps": 2, "rir": "warm_up"},
     ]
+    assert validity.validate_output(document, output) == []
+
+
+def test_validity_safety_override_uses_final_injury_load() -> None:
+    """#105: the core rewrites an outside-policy top set to
+    fallback/safety_override under either intent only when the final
+    injury load is active; the checker must mirror that policy."""
+    document, output = _fixture()
+    document["constraints"]["top_set"]["intent"] = "required"
+    main_slot = next(s for s in document["slots"] if s["role"] == "main")
+    chosen = next(
+        c for c in main_slot["candidates"] if c["exercise_id"] == "synthetic_ssb_squat"
+    )
+    chosen["top_set_would_apply"] = False
+    chosen["top_set_lift_ineligible"] = True
+    entry = next(e for e in output["assignment"] if e["slot_id"] == main_slot["id"])
+    entry["top_set"] = {
+        "status": "fallback",
+        "reason": "safety_override",
+        "top_set": None,
+        "back_offs": [],
+    }
+    entry["warmups"] = [
+        {"load_kg": 20.0, "reps": 10, "rir": "warm_up"},
+        {"load_kg": 55.5, "reps": 5, "rir": "warm_up"},
+        {"load_kg": 77.5, "reps": 3, "rir": "warm_up"},
+        {"load_kg": 94.0, "reps": 2, "rir": "warm_up"},
+    ]
+    document["settings"]["injury_preference"]["active_regions"] = ["low_back"]
+    # Active region but no linked exercise on the final session: the
+    # injury load is zero, so outside_policy (not the safety rewrite)
+    # is expected.
+    codes = [v.code for v in validity.validate_output(document, output)]
+    assert "top_set_structure" in codes
+    chosen["injury_regions"] = ["low_back"]
+    assert validity.validate_output(document, output) == []
+    document["constraints"]["top_set"]["intent"] = "preferred"
     assert validity.validate_output(document, output) == []
 
 

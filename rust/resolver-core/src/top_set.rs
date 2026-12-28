@@ -11,8 +11,13 @@
 //! (`adjustment_rir_bump_{n}`) because the effort target has moved
 //! too far for a top set to mean anything.
 //! Unexpected blockers are `fallback` under preferred intent and
-//! `unsatisfied` under required; the injury-preference safety override
-//! is always `fallback`/`safety_override` — safety outranks structure.
+//! `unsatisfied` under required. The injury-preference safety
+//! override is applied by `resolve` after the final session fit,
+//! because it needs the final prescribed sets: an active injury load
+//! plus an outside-policy top set on an ineligible primary lift
+//! becomes `fallback`/`safety_override` under either intent
+//! (`RESOLVER-ALGORITHM.md` §8.2, `DEC-RESOLVER-40`). Other blockers
+//! keep their existing statuses.
 //! Groups are ordered top set then back-offs; this is set configuration,
 //! not extra volume.
 
@@ -34,14 +39,10 @@ fn block(status: TopSetStatus, reason: &str) -> TopSetBlock {
     }
 }
 
-fn blocked_status(intent: TopSetIntent, safety_override: bool) -> TopSetStatus {
-    if safety_override {
-        TopSetStatus::Fallback
-    } else {
-        match intent {
-            TopSetIntent::Required => TopSetStatus::Unsatisfied,
-            _ => TopSetStatus::Fallback,
-        }
+fn blocked_status(intent: TopSetIntent) -> TopSetStatus {
+    match intent {
+        TopSetIntent::Required => TopSetStatus::Unsatisfied,
+        _ => TopSetStatus::Fallback,
     }
 }
 
@@ -73,7 +74,6 @@ pub fn decide(
     if constraint.intent == TopSetIntent::Off {
         return Some(block(TopSetStatus::NotApplicable, "intent_off"));
     }
-    let safety = candidate.top_set_safety_override;
     let b = &constraint.blockers;
     // Blockers before the set-count check: a deload that also cut
     // the main lift to one set reports the deload, not the count.
@@ -92,8 +92,7 @@ pub fn decide(
         None
     };
     if let Some(reason) = blocker {
-        let reason = if safety { "safety_override" } else { reason };
-        return Some(block(blocked_status(constraint.intent, safety), reason));
+        return Some(block(blocked_status(constraint.intent), reason));
     }
     if slot.scheme.sets < 2 {
         return Some(block(TopSetStatus::NotApplicable, "fewer_than_two_sets"));
@@ -114,18 +113,10 @@ pub fn decide(
             None => !candidate.main_lift,
         };
     if outside_policy {
-        let reason = if safety {
-            "safety_override"
-        } else {
-            "outside_policy"
-        };
-        return Some(block(blocked_status(constraint.intent, safety), reason));
+        return Some(block(blocked_status(constraint.intent), "outside_policy"));
     }
     let Some(adj) = adjusted else {
-        return Some(block(
-            blocked_status(constraint.intent, safety),
-            "no_usable_load",
-        ));
+        return Some(block(blocked_status(constraint.intent), "no_usable_load"));
     };
     // Top RIR: the final DUP scheme's resolved value when DUP
     // applies (issue #96: the top set sees the final scheme,
@@ -144,20 +135,11 @@ pub fn decide(
         None => constraint.top_rir,
     };
     let Some(resolved_top_rir) = resolved_top_rir else {
-        let reason = if safety {
-            "safety_override"
-        } else {
-            "outside_policy"
-        };
-        return Some(block(blocked_status(constraint.intent, safety), reason));
+        return Some(block(blocked_status(constraint.intent), "outside_policy"));
     };
     if rir_bump > constraint.max_absorbed_rir_bump {
-        let reason = if safety {
-            "safety_override".to_string()
-        } else {
-            format!("adjustment_rir_bump_{rir_bump}")
-        };
-        return Some(block(blocked_status(constraint.intent, safety), &reason));
+        let reason = format!("adjustment_rir_bump_{rir_bump}");
+        return Some(block(blocked_status(constraint.intent), &reason));
     }
     // An absorbed bump raises the top RIR by the bump (still capped
     // at the fallback ceiling); back-offs take the raised effective RIR.
@@ -240,8 +222,8 @@ mod tests {
     }
 
     #[test]
-    fn blocker_fallback_vs_unsatisfied_and_safety_override() {
-        let (mut doc, s, mut c) = setup(TopSetIntent::Preferred);
+    fn blocker_fallback_vs_unsatisfied() {
+        let (mut doc, s, c) = setup(TopSetIntent::Preferred);
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
         let out = decide(
             &s,
@@ -273,23 +255,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out.status, TopSetStatus::Unsatisfied);
-        c.top_set_safety_override = true;
-        let out = decide(
-            &s,
-            &c,
-            &doc.constraints.top_set,
-            &doc.modifiers,
-            Some(&adj),
-            true,
-            false,
-            0,
-            Some(rir(2)),
-        )
-        .unwrap();
-        assert_eq!(
-            (out.status, out.reason.as_deref()),
-            (TopSetStatus::Fallback, Some("safety_override"))
-        );
     }
 
     #[test]
