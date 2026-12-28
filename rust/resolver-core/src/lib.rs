@@ -14,13 +14,20 @@
 //!
 //! P1 delivered the selection core; P2 adds clean modifiers, load
 //! solving, top-set structure, warm-ups, volume ledger and time —
-//! computed once for the winning assignment, never in search.
+//! computed once for the winning assignment, never in search. Issue #98
+//! PR 1 adds the [`prepare`] pass: the adapter supplies raw dated facts and
+//! resolved YAML policy, and the core derives the hinge day, block week,
+//! DUP plan/scheme, competition window and top-set RIR, top-set eligibility,
+//! exposure and continuity before selection.
 //!
 //! # Document contract
 //!
-//! Input ([`input::ResolverInput`]) is fully resolved facts: session, slots
-//! with finite raw candidate pools, choose-one groups, constraints and
-//! settings. Nothing requires interpreting config, YAML or history. Unknown
+//! The input document ([`input::ResolverInput`], schema v18) carries raw
+//! dated facts and resolved YAML policy: session and session-type mapping,
+//! calendar facts, raw undulation/scheme policy, slots with finite raw
+//! candidate pools, choose-one groups, constraints and settings. [`resolve`]
+//! runs `prepare` and then the selection pipeline;
+//! [`resolve::resolve_document`] expects already prepared input. Unknown
 //! schema versions and unknown fields are rejected, never guessed.
 //! Output ([`output::ResolverOutput`]) is a resolved assignment or a typed
 //! infeasibility naming the hard constraint and slot. Diagnostics — exclusions with reasons,

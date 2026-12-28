@@ -2,6 +2,10 @@
 //!
 //! The adapter supplies raw `YYYY-MM-DD` strings; the core derives block
 //! weeks, ISO weeks and day gaps without a clock or an external crate.
+//! Rust's standard library has no civil-date calendar (`std::time` is
+//! instants and durations only), so this module deliberately implements
+//! the small set of operations the core needs instead of adding a date
+//! dependency; it covers parsing, day arithmetic and ISO weeks only.
 
 fn is_leap(year: i64) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0

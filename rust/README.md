@@ -65,9 +65,9 @@ This is a narrower revival than `docs/plans/RUST-RESOLVER-PORT.md`, which
 planned a full prescription-build sidecar (validity-gated, Python
 adapter, shadow rollout) and was deferred on 2026-12-18 with no work
 package active. That plan ported the whole build reachable from
-`build_from_inputs`; this experiment is the resolver algorithm only —
-selection, loads and volume — reimplemented from principles, free to
-differ. The deferred plan's rollout ideas were not retained: no shadow
+`build_from_inputs`; this experiment is the resolver's pure decision core —
+selection, loads, volume and (schema v18, issue #98) raw-fact derivation —
+reimplemented from principles, free to differ. The deferred plan's rollout ideas were not retained: no shadow
 mode and no Python fallback — the flagged prescriber's validity guard
 fails the prescribe instead (owner decision).
 
@@ -155,13 +155,17 @@ looks plausible.
 Three layers, one dependency direction:
 
 1. **`resolver-core`** — pure, no I/O, no clock, no filesystem, no
-   database. Input document in, output document out. Modules:
-   `eligibility`, `dwell`, `search`, `evaluator`, `role_quality`,
-   `programme` (DUP final scheme + under-MEV obligation, issue #96),
-   `resolve` (pipeline), plus `input`/`output` document types.
-   Eventually intended to compile unchanged for on-device (static lib /
-   XCFramework) and server (sidecar). Dependencies: `serde` /
-   `serde_json` only (`proptest` is dev-only).
+   database. The adapter supplies raw dated facts and resolved YAML; the
+   core's `prepare` pass derives the core-owned policy facts (schema v18,
+   issue #98 PR 1) before selection, and one call returns one output
+   document (`resolve` = prepare + selection; `resolve::resolve_document`
+   expects prepared input). Modules: `prepare`, `dates`, `eligibility`,
+   `dwell`, `search`, `evaluator`, `role_quality`, `loads`, `modifiers`,
+   `top_set`, `volume`, `warmup`, `session_fit`, `programme` (DUP final
+   scheme + under-MEV obligation, issue #96), `resolve` (pipeline), plus
+   `input`/`output` document types. Eventually intended to compile
+   unchanged for on-device (static lib / XCFramework) and server (sidecar).
+   Dependencies: `serde` / `serde_json` only (`proptest` is dev-only).
 2. **`resolver-cli`** — thin binary: JSON on stdin, one JSON document on
    stdout, human diagnostics on stderr, typed error documents and
    documented exit codes (below). Server-sidecar and corpus-harness entry

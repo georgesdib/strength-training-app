@@ -16,11 +16,15 @@ maximal_hinge_allowed: true
 # resolves it into the Rust document's per-slot override fact.
 maximal_hinge_exercise_ids: [trap_bar_deadlift, sumo_deadlift, conventional_deadlift]
 
-# PRG/role policy extracted from code (issue #98 PR 1): which schemes are
-# main-lift-only, which scheme owns the maximal-hinge override/warning, and
-# which taxonomy patterns carry that warning on an essential lift.
+# PRG/role policy extracted from code (issue #98 PR 1); required policy,
+# values preserve the previous code constants.
+# Schemes allowed only on essential/main-layer slots: a non-essential slot
+# planned on one of these falls back to undulation.fallback_schemes.accessory.
 main_only_schemes: [maximal, strength]
+# Scheme that carries the maximal-hinge allowlist override above and the
+# DEC-RESOLVER-04 warning on an essential lift.
 maximal_hinge_scheme: maximal
+# Taxonomy patterns that trigger that warning under maximal_hinge_scheme.
 maximal_hinge_warning_patterns: [hinge]
 
 schemes:
