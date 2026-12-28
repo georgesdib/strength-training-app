@@ -306,6 +306,12 @@ def _remove_exception(text: str, section: str, item: str) -> tuple[str, bool]:
             removed = True
             continue
         kept.append(line)
+    if removed and not any(
+        _EXCEPTION_ENTITY.match(line) for line in kept[start + 1 : end - 1]
+    ):
+        # Removing the last entry must leave an empty mapping, not a bare
+        # `section:` header, which YAML parses as None.
+        kept[start] = f"{section}: {{}}"
     return "\n".join(kept) + "\n", removed
 
 

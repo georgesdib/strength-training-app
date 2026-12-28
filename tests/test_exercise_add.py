@@ -212,6 +212,9 @@ def test_adding_tax_removes_the_stale_missing_tax_exception(tmp_path, monkeypatc
     assert catalogue["tax"]["nordic_curl"]["axial"] == 1
     exceptions = yaml.safe_load(exception_path.read_text(encoding="utf-8"))
     assert "nordic_curl" not in exceptions["missing_tax"]
+    # Removing the last entry must leave a mapping, not a bare header
+    # that YAML would parse as None.
+    assert isinstance(exceptions["missing_tax"], dict)
 
 
 def test_cli_exercise_add_writes_taxonomy_and_catalogue(tmp_path, monkeypatch):
