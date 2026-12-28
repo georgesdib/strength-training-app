@@ -398,7 +398,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 12 (`schema_version: 12`). Unknown versions are rejected with
+Schema version 16 (`schema_version: 16`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
