@@ -100,6 +100,27 @@ def targets_text(config: MinimumSessionConfig | None = None) -> str:
     return ", ".join(values[:-1]) + " or " + values[-1]
 
 
+def fallback_target_minutes(
+    config: MinimumSessionConfig | None = None,
+    *,
+    requested: int | None = None,
+    required_minutes: int | None = None,
+) -> int:
+    """Effective accessory-fallback fill target.
+
+    A rescue is the minimum viable session: use an explicit minimum
+    request when present, else the smallest YAML minimum-session
+    target, and never fill past the athlete's profile maximum
+    (`required_minutes`). Every fallback entry point shares this rule
+    so the CLI, web, iOS and engine paths record the same target.
+    """
+    cfg = config if config is not None else MinimumSessionConfig.load()
+    target = int(requested) if requested is not None else min(cfg.targets_minutes)
+    if required_minutes is not None:
+        target = min(target, int(required_minutes))
+    return target
+
+
 def _field(item: Any, name: str, default: Any = None) -> Any:
     """Read a plan item as a PrescriptionItem or as its persisted dict form."""
     if isinstance(item, Mapping):

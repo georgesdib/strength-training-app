@@ -143,11 +143,20 @@ def _accessory_fallback(
     session_types_body: str | None = None,
 ) -> Prescription:
     """Build the safe accessory-only session used when no main lift is eligible."""
+    # No separate fallback length: reuse the minimum-session
+    # default target (minimum-session.v1.yaml), capped by the
+    # profile time-fit maximum when the options carry one. One
+    # shared rule for every fallback entry point.
+    target_minutes = minimum_session_mod.fallback_target_minutes(
+        store.features.minimum_session,
+        requested=getattr(options, "minimum_target_minutes", None),
+        required_minutes=getattr(derived, "required_minutes", None),
+    )
     fallback_options = replace(
         options,
         minimum_session=True,
         minimum_accessories_only=True,
-        minimum_target_minutes=30,
+        minimum_target_minutes=target_minutes,
     )
     resolved = resolver_mod.build_resolved(
         store.conn,
@@ -196,7 +205,7 @@ def _accessory_fallback(
         ],
         "omitted_required_patterns": [pattern] if pattern else [],
         "active_regions": active,
-        "target_minutes": 30,
+        "target_minutes": target_minutes,
     }
     notes = dict(resolved.prescription.notes)
     notes["injury_modified"] = note
@@ -494,10 +503,13 @@ def _build_with_rust(
     blocks top-set structure (exporter-resolved competition window).
     No Python injury/per-lift/deload reducer runs here, so nothing
     can double-apply. Any Rust failure raises
-    `ResolverBuildError`: there is deliberately no Python fallback and
-    no accessory-only rescue. Selection and e1RM loads are Rust's; the
-    reducers can only trim sets/loads, never change an exercise or
-    raise a load.
+    `ResolverBuildError`: there is deliberately no fallback to the other resolver.
+    When no eligible main lift exists the core rescues with an
+    accessory-only session within the requested template
+    (schema v15, issue #105); an explicit accessory-only/minimum
+    request remains unsupported flag-on. Selection and every load
+    shape are Rust's; the reducers can only trim sets/loads, never
+    change an exercise or raise a load.
     """
     from strength_coach.prescribe import generator, rust_prescriber
     from strength_coach.prescribe.resolver import ResolverBuildError
@@ -595,8 +607,8 @@ def _build_with_rust(
             for_date, decisions, template, exercise_id=exercise_id,
             registry=registry,
         )
-        # Ramp for the loads Python supplies (null Rust loads); a Rust
-        # ramp overwrites it in conversion.
+        # Builder ramp is provenance only; conversion replaces it
+        # with the core ramp for the core-decided load.
         item = replace(
             item, warmup=warmup.for_item(item, config=features.warmup)
         )
@@ -653,33 +665,14 @@ def _build_with_rust(
     undulation_plan = converted.undulation_note or None
     undulation_week = converted.undulation_week
 
-    # Adapter-supplied loads the core reduction scaled in conversion
-    # lost their builder ramp (it was for the unscaled load); rebuild
-    # from the final load, as the Python deload wrapper refreshed.
-    scaled_supplied = {
-        str(detail.get("exercise_id"))
-        for detail in converted.assignment_details
-        if detail.get("load_kg") is None
-        and detail.get("dose_load_kg") is None
-        and float(
-            (detail.get("load_reduction") or {}).get("supplied_load_ratio") or 1.0
-        ) != 1.0
-    }
-    if scaled_supplied:
-        items = [
-            replace(item, warmup=warmup.for_item(item, config=features.warmup))
-            if item.exercise_id in scaled_supplied and not item.warmup
-            else item
-            for item in items
-        ]
-
     # Injury/per-lift reporting only (schema v7, issue #96 PR A): the
     # core applied the ceiling, per-lift step and deload arithmetic
-    # from exported facts, and conversion already scaled any
-    # adapter-supplied load by the core-decided ratio. What remains
+    # from exported facts, and the core already scaled any
+    # supplied-base load fact by the core-decided ratio. What remains
     # Python-side is the injury signal note, the blocked-volume keys
     # the trims read, the VBT calibration and the warning/fallback
-    # the core outcome carries — no reducer runs here.
+    # the core outcome carries — no reducer runs here. Loads for
+    # every shape were decided in the core (schema v15).
     injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
     _blocked_volume = _active_injury_volume_keys(injury)
     vbt_cal = vbt if vbt is not None else _calibration_for(context, for_date, features.vbt)
@@ -883,13 +876,38 @@ def _build_with_rust(
             else (causes.pop() if len(causes) == 1 else "mixed")
         )
         key = "injury_modified" if injury_omitted else "modified_session"
+        accessory = converted.accessory_only or {}
         notes[key] = {
             "applied": True,
-            "label": "Injury-modified session" if injury_omitted else "Modified session",
+            "label": (
+                "Injury-modified accessory session"
+                if accessory and injury_omitted
+                else "Modified accessory session"
+                if accessory
+                else "Injury-modified session"
+                if injury_omitted
+                else "Modified session"
+            ),
             "cause": cause,
             "omitted_slots": [dict(row) for row in converted.omitted_slots],
             "omitted_required_patterns": list(converted.omitted_required_patterns),
         }
+        if accessory:
+            # Accessory-only rescue (schema v15): explicit in the
+            # note, snapshot diagnostics and preview; the requested
+            # session type stays the prescription identity.
+            notes[key].update(
+                {
+                    "fallback": "accessory_only",
+                    "requested_session_type": session_type,
+                    "active_regions": list(derived.injury_signal.active_regions),
+                    "target_minutes": accessory.get("target_minutes"),
+                    "added_sets": accessory.get("added_sets"),
+                    "capped_sets": accessory.get("capped_sets"),
+                    "status": accessory.get("status"),
+                }
+            )
+            fallback_level = "fatigue_reduced"
         omitted_names = ", ".join(
             str(row.get("slot")) for row in converted.omitted_slots
         )

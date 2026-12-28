@@ -27,7 +27,7 @@ BLOCKED = (
 )
 
 
-def _seed(path):
+def _seed(path, *, max_session_minutes=60):
     rows = [
         {"Date": TODAY, "Exercise": "Competition Squat", "Weight_Used": "140",
          "RIR": "2", "Reps_Done": "3"},
@@ -42,7 +42,8 @@ def _seed(path):
             training_sha256=importer.sha256_frame(training),
         )
         repositories.append_athlete_profile(
-            store.connection, effective_from=TODAY, sessions_per_week_target=3
+            store.connection, effective_from=TODAY, sessions_per_week_target=3,
+            max_session_minutes=max_session_minutes
         )
         settings_profile.save(
             store.connection, set_values={"resolver.enabled": True},
@@ -114,3 +115,18 @@ def test_worker_builds_an_accessory_fallback_when_no_session_is_available(tmp_pa
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=5)
+
+
+def test_worker_caps_accessory_fallback_target_by_profile_maximum(tmp_path):
+    path = tmp_path / "coach.db"
+    _seed(path, max_session_minutes=20)
+
+    assert ios_plan_worker.drain_once(path, threading.Semaphore(1)) is True
+
+    with db.Store(path) as store:
+        row = store.connection.execute(
+            "SELECT status, plan_json FROM ios_issued_plan"
+        ).fetchone()
+    assert row["status"] == "ready"
+    plan = json.loads(row["plan_json"])
+    assert plan["notes"]["injury_modified"]["target_minutes"] == 20

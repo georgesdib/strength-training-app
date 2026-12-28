@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 14,
+  "schema_version": 15,
   "assignment": [
     {
       "slot_id": "power",
@@ -18,6 +18,8 @@
       "modifier_reasons": [],
       "dup_scheme_name": null,
       "under_mev_added_sets": 0,
+      "accessory_fill_sets": 0,
+      "accessory_capped_sets": 0,
       "load_reduction": {
         "injury_ceiling": 1.0,
         "factor": 1.0,
@@ -56,6 +58,8 @@
       "modifier_reasons": [],
       "dup_scheme_name": "maximal",
       "under_mev_added_sets": 0,
+      "accessory_fill_sets": 0,
+      "accessory_capped_sets": 0,
       "load_reduction": {
         "injury_ceiling": 0.6,
         "factor": 0.9,
@@ -137,6 +141,8 @@
       "modifier_reasons": [],
       "dup_scheme_name": "maximal",
       "under_mev_added_sets": 0,
+      "accessory_fill_sets": 0,
+      "accessory_capped_sets": 0,
       "load_reduction": {
         "injury_ceiling": 1.0,
         "factor": 1.0,
@@ -189,13 +195,15 @@
       "rir_low": 2,
       "rir_high": 3,
       "load_kg": null,
-      "load_unknown_reason": "load_source_not_e1rm",
+      "load_unknown_reason": "no_working_history",
       "needs_load_basis": false,
       "adjusted_e1rm_kg": null,
       "effective_rir": 3,
       "modifier_reasons": [],
       "dup_scheme_name": "accessory",
       "under_mev_added_sets": 1,
+      "accessory_fill_sets": 0,
+      "accessory_capped_sets": 0,
       "load_reduction": {
         "injury_ceiling": 0.5,
         "factor": 0.9,
@@ -229,13 +237,15 @@
       "rir_low": 2,
       "rir_high": 3,
       "load_kg": null,
-      "load_unknown_reason": "not_loadable",
+      "load_unknown_reason": "bodyweight_source_mismatch",
       "needs_load_basis": false,
       "adjusted_e1rm_kg": null,
       "effective_rir": 2,
       "modifier_reasons": [],
       "dup_scheme_name": "accessory",
       "under_mev_added_sets": 0,
+      "accessory_fill_sets": 0,
+      "accessory_capped_sets": 0,
       "load_reduction": {
         "injury_ceiling": 1.0,
         "factor": 1.0,
@@ -796,6 +806,18 @@
         }
       },
       "items": []
+    },
+    "accessory_only": {
+      "applied": false,
+      "status": "not_applied",
+      "main_slot_id": null,
+      "omitted_essential_slot_ids": [],
+      "target_minutes": 0,
+      "before_minutes": 0.0,
+      "after_minutes": 0.0,
+      "added_sets": 0,
+      "capped_sets": 0,
+      "filled": []
     },
     "limitations": [
       "stimulus_to_fatigue_missing_rating:core_anti_extension"

@@ -8260,7 +8260,9 @@ class Handler(BaseHTTPRequestHandler):
         if accessory_fallback:
             minimum_session = True
             minimum_accessories_only = True
-            target_minutes = 30
+            target_minutes = minimum_session_mod.fallback_target_minutes(
+                required_minutes=time_fit_mod.required_target(conn, for_date),
+            )
         top_set_raw = body.get("top_set_intent")
         if top_set_raw in (None, ""):
             top_set_intent = None
@@ -8365,7 +8367,7 @@ class Handler(BaseHTTPRequestHandler):
                         "omitted_slots": [],
                         "omitted_required_patterns": [],
                         "active_regions": active,
-                        "target_minutes": 30,
+                        "target_minutes": target_minutes,
                         "reason": "no full session type is available",
                     },
                 },

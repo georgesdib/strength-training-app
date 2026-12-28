@@ -30,7 +30,7 @@ from strength_coach.prescribe import build_prescription, catalogue
 from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schedule as schedule_mod
-from strength_coach.prescribe.time_fit import SessionTargetRequired
+from strength_coach.prescribe.time_fit import SessionTargetRequired, required_target
 from strength_coach.store import db, ios_workflow
 
 LOGGER = logging.getLogger(__name__)
@@ -152,7 +152,13 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     scheduled_suggestion = None
     mark("deload")
 
-    target_minutes = 30 if accessory_fallback else settings.get("minimum_target_minutes")
+    target_minutes = (
+        minimum_session_mod.fallback_target_minutes(
+            resolved.minimum_session,
+            required_minutes=required_target(conn, for_date),
+        )
+        if accessory_fallback else settings.get("minimum_target_minutes")
+    )
     # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete
     # explicitly chose "train normally". The recovery shape is the fixed-template minimum
     # session (reduced volume, no top set); the athlete still chose to train, so this is not a
@@ -190,7 +196,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
                     "omitted_slots": [],
                     "omitted_required_patterns": [],
                     "active_regions": active,
-                    "target_minutes": 30,
+                    "target_minutes": target_minutes,
                     "reason": "no full session type is available",
                 },
             },

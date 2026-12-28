@@ -97,7 +97,7 @@ def _stub(tmp_path: Path, mode: str) -> Path:
         "    doc = json.loads(out.stdout)\n"
         "    if MODE == 'infeasible':\n"
         "        doc = {'schema_version': doc['schema_version'], 'status': 'infeasible',\n"
-        "               'assignment': [], 'diagnostics': {'continuity': {**doc['diagnostics']['continuity'], 'items': []}},\n"
+        "               'assignment': [], 'diagnostics': {'continuity': {**doc['diagnostics']['continuity'], 'items': []}, 'accessory_only': doc['diagnostics']['accessory_only']},\n"
         "               'infeasibility': {'constraint': 'no_eligible_candidate',\n"
         "                                 'slot_id': 'squat_main',\n"
         "                                 'detail': 'stub infeasible'}}\n"
@@ -999,55 +999,58 @@ def test_exporter_forced_slot_facts_and_generation_unchanged(synthetic):
 
 @requires_cli
 @pytest.mark.parametrize(
-    "exercise_id,shape,shape_kwargs",
+    "exercise_id,kind,shape_kwargs",
     [
         ("pull_up", "bodyweight", {"reps_low": 6, "reps_high": 10}),
-        ("jump_squats", "power", {}),
-        ("medicine_ball_chest_pass", "power", {}),
-        ("box_jump", "power", {}),
+        ("jump_squats", "power_quality", {}),
+        ("medicine_ball_chest_pass", "power_quality", {}),
+        ("box_jump", "power_quality", {}),
         ("carry", "time_based", {"reps_low": 30, "reps_high": 45}),
-        ("plank", "bodyweight", {"reps_low": 30, "reps_high": 60}),
-        ("belt_squat", "no_e1rm_basis", {}),
+        ("plank", "time_based", {"reps_low": 30, "reps_high": 60}),
+        ("belt_squat", "latest_or_unknown", {}),
+        ("ab_wheel", "bodyweight", {"reps_low": 8, "reps_high": 12}),
     ],
 )
-def test_flag_on_unsupported_shapes_fail_clearly(
-    synthetic, monkeypatch, exercise_id, shape, shape_kwargs
+def test_flag_on_broader_forced_shapes_resolve_via_core(
+    synthetic, exercise_id, kind, shape_kwargs
 ):
-    """Owner decision: unsupported shapes fail flag-on, never hybrid.
+    """Schema v15 (issue #105): broader forced shapes resolve.
 
-    Bodyweight, power/quality-stop, time-based and no-e1RM-basis
-    picks raise before the CLI, naming the shape and the
-    disable-the-flag remedy; no Python solve, no unknown-load item.
-    (Double-progression/non-e1RM and not-loadable are covered at unit
-    level below: no current taxonomy exercise isolates them.)
+    Bodyweight, power/quality-stop, time-based, not-loadable and
+    no-e1RM-basis picks reach the core as typed load facts; the
+    core validates them and decides the load (zero, unknown with
+    a typed reason, or the latest working load) — no adapter
+    solve bypasses it and no load is invented.
     """
-    from strength_coach.prescribe import engine
-
     conn = synthetic.connection
     _enable(conn, RUST_CLI)
-    cli_calls = []
-    monkeypatch.setattr(
-        rust_prescriber,
-        "run_rust_cli",
-        lambda *a, **k: cli_calls.append(a)
-        or (_ for _ in ()).throw(AssertionError("CLI must not run")),
+    item, _warnings, _ = _replacement(
+        conn, exercise_id, essential=False, **shape_kwargs
     )
-    monkeypatch.setattr(
-        engine,
-        "build_item",
-        lambda *a, **k: (_ for _ in ()).throw(AssertionError("python fallback")),
-    )
-    with pytest.raises(ResolverBuildError) as excinfo:
-        _replacement(conn, exercise_id, essential=False, **shape_kwargs)
-    assert excinfo.value.details["rust_failure"] == "forced_unsupported_shape"
-    assert excinfo.value.details["shape"] == shape
-    assert excinfo.value.details["reason"] == f"unsupported_{shape}"
-    assert f"unsupported shape ({shape})" in str(excinfo.value)
-    assert "disable the Rust resolver" in str(excinfo.value)
-    assert cli_calls == []
+    assert item.exercise_id == exercise_id
+    assert "rust_forced_substitution" in item.rationale_refs
+    if kind == "bodyweight":
+        assert item.load_kg == 0.0
+        assert item.load_basis == "bodyweight_total"
+    elif kind == "power_quality":
+        assert item.effort_model == "quality"
+        assert item.rir_target is None
+        assert item.quality_stop
+        assert item.load_kg in (0.0, None)
+        if item.load_kg is None:
+            assert "power_quality_stop_no_load_target" in (
+                item.unknown_load_reason or ""
+            )
+    elif kind == "time_based":
+        assert item.reps_unit == "seconds"
+        if item.load_kg is None:
+            assert "no_working_history" in (item.unknown_load_reason or "")
+    else:  # latest-load reuse or explicit unknown, never invented
+        if item.load_kg is None:
+            assert "no_e1rm_basis" in (item.unknown_load_reason or "")
 
 
-def test_flag_off_unsupported_shapes_unchanged(synthetic):
+def test_flag_off_broader_shapes_unchanged(synthetic):
     """Flag off, bodyweight/power picks resolve through Python as before."""
     conn = synthetic.connection
     _disable(conn)
@@ -1064,7 +1067,7 @@ def test_flag_off_unsupported_shapes_unchanged(synthetic):
 
 
 def test_forced_item_builder_quality_stop_is_yaml_supplied():
-    """The defensive power branch reads the supplied YAML wording.
+    """The power branch reads the supplied YAML wording.
 
     Scheme quality_stop normally arrives from the exporter (registry
     YAML); when it is absent the builder falls back to the caller-
@@ -1089,6 +1092,14 @@ def test_forced_item_builder_quality_stop_is_yaml_supplied():
                 "e1rm_basis": None,
                 "load_increment_kg": 2.5,
                 "time_based": False,
+                "load_fact": {
+                    "kind": "power_quality",
+                    "base_load_kg": 0.0,
+                    "prior_load_kg": None,
+                    "decision": None,
+                    "evidence_ref": None,
+                    "unknown_reason": None,
+                },
             }
         ],
     }
@@ -1108,7 +1119,11 @@ def test_forced_prevalidation_unit_reasons():
     slot = {
         "id": "swap-1",
         "permitted_patterns": ["squat"],
-        "scheme": {"power": False, "load_source": "e1rm"},
+        "scheme": {
+            "power": False,
+            "load_source": "e1rm",
+            "quality_stop": None,
+        },
     }
     base = {
         "exercise_id": "ex",
@@ -1120,58 +1135,181 @@ def test_forced_prevalidation_unit_reasons():
         "suitability": {"can_do": True, "will_do": True, "feels_bad": False},
         "loadable": True,
         "time_based": False,
+        "bodyweight": False,
         "e1rm_basis": {"kg": 100.0, "quality": "ok", "age_days": 1},
         "spinal_cost": 0.0,
+        "load_increment_kg": 2.5,
+        "top_set_would_apply": None,
+        "load_fact": {
+            "kind": "e1rm",
+            "base_load_kg": None,
+            "prior_load_kg": None,
+            "decision": None,
+            "evidence_ref": None,
+            "unknown_reason": None,
+        },
     }
     ineligible = [
-        ({"pattern_disabled": True}, {}, {}, "pattern_disabled"),
-        ({"pattern": None}, {}, {}, "pattern_not_permitted"),
-        ({"spinal_cost": None}, {}, {}, "spinal_cost_unknown"),
-        ({"suitability": None}, {}, {"require_can_do": True}, "unrated"),
+        ({"pattern_disabled": True}, "pattern_disabled"),
+        ({"pattern": None}, "pattern_not_permitted"),
+        ({"spinal_cost": None}, "spinal_cost_unknown"),
     ]
-    for overrides, entity, eligibility, reason in ineligible:
+    for overrides, reason in ineligible:
         with pytest.raises(ResolverBuildError) as excinfo:
             rust_prescriber._validate_forced_candidate(
-                slot,
-                {**base, **overrides},
-                entity,
-                eligibility=eligibility,
+                slot, {**base, **overrides}, {}, eligibility={}
             )
         assert excinfo.value.details["rust_failure"] == "forced_ineligible"
         assert excinfo.value.details["reason"] == reason
         assert "cannot substitute ex" in str(excinfo.value)
+    with pytest.raises(ResolverBuildError) as excinfo:
+        rust_prescriber._validate_forced_candidate(
+            slot,
+            {**base, "suitability": None},
+            {},
+            eligibility={"require_can_do": True},
+        )
+    assert excinfo.value.details["reason"] == "unrated"
 
-    unsupported = [
-        # (candidate overrides, entity, scheme overrides, shape)
-        ({}, {}, {"power": True}, "power"),
-        ({}, {"bodyweight_type": True}, {}, "bodyweight"),
-        ({}, {}, {"load_source": "bodyweight"}, "bodyweight"),
-        ({"time_based": True}, {}, {}, "time_based"),
-        ({"loadable": False}, {"bodyweight_type": False}, {}, "not_loadable"),
+    def fact(**overrides):
+        return {**base["load_fact"], **overrides}
+
+    # Every supported shape passes with a consistent fact.
+    supported = [
+        (slot, base),
         (
-            {},
-            {},
-            {"load_source": "double_progression"},
-            "non_e1rm_load_source",
+            {**slot, "scheme": {**slot["scheme"], "load_source": "bodyweight"}},
+            {
+                **base,
+                "bodyweight": True,
+                "e1rm_basis": None,
+                "load_fact": fact(kind="bodyweight", base_load_kg=0.0),
+            },
         ),
-        ({"e1rm_basis": None}, {}, {}, "no_e1rm_basis"),
+        (
+            {
+                **slot,
+                "scheme": {
+                    **slot["scheme"],
+                    "power": True,
+                    "quality_stop": "stop when quality drops",
+                },
+            },
+            {
+                **base,
+                "e1rm_basis": None,
+                "load_fact": fact(
+                    kind="power_quality",
+                    unknown_reason="power_quality_stop_no_load_target",
+                ),
+            },
+        ),
+        (
+            {
+                **slot,
+                "scheme": {**slot["scheme"], "load_source": "double_progression"},
+            },
+            {
+                **base,
+                "load_fact": fact(
+                    kind="double_progression",
+                    base_load_kg=50.0,
+                    prior_load_kg=47.5,
+                    decision="add_increment",
+                    evidence_ref="set:2026-09-01/1",
+                ),
+            },
+        ),
+        (
+            slot,
+            {
+                **base,
+                "time_based": True,
+                "load_fact": fact(
+                    kind="time_based",
+                    base_load_kg=40.0,
+                    prior_load_kg=40.0,
+                    evidence_ref="set:2026-09-01/2",
+                ),
+            },
+        ),
+        (
+            slot,
+            {
+                **base,
+                "loadable": False,
+                "load_fact": fact(
+                    kind="not_loadable",
+                    base_load_kg=20.0,
+                    prior_load_kg=20.0,
+                    evidence_ref="set:2026-09-01/3",
+                ),
+            },
+        ),
+        (
+            slot,
+            {
+                **base,
+                "e1rm_basis": None,
+                "load_fact": fact(
+                    kind="latest_load",
+                    base_load_kg=80.0,
+                    prior_load_kg=80.0,
+                    evidence_ref="set:2026-09-01/4",
+                ),
+            },
+        ),
+        (
+            slot,
+            {
+                **base,
+                "e1rm_basis": None,
+                "load_fact": fact(
+                    kind="unknown", unknown_reason="no_e1rm_basis"
+                ),
+            },
+        ),
     ]
-    for overrides, entity, scheme_overrides, shape in unsupported:
+    for supported_slot, candidate in supported:
+        rust_prescriber._validate_forced_candidate(
+            supported_slot, candidate, {}, eligibility={}
+        )
+
+    # Inconsistent facts refuse clearly, naming the shape.
+    invalid = [
+        # e1RM fact without a basis.
+        {**base, "e1rm_basis": None},
+        # Double-progression base disagrees with its evidence.
+        {
+            **base,
+            "load_fact": fact(
+                kind="double_progression",
+                base_load_kg=99.0,
+                prior_load_kg=47.5,
+                decision="add_increment",
+                evidence_ref="set:2026-09-01/1",
+            ),
+        },
+        # Prior load without provenance.
+        {
+            **base,
+            "e1rm_basis": None,
+            "load_fact": fact(
+                kind="latest_load", base_load_kg=80.0, prior_load_kg=80.0
+            ),
+        },
+        # Bodyweight fact on a non-bodyweight exercise.
+        {**base, "load_fact": fact(kind="bodyweight", base_load_kg=0.0)},
+    ]
+    for candidate in invalid:
         with pytest.raises(ResolverBuildError) as excinfo:
             rust_prescriber._validate_forced_candidate(
-                {**slot, "scheme": {**slot["scheme"], **scheme_overrides}},
-                {**base, **overrides},
-                entity,
-                eligibility={},
+                slot, candidate, {}, eligibility={}
             )
-        assert excinfo.value.details["rust_failure"] == (
-            "forced_unsupported_shape"
-        ), shape
-        assert excinfo.value.details["shape"] == shape
-        assert f"unsupported shape ({shape})" in str(excinfo.value)
+        assert excinfo.value.details["rust_failure"] == "forced_invalid_load_fact"
+        assert excinfo.value.details["reason"] == "invalid_load_fact"
+        assert "invalid load fact" in str(excinfo.value)
         assert "disable the Rust resolver" in str(excinfo.value)
-    # The supported candidate passes.
-    rust_prescriber._validate_forced_candidate(slot, base, {}, eligibility={})
 
 
 @requires_cli
@@ -1455,12 +1593,14 @@ def test_model_suggested_substitution_acceptance_resolves_via_rust(monkeypatch):
         monkeypatch.setattr(
             ios_workflow, "now_iso", lambda: "2026-09-07T08:00:00+00:00"
         )
-        # A model reply: operations only, no load anywhere.
+        # A model reply: operations only, no load anywhere. The
+        # suggested shape is bodyweight (schema v15): it must take
+        # the same typed-load-fact path as a manual substitution.
         parsed = plan_suggestion.parse(json.dumps({
-            "reply": "Swap the squat for bench press today.",
+            "reply": "Swap the squat for pull-ups today.",
             "operations": [
                 {"op": "substitute", "plan_item_index": 1,
-                 "exercise_id": "bench_press"}
+                 "exercise_id": "pull_up"}
             ],
         }))
         operations = parsed["operations"]
@@ -1472,9 +1612,9 @@ def test_model_suggested_substitution_acceptance_resolves_via_rust(monkeypatch):
             conn, issued_plan_id=issued["issued_plan_id"], operations=operations
         )
         preview_item = proposal["plan"]["items"][0]
-        assert preview_item["exercise_id"] == "bench_press"
+        assert preview_item["exercise_id"] == "pull_up"
         assert preview_item["substitution_for"] == "ssb_squat"
-        assert preview_item["load_kg"] is not None
+        assert preview_item["load_kg"] == 0.0
         assert "rust_forced_substitution" in preview_item["refs"]
 
         # Acceptance re-runs the same amendment path and issues a
@@ -1489,7 +1629,7 @@ def test_model_suggested_substitution_acceptance_resolves_via_rust(monkeypatch):
             (accepted["issued_plan_id"],),
         ).fetchone()
         accepted_item = json.loads(row[0])["items"][0]
-        assert accepted_item["exercise_id"] == "bench_press"
+        assert accepted_item["exercise_id"] == "pull_up"
         assert accepted_item["load_kg"] == preview_item["load_kg"]
         assert "rust_forced_substitution" in accepted_item["refs"]
     finally:
@@ -1684,3 +1824,193 @@ def test_forced_prune_neutralises_session_fit() -> None:
     assert fit["time_fit"]["enabled"] is False
     assert fit["config"]["targets_minutes"] == [30, 45, 60]
     assert pruned["trims"]["spinal"]["prior_mix"] == []
+
+
+@requires_cli
+def test_flag_on_accessory_only_rescue_when_main_pool_empty():
+    """Issue #105: no eligible main lift rescues, never fails/hybrid.
+
+    Every squat-main candidate is vetoed; the core omits the
+    essential slots, fills accessories within caps, and the note,
+    warning, snapshot diagnostics and preview all state the
+    accessory-only fallback explicitly.
+    """
+    from strength_coach.prescribe import rust_export
+    from strength_coach.store import repositories
+
+    store = build_synthetic_store(sessions=36)
+    try:
+        conn = store.connection
+        _enable(conn, RUST_CLI)
+        document = rust_export.build_document(
+            conn, for_date=FOR_DATE, session_type="squat", seed=42
+        )
+        main_pool = [
+            c["exercise_id"]
+            for slot in document["slots"]
+            if slot["role"] == "main"
+            for c in slot["candidates"]
+        ]
+        assert main_pool
+        repositories.append_athlete_constraint(
+            conn,
+            kind="contraindication",
+            region="knee",
+            severity="hard_exclude",
+            forbidden_exercises=main_pool,
+        )
+        conn.commit()
+        prescription = build_prescription(
+            conn, for_date=FOR_DATE, session_type="squat"
+        )
+        assert prescription.items
+        assert not any(item.essential for item in prescription.items)
+        assert any(
+            "accessory-only session: no eligible main lift" in warning
+            for warning in prescription.warnings
+        )
+        notes = prescription.notes
+        note = notes.get("injury_modified") or notes.get("modified_session")
+        assert note is not None
+        assert note["fallback"] == "accessory_only"
+        assert note["requested_session_type"] == "squat"
+        assert note["target_minutes"] == 30  # smallest minimum target
+        omitted = {row["slot"] for row in note["omitted_slots"]}
+        assert "squat_main" in omitted
+        diagnostics = notes["resolver"]["rust"]["diagnostics"]
+        outcome = diagnostics["accessory_only"]
+        assert outcome["applied"] is True
+        assert outcome["status"] in {"applied", "partial"}
+        assert "squat_main" in outcome["omitted_essential_slot_ids"]
+        preview = rust_prescriber.preview_parts(prescription)
+        assert preview["accessory_only"]["applied"] is True
+        assert preview["omitted_slots"]
+        # Per-slot cap holds on every rescued item.
+        assert all(item.sets <= 4 for item in prescription.items)
+    finally:
+        store.close()
+
+
+def test_accessory_fallback_reuses_minimum_session_target(synthetic):
+    """No separate fallback length: minimum default, capped by time fit."""
+    from strength_coach.prescribe import minimum_session, rust_export
+
+    config = minimum_session.MinimumSessionConfig.load()
+    assert not hasattr(config, "accessory_fallback_target_minutes")
+    assert (
+        "minimum_session.accessory_fallback_target_minutes"
+        not in settings_registry.BY_KEY
+    )
+    document = rust_export.build_document(
+        synthetic.connection, for_date=FOR_DATE, session_type="squat", seed=42
+    )
+    fit = document["session_fit"]
+    assert fit["accessory_fallback_enabled"] is True
+    assert "accessory_fallback_target_minutes" not in fit["config"]
+    assert fit["config"]["default_target_minutes"] == config.default_target_minutes
+
+
+def test_checker_rederives_load_fact_and_accessory_fill():
+    """Tampered load fact / fill / outcome are checker violations."""
+    from strength_coach.prescribe import rust_validity
+
+    document = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-input.json").read_text()
+    )
+    output = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-output-resolved.json").read_text()
+    )
+    assert rust_validity.validate_output(document, output) == []
+
+    tampered = copy.deepcopy(document)
+    candidate = tampered["slots"][1]["candidates"][0]
+    candidate["load_fact"] = {
+        "kind": "latest_load",
+        "base_load_kg": 999.0,
+        "prior_load_kg": 80.0,
+        "decision": None,
+        "evidence_ref": "set:2027-01-01/1",
+        "unknown_reason": None,
+    }
+    candidate["e1rm_basis"] = None
+    codes = {v.code for v in rust_validity.validate_output(tampered, output)}
+    assert "load_fact_invalid" in codes
+
+    tampered_output = copy.deepcopy(output)
+    tampered_output["assignment"][0]["accessory_fill_sets"] = 3
+    codes = {
+        v.code for v in rust_validity.validate_output(document, tampered_output)
+    }
+    assert "scheme_mismatch" in codes
+
+    tampered_output = copy.deepcopy(output)
+    tampered_output["diagnostics"]["accessory_only"]["applied"] = True
+    codes = {
+        v.code for v in rust_validity.validate_output(document, tampered_output)
+    }
+    assert "accessory_only_mismatch" in codes
+
+
+@requires_cli
+def test_invalid_load_fact_amendment_fails_409(synthetic, monkeypatch):
+    """An inconsistent load fact refuses as 409, never hybrid."""
+    from strength_coach.prescribe import rust_export
+    from strength_coach.web import plan_amendments
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    monkeypatch.setattr(
+        rust_export,
+        "_load_fact",
+        lambda **_kwargs: {
+            "kind": "latest_load",
+            "base_load_kg": 999.0,
+            "prior_load_kg": 80.0,
+            "decision": None,
+            "evidence_ref": "set:2026-09-01/1",
+            "unknown_reason": None,
+        },
+    )
+    with pytest.raises(plan_amendments.PlanAmendmentError) as excinfo:
+        plan_amendments._build_replacement_item(
+            conn,
+            for_date=FOR_DATE,
+            session_type="bench_squat",
+            exercise_id="bench_press",
+            sets=3,
+            reps_low=3,
+            reps_high=5,
+            rir_target=2,
+            rest_s=180,
+            essential=True,
+            order_index=1,
+            groups=[],
+            substitution_for="ssb_squat",
+        )
+    assert excinfo.value.status == 409
+    assert excinfo.value.code == "rust_substitution_failed"
+    assert "invalid load fact" in excinfo.value.message
+
+
+def test_load_fact_error_allows_bodyweight_fact_in_e1rm_slot() -> None:
+    from strength_coach.prescribe import rust_validity
+
+    slot = {
+        "scheme": {"power": False, "load_source": "e1rm", "quality_stop": None}
+    }
+    candidate = {
+        "exercise_id": "bodyweight_accessory",
+        "bodyweight": True,
+        "loadable": False,
+        "time_based": False,
+        "e1rm_basis": None,
+        "load_fact": {
+            "kind": "bodyweight",
+            "base_load_kg": 0.0,
+            "prior_load_kg": None,
+            "decision": None,
+            "evidence_ref": None,
+            "unknown_reason": None,
+        },
+    }
+    assert rust_validity.load_fact_error(slot, candidate) is None

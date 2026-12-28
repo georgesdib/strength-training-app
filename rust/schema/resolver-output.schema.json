@@ -389,6 +389,9 @@
         },
         "continuity": {
           "$ref": "#/$defs/continuityOutcome"
+        },
+        "accessory_only": {
+          "$ref": "#/$defs/accessoryOnlyOutcome"
         }
       },
       "required": [
@@ -409,7 +412,8 @@
         "technique",
         "minimum",
         "time_fit",
-        "continuity"
+        "continuity",
+        "accessory_only"
       ],
       "type": "object"
     },
@@ -624,6 +628,14 @@
           "type": "integer",
           "minimum": 0
         },
+        "accessory_fill_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "accessory_capped_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
         "load_reduction": {
           "$ref": "#/$defs/loadReduction"
         },
@@ -699,6 +711,8 @@
         "modifier_reasons",
         "dup_scheme_name",
         "under_mev_added_sets",
+        "accessory_fill_sets",
+        "accessory_capped_sets",
         "load_reduction",
         "flare_state",
         "dose",
@@ -1881,6 +1895,87 @@
         }
       }
     },
+    "accessoryOnlyOutcome": {
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "applied",
+        "status",
+        "main_slot_id",
+        "omitted_essential_slot_ids",
+        "target_minutes",
+        "before_minutes",
+        "after_minutes",
+        "added_sets",
+        "capped_sets",
+        "filled"
+      ],
+      "properties": {
+        "applied": {
+          "type": "boolean"
+        },
+        "status": {
+          "enum": [
+            "not_applied",
+            "applied",
+            "partial",
+            "infeasible"
+          ]
+        },
+        "main_slot_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "omitted_essential_slot_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "target_minutes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "before_minutes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "after_minutes": {
+          "type": "number",
+          "minimum": 0
+        },
+        "added_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "capped_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "filled": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+              "slot_id",
+              "added_sets"
+            ],
+            "properties": {
+              "slot_id": {
+                "type": "string"
+              },
+              "added_sets": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        }
+      }
+    },
     "workingRir": {
       "description": "Working-set RIR target, 0..=5 (schema v11 typed RIR). Above 5 is not effort: a warm-up is \"warm_up\" (DEC-RIR-01/05), never a number in the resolver documents.",
       "maximum": 5,
@@ -1922,7 +2017,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 14
+          "const": 15
         },
         "status": {
           "const": "resolved"
@@ -1994,7 +2089,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 14
+          "const": 15
         },
         "status": {
           "const": "infeasible"
@@ -2016,5 +2111,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 14)"
+  "title": "Rust resolver output document (issue #80, schema_version 15)"
 }

@@ -28,7 +28,8 @@ bugs.
 | Failure | Python errors | Fail, no fallback: missing binary/timeout/invalid output/typed infeasibility fails the prescribe |
 | Determinism | Deterministic | Non-deterministic allowed; entropy seed stored in snapshot, regeneration reuses it |
 | Loads | Solved in pipeline, reps-mid | Solved once for the winning assignment, at reps-low (~5% lighter mains, owner-confirmed) |
-| Substitution | Python re-resolution | Forced single-slot Rust re-resolution; unsupported shapes (bodyweight, power/quality-stop, double-progression, time-based, no e1RM basis) fail clearly, no hybrid |
+| Substitution | Python re-resolution | Forced single-slot Rust re-resolution for e1RM, bodyweight, power/quality-stop, double-progression, time-based, not-loadable, latest-load and explicit-unknown shapes via typed load facts; invalid facts fail clearly (409 on amendment), no hybrid |
+| No eligible main lift | Python accessory-only fallback shape | Rust accessory-only rescue inside the requested template: essential slots omitted with warning/notes, accessory fill toward the YAML target within per-slot/volume/MRV/spinal caps, diagnostics/snapshot/preview explicit; infeasible rescue fails clearly, no Python fallback |
 
 The Python wrapper around Rust is adapter, not policy: exporter
 (DB/config → document), conversion (output → prescription/snapshot),
@@ -129,6 +130,24 @@ let search evade the programme.
   #98). Suggestion-only until confirmed, as in Python.
 - **Competition/taper:** blocker-only plus peak RIR in core; there is
   no taper load multiplier in either resolver.
+- **Accessory-only rescue and broader forced shapes:** ported
+  (schema v15, issue #105 item 3c). When generation has no eligible
+  main lift, the Rust core omits essential slots, warns explicitly,
+  fills accessory sets toward the minimum-session target
+  (requested minimum, else smallest YAML minimum target, capped by time fit;
+  no separate fallback length) within per-slot, volume-band,
+  MRV and spinal caps,
+  and records the outcome in diagnostics, snapshot and preview. If
+  even the accessory session is infeasible, it fails clearly rather
+  than falling back. An explicitly requested accessory-only/minimum
+  session remains unsupported flag-on. Forced substitution now
+  covers bodyweight, power/quality-stop, double-progression,
+  time-based, not-loadable, latest-load and no-e1RM-basis shapes:
+  the adapter supplies a typed `load_fact` with evidence/decision/
+  unknown reason, the core validates and recomputes its base and
+  applies modifiers, and conversion never resurrects an adapter
+  load. Invalid facts fail clearly (409 through amendment);
+  model-assisted substitution uses the identical path.
 - **Continuity:** ported (schema v14, issues #104/#105). The
   exporter judges the calibrated retention factor from completed
   return sessions (full history, same compute as flag-off) and
@@ -175,4 +194,9 @@ let search evade the programme.
 - Volume-budget profile settings will have no effect; under-MEV,
   band preference and trims do the within-session volume work.
 - Any Rust failure fails the prescribe. Turning the flag off is the
-  way back; there is no silent Python fallback.
+  way back; there is no silent Python fallback (owner decision
+  2026-12-27, #105 item 3c.4). The weekly volume-drop/volume-fill
+  shape is an accepted unsupported shape flag-on and fails clearly
+  (item 3c.1). No capability matrix/preflight will be built
+  (item 3d accepted); Python-only profile settings are labelled in
+  the web UI instead (PR #109).

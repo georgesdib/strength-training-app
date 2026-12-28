@@ -1,6 +1,6 @@
 //! Input document: everything resolved, nothing to interpret.
 //!
-//! The exporter (`tools/export_resolver_input.py`) resolves template, catalogue,
+//! The exporter resolves template, catalogue,
 //! taxonomy, settings and history-derived facts into this document. The core
 //! never reads YAML, SQLite or the clock. Missing data is explicit (`None` /
 //! `Unknown`), never an optimistic default.
@@ -19,7 +19,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 14;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 15;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -596,14 +596,105 @@ pub struct SpinalMixEntry {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-/// Class of the load only the adapter can supply (schema v9).
-pub enum SuppliedLoad {
-    /// No earlier working load: the supplied load is unknown.
+/// How one candidate's working load is derived (schema v15,
+/// issue #105). Typed so the core matches the shape instead of
+/// decoding scheme/taxonomy booleans into a load rule of its own:
+/// the adapter judges which shape the history supports and stamps
+/// the evidence; the core validates the fact against the slot and
+/// candidate facts, recomputes the base load from the evidence,
+/// and applies every modifier itself. No load reaches a
+/// prescription without passing through that validation.
+pub enum LoadFactKind {
+    /// Core-solved from `e1rm_basis` at the final reps/RIR.
+    E1rm,
+    /// Bodyweight work: added load is zero by definition.
+    Bodyweight,
+    /// Power/quality-stop work: intent, not a load target. The
+    /// base is zero for bodyweight work, unknown for implement
+    /// work (never an invented implement load).
+    PowerQuality,
+    /// Double progression from the latest working load and the
+    /// judged hold/add-increment decision.
+    DoubleProgression,
+    /// Time-based work (reps are seconds): the latest working
+    /// load, zero for bodyweight work, unknown without history.
+    TimeBased,
+    /// Not loadable: no external load is prescribed from a basis;
+    /// a previously managed load may be restated, never invented.
+    NotLoadable,
+    /// e1RM-sourced with no usable basis: reuse the latest
+    /// working load, stated as evidence.
+    LatestLoad,
+    /// No executable load basis exists; `unknown_reason` names why.
     Unknown,
-    /// Latest working load was 0 (unweighted bodyweight work).
-    Zero,
-    /// Latest working load was positive (added/external load).
-    Positive,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Judged double-progression decision (PRG-DP-001), adapter-side
+/// over the comparable-set history; the core applies it to the
+/// prior load, it does not re-judge the history.
+pub enum ProgressionDecision {
+    HoldLoad,
+    AddIncrement,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Why a load fact carries no base load. Present exactly when
+/// `base_load_kg` is `None` on a non-e1RM fact.
+pub enum LoadUnknownReason {
+    /// Power implement work has no load target.
+    PowerQualityStopNoLoadTarget,
+    /// No usable e1RM basis and no earlier working load.
+    NoE1rmBasis,
+    /// No earlier working load to progress or restate.
+    NoWorkingHistory,
+    /// A bodyweight load source on a non-bodyweight exercise.
+    BodyweightSourceMismatch,
+}
+
+impl LoadUnknownReason {
+    /// Wire/output label.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PowerQualityStopNoLoadTarget => "power_quality_stop_no_load_target",
+            Self::NoE1rmBasis => "no_e1rm_basis",
+            Self::NoWorkingHistory => "no_working_history",
+            Self::BodyweightSourceMismatch => "bodyweight_source_mismatch",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One candidate's adapter-supplied load fact (schema v15).
+///
+/// `base_load_kg` is the pre-modifier load the evidence supports;
+/// the core recomputes it from `prior_load_kg`/`decision` and the
+/// candidate rounding increment and rejects a fact that disagrees,
+/// then scales it by the combined modifier ratio it decides
+/// (continuity, injury/per-lift, deload, flare hold, load-stack,
+/// technique). `evidence_ref` names the set the prior load came
+/// from, for provenance; it is present exactly when a prior load
+/// is. An e1RM fact carries none of these: the basis is the
+/// evidence and the core solves the load.
+pub struct LoadFact {
+    pub kind: LoadFactKind,
+    pub base_load_kg: Option<f64>,
+    pub prior_load_kg: Option<f64>,
+    pub decision: Option<ProgressionDecision>,
+    pub evidence_ref: Option<String>,
+    pub unknown_reason: Option<LoadUnknownReason>,
+}
+
+impl LoadFact {
+    /// A known positive base load the modifiers can scale.
+    #[must_use]
+    pub fn has_positive_base(&self) -> bool {
+        self.base_load_kg.is_some_and(|load| load > 0.0)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -627,6 +718,15 @@ pub struct SessionFitFacts {
     pub technique: TechniqueFacts,
     pub minimum: MinimumFacts,
     pub time_fit: TimeFitFacts,
+    /// Accessory-only rescue (schema v15, issue #105): when no
+    /// eligible main lift exists, essential slots are omitted and
+    /// accessory sets fill toward the minimum-session target
+    /// (requested minimum, else YAML default, capped by time fit)
+    /// within the per-slot/volume/spinal/time caps, instead of the
+    /// session failing. False only for a forced
+    /// substitution/addition document, whose single chosen slot
+    /// must resolve or refuse explicitly, never be rescued away.
+    pub accessory_fallback_enabled: bool,
     pub config: SessionFitConfig,
     /// Resolver setting: a structured item cut to one set keeps
     /// its top set alone instead of becoming a straight set
@@ -691,9 +791,9 @@ pub struct TimeFitFacts {
 #[serde(deny_unknown_fields)]
 /// Minimum-session YAML constants (`minimum-session.v1.yaml`),
 /// supplied in full: targets/default, set floors, the estimate
-/// seconds both fit stages judge from, and the accessory-only
-/// shaping constants the document states honestly even though
-/// that shape stays unsupported flag-on.
+/// seconds both fit stages judge from, and the accessory
+/// per-slot cap. There is no separate accessory-fallback length:
+/// the rescue fills toward the minimum target/default.
 pub struct SessionFitConfig {
     pub targets_minutes: Vec<u32>,
     pub default_target_minutes: u32,
@@ -1013,22 +1113,17 @@ pub struct Candidate {
     pub bodyweight: bool,
     /// e1RM decay factor already applied to `e1rm_basis.kg`
     /// (schema v8; 1.0 = no decay or no basis). The load-stack cap
-    /// needs it for adapter-supplied loads, whose cumulative factor
+    /// needs it for supplied-base load facts, whose cumulative factor
     /// includes decay exactly as recorded on the item;
     /// core-solved loads exclude it, as they always have (the basis
     /// itself is post-decay).
     pub decay_factor: f64,
-    /// Adapter-supplied load class (schema v9, issue #96 PR C):
-    /// the latest working load the builder would supply for a
-    /// load the core does not solve (double progression,
-    /// unknown-basis reuse), judged adapter-side over the full
-    /// clean-set history including history equivalents. The core
-    /// needs the class — never the value — to tell an executable
-    /// supplied load from an unknown one (minimum/time-fit
-    /// availability) and a reducible added load from bodyweight
-    /// work (technique throttle). `unknown` is explicit, never
-    /// read as zero.
-    pub supplied_load: SuppliedLoad,
+    /// Adapter-supplied load fact (schema v15, issue #105): the
+    /// typed shape + evidence the core validates and applies
+    /// modifiers to, for every load shape — e1RM, bodyweight,
+    /// power/quality-stop, double progression, time-based,
+    /// not-loadable, latest-load reuse and explicit unknown.
+    pub load_fact: LoadFact,
     /// Taxonomy direct-erector flag (schema v9): the minimum
     /// stage's executability gate refuses direct-erector work on
     /// a hinge day (PRG-SCHED-001), so the fact travels.
