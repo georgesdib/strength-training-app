@@ -3459,24 +3459,27 @@ function renderStateForms(data) {
     : "<p class='empty'>no declared breaks; untrained weeks are already skipped</p>";
   // Each panel declares the Athlete sub-page it belongs to, so the split stays explicit as
   // panels are added rather than depending on their order in this template.
+  // Volume-budget profile keys only shape the Python resolver; label them
+  // unconditionally so the scope is clear whichever resolver is enabled.
+  const budgetScope = " (Python resolver only)";
   const formsHost = document.createElement("div");
   formsHost.innerHTML = `
     <div class="panel" data-state-section="profile"><div class="panel-head"><h2>Edit profile</h2><span class="muted">appends a new version</span></div>
       <form id="profile-form" class="grid-fields">
         ${profileField("competition_date", "Competition date", p.competition_date, "date")}
-        ${profileField("sessions_per_week_target", "Sessions/week", p.sessions_per_week_target, "number")}
+        ${profileField("sessions_per_week_target", "Sessions/week" + budgetScope, p.sessions_per_week_target, "number")}
         <label>Max session minutes
           <input data-profile="max_session_minutes" type="number" min="1" required
             value="${esc(p.max_session_minutes ?? "")}">
         </label>
         ${profileField("block_start_date", "Block start", p.block_start_date, "date")}
-        <label>Volume budget
+        <label>Volume budget${budgetScope}
           <select data-profile="volume_budget_enabled">
             <option value="off" ${p.volume_budget_enabled ? "" : "selected"}>off</option>
             <option value="on" ${p.volume_budget_enabled ? "selected" : ""}>on</option>
           </select>
         </label>
-        <label>Main-lift policy
+        <label>Main-lift policy${budgetScope}
           <select data-profile="main_lift_policy">
             <option value="preserve" ${(p.main_lift_policy || "preserve") === "preserve" ? "selected" : ""}>preserve</option>
             <option value="reduce" ${p.main_lift_policy === "reduce" ? "selected" : ""}>reduce</option>
