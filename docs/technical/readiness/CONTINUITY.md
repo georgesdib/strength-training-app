@@ -168,8 +168,8 @@ a typed fact with its YAML gates; the core applies
 calibrated-else-fixed per candidate gap band (short RIR-only at
 the fixed identity, bodyweight set loss when the factor reduces),
 and the note/warning name the calibrated factor and return count.
-The trigger there is the per-exercise gap, not the global
-last-session gap above.
+The trigger and other cross-resolver differences are recorded in
+`../methodology/RUST-VS-PYTHON-RESOLVER.md`.
 
 This is **strength retention**, not capacity retention, and not the e1RM age decay. A future
 capacity curve needs post-session fatigue/completion data; the current model only uses e1RM

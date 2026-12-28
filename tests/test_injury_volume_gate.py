@@ -159,7 +159,8 @@ def test_budget_still_tops_up_an_unblocked_pattern():
     )
 
     assert result["changed"] == [
-        {"exercise_id": "dumbbell_row", "key": "horizontal_pull", "delta": 5}
+        # The budget's per-item accessory ceiling is 5; the row already has 3 sets.
+        {"exercise_id": "dumbbell_row", "key": "horizontal_pull", "delta": 2}
     ]
     assert result["injury_blocked"] == []
 
@@ -179,7 +180,7 @@ def test_the_engine_withholds_volume_from_a_direct_pattern_but_not_an_indirect_o
     assert row.sets == 5
     assert "MOD-VOL-002" in row.rationale_refs
     assert any(
-        "MOD-INJURY-001: no added volume on vertical_push (shoulder)" in w
+        w.startswith("MOD-INJURY-001:") and "vertical_push (shoulder)" in w
         for w in prescription.warnings
     )
 

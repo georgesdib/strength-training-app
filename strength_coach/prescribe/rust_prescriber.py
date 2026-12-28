@@ -489,9 +489,9 @@ class ConvertedSession:
     time_fit_warning: str | None = None
     top_set_resize_warnings: tuple[str, ...] = ()
     #: Continuity calibration outcome (schema v14): note in the
-    #: Python calibration shape plus amended items, warning
-    #: separated for pipeline re-insertion (after back-flare,
-    #: before the load-stack cap, as the Python stage sat), and
+    #: documented calibration note shape plus amended items, warning
+    #: separated for pipeline re-insertion (after back-flare, before
+    #: the load-stack cap, at the documented stage position), and
     #: whether any amended item actually reduced (fallback level).
     continuity_note: dict[str, Any] | None = None
     continuity_warning: str | None = None
@@ -930,7 +930,7 @@ def convert(
         # The builder sees the final shape (DUP reps, under-MEV and
         # accessory-fill sets) so item provenance is built for the
         # prescribed scheme; the core-decided load overlays it for
-        # every shape (schema v15), never a Python-solved load.
+        # every shape (schema v15), never an adapter-solved load.
         effective_slot = {
             **slot,
             "scheme": {
@@ -1227,7 +1227,7 @@ def _apply_rust_entry(
     the validated supplied base scaled by the core-decided modifier
     ratio — schema v15), the effective RIR, the top-set/back-off
     groups, the warm-up ramp and the reduction/trim stages.
-    Python owns only item provenance (increment, reps unit, effort
+    The adapter owns only item provenance (increment, reps unit, effort
     model, e1RM reference). A core null load is an explicit
     unknown: the builder's load never resurrects it, and no load
     is scaled here — scaling already happened in the core.
@@ -1632,7 +1632,7 @@ def _forced_invalid_fact(
     explicit unknown) reaches the core as a typed load fact the
     core validates and applies modifiers to. A fact that does not
     validate refuses here naming the shape and the inconsistency —
-    no Python-solved load bypasses the core, and the amendment
+    no adapter-solved load bypasses the core, and the amendment
     layer maps the refusal to 409.
     """
     return ResolverBuildError(
@@ -1676,7 +1676,7 @@ def _validate_forced_candidate(
     not-loadable, latest-load and explicit-unknown shapes all
     reach the CLI as facts the core validates and applies
     modifiers to; an inconsistent fact refuses here naming the
-    shape — no hybrid Python solve flag-on.
+    shape — no hybrid adapter solve flag-on.
     """
     exercise_id = str(candidate.get("exercise_id") or "")
     if candidate.get("pattern_disabled"):
@@ -1864,7 +1864,7 @@ def _forced_item_builder(
 ) -> ItemBuilder:
     """Base item for a forced pick, from candidate/taxonomy facts only.
 
-    Deliberately not the Python solver: no load is solved here.
+    Deliberately not a load solver: no load is solved here.
     The base carries provenance (increment, reps unit, effort
     model, e1RM basis, load-fact refs/warnings) and
     `_apply_rust_entry` overlays the core-decided load/RIR/warm-ups

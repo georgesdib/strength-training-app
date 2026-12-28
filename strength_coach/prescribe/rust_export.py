@@ -162,7 +162,7 @@ Known stubs (also in rust/README.md):
   with its evidence (n, median, interval, status/reason) and the
   gates it was judged against. The core applies calibrated-else-
   fixed per candidate gap (short band included), the RIR bump on
-  every load path, and the bodyweight set loss; no Python
+  every load path, and the bodyweight set loss; no separate
   continuity reducer runs flag-on. The history read is a minimal
   working-set frame through the production `derived.add_e1rm`
   transform, not the bounded exporter frame: returns older than
@@ -486,7 +486,7 @@ def _continuity_band_fact(
 ) -> dict[str, Any]:
     """One band estimate as the typed schema-v14 fact.
 
-    The Python estimate's `ok` splits into the three outcomes the
+    The calibration estimate's `ok` splits into the three outcomes the
     core/checker distinguish: applied (factor replaces fixed),
     relax-blocked (model above fixed, relaxation off) and
     equals-fixed. Every other status keeps fixed and carries no

@@ -257,7 +257,10 @@ def test_exports_full_document_for_synthetic_session() -> None:
     )
     assert fit["config"]["targets_minutes"] == [30, 45, 60]
     assert fit["config"]["warmup_set_seconds"] == 30
-    assert ssb["supplied_load"] in {"unknown", "zero", "positive"}
+    assert ssb["load_fact"]["kind"] in {
+        "e1rm", "bodyweight", "power_quality", "double_progression",
+        "time_based", "not_loadable", "latest_load", "unknown",
+    }
     assert ssb["direct_erector"] is False
     assert ssb["rounding_increment_kg"] > 0
     assert trims["spinal"]["prior_mix"] == []

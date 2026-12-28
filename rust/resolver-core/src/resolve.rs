@@ -880,9 +880,16 @@ impl AccessoryPlan {
 
 fn accessory_target_minutes(input: &ResolverInput) -> u32 {
     // No separate fallback length: requested minimum target, else
-    // the minimum-session YAML default, capped by time fit.
+    // the smallest minimum-session YAML target (a rescue is the
+    // minimum viable session), capped by time fit.
     let fit = &input.session_fit;
-    let mut target = fit.config.default_target_minutes;
+    let mut target = fit
+        .config
+        .targets_minutes
+        .iter()
+        .min()
+        .copied()
+        .unwrap_or(fit.config.default_target_minutes);
     if fit.minimum.requested {
         if let Some(minimum) = fit.minimum.target_minutes {
             target = minimum;
@@ -2225,9 +2232,9 @@ mod tests {
             outcome.omitted_essential_slot_ids,
             vec!["main".to_string(), "support".to_string()]
         );
-        assert_eq!(outcome.target_minutes, 45);
-        // 2 slots x 2 sets x 90s = 6.0; filled to the per-slot
-        // cap of 4 each = 12.0, short of target: partial.
+        assert_eq!(outcome.target_minutes, 30); // smallest minimum target
+                                                // 2 slots x 2 sets x 90s = 6.0; filled to the per-slot
+                                                // cap of 4 each = 12.0, short of target: partial.
         assert_eq!(outcome.before_minutes, 6.0);
         assert_eq!(outcome.after_minutes, 12.0);
         assert_eq!(outcome.added_sets, 4);

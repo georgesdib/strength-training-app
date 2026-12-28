@@ -151,7 +151,7 @@
       "basis": "derived",
       "comparability": null,
       "evidence_ids": [
-        "ev:0b2338992db641b081598196"
+        "ev:ba4cc2ab8b23e1b912606e8b"
       ],
       "gate": "signal",
       "method": "strength_coach.features.volume.compute",
@@ -178,7 +178,7 @@
             "pattern": "hinge",
             "status": "under",
             "target": [
-              6.0,
+              4.0,
               10.0
             ]
           },

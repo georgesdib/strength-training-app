@@ -420,7 +420,7 @@ core to re-derive meaning from raw config.
 | `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `allow_main_top_up`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
 | `back_flare` | object \| null | Back-flare facts (schema v8, issue #96 PR B): dated-state `level`/`severity`/`on` plus YAML erector dose (`erector_sets`, typed `erector_dose` ceiling, schema v10). `null` = no live flare; per-candidate policy below, core owns hold/dose. |
 | `trims` | object | Trim facts (schema v8, issue #96 PR B): `exposure` (opt-in, signal/ratio/abstain/groups + YAML guardrails), `mrv` (enabled + per-group MRV/prior-7-day sets), `spinal` (week, cap, prior scaled cost, YAML band factors; schema v9 adds `prior_mix` exposure counts for the minimum-session gate composition). History judged adapter-side; core owns trim arithmetic. |
-| `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C; accessory rescue schema v15): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `accessory_fallback_enabled` (true for generation, false in forced prune), `config` (all `minimum-session.v1.yaml` values; no separate accessory-fallback length — rescue target is requested minimum/YAML default capped by time fit), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
+| `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C; accessory rescue schema v15): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `accessory_fallback_enabled` (true for generation, false in forced prune), `config` (all `minimum-session.v1.yaml` values; no separate accessory-fallback length — rescue target is requested minimum/smallest YAML minimum target capped by time fit), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
 | `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, load adjustment, warm-up, time. |
 
 ### `session`
@@ -910,7 +910,7 @@ prescribe with a clear `ResolverBuildError` in the existing
 prescribe-failure style. The Python resolver is not consulted as a
 rescue. The only rescue is core-owned accessory-only generation
 when no eligible main lift exists (below); if that is infeasible it
-fails clearly. To return to Python, disable the flag. No extra logging and no shadow records/tables.
+fails clearly. To return to the other resolver, disable the flag. No extra logging and no shadow records/tables.
 
 **Seed semantics.** Precedence: the UI seed override pins the seed
 for debugging and wins over everything; otherwise a regeneration or
@@ -968,7 +968,7 @@ injury precedes back-flare/stack/trims; selection, quality key
 and pre-trim notes judge the pre-trim winner, ledger/time the
 final trimmed session.
 Unsupported shapes fail clearly rather than silently
-using Python: explicitly requested accessory-only sessions, applying a stored selection,
+using the other resolver: explicitly requested accessory-only sessions, applying a stored selection,
 projected forecast items, and the weekly volume-drop shape. Internal
 builds that name a template or force `use_resolver=False` (evaluator
 candidates, forecast) stay Python by design. Amendment
@@ -1004,7 +1004,7 @@ a test asserts flag-off keys are a subset of flag-on.
 | Flare modifier (load/RIR floor) | (a) Rust core | `modifiers.flare` (typed severity) is a core modifier input. |
 | Competition taper/peak | Exporter | Taper blocks top-set only (no load multiplier); peak pins top RIR 1. |
 | Readiness | — | Retired (DEC-READINESS-25); no field anywhere in the schema. |
-| Continuity (gap scaling, anchor cap, calibration) | (a) Rust core (schema v14) | Core: per-exercise gap band (short RIR-only at fixed identity, medium/long fixed multiplier), calibrated factor replacing/relaxing the fixed multiplier when the exported band estimate applied one, RIR bump on every band, anchor cap medium/long, bodyweight set loss (one set, floor one) when the factor reduces and no load can be shed, supplied-base load facts scaled by the factor in the core. The exporter judges calibration from completed returns (full history) and stamps the typed fact with its YAML gates; the core never re-fits. Trigger remains the per-exercise gap (Python flag-off: global days since last session). `continuity_calibration` note carries band rows + amended items; `MOD-GAP-001` warning names calibrated returns. |
+| Continuity (gap scaling, anchor cap, calibration) | (a) Rust core (schema v14) | Core: per-exercise gap band (short RIR-only at fixed identity, medium/long fixed multiplier), calibrated factor replacing/relaxing the fixed multiplier when the exported band estimate applied one, RIR bump on every band, anchor cap medium/long, bodyweight set loss (one set, floor one) when the factor reduces and no load can be shed, supplied-base load facts scaled by the factor. The exporter judges calibration from completed returns (full history) and stamps the typed fact with its YAML gates; the core never re-fits. Trigger remains the per-exercise gap; the cross-resolver trigger and note-shape differences are recorded in `RUST-VS-PYTHON-RESOLVER.md`. `continuity_calibration` note carries band rows + amended items; `MOD-GAP-001` warning names calibrated returns. |
 | Top-set structure | (a) Rust core | Subject to blockers + supplied `top_set_would_apply` (eligibility authority; null neutral → `main_lift`). |
 | Injury ceiling + per-lift adjustment | (a) Rust core (issue #96 PR A) | Exporter supplies ceiling + component facts and YAML bands/weights; core derives factor/bump/trigger, steps one band down on a corroborated trigger, shapes top-set groups (bump 1 raises top/back-off RIR, bump ≥2 withholds structure). Supplied-base load facts scale by `supplied_load_ratio` in the core. |
 | Back-flare effort hold + erector dose | (a) Rust core (#96 PR B) | Dated-state level/date, YAML dose, per-candidate policy supplied; hold is max-floor/review, dose ceiling exempt from stack raise, raised main hold blocks top-set. |

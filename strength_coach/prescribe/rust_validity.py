@@ -941,6 +941,12 @@ def _reduction(
         if base_rir is not None
         else None
     )
+    injury_base_rir = scheme.get("rir_low")
+    injury_bumped_rir = (
+        min(int(settings.get("rir_cap") or 0), int(injury_base_rir) + rir_bump)
+        if injury_base_rir is not None
+        else None
+    )
     deload = document.get("deload") or {}
     cfg = deload.get("config") or {}
     decision = deload.get("applied")
@@ -1013,8 +1019,12 @@ def _reduction(
                     ]
                 )
                 if int(effective_rir) < floor:
+                    before_hold = (
+                        int(injury_bumped_rir)
+                        if injury_bumped_rir is not None else int(effective_rir)
+                    )
                     hold_resolve_ratio = (
-                        1.0 + (reps_low + int(effective_rir)) / 30.0
+                        1.0 + (reps_low + before_hold) / 30.0
                     ) / (1.0 + (reps_low + floor) / 30.0)
                     effective_rir = floor
                     hold_raised = True
@@ -1070,13 +1080,13 @@ def _reduction(
         refs.append("automatic_load_cap")
     resolve_ratio = 1.0
     if (
-        base_rir is not None
-        and bumped_rir is not None
+        injury_base_rir is not None
+        and injury_bumped_rir is not None
         and rir_bump > 0
-        and int(bumped_rir) > int(base_rir)
+        and int(injury_bumped_rir) > int(injury_base_rir)
     ):
-        resolve_ratio = (1.0 + (reps_low + int(base_rir)) / 30.0) / (
-            1.0 + (reps_low + int(bumped_rir)) / 30.0
+        resolve_ratio = (1.0 + (reps_low + int(injury_base_rir)) / 30.0) / (
+            1.0 + (reps_low + int(injury_bumped_rir)) / 30.0
         )
     return {
         "sets": sets,
@@ -2425,9 +2435,9 @@ def _accessory_plan(
     if main_unit is None:
         return None
     cfg = fit.get("config") or {}
-    # No separate fallback length: minimum-session default (or the
-    # requested minimum target), capped by time fit below.
-    target = int(cfg.get("default_target_minutes") or 0)
+    # No separate fallback length: smallest minimum-session target
+    # (or the requested minimum target), capped by time fit below.
+    target = min(cfg.get("targets_minutes") or [cfg.get("default_target_minutes") or 0])
     minimum = fit.get("minimum") or {}
     if minimum.get("requested") and minimum.get("target_minutes") is not None:
         target = int(minimum["target_minutes"])

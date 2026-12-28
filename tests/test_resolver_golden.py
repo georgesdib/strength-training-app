@@ -26,6 +26,9 @@ four to three sets and lowering the default weekly volume targets; assignments a
 Regenerated 2026-12-25 after the stored stimulus ratings became a runtime derivation
 (`DEC-RESOLVER-49`) and the high-stimulus A/B case moved to current taxonomy candidates; only
 that case's resolver rows changed.
+
+Regenerated 2026-12-27 for PR #107: the shared main-lift top-up is on by default, so
+under-MEV now adds the main-lift set where it has no accessory; assignments are unchanged.
 """
 
 from __future__ import annotations
@@ -44,15 +47,15 @@ pytestmark = pytest.mark.golden
 
 # Captured 2026-12-13 on rust-port; see the module docstring for provenance.
 RESOLVER_ROWS_SHA256 = {
-    "accessory_coverage": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
-    "accessory_stimulus": "8c789f853ad88fd83b6d5dc91b98814a90808cb0046fedfcc46b5b56ab00d58e",
-    "accessory_stimulus_high": "2fbe35e5a1d5ce6c2a0d2b05097ce786368d32e91c31d863cbad283a4b3e6344",
-    "divergent": "abb91841a03ed15b00e370bbd2bacebe296d0de2b392a1fe0d900f3453c88d83",
-    "secondary_complementarity": "d5a4ec90c849ee853029d174326f274bff6037bc7d9d52cd7f4113e074fc7f3e",
-    "secondary_redundancy": "776713f9647394f1f6d3ec8d7827d531688cc4e3ab67a8ebf6928d79ca9d1ffb",
-    "straight": "692f0cc0828de54e76950fa008fda08646317368c0b5ecb86d2ea6b2fe41d1bd",
-    "substitution": "2c65c8a074febab44ac3c11afc7eec54139e7621c4cb5189aacfb0e38592ad6c",
-    "top_set": "dd2ad6949610c3e1340b4a2a87ab94a6f86067c7c6907bf0e4eed69eb38503ab",
+    "accessory_coverage": "370a18a522abc06a1f0b89dc2befc952e8b000d5adcb0f89f93334dd36ce8af8",
+    "accessory_stimulus": "8a104381788eab7f8b18d9c4920940cc0554e3556f4495207421bac9f030e797",
+    "accessory_stimulus_high": "7c38d4d4cb479adffcc68062e2d8c68ca6946a93c1698a1e03c15ddded9f49a1",
+    "divergent": "a5c24a8d4d9b1fb66d2408eb913060b884d7829d42247263f06a44f843df7e3f",
+    "secondary_complementarity": "370a18a522abc06a1f0b89dc2befc952e8b000d5adcb0f89f93334dd36ce8af8",
+    "secondary_redundancy": "b958538178d78c1c2713da007c5b6508575470d6820f49b04518155e64f1bb56",
+    "straight": "a0cfe2711bbf4bc72d4a140671f15dd08b0db327c470e05776e2ca6cce144a15",
+    "substitution": "b5358e5e2b55f77722bf4f7be58a68b9edd9645c5d8773b387b2951fb76a57e3",
+    "top_set": "2e6ba019c876d7dbaa49460c7850140c4f437bd40352b38302d2707d28d19500",
 }
 
 
