@@ -135,7 +135,7 @@ def _prune_empty_slots(
     }
     for slot in omitted:
         bucket = patterns_view.setdefault(slot.id, {})
-        for exercise_id in slot.exercises:
+        for exercise_id in slot.members:
             pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
             if pattern:
                 bucket[exercise_id] = pattern
@@ -401,7 +401,7 @@ def _resolver_setup(
             inputs.config.resolver_policy,
             entities=entities,
             templates_body=inputs.config.session_types,
-            catalogue_document=inputs.config.variants,
+            collections_document=inputs.config.collections,
             patterns_document=inputs.config.patterns,
         )
         if inputs.config is not None else resolver_policy.ResolverPolicy.load()
@@ -533,7 +533,7 @@ def _apply_minimum_session_shape(
             }
             for slot in omitted_slot_objects:
                 bucket = patterns_view.setdefault(slot.id, {})
-                for exercise_id in slot.exercises:
+                for exercise_id in slot.members:
                     pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
                     if pattern:
                         bucket[exercise_id] = pattern
@@ -593,7 +593,10 @@ def _candidate_pools_with_fallback(
         base_template = (
             shape.template if shape is not None
             else templates.SessionTemplate.from_document(
-                session_type, inputs.config.session_types
+                session_type, inputs.config.session_types,
+                collections_document=inputs.config.collections,
+                entities=(store.taxonomy.entities if store.taxonomy is not None else None),
+                patterns_document=inputs.config.patterns,
             )
             if inputs.config is not None
             else templates.SessionTemplate.load(session_type)

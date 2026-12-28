@@ -314,8 +314,8 @@ def _build_parser() -> argparse.ArgumentParser:
     adder.add_argument("--tax", default=None,
                        help='JSON object with axial/systemic/skill/rom ordinals 1-3')
     adder.add_argument(
-        "--pool", action="append", default=[], metavar="NAME[:POSITION]",
-        help="candidate pool to add the new id to; blank position appends (repeatable)",
+        "--collection", action="append", default=[], metavar="NAME[:POSITION]",
+        help="collection to add the new id to; blank position appends (repeatable)",
     )
     adder.add_argument("--load-basis", default=None, help="load-basis group")
     adder.add_argument(
@@ -331,8 +331,8 @@ def _build_parser() -> argparse.ArgumentParser:
     edit_parser.add_argument("--tax", default=None,
                              help='JSON object with axial/systemic/skill/rom ordinals 1-3')
     edit_parser.add_argument(
-        "--pool", action="append", default=[], metavar="NAME[:POSITION]",
-        help="candidate pool to include; replaces the pool membership (repeatable)",
+        "--collection", action="append", default=[], metavar="NAME[:POSITION]",
+        help="collection to include; replaces collection membership (repeatable)",
     )
     edit_parser.add_argument("--load-basis", default=None, help="load-basis group")
     edit_parser.add_argument(
@@ -340,8 +340,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help="inference list to include; replaces inference membership (repeatable)",
     )
     edit_parser.add_argument("--clear-tax", action="store_true", help="remove the tax entry")
-    edit_parser.add_argument("--clear-pools", action="store_true",
-                             help="remove all candidate-pool membership")
+    edit_parser.add_argument("--clear-collections", action="store_true",
+                             help="remove all collection membership")
     edit_parser.add_argument("--clear-load-basis", action="store_true",
                              help="remove the load-basis group")
     edit_parser.add_argument("--clear-inference", action="store_true",
@@ -1940,22 +1940,22 @@ def _cmd_exercise_demands(args) -> int:
     return 0
 
 
-def _parse_exercise_pools(values: list[str]) -> tuple[dict[str, int | None], str | None]:
-    """Parse repeatable NAME[:POSITION] pool arguments for the exercise commands."""
-    pools: dict[str, int | None] = {}
+def _parse_exercise_collections(values: list[str]) -> tuple[dict[str, int | None], str | None]:
+    """Parse repeatable NAME[:POSITION] collection arguments."""
+    collections: dict[str, int | None] = {}
     for raw in values:
         name, separator, position = raw.partition(":")
         if not name:
-            return {}, "--pool requires a pool name (or name:position)"
+            return {}, "--collection requires a collection name (or name:position)"
         if separator and position:
             try:
                 parsed = int(position)
             except ValueError:
-                return {}, f"--pool position must be an integer: {raw!r}"
-            pools[name] = parsed
+                return {}, f"--collection position must be an integer: {raw!r}"
+            collections[name] = parsed
         else:
-            pools[name] = None
-    return pools, None
+            collections[name] = None
+    return collections, None
 
 
 def _parse_exercise_inference(values: list[str]) -> list[str]:
@@ -1983,14 +1983,14 @@ def _cmd_exercise(args) -> int:
         except json.JSONDecodeError as exc:
             print(f"exercise add: invalid JSON: {exc}")
             return 2
-        pools, pool_error = _parse_exercise_pools(args.pool)
-        if pool_error:
-            print(pool_error)
+        collections, collection_error = _parse_exercise_collections(args.collection)
+        if collection_error:
+            print(collection_error)
             return 2
         inference = _parse_exercise_inference(args.inference)
         try:
             result = exercise_add.add(
-                args.id, props, tax=tax, pools=pools,
+                args.id, props, tax=tax, collections=collections,
                 load_basis=args.load_basis, inference=inference, regenerate=True,
             )
         except ValueError as exc:
@@ -2010,7 +2010,7 @@ def _cmd_exercise(args) -> int:
             return 2
         conflicts = [
             ("--tax", args.tax is not None, "--clear-tax", args.clear_tax),
-            ("--pool", bool(args.pool), "--clear-pools", args.clear_pools),
+            ("--collection", bool(args.collection), "--clear-collections", args.clear_collections),
             ("--load-basis", args.load_basis is not None, "--clear-load-basis",
              args.clear_load_basis),
             ("--inference", bool(args.inference), "--clear-inference",
@@ -2029,14 +2029,14 @@ def _cmd_exercise(args) -> int:
             except json.JSONDecodeError as exc:
                 print(f"exercise edit: invalid --tax JSON: {exc}")
                 return 2
-        if args.clear_pools:
-            kwargs["pools"] = {}
-        elif args.pool:
-            pools, pool_error = _parse_exercise_pools(args.pool)
-            if pool_error:
-                print(pool_error)
+        if args.clear_collections:
+            kwargs["collections"] = {}
+        elif args.collection:
+            collections, collection_error = _parse_exercise_collections(args.collection)
+            if collection_error:
+                print(collection_error)
                 return 2
-            kwargs["pools"] = pools
+            kwargs["collections"] = collections
         if args.clear_load_basis:
             kwargs["load_basis"] = None
         elif args.load_basis is not None:

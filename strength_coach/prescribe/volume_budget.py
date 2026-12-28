@@ -605,20 +605,30 @@ def template_rows(
     *,
     templates_body: str | None = None,
     entities: Mapping[str, Any] | None = None,
+    collections_document: Mapping[str, Any] | None = None,
+    patterns_document: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """The session template as budget rows, one row per slot.
 
-    Variant slots use their first exercise: this is a read-only projection, not the selector.
-    The synthetic accessory session uses the same cross-template pool as the resolver shape.
+    Rows use each slot's default exercise: this is a read-only projection of
+    the fixed-template path, not the resolver. The synthetic accessory
+    session uses the same cross-template collections as the resolver shape.
     """
     if session_type == "accessory":
         from strength_coach.prescribe import minimum_session
 
         template = minimum_session.build_accessory_template(
             body=templates_body, entities=entities,
+            collections_document=collections_document,
+            patterns_document=patterns_document,
         )
     elif templates_body is not None:
-        template = templates.SessionTemplate.from_document(session_type, templates_body)
+        template = templates.SessionTemplate.from_document(
+            session_type, templates_body,
+            collections_document=collections_document,
+            entities=entities,
+            patterns_document=patterns_document,
+        )
     else:
         template = templates.SessionTemplate.load(session_type)
     return _rows_for_template(template, entities)
@@ -641,7 +651,7 @@ def _rows_for_template(
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
     rows: list[dict[str, Any]] = []
     for slot in _blueprint_slots(template):
-        exercise_id = slot.exercise or (slot.variants[0] if slot.variants else None)
+        exercise_id = slot.default_exercise or (slot.members[0] if slot.members else None)
         if exercise_id is None:
             continue
         rows.append({
@@ -1615,7 +1625,10 @@ def plan_drop_from_store(
         }
 
     template = templates.SessionTemplate.from_document(
-        session_type, store.config.session_types
+        session_type, store.config.session_types,
+        collections_document=store.config.collections,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        patterns_document=store.config.patterns,
     )
     # A same-date plan is a revision of the recorded session, not a second session. Supply the
     # planned template so report() excludes the date and counts the plan once (DEC-VOLUME-32).
@@ -1624,6 +1637,8 @@ def plan_drop_from_store(
             session_type,
             templates_body=store.config.session_types,
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
+            collections_document=store.config.collections,
+            patterns_document=store.config.patterns,
         )
     data = report_from_store(
         store, on_date, config=cfg, session_type=session_type,
@@ -1662,7 +1677,7 @@ def plan_drop_from_store(
     removed = []
     base = []
     for slot in _blueprint_slots(template):
-        groups = {pattern_key(exercise) for exercise in slot.exercises}
+        groups = {pattern_key(slot.default_exercise)} if slot.default_exercise else set()
         if groups & filled:
             removed.append(slot)
         else:
@@ -1674,7 +1689,7 @@ def plan_drop_from_store(
     headroom = max(0.0, total_high - (projected_total - freed))
     base_by_group: dict[str, int] = {}
     for slot in base:
-        key = pattern_key(slot.exercises[0])
+        key = pattern_key(slot.default_exercise or "")
         if key:
             base_by_group[key] = base_by_group.get(key, 0) + int(slot.sets)
     headroom = min(
@@ -1687,7 +1702,7 @@ def plan_drop_from_store(
         filled,
         key=lambda key: sum(
             int(slot.sets) for slot in removed
-            if pattern_key(slot.exercises[0]) == key
+            if pattern_key(slot.default_exercise or "") == key
         ),
     )
     receivers: list[tuple[float, str]] = []
@@ -1727,7 +1742,7 @@ def plan_drop_from_store(
                 rest_s=int(candidate["rest_s"]),
                 essential=False,
                 load_source=str(candidate["load_source"]),
-                exercise=str(candidate["exercise_id"]),
+                default_exercise=str(candidate["exercise_id"]), members=(str(candidate["exercise_id"]),),
             ))
             shortfall -= sets
             headroom -= sets
@@ -1753,8 +1768,8 @@ def plan_drop_from_store(
             "high_band": round(total_high, 1),
             "filled_slots": [
                 {
-                    "exercise_id": slot.exercise,
-                    "group": pattern_key(slot.exercise or ""),
+                    "exercise_id": slot.default_exercise,
+                    "group": pattern_key(slot.default_exercise or ""),
                     "sets": slot.sets,
                 }
                 for slot in fill_slots
@@ -1882,6 +1897,8 @@ def report_from_store(
             today_type,
             templates_body=store.config.session_types,
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
+            collections_document=store.config.collections,
+            patterns_document=store.config.patterns,
         )
         prior = [today_type]
 
@@ -1901,6 +1918,8 @@ def report_from_store(
                 session_type,
                 templates_body=store.config.session_types,
                 entities=store.taxonomy.entities if store.taxonomy is not None else None,
+                collections_document=store.config.collections,
+                patterns_document=store.config.patterns,
             ),
             mapping,
         )
@@ -2348,7 +2367,7 @@ def record_exemptions(
         except (ValueError, KeyError):
             return
         for slot in template.slots:
-            exercises = ([slot.exercise] if slot.exercise else []) + list(slot.variants)
+            exercises = list(slot.members)
             for exercise in exercises:
                 original_sets[str(exercise)] = int(slot.sets)
     for item in items:

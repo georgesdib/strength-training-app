@@ -354,24 +354,15 @@ def assignment_template(
     """Return a concrete generated template from a complete validated assignment."""
     validated = validate_assignment(base, assignment, candidate_pools)
     selected = dict(validated)
-    main = next(
-        (
-            slot
-            for slot in base.slots
-            if base.primary_exercise in slot.exercises
-        ),
-        None,
-    )
+    # The generated template carries the selected lift as each slot's
+    # default; main-slot detection stays by role on the base template.
     return replace(
         base,
         slots=tuple(
-            replace(slot, exercise=selected[slot.id], variants=())
+            replace(slot, default_exercise=selected[slot.id], members=(selected[slot.id],))
             for slot in base.slots if slot.id in selected
         ),
         choose_one=(),
-        primary_exercise=(
-            selected.get(main.id, base.primary_exercise) if main is not None else base.primary_exercise
-        ),
     )
 
 
@@ -548,7 +539,7 @@ def evaluate_assignment(
                 store_taxonomy.entities if store_taxonomy is not None else None
             ),
             templates_body=build_inputs.config.session_types,
-            catalogue_document=build_inputs.config.variants,
+            collections_document=build_inputs.config.collections,
             patterns_document=build_inputs.config.patterns,
         )
         if build_inputs.config is not None else resolver_policy.ResolverPolicy.load()
@@ -639,7 +630,7 @@ def evaluate_assignment(
             prescription,
             injury_load,
             eligible_lifts=policy.top_set.eligible_lifts,
-            primary_exercise=template.primary_exercise,
+            primary_exercise=(template.main_slot.default_exercise if template.main_slot else None),
         )
         if safety_region is not None:
             reasons += (

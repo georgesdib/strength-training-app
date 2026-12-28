@@ -26,8 +26,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_catalogue  # noqa: E402
 
 from strength_coach.features import demands as demands_feature  # noqa: E402
+from strength_coach.prescribe import templates  # noqa: E402
 from strength_coach.prescribe.demand_scope import reachable_ids  # noqa: E402
-from strength_coach.utils import catalogue_pools, exercises, pattern_registry  # noqa: E402
+from strength_coach.utils import config_io, exercise_collections, exercises  # noqa: E402
 
 SOURCE = build_catalogue.SOURCE
 EXCEPTIONS = "config/catalogue-exceptions.yaml"
@@ -53,11 +54,9 @@ def _exceptions() -> tuple[dict[str, str], dict[str, str]]:
 def _referenced_ids() -> list[tuple[str, str, str]]:
     """(file, key, id) for every id a hand-authored list names."""
     out: list[tuple[str, str, str]] = []
-    for session_type, slots in (_load("config/variants.v1.yaml").get("slots") or {}).items():
-        for slot, candidates in (slots or {}).items():
-            for exercise_id in candidates or ():
-                out.append(("config/variants.v1.yaml", f"slots.{session_type}.{slot}",
-                            str(exercise_id)))
+    for name, collection in (_load(SOURCE).get("collections") or {}).items():
+        for exercise_id in (collection or {}).get("members") or ():
+            out.append((SOURCE, f"collections.{name}.members", str(exercise_id)))
     for key, values in _load("config/templates/inference.v1.yaml").items():
         if isinstance(values, list):
             for exercise_id in values:
@@ -122,7 +121,7 @@ def problems() -> list[str]:
         if exercise_id not in reachable and exercise_id not in unreachable_ok:
             found.append(
                 f"config/exercises/demands.v1.yaml: {exercise_id} is rated but not reachable "
-                f"(add it to a template slot or a pool, record it in {EXCEPTIONS}, or drop the "
+                f"(add it to a collection, record it in {EXCEPTIONS}, or drop the "
                 "rating)"
             )
     for exercise_id, reason in sorted(unreachable_ok.items()):
@@ -132,42 +131,19 @@ def problems() -> list[str]:
                 f"now ({reason})"
             )
 
-    # 5. Generated files must match the source.
-    # 6. Structured pools must parse and expand against taxonomy + registry.
+    # 5. Generated files must match the source (below).
+    # 6. Collections must parse against taxonomy + patterns, selectors must
+    #    expand to exactly their members, and every template slot must
+    #    reference an existing collection with a matching role/default.
     try:
-        entities = exercises.taxonomy().entities
-        registry = pattern_registry.PatternRegistry.load(entities=entities)
-        catalogue_doc = build_catalogue.source()
-        expanded = catalogue_pools.expanded_pools(
-            catalogue_doc, entities=entities, registry=registry
+        patterns, _source = config_io.load_yaml("patterns")
+        exercise_collections.parse_collections(
+            build_catalogue.source(),
+            entities=entities,
+            patterns_document=patterns or {},
         )
-        # Explicit resolver slot pools replace the catalogue pool for that slot in the
-        # resolver. The catalogue copy is what offline variants ship, so the two ordered
-        # lists must stay identical.
-        resolver_doc = _load("config/template-resolver.v1.yaml")
-        slots = catalogue_doc.get("slots") or {}
-        for session, slot_map in (resolver_doc.get("slot_pools") or {}).items():
-            for slot_id, candidates in (slot_map or {}).items():
-                where = (
-                    "config/template-resolver.v1.yaml: "
-                    f"slot_pools.{session}.{slot_id}"
-                )
-                pool_name = (slots.get(session) or {}).get(slot_id)
-                if pool_name is None:
-                    found.append(
-                        f"{where} has no catalogue slot mapping; mirror it in {SOURCE} "
-                        "or remove the resolver override"
-                    )
-                    continue
-                if pool_name not in expanded:
-                    found.append(f"{where} maps to unknown catalogue pool {pool_name!r}")
-                    continue
-                explicit = [str(item) for item in candidates or ()]
-                if explicit != list(expanded[pool_name]):
-                    found.append(
-                        f"{where} must equal the expanded catalogue pool "
-                        f"{pool_name!r}: {explicit!r} != {list(expanded[pool_name])!r}"
-                    )
+        for session_type in templates.SESSION_TYPES:
+            templates.SessionTemplate.load(session_type)
     except Exception as exc:
         found.append(f"{SOURCE}: {exc}")
     found.extend(build_catalogue.check())

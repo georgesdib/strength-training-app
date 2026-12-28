@@ -7,11 +7,11 @@ Production home of the exporter: the flagged Rust prescriber
 The Rust experiment consumes a single resolved document: session, slots with
 their finite candidate pools and per-candidate facts, constraints and
 settings. This script is the adapter that resolves those facts from the real
-database and config, reusing the production gather/template/catalogue code
+database and config, reusing the production gather/template/collections code
 paths so the document cannot quietly disagree with what the Python resolver
 would see:
 
-* template, policy, candidate catalogue, pattern registry, slot roles,
+* template, policy, collections, pattern registry, slot roles,
   permitted patterns and raw pools come from `prescribe.generator` (the same
   private helpers `candidate_pools` uses; a tool reusing them is preferable to
   a second copy of the pool rules drifting apart);
@@ -29,7 +29,7 @@ would see:
   (`role_quality.stimulus_rating`), main-candidate exposure inputs and
   top-set supplied fact, and active injury regions each candidate loads.
 
-Pools are the *raw* pools (template + catalogue, catalogue order), including
+Pools are the *raw* pools (collection members, member order), including
 candidates the Python eligibility layer would exclude: the facts that exclude
 them travel with each candidate so the Rust core owns eligibility and can
 report every exclusion in its diagnostics. Suggestion-only filtering is
@@ -996,7 +996,7 @@ def _forced_slot_document(
         rest_s=forced.rest_s,
         essential=bool(forced.essential),
         load_source=load_source,
-        exercise=forced.exercise_id,
+        default_exercise=forced.exercise_id, members=(forced.exercise_id,), role="power" if power else ("support" if forced.essential else "accessory"),
         power=power,
         quality_stop=registry.quality_stop_default if power else None,
     )
@@ -1408,7 +1408,12 @@ def _load_evidence(
     if window_sessions <= 0:
         raise ValueError("PRG-DP-001 window_sessions must be positive")
     scoped = set(document.scope_exercises(rule.scope) or ())
-    rep_ranges = templates.all_rep_ranges(body=view.config.session_types)
+    rep_ranges = templates.all_rep_ranges(
+        body=view.config.session_types,
+        collections_document=view.config.collections,
+        entities=taxonomy,
+        patterns_document=view.config.patterns,
+    )
 
     equivalents_of: dict[str, list[str]] = {}
     for candidate, props in taxonomy.items():
@@ -1706,10 +1711,12 @@ def build_document(
     view = store if store is not None else StoreView.from_connection(conn, for_date)
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     template = templates.SessionTemplate.from_document(
-        session_type, view.config.session_types
+        session_type, view.config.session_types,
+        collections_document=view.config.collections,
+        entities=taxonomy,
+        patterns_document=view.config.patterns,
     )
     policy = generator._policy_for_store(view)
-    catalogue = generator._candidate_catalogue_for(view, policy)
     registry = generator._registry_for(view, taxonomy)
     main_slot = generator._main_slot(template, taxonomy)
     settings = view.resolver_settings
@@ -1724,7 +1731,7 @@ def build_document(
     demand_catalogue = demands_feature.DemandCatalogue.from_document(view.demands)
 
     raw_pools = {
-        slot.id: generator._candidate_ids(session_type, slot, policy, catalogue)
+        slot.id: generator._candidate_ids(slot)
         for slot in template.slots
     }
     all_candidates = sorted(
@@ -1783,7 +1790,12 @@ def build_document(
         view,
         start=min(week_start, window_start),
         end=for_date,
-        rep_ranges=templates.all_rep_ranges(body=view.config.session_types),
+        rep_ranges=templates.all_rep_ranges(
+            body=view.config.session_types,
+            collections_document=view.config.collections,
+            entities=taxonomy,
+            patterns_document=view.config.patterns,
+        ),
         spinal_cap=view.features.spinal_cap,
         spinal_costs=view.features.spinal_costs,
         entities=taxonomy,
@@ -1960,7 +1972,7 @@ def build_document(
                         e1rm_basis=e1rm_bases.get(exercise_id),
                         role=role,
                         slot=slot,
-                        primary_exercise=template.primary_exercise,
+                        primary_exercise=(main_slot.default_exercise if main_slot else None),
                         settings=settings,
                         eligible_lifts=eligible_lifts,
                         stimulus_rating=stimulus_ratings.get(exercise_id),
@@ -2007,7 +2019,7 @@ def build_document(
                 dwell_counts=dwell_counts,
                 last_used=last_used,
                 e1rm_basis=e1rm_bases.get(forced_slot.exercise_id),
-                primary_exercise=template.primary_exercise,
+                primary_exercise=(main_slot.default_exercise if main_slot else None),
                 settings=settings,
                 eligible_lifts=eligible_lifts,
                 stimulus_rating=stimulus_ratings.get(forced_slot.exercise_id),

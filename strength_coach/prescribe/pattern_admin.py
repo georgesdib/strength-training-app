@@ -2,7 +2,7 @@
 
 Reads/writes ``config/patterns.v1.yaml`` through the config-write lock with the
 same backup convention as the template/resolver editors. Reachability is
-reported from the live templates, candidate catalogue and resolver policy so
+reported from the live templates and their collections so
 the panel can warn about patterns no slot can select.
 """
 
@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from strength_coach.prescribe import resolver_policy, templates
+from strength_coach.prescribe import templates
 from strength_coach.utils import config_io, config_write, exercises, pattern_registry
 
 BACKUP_KEEP = 20
@@ -41,51 +41,27 @@ def reachable_patterns(
 ) -> set[str]:
     """Patterns selectable through at least one slot in at least one session.
 
-    A pattern is reachable when some template slot's candidate pool (defaults,
-    catalogue, explicit slot pool) contains an exercise of that pattern and the
-    slot's permitted patterns include it.
+    A pattern is reachable when a referenced collection contains an exercise
+    of that pattern; collection membership is the permission, so no separate
+    allowed-pattern map is consulted.
     """
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
-    policy = resolver_policy.ResolverPolicy.load()
-    catalogue = resolver_policy.load_candidate_catalogue(policy)
     reachable: set[str] = set()
     for session in templates.SESSION_TYPES:
         template = templates.SessionTemplate.load(session)
         for slot in template.slots:
-            explicit = policy.slot_pools.get(session, {}).get(slot.id)
-            candidates = explicit or tuple(
-                dict.fromkeys(
-                    list(slot.exercises)
-                    + list(catalogue.get(session, {}).get(slot.id, ()))
-                )
-            )
-            if slot.id in policy.allowed_patterns:
-                permitted = set(policy.allowed_patterns[slot.id])
-            else:
-                permitted = {
-                    str(taxonomy[item]["pattern"])
-                    for item in slot.exercises
-                    if taxonomy.get(item, {}).get("pattern")
-                }
-            # Family allowances (PR2) widen the permitted set when present.
-            allowed_families = getattr(policy, "allowed_families", {}) or {}
-            if slot.id in allowed_families:
-                registry = pattern_registry.PatternRegistry.load(entities=taxonomy)
-                for family in allowed_families[slot.id]:
-                    permitted.update(registry.patterns_in_family(family))
-            for item in candidates:
+            for item in slot.members:
                 pattern = taxonomy.get(item, {}).get("pattern")
-                if pattern and str(pattern) in permitted:
+                if pattern:
                     reachable.add(str(pattern))
     return reachable
-
 
 def state(path: str | Path | None = None) -> dict[str, Any]:
     """Registry rows with family, enablement and reachability for the panel."""
     registry = pattern_registry.PatternRegistry.load(path)
     try:
         reachable = reachable_patterns()
-    except Exception:  # panel must still render if policy/catalogue is broken
+    except Exception:  # panel must still render if templates/collections are broken
         reachable = set()
     rows = [
         {

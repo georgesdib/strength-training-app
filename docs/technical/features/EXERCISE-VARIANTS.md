@@ -1,41 +1,64 @@
-# Exercise variants — configuration
+# Exercise collections — configuration
 
-Variants are **configuration**, not code. A variant slot is a template slot with more than
-one allowed canonical exercise; the engine picks one, and the shadow selector can rank them.
+Candidate membership is **configuration**, not code. A template slot references a named
+**collection** in `config/catalogue.v1.yaml`; the collection's explicit ordered `members`
+are the slot's resolver candidates, in candidate order. The slot also carries a `role`
+(`primary`/`support`/`accessory`/`power`, agreeing with the collection's role) and an
+optional `default_exercise` used only by the fixed-template path and display — the resolver
+ignores the default, so it grants no permission and does not affect order. Exactly one slot
+per session has `role: primary`; that is the main slot.
+
+A collection may carry a `selector`: patterns and/or families plus an optional taxonomy
+`session_role` (`primary`/`support`; an exercise may hold both). Validation requires the
+selector to expand to exactly the explicit member set. That exactness is the point: changing
+a pattern, family or `session_roles` tag can never silently widen or shrink a pool — the
+edit fails until `members` is deliberately updated to match. Collections without a selector
+are curated lists, used where the raw pattern contains exercises that were never eligible
+for that slot (for example `accessory_row` excludes `half_kneeling_single_arm_cable_row`,
+and `accessory_vertical_press` excludes `push_press`).
+
+`session_roles` is distinct from `main_lift` (tracked reference lifts/history),
+`primary_compound` (heavy compound classification; drives top-set eligibility) and
+`essential` (slot retention under trimming). There are no slot-keyed duplicate mappings:
+the former resolver-policy `allowed_patterns`/`allowed_families`/`slot_pools`, the catalogue
+`pools:`/`slots:` maps and the generated `config/variants.v1.yaml` were removed in issue
+#113 stage 1. Membership is the permission.
 
 ## 0. Web Exercises sub-pages
 
 The web UI's **Exercises** area is split into four sub-pages: **Exercise catalogue**, **Patterns**,
 **Selection catalogue** and **Session templates**. The catalogue sub-page shows every entity and edits
-[`config/exercises/taxonomy.v1.yaml`](../../../config/exercises/taxonomy.v1.yaml) directly. The
-editor is field-level and preserves comments around untouched fields; IDs are immutable. The
-override file was merged into the taxonomy on 2026-12-25 and removed. The judgmental source
-`config/catalogue.v1.yaml` (tax ordinals, candidate pools/order, slot mappings, comparability
-membership and inference membership) is editable through the Exercises sub-pages: the exercise dialog
-covers tax ordinals, any number of existing candidate pools with positions, a load-basis group
-and list-valued inference membership for new and existing exercises; the Selection catalogue
-sub-page edits session/slot-to-pool mappings, explicit comparability pairs and the order of
-explicit members within existing pools, while family-derived candidates appear read-only in
-their effective pattern-then-id order. The CLI exposes the same shared service through `exercise add` and
-`exercise edit`, including repeatable pools and inference lists. Candidate-pool definitions
-(create, rename, delete) and catalogue exceptions remain hand-authored.
+[`config/exercises/taxonomy.v1.yaml`](../../../config/exercises/taxonomy.v1.yaml) directly, including
+the `session_roles` checkboxes beside `main_lift` and `primary_compound`. The editor is
+field-level and preserves comments around untouched fields; IDs are immutable. The judgmental
+source `config/catalogue.v1.yaml` (collections and their member order, tax ordinals,
+comparability membership and inference membership) is editable through the Exercises
+sub-pages: the exercise dialog covers tax ordinals, any number of existing collections with
+positions, a load-basis group and list-valued inference membership for new and existing
+exercises; the Selection catalogue sub-page lists collections (role, selector or curated,
+member count, using slots), edits member order within existing collections and explicit
+comparability pairs. Which collection a slot references is edited in the Session templates
+editor, whose save validates collection existence, role agreement and default membership.
+The CLI exposes the same shared service through `exercise add` and `exercise edit`,
+including repeatable `--collection` and inference lists. Collection definitions (create,
+rename, delete, role, selector) and catalogue exceptions remain hand-authored.
 
 ### 0.1 What the Exercises UI can and cannot change
 
 | Action | Web UI | CLI / API | Notes |
 |---|---|---|---|
 | Add a new taxonomy entity | Yes | `exercise set` / `exercise add` | `set` is taxonomy-only; `add` also handles catalogue entries |
-| Amend an existing taxonomy entity | Yes | `exercise set` | display, log names, pattern, muscles, flags, VBT family, spinal cost and extra JSON |
-| Rename or delete an exercise id | No | No | IDs are immutable because history is keyed by them. To stop selecting a lift, remove it from templates and candidate pools; its taxonomy entry and history remain |
-| Add catalogue tax ordinals, candidate-pool memberships/positions, a load-basis group and inference lists for a new exercise | Yes | `exercise add` | all four tax ordinals are required with any candidate pool; the web form and CLI accept multiple existing pools and inference lists |
-| Edit catalogue fields for an existing exercise | Yes for tax ordinals, multiple candidate-pool memberships/positions, the load-basis group and inference lists | API `POST /api/exercises` with `catalogue`; CLI `exercise edit` | each row is one pool membership; removing all rows removes all pool membership |
+| Amend an existing taxonomy entity | Yes | `exercise set` | display, log names, pattern, `session_roles`, muscles, flags, VBT family, spinal cost and extra JSON |
+| Rename or delete an exercise id | No | No | IDs are immutable because history is keyed by them. To stop selecting a lift, remove it from collections (and session roles if a selector requires it); its taxonomy entry and history remain |
+| Add catalogue tax ordinals, collection memberships/positions, a load-basis group and inference lists for a new exercise | Yes | `exercise add` | all four tax ordinals are required with any collection; selector membership also requires pattern/`session_roles` to match the selector exactly |
+| Edit catalogue fields for an existing exercise | Yes for tax ordinals, multiple collection memberships/positions, the load-basis group and inference lists | API `POST /api/exercises` with `catalogue.collections`; CLI `exercise edit` | each row is one collection membership; removing all rows removes all membership (clear `session_roles` in the same save when leaving a selector collection) |
 | Edit inference membership for an existing exercise | Yes | API `POST /api/exercises` with `catalogue`; CLI `exercise edit` | list-valued inference membership only; the singular `hinge_lift` reference remains hand-authored |
-| Reorder exercises within an existing candidate pool | Yes, for explicit members, in the Selection catalogue sub-page | API `POST /api/catalogue/pools/order`; no CLI command | permutation of the explicit `exercises:` members only; family-derived candidates are shown but not movable, ordered by `(pattern, exercise_id)`; add or remove membership in the exercise dialog or edit `exercises`/`families` in YAML |
-| Create, rename or delete candidate pools | No | No dedicated command | hand-authored in `config/catalogue.v1.yaml`; a deliberate scope choice |
-| Edit the catalogue `slots:` mapping (session type/slot to pool) | Yes, in the Selection catalogue sub-page | API `POST /api/catalogue/slots`; no CLI command | validates an existing session and candidate pool; Session templates edit slot definitions, not this mapping |
+| Reorder members within an existing collection | Yes, in the Selection catalogue sub-page | API `POST /api/catalogue/collections/order`; no CLI command | permutation of the explicit `members` only; every member is explicit and movable; add or remove membership in the exercise dialog |
+| Create, rename or delete collections; change role/selector | No | No dedicated command | hand-authored in `config/catalogue.v1.yaml`; a deliberate scope choice |
+| Point a slot at a different collection | Yes, in the Session templates editor | edit `config/templates/session-types.v1.yaml` | save validates the collection exists, roles agree and the default is a member; there is no catalogue slot-mapping endpoint |
 | Edit comparability pairs | Yes, in the Selection catalogue sub-page | API `POST /api/catalogue/comparability`; no CLI command | setting a pair in another class moves it; A/B/C retain their apply policy |
 | Edit catalogue exceptions | No | No dedicated command | hand-authored in `config/catalogue-exceptions.yaml`; stale `missing_tax` entries are removed automatically when tax is added |
-| Add the exercise to a programmed session slot | Yes, in the separate Session templates editor | edit `config/templates/session-types.v1.yaml` | pool membership makes it resolver-reachable; the fixed-template path needs a template slot |
+| Add the exercise to a programmed session slot | Yes, in the separate Session templates editor | edit `config/templates/session-types.v1.yaml` | collection membership makes it resolver-reachable; the fixed-template path uses the slot default |
 | Rate a demand dimension locally | Yes | `exercise demands set/clear` | only writes the local overlay; reviewed demand claims and evidence remain hand-authored |
 
 ## 1. Add the canonical exercise
@@ -60,7 +83,8 @@ their effective pattern-then-id order. The CLI exposes the same shared service t
 |---|---|
 | `log_names` | exact names resolved at import; add every spelling |
 | `pattern` | selection family, injury links, regime-change grouping |
-| `day_roles` | derived read-only from the session templates: the canonical session types (`squat`, `hinge`, `bench_squat`, `bench_hinge`) where the lift is programmed; not stored in taxonomy or overrides, and not used by scheduling (`DEC-SESSION-01`) |
+| `day_roles` | derived read-only from collection membership in referenced template slots: the canonical session types (`squat`, `hinge`, `bench_squat`, `bench_hinge`) where the lift is a candidate; not stored in taxonomy, and not used by scheduling (`DEC-SESSION-01`) |
+| `session_roles` | `primary` and/or `support`; feeds collection selectors only. Distinct from `main_lift` and `primary_compound` |
 | `primary_compound` | applies `PRG-RIR-001` |
 | `bodyweight_type` | `load 0` is a real bodyweight load |
 | `loadable` | external load is meaningful |
@@ -80,20 +104,20 @@ generated from it. `python tools/catalogue.py` names every missing key in one pa
 For the common case use the shared add path instead of editing all of these by hand:
 
     strength-coach exercise add --id my_lift --json '{"display":"My Lift","log_names":["My Lift"],"pattern":"squat","primary_muscles":["quadriceps"],"loadable":true}' \
-      --tax '{"axial":2,"systemic":2,"skill":1,"rom":2}' --pool squat_main:2 --load-basis barbell
+      --tax '{"axial":2,"systemic":2,"skill":1,"rom":2}' --collection squat_main:2 --load-basis barbell
 
 The Exercises → **Exercise catalogue** sub-page's **Add exercise** form calls the same `exercise_add.add` service with tax,
-any number of candidate-pool memberships/positions, a load-basis group and inference lists;
+any number of collection memberships/positions, a load-basis group and inference lists;
 **Edit** uses `exercise_add.update` for the same fields, and `exercise edit` exposes that path
-in the CLI. The Selection catalogue sub-page uses the shared service for slot mappings,
-comparability pairs and member order within existing pools.
+in the CLI. The Selection catalogue sub-page uses the shared service for comparability pairs
+and member order within existing collections.
 These paths write the taxonomy and the catalogue source atomically, regenerate the catalogue
 outputs, and let the background docs worker refresh the generated docs. Exercise saves/adds,
 session-template saves and generated-file refreshes serialise on one in-process config-write
 lock and replace files atomically. If an add, edit or catalogue change fails after writing,
 its rollback restores only files still holding exactly what it wrote (a concurrent edit is
 preserved and named on the error) and regenerates the catalogue outputs from the restored
-sources. The exercise is still not programmed until a session template or eligible pool
+sources. The exercise is still not programmed until a collection referenced by a template slot
 includes it; edit templates with the Session templates editor.
 
 | Place | What it needs | Who writes it |
@@ -102,9 +126,8 @@ includes it; edit templates with the Session templates editor.
 | `config/exercises/demands.v1.yaml` | optional demand claims and evidence ids | hand |
 | `config/templates/session-types.v1.yaml` | a slot, if the lift is programmed | hand |
 | `config/rules/programme.v1.yaml` | explicit rule collections other than the taxonomy property scopes | hand |
-| `config/catalogue.v1.yaml` | tax ordinals, candidate pools and their order, slot mappings, load basis, comparability pairs, inference membership | exercise dialog / Selection catalogue sub-page / CLI `exercise add` and `exercise edit`; hand for pool definitions and exceptions; see §0.1 |
+| `config/catalogue.v1.yaml` | collections (role, selector, ordered members), tax ordinals, load basis, comparability pairs, inference membership | exercise dialog / Selection catalogue sub-page / CLI `exercise add` and `exercise edit`; hand for collection definitions and exceptions; see §0.1. Collections are consumed directly, not generated |
 | `config/selection-tax.v1.yaml` | axial/systemic/skill/rom ordinals | generated from the source (or a recorded exception) |
-| `config/variants.v1.yaml` | candidate pools per session and slot | generated from the source |
 | `config/templates/inference.v1.yaml`, `config/selection-comparability.v1.yaml` | inference lists, load-basis groups, explicit pairs | generated from the source |
 | `config/resolver-role-quality.v1.yaml` | stimulus source metadata and rubric; the per-exercise rating is derived at runtime | hand |
 | `docs/technical/features/EXERCISE-DEMANDS.md` | coverage block | generated |
@@ -123,11 +146,19 @@ A stale exception fails the check, so the file cannot rot.
 
 ## 2. Add it to a slot
 
+Add the lift to the collection the slot references (exercise dialog, CLI `--collection`, or
+hand-edit `members` in `config/catalogue.v1.yaml`), at the position that reflects candidate
+order. For a selector collection its pattern/family and `session_roles` must make the
+selector expand to exactly the member set, or validation fails and nothing is written.
+
+To change which collection a slot draws from, edit
 [`config/templates/session-types.v1.yaml`](../../../config/templates/session-types.v1.yaml):
 
 ```yaml
         - id: squat_main
-          exercise_variants: [ssb_squat, front_squat]
+          collection: squat_main
+          default_exercise: ssb_squat
+          role: primary
           sets: 4
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -136,21 +167,23 @@ A stale exception fails the check, so the file cannot rot.
           load_source: e1rm
 ```
 
-- `exercise` **or** `exercise_variants`, not both.
-- every id must exist in the taxonomy;
-- all variants share the slot’s sets/reps/RIR/rest;
-- `essential: true` treats whichever is selected as essential work.
+- `collection` must exist and its role must agree with the slot `role`;
+- `default_exercise` is optional, must be a member, and is ignored by the resolver;
+- exactly one slot per session has `role: primary`;
+- all members share the slot's sets/reps/RIR/rest;
+- `essential: true` treats whichever is selected as essential work;
+- the retired `exercise` / `exercise_variants` slot form is rejected;
 - `flare` is optional and belongs only to the back-symptom flare: `hold_effort` forces the
   RIR-hold branch on a non-essential item, `erector_dose` forces the direct-erector dose branch,
   and `auto` (the default) derives from the taxonomy and `essential`. It is not a general effort
-  setting (`DEC-SPINE-07`).
-- `quality_stop` is required for a `power: true` slot and forbidden otherwise. A power slot
-  carries no `rir`; the stop rule is persisted on the item and shown instead of an RIR target
-  (`DEC-POWER-02`).
+  setting (`DEC-SPINE-07`);
+- `quality_stop` is required for a `power: true` slot (which also has `role: power`) and
+  forbidden otherwise. A power slot carries no `rir`; the stop rule is persisted on the item
+  and shown instead of an RIR target (`DEC-POWER-02`).
 
-The engine still chooses the most recently trained variant unless an explicit Apply selection
-request is made. `select` and `GET /api/selection` rank all configured variants; only the
-explicit apply path changes the prescription.
+The fixed-template path prescribes the default (or, with no default, the first enabled
+member, flagged as a collection choice). `select` and `GET /api/selection` rank collection
+members against the default; only the explicit apply path changes the prescription.
 
 ## 3. History caveat
 
@@ -201,12 +234,11 @@ because the retired id could no longer accumulate anything (`DEC-VARIANT-06`).
 The generated mapping is kept for audit at [`config/variants.mapping.yaml`](../../../config/variants.mapping.yaml).
 A pre-migration database backup was made at `data/coach.db.pre-variant-20261020` (git-ignored).
 
-[`config/variants.v1.yaml`](../../../config/variants.v1.yaml) lists the squat/bench/pull variants as
-selection candidates. Its top-level keys are the four session types — `squat`, `hinge`,
-`bench_squat`, `bench_hinge`; the older `A`/`B`/`C` keys were removed on 2026-11-01. The
-template still decides the default prescription; ticking **Apply selection** in the Workflow
-preview (or `run --apply-selection`) applies at most one substitution per slot and re-solves the
-load from the selected lift (`MOD-SELECT-001`).
+Selection candidates now come from collection membership (issue #113 stage 1 replaced the
+generated `config/variants.v1.yaml`). The slot default still decides the fixed-template
+prescription; ticking **Apply selection** in the Workflow preview (or `run --apply-selection`)
+applies at most one substitution per slot and re-solves the load from the selected lift
+(`MOD-SELECT-001`).
 
 ## 4a. Ratios are not weakness
 
@@ -228,7 +260,8 @@ suitability, not config.
 ## 6. Validation checklist
 
 - [ ] canonical entity resolves: `strength-coach state` or a fresh import;
-- [ ] new variant has history (or accept that it starts at no history);
+- [ ] new lift has history (or accept that it starts at no history);
+- [ ] collection membership/selector exactness validates: `python tools/catalogue.py`;
 - [ ] template parses: `strength-coach select --date YYYY-MM-DD --session-type T`;
 - [ ] golden/rep-range tests updated if the template changed;
 - [ ] server restarted.

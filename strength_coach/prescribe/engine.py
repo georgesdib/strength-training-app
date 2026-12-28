@@ -75,6 +75,12 @@ RULE_REF_RE = re.compile(r"^(PRG|MOD)(?:-[A-Z0-9]+)+-\d{3}$")
 # The only remaining load cap is the injury ceiling and the per-lift adjustment.
 
 
+def _main_exercise(template) -> str | None:
+    """The primary-role slot's default/selected lift; detection is by role."""
+    main = template.main_slot
+    return main.default_exercise if main is not None else None
+
+
 def _primary_rir(items, primary_exercise: str | None) -> int | None:
     """The primary main lift's current RIR target, or None when it has none."""
     return next(
@@ -168,14 +174,16 @@ def _accessory_fallback(
     signal = derived.injury_signal
     active = list(signal.active_regions)
     base = (
-        templates.SessionTemplate.from_document(requested_session_type, session_types_body)
+        templates.SessionTemplate.from_document(
+            requested_session_type, session_types_body,
+            collections_document=store.config.collections,
+            entities=(store.taxonomy.entities if store.taxonomy is not None else None),
+            patterns_document=store.config.patterns,
+        )
         if session_types_body is not None
         else templates.SessionTemplate.load(requested_session_type)
     )
-    main_slot = next(
-        (slot for slot in base.slots if base.primary_exercise in slot.exercises),
-        None,
-    )
+    main_slot = base.main_slot
     # The view's taxonomy is the one the build was given: a document build derives it from
     # `catalogue.taxonomy`, so reading the process singleton here would make the fallback's
     # omitted-pattern note depend on files the replay never read. The adapter view always
@@ -185,7 +193,7 @@ def _accessory_fallback(
         if store.taxonomy is not None
         else exercises_mod.taxonomy().entities
     )
-    primary_exercise = base.primary_exercise
+    primary_exercise = main_slot.default_exercise if main_slot else None
     pattern = (
         (entities.get(primary_exercise) or {}).get("pattern")
         if primary_exercise is not None else None
@@ -569,7 +577,10 @@ def _build_with_rust(
     )
 
     template = templates.SessionTemplate.from_document(
-        session_type, config.session_types
+        session_type, config.session_types,
+        collections_document=config.collections,
+        entities=(store.taxonomy.entities if store.taxonomy is not None else None),
+        patterns_document=config.patterns,
     )
     template_slots = {slot.id: slot for slot in template.slots}
     context = _build_rule_context(
@@ -597,7 +608,7 @@ def _build_with_rust(
             rest_s=scheme.get("rest_seconds"),
             essential=bool(slot_doc.get("essential")),
             load_source=str(scheme.get("load_source")),
-            exercise=exercise_id,
+            default_exercise=exercise_id, members=(exercise_id,),
             power=bool(scheme.get("power")),
             flare=base_slot.flare if base_slot is not None else None,
             quality_stop=scheme.get("quality_stop"),
@@ -677,7 +688,7 @@ def _build_with_rust(
     _blocked_volume = _active_injury_volume_keys(injury)
     vbt_cal = vbt if vbt is not None else _calibration_for(context, for_date, features.vbt)
     lift_adjustment = converted.per_lift_note or {}
-    _post_adjustment_rir = _primary_rir(items, template.primary_exercise)
+    _post_adjustment_rir = _primary_rir(items, _main_exercise(template))
     if converted.load_adjustment_warning:
         warnings.append(converted.load_adjustment_warning)
     if converted.load_adjustment_applied:
@@ -804,9 +815,7 @@ def _build_with_rust(
             issues.append(veto_issue)
 
     policy = generator._policy_for_store(store)
-    catalogue_digest = resolver_policy.candidate_catalogue_digest(
-        generator._candidate_catalogue_for(store, policy)
-    )
+    catalogue_digest = generator._collections_for(store).digest()
     _generated_session, metadata = rust_prescriber.snapshot_and_metadata(
         document=document_in,
         converted=converted,
@@ -969,7 +978,7 @@ def _build_items_from_template(
                     )
                     if registry is None or any(
                         registry.exercise_enabled(item, context.entities)
-                        for item in alt_slot.exercises
+                        for item in alt_slot.members
                     ):
                         usable_alt = alt_id
                         break
@@ -984,20 +993,25 @@ def _build_items_from_template(
                 continue
         if registry is not None:
             usable = [
-                exercise_id for exercise_id in slot.exercises
+                exercise_id for exercise_id in slot.members
                 if registry.exercise_enabled(exercise_id, context.entities)
             ]
             if not usable:
                 item_warnings.append(
-                    f"{slot.id}: skipped; every permitted pattern is disabled"
+                    f"{slot.id}: skipped; every collection member pattern is disabled"
                 )
                 continue
-            if len(usable) != len(slot.exercises):
-                slot = replace(
-                    slot,
-                    exercise=usable[0] if slot.exercise else None,
-                    variants=tuple(usable) if slot.variants else (),
+            if slot.default_exercise not in usable:
+                # The default's pattern is disabled: the fixed path falls to
+                # the first enabled collection member rather than dropping
+                # the slot, and says so.
+                item_warnings.append(
+                    f"{slot.id}: default {slot.default_exercise} pattern disabled; "
+                    f"using {usable[0]} from collection {slot.collection}"
                 )
+                slot = replace(slot, default_exercise=usable[0], members=tuple(usable))
+            elif len(usable) != len(slot.members):
+                slot = replace(slot, members=tuple(usable))
         selected_row = selection_rows.get(slot.id)
         selected_exercise = None
         if selected_row is not None and selected_row.changed:
@@ -1091,7 +1105,7 @@ def _scheme_for_week(
                 else schemes_mod.Schemes.load()
             )
             primary_item = next(
-                (item for item in items if item.exercise_id == template.primary_exercise),
+                (item for item in items if item.exercise_id == _main_exercise(template)),
                 None,
             )
             if primary_item is not None and not schemes.applicable(
@@ -1142,7 +1156,7 @@ def _apply_injury_and_lift_stage(
     if reduction_level == "fatigue_reduced":
         fallback_level = "fatigue_reduced"
     injury_warnings.extend(reduction_warnings)
-    post_adjustment_primary_rir = _primary_rir(items, template.primary_exercise)
+    post_adjustment_primary_rir = _primary_rir(items, _main_exercise(template))
     return (
         items, injury, blocked_volume, vbt_cal, fallback_level, reduction_factors,
         lift_adjustment, post_adjustment_primary_rir, injury_warnings,
@@ -1199,7 +1213,7 @@ def _apply_back_flare_stage(
             "reviewed_unchanged": reviewed,
             "dose": list(flare_dose),
         }
-        post_flare_primary_rir = _primary_rir(items, template.primary_exercise)
+        post_flare_primary_rir = _primary_rir(items, _main_exercise(template))
     return items, flare_note, post_flare_primary_rir, flare_warnings
 
 
@@ -1263,7 +1277,7 @@ def _apply_top_set_stage(
     top_set_warnings: list[str] = []
     top_set_note = None
     primary_item = next(
-        (item for item in items if item.exercise_id == template.primary_exercise), None
+        (item for item in items if item.exercise_id == _main_exercise(template)), None
     )
     # Per-request override, else the settings-profile value, else the committed default off.
     intent = top_set_intent or resolver_cfg.top_set_mode
@@ -1295,7 +1309,7 @@ def _apply_top_set_stage(
             }
         else:
             policy_data = (
-                # The template and candidate-catalogue documents travel in the bundle, so a
+                # The template and collections documents travel in the bundle, so a
                 # requested top set parses the policy from the document rather than from disk.
                 resolver_policy.ResolverPolicy.from_text(
                     config.resolver_policy,
@@ -1304,7 +1318,7 @@ def _apply_top_set_stage(
                         if store.taxonomy is not None else None
                     ),
                     templates_body=config.session_types,
-                    catalogue_document=config.variants,
+                    collections_document=config.collections,
                     patterns_document=config.patterns,
                 )
                 if config is not None else resolver_policy.ResolverPolicy.load()
@@ -1313,7 +1327,7 @@ def _apply_top_set_stage(
                 primary_item,
                 settings=resolver_cfg,
                 eligible_lifts=policy_data.top_set.eligible_lifts,
-                primary_exercise=template.primary_exercise,
+                primary_exercise=_main_exercise(template),
                 scheme=primary_scheme,
                 competition_date=profile.get("competition_date"),
                 for_date=for_date,
@@ -1545,7 +1559,7 @@ def _warmup_and_constraints(
         keep = []
         for item in items:
             reasons = [reason for ex, reason in constraint_report.vetoes if ex == item.exercise_id]
-            if reasons and item.exercise_id != template.primary_exercise:
+            if reasons and item.exercise_id != _main_exercise(template):
                 omitted.append({"exercise_id": item.exercise_id, "reason": reasons[0]})
             else:
                 keep.append(item)
@@ -2246,7 +2260,12 @@ def _build_rule_context(
     return RuleContext.from_view(
         store,
         end=for_date,
-        rep_ranges=templates.all_rep_ranges(body=config.session_types),
+        rep_ranges=templates.all_rep_ranges(
+            body=config.session_types,
+            collections_document=config.collections,
+            entities=(store.taxonomy.entities if store.taxonomy is not None else None),
+            patterns_document=config.patterns,
+        ),
         history=history,
         spinal_cap=features.spinal_cap,
         spinal_costs=features.spinal_costs,
@@ -2462,6 +2481,9 @@ def _build_on_store(
     elif template is None:
         template = templates.SessionTemplate.from_document(
             session_type, config.session_types,
+            collections_document=config.collections,
+            entities=(store.taxonomy.entities if store.taxonomy is not None else None),
+            patterns_document=config.patterns,
         )
     assert template is not None
     undulation = undulation or resolved.undulation
@@ -2536,7 +2558,7 @@ def _build_on_store(
         resolved, config=config,
     )
     warnings.extend(undulation_warnings)
-    base_primary_rir = _primary_rir(items, template.primary_exercise)
+    base_primary_rir = _primary_rir(items, _main_exercise(template))
     primary_scheme = _scheme_for_week(items, template, dup_plan, resolved, config=config)
     (
         items, injury, blocked_volume, vbt_cal, fallback_level,
@@ -3834,7 +3856,7 @@ def _apply_undulation(
     # Power is quality work: a longer or shorter rep scheme would change its intent, so the
     # undulating accessory layer leaves it alone (DEC-POWER-01).
     power_ids = {
-        exercise for slot in template.slots if slot.power for exercise in slot.exercises
+        exercise for slot in template.slots if slot.power for exercise in slot.members
     }
     out: list[PrescriptionItem] = []
     hinge_warnings: list[str] = []
@@ -3876,7 +3898,7 @@ def _apply_undulation(
             rest_s=item.rest_s,
             essential=item.essential,
             load_source="e1rm" if item.essential else "double_progression",
-            exercise=item.exercise_id,
+            default_exercise=item.exercise_id, members=(item.exercise_id,),
             flare=(
                 "hold_effort" if item.flare == "hold"
                 else "erector_dose" if item.flare == "dose"
@@ -4065,7 +4087,7 @@ def _apply_compensation(
         rest_s=int(selected["rest_s"]),
         essential=False,
         load_source=str(selected["load_source"]),
-        exercise=exercise_id,
+        default_exercise=exercise_id, members=(exercise_id,),
     )
     registry = pattern_registry.registry_from_config(
         getattr(config, "patterns", None), entities=context.entities
@@ -4345,7 +4367,7 @@ def build_item_from_store(
     if exercise_id is None:
         exercise_id, chosen_variant = _choose_exercise(slot, context)
         if chosen_variant:
-            warnings.append(f"{slot.id}: chose {exercise_id} from {list(slot.variants)}")
+            warnings.append(f"{slot.id}: chose {exercise_id} from collection {slot.collection} {list(slot.members)}")
     else:
         # Selection already validated the candidate against constraints/suitability.
         chosen_variant = False
@@ -4477,7 +4499,7 @@ def _resolve_replacement_rust(
         rest_s=rest_s,
         essential=bool(essential),
         load_source="e1rm",
-        exercise=exercise_id,
+        default_exercise=exercise_id, members=(exercise_id,),
         power=power,
     )
     item, warnings = rust_prescriber.resolve_forced_exercise(
@@ -4575,7 +4597,7 @@ def resolve_replacement(
             else "e1rm" if essential
             else "double_progression"
         ),
-        exercise=exercise_id,
+        default_exercise=exercise_id, members=(exercise_id,),
     )
     item, warnings = build_item(
         conn,
@@ -4607,23 +4629,17 @@ def resolve_replacement(
 
 
 def _choose_exercise(slot: templates.Slot, context: RuleContext) -> tuple[str, bool]:
-    """Pick one exercise for a slot; variants resolve to whichever was trained most recently."""
-    if len(slot.exercises) == 1:
-        return slot.exercises[0], False
+    """The fixed-template choice: the slot default.
 
-    latest: tuple[pd.Timestamp, str] | None = None
-    for exercise_id in slot.exercises:
-        history = context.sets[context.sets["exercise_id"] == exercise_id]
-        if history.empty:
-            continue
-        when = cast(pd.Timestamp, history["date"].max())
-        if latest is None or when > latest[0]:
-            latest = (when, exercise_id)
-    if latest is None:
-        # Nothing trained yet: take the first variant in config order so the choice is
-        # reproducible rather than dependent on dict ordering.
-        return slot.exercises[0], True
-    return latest[1], True
+    Collection membership is resolver permission; it does not make the
+    fixed path rotate to the most recently trained member. Without a
+    default the first member is used and flagged as a collection choice.
+    """
+    if slot.default_exercise:
+        return slot.default_exercise, False
+    if not slot.members:
+        raise ValueError(f"slot {slot.id!r} has no default exercise or collection members")
+    return slot.members[0], True
 
 
 def _e1rm_decay(context: RuleContext, age_days: float) -> float:

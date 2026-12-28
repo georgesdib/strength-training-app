@@ -48,7 +48,7 @@ def _slot(exercise_id: str, *, reps: int, rir: int) -> templates.Slot:
     return templates.Slot(
         id=f"parity-{exercise_id}", sets=3, reps_low=reps, reps_high=reps,
         rir_low=rir, rir_high=rir, rest_s=120, essential=True,
-        load_source="e1rm", exercise=exercise_id,
+        load_source="e1rm", default_exercise=exercise_id, members=(exercise_id,), role="primary",
     )
 
 

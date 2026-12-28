@@ -49,7 +49,7 @@ def history(loads=None):
                          "RIR": "2", "Reps_Done": "10"})
             rows.append({"Date": day, "Exercise": "Split Squat", "Weight_Used": "30",
                          "RIR": "3", "Reps_Done": "8"})
-            rows.append({"Date": day, "Exercise": "Lying Leg Curls", "Weight_Used": "30",
+            rows.append({"Date": day, "Exercise": "Seated Cable Leg Curl", "Weight_Used": "30",
                          "RIR": "2", "Reps_Done": "10"})
             rows.append({"Date": day, "Exercise": "Hip Thrust", "Weight_Used": "60",
                          "RIR": "2", "Reps_Done": "8"})

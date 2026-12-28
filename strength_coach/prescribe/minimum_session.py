@@ -155,7 +155,8 @@ class ResolverMinimumShape:
 
 
 def _slot_pattern(slot: templates.Slot, taxonomy: Mapping[str, Mapping[str, Any]]) -> str:
-    for exercise_id in slot.exercises:
+    ordered = ((slot.default_exercise,) if slot.default_exercise else ()) + slot.members
+    for exercise_id in ordered:
         pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
         if pattern:
             return str(pattern)
@@ -193,6 +194,8 @@ def build_accessory_template(
     *,
     body: str | None = None,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
+    collections_document: Mapping[str, Any] | None = None,
+    patterns_document: Mapping[str, Any] | None = None,
 ) -> templates.SessionTemplate:
     """A synthetic cross-template pool for an accessory-only session.
 
@@ -205,7 +208,12 @@ def build_accessory_template(
     """
     documents = {
         session_type: (
-            templates.SessionTemplate.from_document(session_type, body)
+            templates.SessionTemplate.from_document(
+                session_type, body,
+                collections_document=collections_document,
+                entities=entities,
+                patterns_document=patterns_document,
+            )
             if body is not None
             else templates.SessionTemplate.load(session_type)
         )
@@ -219,14 +227,31 @@ def build_accessory_template(
         for slot in source.slots:
             if slot.essential:
                 continue
-            key = tuple(sorted(slot.exercises))
+            key = (slot.collection,) if slot.collection else tuple(sorted(slot.members))
             pattern = _slot_pattern(slot, taxonomy)
             if key in seen or (not slot.power and pattern in seen_patterns):
                 continue
             seen.add(key)
             if not slot.power:
                 seen_patterns.add(pattern)
-            slots.append(replace(slot, id=f"acc_{session_type}_{slot.id}"))
+            # The synthetic slot carries its default plus up to two members
+            # of a different pattern. Before collections, catalogue additions
+            # were keyed by the original session/slot id, so an acc_* slot's
+            # effective pool was its template exercise/variants (at most
+            # three, default first, sometimes spanning patterns such as
+            # knee-flexion/nordic); widening it to the whole collection makes
+            # the beam prune every feasible finalist when most members have
+            # no load history.
+            default = slot.default_exercise or slot.members[0]
+            default_pattern = (taxonomy.get(default) or {}).get("pattern")
+            members = (default, *(
+                member for member in slot.members
+                if member != default
+                and (taxonomy.get(member) or {}).get("pattern") != default_pattern
+            ))[:3]
+            slots.append(replace(
+                slot, id=f"acc_{session_type}_{slot.id}", members=members,
+            ))
     if not slots:
         raise ValueError("accessory session has no eligible slots")
     digest = "accessory:" + ":".join(
@@ -236,8 +261,7 @@ def build_accessory_template(
         session_type=ACCESSORY_SESSION_TYPE,
         label="Accessory only",
         slots=tuple(slots),
-        schema_version="1.0.0",
-        primary_exercise=None,
+        schema_version="2.0.0",
         digest=digest,
     )
 
@@ -269,10 +293,17 @@ def build_resolver_shape(
     elif target_minutes not in cfg.targets_minutes:
         raise ValueError(f"target_minutes must be one of {cfg.targets_minutes}")
     template = (
-        build_accessory_template(body=store.config.session_types, entities=entities)
+        build_accessory_template(
+            body=store.config.session_types, entities=entities,
+            collections_document=store.config.collections,
+            patterns_document=store.config.patterns,
+        )
         if is_accessory
         else templates.SessionTemplate.from_document(
-            session_type, store.config.session_types
+            session_type, store.config.session_types,
+            collections_document=store.config.collections,
+            entities=entities,
+            patterns_document=store.config.patterns,
         )
     )
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
@@ -377,9 +408,9 @@ def build_resolver_shape(
         "added_sets": added_sets,
         "removed_sets": max(0, removed_sets),
         "removed_exercises": [
-            exercise_id
-            for slot in template.slots if slot.id in removed_slots
-            for exercise_id in slot.exercises
+            slot.default_exercise
+            for slot in template.slots
+            if slot.id in removed_slots and slot.default_exercise
         ],
         "retained_slots": [slot.id for slot in resized],
         "omitted_slots": removed_slots,

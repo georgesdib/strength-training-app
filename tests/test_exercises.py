@@ -56,7 +56,7 @@ def test_declared_day_roles_cover_every_template_that_prescribes_the_lift():
     prescribed: dict[str, set[str]] = {}
     for session_type in SESSION_TYPES:
         for slot in SessionTemplate.load(session_type).slots:
-            for exercise_id in slot.exercises:
+            for exercise_id in slot.members:
                 prescribed.setdefault(exercise_id, set()).add(session_type)
 
     for exercise_id, props in _shipped_taxonomy_entities().items():

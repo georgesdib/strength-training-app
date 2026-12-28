@@ -47,7 +47,7 @@ squat:
     rir_target: 2
     rest_s: 90
     essential: false
-  - exercise_id: lying_leg_curls
+  - exercise_id: seated_cable_leg_curl
     sets: 4
     reps_low: 8
     reps_high: 12
@@ -150,7 +150,7 @@ hinge:
     rir_target: 2
     rest_s: 90
     essential: false
-  - exercise_id: lying_leg_curls
+  - exercise_id: seated_cable_leg_curl
     sets: 4
     reps_low: 8
     reps_high: 12

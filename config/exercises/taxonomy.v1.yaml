@@ -65,6 +65,7 @@ entities:
     display: "SSB Squat"
     log_names: ["Safety Squat Bar"]
     pattern: squat
+    session_roles: [primary, support]
     main_lift: true
     primary_compound: true
     primary_muscles: [erectors, glutes, quadriceps]
@@ -81,6 +82,7 @@ entities:
     display: "Competition Squat"
     log_names: ["Competition Squat"]
     pattern: squat
+    session_roles: [primary, support]
     # DEC-PROGRAMME-10 (2026-11-24): the athlete trains this as a main lift. It was a
     # primary compound with main_lift false so the RIR window still covered it; it is now
     # both, so session main_lifts, e1RM coverage, regime checks and volume-budget reduce
@@ -111,6 +113,7 @@ entities:
       - "Bench Press (wide grip)"
       - "Bench Press (Wide-Grip)"
     pattern: horizontal_push
+    session_roles: [primary]
     main_lift: true
     primary_compound: true
     # The hinge session uses the narrow-grip/pause variants, so plain bench is not in it.
@@ -125,6 +128,7 @@ entities:
     display: "Bench Press (narrow grip)"
     log_names: ["Bench Press (narrow grip)"]
     pattern: horizontal_push
+    session_roles: [support]
     main_lift: true                # hinge-session close-grip slot
     primary_compound: true
     vbt_family: bench              # pools with bench for calibration
@@ -143,6 +147,7 @@ entities:
       - "Bench Press (5s pause)"
       - "Bench Press (2s pause at sticking point)"
     pattern: horizontal_push
+    session_roles: [primary, support]
     main_lift: true
     primary_compound: true
     vbt_family: bench
@@ -156,6 +161,7 @@ entities:
     # forward. The old log name is handled by the date-scoped alias below, not here.
     log_names: ["Trap Bar Deadlift"]
     pattern: hinge
+    session_roles: [primary, support]
     main_lift: true
     primary_compound: true
     primary_muscles: [glutes, hamstrings, erectors, upper_back]
@@ -181,6 +187,7 @@ entities:
     # the bench+hinge support lift from DEC-SPINE-05, so new logs need a direct name.
     log_names: ["Sumo Deadlift"]
     pattern: hinge
+    session_roles: [primary, support]
     # DEC-SPINE-10: the bench+hinge session programs it as its hinge main lift, so the
     # volume budget, session main_lifts, e1RM coverage and regime checks treat it as one.
     main_lift: true
@@ -318,6 +325,7 @@ entities:
     display: "Conventional Deadlift"
     log_names: ["Deadlift (conventional)"]
     pattern: hinge
+    session_roles: [primary]
     main_lift: false               # not a constitution main lift, but a heavy hinge the athlete logs
     # DEC-RESOLVER-13: classified as a heavy compound so the RIR effort window applies to it.
     # The marker also makes it a valid top-set lift if the explicit policy list opts in.
@@ -581,6 +589,7 @@ entities:
     display: "Belt Squat"
     log_names: ["Belt Squat"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -605,6 +614,7 @@ entities:
     display: "Bench Press (elevated legs)"
     log_names: ["Bench Press (elevated legs)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -617,6 +627,7 @@ entities:
     display: "Bench Press (explosive)"
     log_names: ["Bench Press (explosive)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -629,6 +640,7 @@ entities:
     display: "Bench Press (from pins)"
     log_names: ["Bench Press (from pins)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -641,6 +653,7 @@ entities:
     display: "Bench Press (medium grip)"
     log_names: ["Bench Press (medium grip)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -653,6 +666,7 @@ entities:
     display: "Bench Press (negative)"
     log_names: ["Bench Press (negative)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -665,6 +679,7 @@ entities:
     display: "Bench Press (reverse grip)"
     log_names: ["Bench Press (reverse grip)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -677,6 +692,7 @@ entities:
     display: "Bench Press (w/bands)"
     log_names: ["Bench Press (w/bands)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -689,6 +705,7 @@ entities:
     display: "Bench Press (w/cambered bar)"
     log_names: ["Bench Press (w/cambered bar)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -701,6 +718,7 @@ entities:
     display: "Bench Press (w/chains)"
     log_names: ["Bench Press (w/chains)"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -737,6 +755,7 @@ entities:
     display: "Board Press"
     log_names: ["Board Press"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -965,6 +984,7 @@ entities:
     display: "Deadlift (w/bands)"
     log_names: ["Deadlift (w/bands)"]
     pattern: hinge
+    session_roles: [primary]
     primary_compound: true
     primary_muscles: [glutes]
     bodyweight_type: false
@@ -981,6 +1001,7 @@ entities:
     display: "Deadlift (w/chains)"
     log_names: ["Deadlift (w/chains)"]
     pattern: hinge
+    session_roles: [primary]
     primary_compound: true
     primary_muscles: [glutes]
     bodyweight_type: false
@@ -997,6 +1018,7 @@ entities:
     display: "Deadlift (w/chains, off blocks)"
     log_names: ["Deadlift (w/chains, off blocks)"]
     pattern: hinge
+    session_roles: [primary]
     primary_compound: true
     primary_muscles: [glutes]
     bodyweight_type: false
@@ -1013,6 +1035,7 @@ entities:
     display: "Decline Bench Press"
     log_names: ["Decline Bench Press"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -1025,6 +1048,7 @@ entities:
     display: "Deep Squat"
     log_names: ["Deep Squat"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1101,6 +1125,7 @@ entities:
     display: "Deficit Deadlift (w/chains)"
     log_names: ["Deficit Deadlift (w/chains)"]
     pattern: hinge
+    session_roles: [primary]
     primary_compound: true
     primary_muscles: [glutes]
     bodyweight_type: false
@@ -1145,6 +1170,7 @@ entities:
     display: "Dumbbell Bench Press"
     log_names: ["Dumbbell Bench Press"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -1283,6 +1309,7 @@ entities:
     display: "Floor Press"
     log_names: ["Floor Press"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -1319,6 +1346,7 @@ entities:
     display: "Front Squat"
     log_names: ["Front Squat"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1331,6 +1359,7 @@ entities:
     display: "Front Squat (to box)"
     log_names: ["Front Squat (to box)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1343,6 +1372,7 @@ entities:
     display: "Hack Squat"
     log_names: ["Hack Squat"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1367,6 +1397,7 @@ entities:
     display: "High Bar Squat"
     log_names: ["High Bar Squat"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1403,6 +1434,7 @@ entities:
     display: "Incline DB Bench Press"
     log_names: ["Incline DB Bench Press"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -1415,6 +1447,7 @@ entities:
     display: "Incline Press"
     log_names: ["Incline Press"]
     pattern: horizontal_push
+    session_roles: [support]
     primary_compound: true
     primary_muscles: [chest]
     bodyweight_type: false
@@ -1481,6 +1514,7 @@ entities:
     display: "Landmine Squat"
     log_names: ["Landmine Squat"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1805,6 +1839,7 @@ entities:
     display: "Squat (2s pause halfway down)"
     log_names: ["Squat (2s pause halfway down)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1817,6 +1852,7 @@ entities:
     display: "Squat (2s pause halfway up)"
     log_names: ["Squat (2s pause halfway up)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1829,6 +1865,7 @@ entities:
     display: "Squat (2s pause)"
     log_names: ["Squat (2s pause)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1853,6 +1890,7 @@ entities:
     display: "Squat (from pins)"
     log_names: ["Squat (from pins)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1865,6 +1903,7 @@ entities:
     display: "Squat (narrow stance)"
     log_names: ["Squat (narrow stance)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1889,6 +1928,7 @@ entities:
     display: "Squat (partial range of motion)"
     log_names: ["Squat (partial range of motion)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1913,6 +1953,7 @@ entities:
     display: "Squat (to box)"
     log_names: ["Squat (to box)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1925,6 +1966,7 @@ entities:
     display: "Squat (w/bands)"
     log_names: ["Squat (w/bands)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false
@@ -1937,6 +1979,7 @@ entities:
     display: "Squat (w/chains)"
     log_names: ["Squat (w/chains)"]
     pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
     primary_muscles: [quadriceps]
     bodyweight_type: false

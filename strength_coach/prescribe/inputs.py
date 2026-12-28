@@ -41,7 +41,7 @@ from strength_coach.prescribe.canonical import canonical_json, content_digest
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v9"
+SCHEMA_VERSION = "prescription-inputs-v10"
 
 
 class PrescriptionInputsError(ValueError):
@@ -122,7 +122,7 @@ class ConfigBundle:
     selection_tax: Mapping[str, Any]
     technique_throttle: Mapping[str, Any]
     undulation: Mapping[str, Any]
-    variants: Mapping[str, Any]
+    collections: Mapping[str, Any]
     programme_rules: Mapping[str, Any]
     # The feature layer's documents. They are separate fields rather than one blob so a reader
     # can tell at a glance which document a value came from, and so a missing one fails loudly.

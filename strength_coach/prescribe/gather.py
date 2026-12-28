@@ -84,7 +84,7 @@ def load_config_bundle() -> ConfigBundle:
         selection_tax=_read("selection_tax"),
         technique_throttle=_read("technique_throttle"),
         undulation=_read("undulation"),
-        variants=_read("variants"),
+        collections=_read("catalogue"),
         programme_rules=_read("programme_rules"),
         deload=_read("deload"),
         decay=_read("e1rm_decay"),
@@ -198,6 +198,9 @@ def derived_inputs(
         choice_history = store.choice_history(session_type, store.for_date)
         base = template or templates.SessionTemplate.from_document(
             session_type, store.config.session_types,
+            collections_document=store.config.collections,
+            entities=(store.taxonomy.entities if store.taxonomy is not None else None),
+            patterns_document=store.config.patterns,
         )
         template_slot_ids = tuple(slot.id for slot in base.slots)
         previous_choices = role_quality.previous_choices(

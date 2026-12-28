@@ -204,7 +204,7 @@ Rollback: revert the resolver code and drop exercise_dwell_state.
 ## Related
 
 - **Algorithm:** [RESOLVER-ALGORITHM.md](RESOLVER-ALGORITHM.md) — every selection step, with the score formulas.
-- **Session templates:** [SESSION-TEMPLATES.md](../../guides/SESSION-TEMPLATES.md) — where slots and candidate pools live.
+- **Session templates:** [SESSION-TEMPLATES.md](../../guides/SESSION-TEMPLATES.md) — where slots and their collections live.
 - **Workout generation:** [WORKOUT-GENERATION.md](WORKOUT-GENERATION.md) — the pipeline that calls the resolver.
 - **Exercise variants:** [EXERCISE-VARIANTS.md](../features/EXERCISE-VARIANTS.md) — how the catalogue feeds the pools.
 - **Decisions:** [DECISIONS.md](../decisions/DECISIONS.md) — DEC-RESOLVER-15 and the superseded DEC-RESOLVER-02.

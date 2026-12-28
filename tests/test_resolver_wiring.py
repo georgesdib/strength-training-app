@@ -364,7 +364,7 @@ def test_required_top_set_on_the_safer_primary_compound_has_no_usable_load() -> 
         full = templates.SessionTemplate.load("squat")
         slots = tuple(slot for slot in full.slots if slot.id != "erector")
         base = full.pruned({slot.id for slot in slots})
-        pools = {slot.id: tuple(slot.exercises) for slot in slots}
+        pools = {slot.id: tuple(slot.members) for slot in slots}
         pools["squat_main"] = ("ssb_squat", "belt_squat")
         skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
         assignment = {

@@ -55,7 +55,7 @@ def test_every_template_exercise_has_exactly_one_display_group():
     assert all(count == 1 for count in grouped.values())
     for session_type in templates.SESSION_TYPES:
         for slot in templates.SessionTemplate.load(session_type).slots:
-            exercise_id = slot.exercise or (slot.variants[0] if slot.variants else None)
+            exercise_id = slot.default_exercise
             assert exercise_id is not None
             assert summary.group_for(exercise_id) is not None, exercise_id
 

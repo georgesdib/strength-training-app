@@ -30,7 +30,7 @@ ROWS = [
      "Reps_Done": "8"},
     {"Date": "2024-01-01", "Exercise": "Dumbbell Row", "Weight_Used": "30", "RIR": "2",
      "Reps_Done": "10"},
-    {"Date": "2024-01-01", "Exercise": "Lying Leg Curls", "Weight_Used": "30", "RIR": "2",
+    {"Date": "2024-01-01", "Exercise": "Seated Cable Leg Curl", "Weight_Used": "30", "RIR": "2",
      "Reps_Done": "10"},
     # DEC-PROGRAMME-12: the hinge accessories need a starting load.
     {"Date": "2024-01-01", "Exercise": "Hip Thrust", "Weight_Used": "60", "RIR": "2",
@@ -170,7 +170,7 @@ def test_cannot_do_vetoes_but_will_not_do_only_warns():
         conn = store.connection
         add_profile(conn)
         repositories.append_exercise_suitability(
-            conn, exercise_id="split_squat", rated_on="2026-10-17",
+            conn, exercise_id="split_squat", rated_on="2024-01-15",
             can_do=True, will_do=False, feels_bad=False,
         )
         prescription = build_prescription(conn, for_date="2024-02-01")

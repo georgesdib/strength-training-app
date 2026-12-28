@@ -120,7 +120,7 @@ def _backup_rows(directory: Path) -> list[dict]:
 
 
 def policy_state(path: str | Path | None = None, backups: str | Path | None = None) -> dict:
-    """Return the active policy text, digest and catalogue mode for the admin view."""
+    """Return the active policy text, digest and collections source for admin."""
     source = policy_path(path)
     directory = backup_directory(backups)
     try:
@@ -135,9 +135,9 @@ def policy_state(path: str | Path | None = None, backups: str | Path | None = No
         "yaml": body,
         "digest": policy.digest,
         "schema_version": policy.schema_version,
-        "candidate_catalogue": {
-            "mode": policy.candidate_catalogue.mode,
-            "path": policy.candidate_catalogue.path,
+        "collections": {
+            "path": "config/catalogue.v1.yaml",
+            "digest": policy.collections_digest,
         },
         "backups": _backup_rows(directory),
         "pre_restore_backups": [

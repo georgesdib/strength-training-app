@@ -128,20 +128,6 @@ class SelectionConfig:
         return cls.from_document(raw or {}, source=source)
 
 
-def _catalogue(
-    raw: Mapping[str, Any] | None,
-) -> dict[str, dict[str, tuple[str, ...]]]:
-    """The per-session variant additions carried by the variants document."""
-    raw = raw or {}
-    return {
-        str(day): {
-            str(slot): tuple(str(item) for item in items)
-            for slot, items in (slots or {}).items()
-        }
-        for day, slots in (raw.get("slots") or {}).items()
-    }
-
-
 @dataclass(frozen=True)
 class HistoryContext:
     """Display-only own-history context. Never enters the selection score."""
@@ -235,15 +221,10 @@ def _clamp(value: float) -> float:
 
 
 def _current(slot: templates.Slot, context) -> str:
-    latest: tuple[Any, str] | None = None
-    for exercise_id in slot.exercises:
-        history = context.sets[context.sets["exercise_id"] == exercise_id]
-        if history.empty:
-            continue
-        when = history["date"].max()
-        if latest is None or when > latest[0]:
-            latest = (when, exercise_id)
-    return latest[1] if latest else slot.exercises[0]
+    """The slot's default is the baseline a suggestion is compared against."""
+    if slot.default_exercise:
+        return slot.default_exercise
+    return slot.members[0]
 
 
 def _preference(exercise_id: str, suitability: Mapping[str, Mapping[str, Any]]) -> float:
@@ -453,7 +434,7 @@ def _protective_suggestion(
         current_c = next((c for c in ranked if c.exercise_id == current), None)
         if current_c is not None and abs(top.score - current_c.score) < 1e-9:
             suggested = current
-            reason = "tie; keep the current variant"
+            reason = "tie; keep the current default"
     return suggested, source, reason, tax_reason, candidate_tax, trigger, symptom_trigger
 
 
@@ -493,7 +474,7 @@ def select_from_store(
     include_different: bool = False,
     comparability: ComparisonConfig | None = None,
 ) -> list[SlotSelection]:
-    """Rank variants per slot from the view's named reads; never modify the prescription.
+    """Rank collection members per slot from the view's named reads; never modify the prescription.
 
     The view supplies the selector configuration, dated facts and history, so a live adapter
     build and a document build run the same code and cannot drift on where a fact came from.
@@ -509,19 +490,18 @@ def select_from_store(
         if comparability is not None
         else ComparisonConfig.from_document(store.config.selection_comparability)
     )
-    template = templates.SessionTemplate.from_document(
-        session_type, store.config.session_types,
-    )
-    extra = _catalogue(store.config.variants).get(session_type, {})
-    slot_ids = {
-        slot.id: tuple(dict.fromkeys((*slot.exercises, *extra.get(slot.id, ()))))
-        for slot in template.slots
-    }
     entities = (
         store.taxonomy.entities
         if store.taxonomy is not None
         else exercises.taxonomy().entities
     )
+    template = templates.SessionTemplate.from_document(
+        session_type, store.config.session_types,
+        collections_document=store.config.collections,
+        entities=entities,
+        patterns_document=store.config.patterns,
+    )
+    slot_ids = {slot.id: slot.members for slot in template.slots}
     if context is None:
         wanted = tuple(sorted({item for ids in slot_ids.values() for item in ids}))
         context = _light_context(store, wanted, entities)
@@ -548,7 +528,7 @@ def select_from_store(
 
     out: list[SlotSelection] = []
     for slot in template.slots:
-        candidate_ids = list(slot_ids.get(slot.id, slot.exercises))
+        candidate_ids = list(slot_ids.get(slot.id, slot.members))
         if len(candidate_ids) < 2:
             continue
         current, ranked, linked = _rank_candidates(
@@ -574,7 +554,7 @@ def select_from_store(
             )
             if current_c is not None and abs(top.score - current_c.score) < 1e-9:
                 suggested = current
-                reason = "tie; keep the current variant"
+                reason = "tie; keep the current default"
         out.append(SlotSelection(
             slot_id=slot.id,
             current=current,

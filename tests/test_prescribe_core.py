@@ -606,10 +606,10 @@ def test_a_substituted_session_ranks_equally_from_the_document() -> None:
         base = templates.SessionTemplate.from_document(
             "squat", document.config.session_types,
         )
-        pools = {slot.id: [slot.exercises[0]] for slot in base.slots}
+        pools = {slot.id: [slot.default_exercise] for slot in base.slots}
         skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
         assignment = {
-            slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip
+            slot.id: slot.default_exercise for slot in base.slots if slot.id not in skip
         }
 
         adapter = evaluator.evaluate_assignment(
@@ -747,8 +747,8 @@ def test_the_shaped_template_remaps_the_carried_performed_slot() -> None:
             slot_ids=shaped_ids,
         ) == {0: "belt_squat"}
 
-        pools = {slot.id: [slot.exercises[0]] for slot in shaped.slots}
-        assignment = {slot.id: slot.exercises[0] for slot in shaped.slots}
+        pools = {slot.id: [slot.default_exercise] for slot in shaped.slots}
+        assignment = {slot.id: slot.default_exercise for slot in shaped.slots}
         adapter = evaluator.evaluate_assignment(
             view,
             for_date="2024-01-15",
@@ -1258,8 +1258,20 @@ def _document_with_pattern(store, exercise_id: str, pattern: str):
     }
     taxonomy_overrides["entities"] = override_entities
     overrides["taxonomy"] = taxonomy_overrides
+    # The mutated pattern would break selector exactness for the collections
+    # containing this exercise; strip selectors so the document stays a
+    # valid curated-membership document (membership itself is unchanged).
+    collections = {
+        name: {key: value for key, value in dict(spec).items() if key != "selector"}
+        for name, spec in (source.config.collections.get("collections") or {}).items()
+    }
+    config = replace(
+        source.config,
+        collections={**dict(source.config.collections), "collections": collections},
+    )
     return replace(
         source,
+        config=config,
         catalogue=replace(source.catalogue, taxonomy=raw, overrides=overrides),
     )
 

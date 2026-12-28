@@ -49,7 +49,7 @@ def _run_variant(name: str, mode: str, probability: float, rows: list[dict]) -> 
         base = ab._pools()
         for slot in base.template.slots:
             repositories.append_exercise_suitability(
-                store.connection, exercise_id=slot.exercises[0],
+                store.connection, exercise_id=slot.default_exercise or slot.members[0],
                 rated_on="2024-01-01", can_do=True, will_do=True, feels_bad=False,
             )
         settings_profile.save(

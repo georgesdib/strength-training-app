@@ -22,7 +22,7 @@ an exercise, changes the session type, or writes to the store.
 Invariants:
 
 - Python is authoritative. No LLM computes selection, load, RIR, volume or fatigue.
-- Candidate pools are finite and explicit. Nothing outside the pool can be prescribed.
+- Candidate pools are finite and explicit: a slot pool is its collection's ordered members. Nothing outside the collection can be prescribed, and the slot default grants no permission or ordering.
 - Hard feasibility precedes every soft comparison. There is no composite score.
 - The pre-build dwell layer owns repetition/variation; role quality does not re-score dwell.
 - The evaluator owns specificity, exposure, suitability, complementarity, coverage and
@@ -63,12 +63,16 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
 
 ## 3. Candidate pools and hard eligibility
 
-A slot pool is the template's own list, followed by catalogue additions, de-duplicated in order.
-A policy slot_pool replaces the catalogue for that slot. Power slots use their fixed exercise.
+A slot pool is the explicit ordered `members` list of the collection the template slot
+references in `config/catalogue.v1.yaml` — one source, no template/catalogue/policy
+precedence and no default-derived permission. A selector collection (patterns/families plus
+taxonomy `session_role`) must expand to exactly its member set, so membership never widens
+silently. Slot role (`primary`/`support`/`accessory`/`power`) agrees with the collection
+role; the main slot is the `primary`-role slot. Power collections are singletons.
 
 Hard exclusions happen before ranking:
 
-- pattern not permitted for the slot;
+- pattern not present among the slot collection's members (membership is the permission);
 - constraint veto or an active injury exclusion: direct links for a level-1 (mild) flare,
   every linked lift for level 2-3 (`DEC-INJURY-09`);
 - can_do = 0;
@@ -100,7 +104,7 @@ class. It is retained as a fallback, not removed. The last choice is the most re
 for an exercise in clean_set, so a shaped template that renumbers slots keeps the same key.
 
 Precedence in the pool is: structural pattern, factor within pattern, draw demotion within the
-class, catalogue order. Required-pattern coverage is not a pool sort key; it is enforced by the
+class, collection member order. Required-pattern coverage is not a pool sort key; it is enforced by the
 beam's structural reserve before truncation.
 
 ## 5. Beam search

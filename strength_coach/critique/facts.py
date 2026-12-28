@@ -174,7 +174,7 @@ def build_facts(
             (
                 slot.id,
                 (cast(str, snapshot_assignment.get(slot.id)),)
-                if snapshot_assignment.get(slot.id) else slot.exercises,
+                if snapshot_assignment.get(slot.id) else slot.members,
             )
             for slot in template.slots if slot.essential
         ]
@@ -182,7 +182,7 @@ def build_facts(
             exercise_id: (slot.reps_low, slot.reps_high)
             for slot in template.slots
             if slot.load_source == "double_progression"
-            for exercise_id in slot.exercises
+            for exercise_id in slot.members
         }
 
     return CritiqueFacts(

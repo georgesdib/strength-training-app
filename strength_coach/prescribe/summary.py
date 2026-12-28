@@ -68,9 +68,9 @@ class SessionRow:
 
 
 def _exercise_id(slot) -> str:
-    exercise = slot.exercise or (slot.variants[0] if slot.variants else None)
+    exercise = slot.default_exercise or (slot.members[0] if slot.members else None)
     if exercise is None:
-        raise SummaryError(f"slot {slot.id!r} has no exercise")
+        raise SummaryError(f"slot {slot.id!r} has no default exercise")
     return str(exercise)
 
 
@@ -87,12 +87,8 @@ def _rir(slot) -> str:
 
 
 def _slot_work(slot, entities: Mapping[str, Mapping[str, object]]) -> str:
-    if slot.exercise:
-        display = _display(entities.get(slot.exercise, {}), slot.exercise)
-    else:
-        display = " / ".join(
-            _display(entities.get(variant, {}), variant) for variant in slot.variants
-        )
+    exercise_id = _exercise_id(slot)
+    display = _display(entities.get(exercise_id, {}), exercise_id)
     # Power is quality-limited. The template's RIR value is a fallback, not the operative
     # instruction (DEC-POWER-02); showing it as an RIR target is the defect being fixed.
     effort = "quality stop" if slot.power else _rir(slot)
@@ -186,7 +182,7 @@ def _format_sets(value: float) -> str:
 def source_digest() -> str:
     """A stable fingerprint of every config input the summary reads."""
     return config_io.source_digest(
-        ("session_types", "taxonomy", "volume", "programme_rules")
+        ("session_types", "catalogue", "taxonomy", "volume", "programme_rules")
     )
 
 

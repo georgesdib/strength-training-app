@@ -89,7 +89,7 @@ def _snapshot(*, band_penalty=0, intent_penalty=0):
     base = templates.SessionTemplate.load("squat")
     skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
     assignment = {
-        slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip
+        slot.id: slot.default_exercise for slot in base.slots if slot.id not in skip
     }
     return _snapshot_with(
         base=base,
@@ -225,7 +225,7 @@ def test_redundancy_can_decide_between_equally_complementary_supports() -> None:
     base = replace(
         base,
         slots=tuple(
-            replace(slot, id="support_push", exercise="bench_press_narrow", essential=False)
+            replace(slot, id="support_push", collection="bench_support", default_exercise="bench_press_narrow", role="support", members=("bench_press_narrow",), essential=False)
             if slot.id == "core_anti_extension" else slot
             for slot in base.slots
         ),
@@ -401,7 +401,7 @@ def test_accessory_snapshot_reports_its_own_pattern_as_uncovered() -> None:
     base = templates.SessionTemplate.load("squat")
     skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
     assignment = {
-        slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip
+        slot.id: slot.default_exercise for slot in base.slots if slot.id not in skip
     }
     assignment["accessory_knee_flexion"] = "nordic_curl"
     missing = _snapshot_with(
@@ -422,9 +422,9 @@ def test_band_and_intent_penalties_change_the_first_vector_positions() -> None:
 
 def test_missing_exposure_is_neutral_not_zero() -> None:
     base = templates.SessionTemplate.load("squat")
-    assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+    assignment = {slot.id: slot.default_exercise for slot in base.slots}
     items = tuple(
-        _item(index, slot, slot.exercises[0], intensity=None)
+        _item(index, slot, slot.default_exercise, intensity=None)
         for index, slot in enumerate(base.slots)
     )
     prescription = Prescription(
@@ -515,7 +515,7 @@ def test_previous_exposure_uses_the_performed_substitution() -> None:
         # The plan said competition squat; the athlete trained belt squat.
         assert _choices(conn, slot_ids) == {1: "belt_squat"}
 
-        assignment = {slot.id: slot.exercises[0] for slot in base.slots}
+        assignment = {slot.id: slot.default_exercise for slot in base.slots}
         items = tuple(
             _item(index, slot, assignment[slot.id], intensity=0.85 if index == 1 else None)
             for index, slot in enumerate(base.slots)

@@ -16,6 +16,10 @@ from test_prescribe import BASE_HISTORY
 
 from tools import workout_generation_example as example
 
+# The example is generated with shipped defaults (resolver on); the legacy
+# fixed-template test default would build a different session.
+pytestmark = pytest.mark.resolver_default
+
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "technical" / "methodology" / "WORKOUT-GENERATION.md"
 
@@ -54,8 +58,8 @@ def test_the_example_pins_the_current_hinge_result():
         ("single_leg_db_rdl", 3, 20.0, 2),
         ("hip_thrust", 4, 60.0, 2),
         ("split_squat", 4, 30.0, 2),
-        ("lying_leg_curls", 4, 30.0, 2),
-        ("dumbell_curl_alternating", 3, 12.0, 2),
+        ("seated_cable_leg_curl", 4, 30.0, 2),
+        ("lateral_raise", 3, 12.5, 2),
     ]
     # The extra accessory and main-top-up sets come from the under-MEV rule, not
     # from the template; main-lift top-up is enabled by default in PR #107.

@@ -33,9 +33,12 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 # Regenerated 2026-12-25 for issue #72 choose_one core/accessory_optional groups.
 # Regenerated 2026-12-27 for PR #107: the shared main-lift top-up is on by
 # default, so under-MEV now adds the main-lift set where it has no accessory.
+# Regenerated 2026-12-28 for issue #113 stage 1: the fixed path prescribes the
+# slot default (seated cable leg curl) instead of the most recently trained
+# variant (lying leg curls); fixture history follows the default.
 GOLDEN_ROWS_SHA256 = {
-    "squat": "38eea7aa5558d8de8b87ddf09d90d42ffff8413d9fbe9ddbfe307d617da5d07a",
-    "hinge": "a2b0e82e0ef71c9a28c885ea264c35036734efd5caa29968ec0287960cb32e7b",
+    "squat": "f35a002af471d0a1f5ebd683790d334b0a6642265e20d71150d82c94573f2594",
+    "hinge": "1b465ea6ed3afdfcc55fe07dd35f68623a7c95285a8a5209cf1934449c70df17",
     "bench_squat": "a67eb96e6226a56f6ae1f2fd873a90280364092e4d113f200f0785f80b88d3e9",
     "bench_hinge": "fda2c0a2169f3bcf1cbcad9eaa596da49b5fe046a04d6ca956be75d09fed13c8",
 }
@@ -67,7 +70,7 @@ def history_rows_all_days() -> list[dict]:
              "RIR": "2", "Reps_Done": "10"},
             # DEC-KNEEFLEX-01: the knee-flexion accessory needs history to be executable and
             # to carry a double-progression load.
-            {"Date": day, "Exercise": "Lying Leg Curls", "Weight_Used": "30",
+            {"Date": day, "Exercise": "Seated Cable Leg Curl", "Weight_Used": "30",
              "RIR": "2", "Reps_Done": "10"},
             {"Date": day, "Exercise": "Overhead Press (seated)", "Weight_Used": "40",
              "RIR": "2", "Reps_Done": "8"},

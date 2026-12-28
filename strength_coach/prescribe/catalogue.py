@@ -63,7 +63,7 @@ def _slot(
         rest_s=_REST_S,
         essential=essential,
         load_source=_load_source(props, essential=essential),
-        exercise=exercise_id,
+        default_exercise=exercise_id, members=(exercise_id,), role="support" if essential else "accessory",
     )
 
 

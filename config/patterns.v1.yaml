@@ -1,8 +1,8 @@
 # Pattern registry: coarse family + global enablement per fine taxonomy pattern.
 # Fine patterns remain the history/analytics/injury labels; families are the
 # eligibility/coverage/grouping layer (issue #72). A disabled pattern is not
-# eligible anywhere; enablement is a runtime filter and never requires
-# regenerating variants.v1.yaml. Every taxonomy pattern must appear exactly once.
+# eligible anywhere; enablement is a runtime filter over collection
+# members and never requires regenerating a variants file. Every taxonomy pattern must appear exactly once.
 schema_version: "1.0.0"
 # Stop rule for power-family work rebuilt outside a template slot (which
 # carries its own per-slot quality_stop wording): maximal intent, full

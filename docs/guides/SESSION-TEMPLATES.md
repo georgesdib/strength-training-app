@@ -11,7 +11,7 @@ the current file untouched.
 ## Top level
 
 ```yaml
-schema_version: "1.0.0"
+schema_version: "2.0.0"
 
 session_types:
   squat: { ... }
@@ -20,7 +20,7 @@ session_types:
   bench_hinge: { ... }
 ```
 
-- **`schema_version`** — must be `1.0.0`; a mismatch fails loudly.
+- **`schema_version`** — must be `2.0.0`; a mismatch fails loudly.
 - **`session_types`** — exactly the four canonical types.
 - Each type has a **`label`** and a **`prescription`** block.
 
@@ -31,8 +31,10 @@ squat:
   label: "Squat emphasis"
   prescription:
     slots:
-      - id: main_squat
-        exercise: ssb_squat
+      - id: squat_main
+        collection: squat_main
+        default_exercise: ssb_squat
+        role: primary
         sets: 5
         reps: {low: 3, high: 5}
         rir: {low: 2, high: 3}
@@ -48,8 +50,9 @@ squat:
 | field | meaning |
 |---|---|
 | `id` | stable slot identity within the session type; unique |
-| `exercise` | one canonical exercise id |
-| `exercise_variants` | alternative exercise ids; exactly one is selected by the selector/readiness rules. Use this **or** `exercise` |
+| `collection` | name of a collection in `config/catalogue.v1.yaml`; its explicit ordered `members` are the slot's resolver candidates |
+| `default_exercise` | optional; one member of the collection, used by the fixed-template path and for display. The resolver ignores it: it grants no permission and does not affect candidate order |
+| `role` | `primary`, `support`, `accessory` or `power`; must agree with the collection's role. Exactly one slot per session is `primary` — that slot is the main slot |
 | `sets` | working sets |
 | `reps.low`, `reps.high` | prescribed rep range |
 | `rir.low`, `rir.high` | effort window; required for non-power work |
@@ -63,18 +66,27 @@ squat:
 Power slots must **not** carry `rir`; use `power: true` and `quality_stop`. Non-power slots
 must not carry `quality_stop`.
 
-## Variants and day roles
+## Collections, defaults and day roles
 
-`exercise_variants` lists alternatives for one logical slot. The first variant is the
-default for display/grouping. The selector may substitute within comparability rules.
+Candidate membership lives in **collections** (`config/catalogue.v1.yaml`), not in the
+template. Each collection has a role and an explicit ordered `members` list; that order is
+the resolver candidate order. A collection may also carry a `selector` (patterns and/or
+families, plus an optional taxonomy `session_role` of `primary`/`support`): validation
+requires the selector to expand to exactly the member set, so a taxonomy or pattern change
+can never silently widen a pool — membership and order are edited deliberately. Collections
+without a selector are curated lists where the raw pattern contains exercises that are not
+eligible for that slot.
 
-The catalogue derives `day_roles` by scanning every template slot and variant:
+The slot's `default_exercise` is only the fixed-template/display choice. Changing it does not
+change what the resolver may pick or in what order. Main-slot detection is by `role: primary`,
+never by comparing exercise ids. `session_roles` in the taxonomy is distinct from `main_lift`
+(tracked reference lifts), `primary_compound` (heavy compound classification, which drives
+top-set eligibility) and `essential` (slot retention under trimming).
 
-- an exercise appears in a session type if it is a slot `exercise` or in
-  `exercise_variants`;
-- the result is read-only in exercise details;
-- it is **not** stored in the taxonomy;
-- changing a template changes the derived roles immediately after the cache is cleared.
+The catalogue derives `day_roles` from collection membership: an exercise appears in a
+session type if it is a member of a collection referenced by one of that session's slots (or
+a slot default). The result is read-only in exercise details, is not stored in the taxonomy,
+and changes immediately when templates or collections change.
 
 ## What changing a template changes
 
@@ -89,8 +101,11 @@ It does **not** change exercise identity, history, volume targets or the constit
 
 - Saving validates the whole document first: schema, all four session types, slot
   parsing, RIR/power rules, load source, unique ids, at least one essential slot per session,
-  positive time cap, and exactly one of `exercise` / `exercise_variants` per slot.
-- Unknown exercise ids are rejected by the server.
+  positive time cap, exactly one `primary`-role slot per session, and `choose_one`
+  references. The retired `exercise` / `exercise_variants` slot form is rejected.
+- Collection references are validated against `config/catalogue.v1.yaml`: the collection
+  must exist, its role must agree with the slot role, and `default_exercise` (when present)
+  must be a member. Unknown exercise ids are rejected by the server.
 - A rejected save leaves the current file untouched; the UI shows the validation message.
 - A successful save writes atomically and keeps the last **20** timestamped backups in the
   git-ignored `data/template-backups/` directory.
@@ -131,7 +146,7 @@ requires.
 
 - **Amending the programme:** [AMENDING-THE-PROGRAMME.md](AMENDING-THE-PROGRAMME.md) — user-facing steps, accessory reductions and the resolver/volume consequences
 - **UI surface:** [UI-MAP.md](../technical/reference/UI-MAP.md)
-- **Exercise variants:** [EXERCISE-VARIANTS.md](../technical/features/EXERCISE-VARIANTS.md)
+- **Exercise collections:** [EXERCISE-VARIANTS.md](../technical/features/EXERCISE-VARIANTS.md)
 - **Decisions:** [DECISIONS.md](../technical/decisions/DECISIONS.md)
 - **Open questions:** [OPEN-QUESTIONS.md](../technical/reference/OPEN-QUESTIONS.md)
 - **Roadmap:** [ROADMAP.md](../../ROADMAP.md)
@@ -158,14 +173,14 @@ group is skipped with a warning.
 Fine patterns remain the history/analytics labels. `config/patterns.v1.yaml`
 maps each pattern to a coarse family and an `enabled` flag (Exercises →
 Patterns in the web UI). The panel shows the family read-only and edits only
-`enabled`; change a family in the file together with the corresponding
-`allowed_families` and pool `families` references. A disabled pattern is eligible nowhere; required
-coverage for a disabled pattern is ignored with a warning. Candidate pools in
-`config/catalogue.v1.yaml` are structured `{exercises, families}`; family
-members expand after explicit entries, ordered by `(pattern, exercise_id)`.
-`allowed_families` in `config/template-resolver.v1.yaml` unions a family's
-patterns into a slot's permitted set. The `power` family is also the
-power-work policy: a pattern in it is quality-limited (no RIR) wherever
-it is rebuilt, and the file's top-level `quality_stop_default` is the
-stop-rule wording for power work outside a template slot (template
-power slots carry their own per-slot wording).
+`enabled`. Families feed collection selectors in `config/catalogue.v1.yaml`:
+changing a family can change a selector's expansion, and validation then
+requires the collection's explicit members to match exactly — there is no
+silent widening. A disabled pattern is eligible nowhere; required coverage
+for a disabled pattern is ignored with a warning, and a slot whose collection
+members are all disabled is skipped. A pattern is shown as reachable when a
+collection referenced by a template slot contains an exercise of that
+pattern. The `power` family is also the power-work policy: a pattern in it
+is quality-limited (no RIR) wherever it is rebuilt, and the file's top-level
+`quality_stop_default` is the stop-rule wording for power work outside a
+template slot (template power slots carry their own per-slot wording).

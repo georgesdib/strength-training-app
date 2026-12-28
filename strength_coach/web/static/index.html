@@ -979,7 +979,7 @@
       <div class="panel">
         <div class="panel-head"><h2>Patterns</h2><span class="muted">families &amp; enablement</span></div>
         <p class="section-help"><span>Fine patterns stay the history labels; families group them for eligibility and a disabled pattern is eligible nowhere.</span> <a class="doc-link" href="#docs?doc=docs/guides/SESSION-TEMPLATES.md">Session templates and patterns</a></p>
-        <p class="section-help"><span>Coarse family and global enable/disable per fine pattern (<code>config/patterns.v1.yaml</code>). The family is read-only here: change it together with the resolver-policy <code>allowed_families</code> and catalogue pool <code>families</code>. A disabled pattern is not eligible anywhere; slots left with no permitted pattern are skipped with a warning.</span></p>
+        <p class="section-help"><span>Coarse family and global enable/disable per fine pattern (<code>config/patterns.v1.yaml</code>). The family is read-only here: families feed collection selectors in <code>config/catalogue.v1.yaml</code>, so changing one can change which exercises a selector expands to — validation then requires the collection members to match exactly. A disabled pattern is not eligible anywhere; a slot whose collection members are all disabled is skipped with a warning. Reachable means some referenced collection contains an exercise of the pattern.</span></p>
         <div id="pattern-list"></div>
         <div class="form-row">
           <button class="primary" id="patterns-save" type="button">Save patterns</button>
@@ -999,26 +999,17 @@
       <div class="panel">
         <div class="panel-head"><h2>Selection catalogue</h2><span class="muted">judgmental source</span></div>
         <p class="section-help"><span>Edits <code>config/catalogue.v1.yaml</code> directly; the generated catalogue files refresh from it.</span> <a class="doc-link" href="#docs?doc=docs/technical/features/EXERCISE-VARIANTS.md">Exercise variants</a></p>
-        <h3>Slot mappings</h3>
-        <p class="muted">Maps each session slot to a candidate pool. Use Edit on a row to load it into the form.</p>
-        <div id="catalogue-slot-list"></div>
+        <h3>Collections</h3>
+        <p class="muted">Collections are the single source of candidate membership: template slots reference a collection by name, and the resolver reads its explicit ordered <code>members</code>. A selector (patterns/families plus an optional session role) must expand to exactly the members, so membership never widens silently; collections without a selector are curated deltas. Creating, renaming or deleting collections and editing selectors remains hand-authored in <code>config/catalogue.v1.yaml</code>; slot references are edited in the session-templates YAML.</p>
+        <div id="catalogue-collection-list"></div>
+        <h3>Collection order</h3>
+        <p class="muted">Reorders the explicit members of one collection — that order is the resolver candidate order. Add or remove membership in the exercise dialog; for a selector collection the exercise pattern/session roles must make the selector match the new members exactly.</p>
         <div class="form-row">
-          <label>Session <select id="catalogue-slot-session"></select></label>
-          <label>Slot <input id="catalogue-slot-name" list="catalogue-slot-names" placeholder="squat_main" pattern="[a-z0-9][a-z0-9_]*"></label>
-          <datalist id="catalogue-slot-names"></datalist>
-          <label>Candidate pool <select id="catalogue-slot-pool"></select></label>
-          <button class="primary" id="catalogue-slot-save" type="button">Save mapping</button>
-          <button class="ghost" id="catalogue-slot-remove" type="button">Remove mapping</button>
-          <span id="catalogue-slot-msg" class="muted" role="status" aria-live="polite"></span>
+          <label>Collection <select id="catalogue-collection-select"></select></label>
+          <button class="primary" id="catalogue-collection-save-order" type="button">Save order</button>
+          <span id="catalogue-collection-order-msg" class="muted" role="status" aria-live="polite"></span>
         </div>
-        <h3>Candidate pool order</h3>
-        <p class="muted">Reorders the explicit members of one candidate pool. Family-derived candidates appear read-only after them in pattern, then exercise-id order. Add or remove membership in the exercise dialog; creating, renaming or deleting pool definitions and their <code>families</code> remains hand-authored in <code>config/catalogue.v1.yaml</code>.</p>
-        <div class="form-row">
-          <label>Candidate pool <select id="catalogue-pool-select"></select></label>
-          <button class="primary" id="catalogue-pool-save-order" type="button">Save order</button>
-          <span id="catalogue-pool-order-msg" class="muted" role="status" aria-live="polite"></span>
-        </div>
-        <div id="catalogue-pool-order"></div>
+        <div id="catalogue-collection-order"></div>
         <h3>Comparability pairs</h3>
         <p class="muted">A = load-comparable and applied automatically; B = near-comparable, confirmation required; C = different lift, never automatic.</p>
         <div id="catalogue-pair-list"></div>
@@ -1406,7 +1397,7 @@
         <p class="section-help"><span>Deterministic exercise generation, on by default. Settings are append-only profile versions; structural policy is a versioned local YAML file with validated backups.</span>
           <a class="doc-link" href="#docs?doc=docs/technical/methodology/RESOLVER-ALGORITHM.md">Resolver algorithm, step by step</a></p>
         <div id="settings-resolver-warning" class="warnbox" hidden>
-          Resolver mode is enabled. Preview and start paths use generated exercise pools; the fixed-template path remains available when it is disabled.
+          Resolver mode is enabled. Preview and start paths use generated exercise collections; the fixed-template path remains available when it is disabled.
         </div>
         <div id="settings-resolver-fields"><p class="empty">Loading resolver settings…</p></div>
         <div class="panel-head"><h3>Rust resolver</h3></div>
@@ -1682,6 +1673,8 @@
           <label><input type="checkbox" id="exercise-detail-timed"> time based</label>
           <label><input type="checkbox" id="exercise-detail-e1rm"> e1RM applicable</label>
           <label><input type="checkbox" id="exercise-detail-main"> main lift</label>
+          <label><input type="checkbox" id="exercise-detail-session-primary"> session role: primary</label>
+          <label><input type="checkbox" id="exercise-detail-session-support"> session role: support</label>
           <label><input type="checkbox" id="exercise-detail-spinal"> high fatigue spinal</label>
           <label><input type="checkbox" id="exercise-detail-erector"> erector family</label>
           <label><input type="checkbox" id="exercise-detail-direct-erector"> direct erector</label>
@@ -1696,14 +1689,14 @@
         </div>
         <fieldset id="exercise-catalogue-fields" class="form-row" hidden>
           <legend>Selection catalogue</legend>
-          <p class="muted">Optional. Adding a candidate pool makes the exercise reachable through the resolver, so all four tax ordinals are required with it. Remove a row to remove that pool membership when editing.</p>
+          <p class="muted">Optional. Adding a collection makes the exercise reachable through the resolver, so all four tax ordinals are required with it. Remove a row to remove that collection membership when editing. For a selector collection, the pattern and session roles above must make the selector expand to exactly the members.</p>
           <div class="form-row">
             <label>Load basis <select id="exercise-add-load-basis"><option value="">— none —</option></select></label>
           </div>
           <div class="grow">
-            <span class="field-label">Candidate pools</span>
-            <div id="exercise-pool-memberships"></div>
-            <button class="ghost" id="exercise-add-pool-row" type="button">Add pool membership</button>
+            <span class="field-label">Collections</span>
+            <div id="exercise-collection-memberships"></div>
+            <button class="ghost" id="exercise-add-collection-row" type="button">Add collection membership</button>
           </div>
           <div class="form-row">
             <label>Tax — axial <select id="exercise-add-tax-axial"><option value="">—</option><option>1</option><option>2</option><option>3</option></select></label>
@@ -1821,7 +1814,7 @@
     <dialog id="template-dialog" class="app-dialog wide" aria-labelledby="template-dialog-title">
       <form id="template-form" method="dialog">
         <div class="panel-head"><h2 id="template-dialog-title">Session templates</h2><span class="muted" id="template-path"></span></div>
-        <p class="section-help"><span>Edit the YAML that defines every session: <code>session_types</code> → <code>prescription</code> → <code>slots</code>. A slot has an <code>id</code>, one <code>exercise</code> or <code>exercise_variants</code>, <code>sets</code>, <code>reps.low/high</code>, <code>rir.low/high</code>, <code>rest_s</code>, <code>essential</code> and <code>load_source</code>. Power slots use <code>power: true</code> and <code>quality_stop</code> instead of RIR. Changing a slot changes the derived day roles for that exercise.</span> <a class="doc-link" href="#docs?doc=docs/guides/SESSION-TEMPLATES.md">Full field guide</a></p>
+        <p class="section-help"><span>Edit the YAML that defines every session: <code>session_types</code> → <code>prescription</code> → <code>slots</code>. A slot has an <code>id</code>, a <code>collection</code> (candidate membership in <code>config/catalogue.v1.yaml</code>), an optional <code>default_exercise</code> (fixed-template/display choice only — the resolver ignores it), a <code>role</code> (<code>primary</code>/<code>support</code>/<code>accessory</code>/<code>power</code>, exactly one primary per session), <code>sets</code>, <code>reps.low/high</code>, <code>rir.low/high</code>, <code>rest_s</code>, <code>essential</code> and <code>load_source</code>. Power slots use <code>power: true</code>, <code>role: power</code> and <code>quality_stop</code> instead of RIR. Saving validates the collection exists, the role agrees and the default is a member. Day roles derive from collection membership.</span> <a class="doc-link" href="#docs?doc=docs/guides/SESSION-TEMPLATES.md">Full field guide</a></p>
         <p class="warnbox">Saving validates all four session types and every exercise id before writing. A bad edit is rejected; the current file is left untouched.</p>
         <label class="grow">Template YAML<textarea id="template-yaml" rows="28" spellcheck="false" style="width:100%;font-family:monospace"></textarea></label>
         <div class="form-row">

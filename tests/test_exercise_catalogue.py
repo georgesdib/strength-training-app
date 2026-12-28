@@ -1,6 +1,6 @@
 """One pass over the exercise-catalogue fan-out: no id may leave a list behind.
 
-An exercise id lives in a dozen hand-authored places (pools, tax, inference, load
+An exercise id lives in a dozen hand-authored places (collections, tax, inference, load
 basis, demands, docs). tools/catalogue.py knows them all and names the missing key; this test
 is the gate, so a new id fails here rather than in a golden test three steps later.
 """
@@ -43,25 +43,26 @@ def test_the_generated_files_are_current() -> None:
     )
 
 
-def test_hinge_pools_reach_variants_and_rdl_has_an_accessory_route() -> None:
-    """Offline substitution needs hinge candidates in variants, not just the resolver."""
+def test_hinge_collections_reach_offline_candidates_and_rdl_has_a_route() -> None:
+    """Offline substitution candidates come from collection membership."""
     import yaml
 
-    variants = yaml.safe_load((ROOT / "config/variants.v1.yaml").read_text())
-    sessions = variants["slots"]
-    hinge = sessions["hinge"]
-    assert hinge["hinge_main"][:3] == [
+    catalogue = yaml.safe_load((ROOT / "config/catalogue.v1.yaml").read_text())
+    collections = catalogue["collections"]
+    assert collections["hinge_main"]["members"][:3] == [
         "trap_bar_deadlift", "sumo_deadlift", "conventional_deadlift",
     ]
-    assert "rdl" in hinge["accessory_hinge_unilateral"]
-    assert sessions["bench_hinge"]["hinge_support"] == ["sumo_deadlift", "trap_bar_deadlift"]
-
+    assert "rdl" in collections["accessory_hinge_unilateral"]["members"]
+    assert collections["hinge_support"]["members"] == [
+        "sumo_deadlift", "trap_bar_deadlift",
+    ]
+    # No slot-keyed duplicate mappings remain.
+    assert "slots" not in catalogue and "pools" not in catalogue
     resolver = yaml.safe_load(
         (ROOT / "config/template-resolver.v1.yaml").read_text()
     )
-    for session, slot_map in (resolver.get("slot_pools") or {}).items():
-        for slot_id, candidates in slot_map.items():
-            assert sessions[session][slot_id] == list(candidates)
+    for key in ("allowed_patterns", "allowed_families", "slot_pools"):
+        assert key not in resolver
 
     tax = yaml.safe_load((ROOT / "config/selection-tax.v1.yaml").read_text())
     entries = tax["exercises"]

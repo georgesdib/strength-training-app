@@ -4,6 +4,18 @@
 
 ### Changed
 
+- **Resolver collections replace slot-keyed candidate maps (issue #113 stage 1).** Template
+  slots reference a named collection in `config/catalogue.v1.yaml` with explicit ordered
+  members, a role and an optional default the resolver ignores; taxonomy `session_roles`
+  feed collection selectors, which must expand to exactly the member set. The former
+  `allowed_patterns`/`allowed_families`/`slot_pools`, catalogue `pools:`/`slots:` and
+  generated `variants.v1.yaml` are removed, with the shipped pools reproduced exactly (no
+  widening). Session-template, catalogue and resolver-policy schemas move to `2.0.0`;
+  prescription inputs to `prescription-inputs-v10`. The Exercises UI edits session roles and
+  collection membership/order; slot-to-collection references are template YAML validated on
+  save. `LIFT_GROUPS` removal, accessory widening and seeded ordering are later stages and
+  are not included.
+
 - **App-owned background jobs replace the systemd timers.** `strength-coach-web` now starts an
   in-process scheduler thread backed by `scheduled_job` (migration `0100`). Analytics
   maintenance and cardio linking are triggered by their existing source/revision events, each

@@ -41,13 +41,13 @@ def pull_slot(rows):
     return next(row for row in rows if row.slot_id == "accessory_pull_up")
 
 
-def test_the_most_recent_variant_is_the_current_choice_and_suggestions_are_advisory():
+def test_the_slot_default_is_the_current_choice_and_suggestions_are_advisory():
     with store_with() as store:
         context = RuleContext.from_store(store.connection, end="2024-01-15")
         rows = selection.select(store.connection, context, "2024-01-15", "hinge",
                                 include_different=True)
     slot = pull_slot(rows)
-    assert slot.current == "lat_pulldown"
+    assert slot.current == "pull_up"  # slot default, not most-recent member
     assert slot.suggested in {"pull_up", "lat_pulldown", "close_grip_pulldown"}
     assert slot.source == "python"
     assert len(slot.candidates) == 3
@@ -68,7 +68,7 @@ def test_can_do_false_excludes_a_candidate():
     assert "pull_up" in {c.exercise_id for c in slot.candidates}
 
 
-def test_squat_has_catalogue_variants_even_though_the_template_has_one_exercise():
+def test_squat_selection_ranks_collection_members_against_the_default():
     with store_with() as store:
         context = RuleContext.from_store(store.connection, end="2024-01-15")
         rows = selection.select(store.connection, context, "2024-01-15", "squat")
@@ -76,11 +76,11 @@ def test_squat_has_catalogue_variants_even_though_the_template_has_one_exercise(
     assert {"ssb_squat", "competition_squat"} <= {c.exercise_id for c in squat.candidates}
 
 
-def test_variants_catalogue_uses_session_type_keys():
-    raw = yaml.safe_load(paths.config_dir("variants.v1.yaml").read_text(encoding="utf-8"))
-    assert set(raw.get("slots") or {}) == {
-        "squat", "hinge", "bench_squat", "bench_hinge",
-    }
+def test_collections_are_keyed_by_name_not_session_slot():
+    raw = yaml.safe_load(paths.config_dir("catalogue.v1.yaml").read_text(encoding="utf-8"))
+    assert "squat_main" in raw["collections"]
+    assert "slots" not in raw
+
 
 def test_comparability_classes_and_default_filtering():
     cfg = selection.ComparisonConfig.load()
@@ -98,14 +98,17 @@ def test_comparability_classes_and_default_filtering():
                                  include_different=True)
     hidden_slot = pull_slot(hidden)
     shown_slot = pull_slot(shown)
-    assert "pull_up" not in {c.exercise_id for c in hidden_slot.candidates}
-    assert "pull_up" in {c.exercise_id for c in shown_slot.candidates}
+    # Current is the default pull_up; lat_pulldown is class C against it.
+    assert "lat_pulldown" not in {c.exercise_id for c in hidden_slot.candidates}
+    assert "lat_pulldown" in {c.exercise_id for c in shown_slot.candidates}
     assert any(c.comparison_class == "C" for c in shown_slot.candidates)
 
 def test_history_context_is_display_only_and_not_scored():
     with store_with() as store:
         context = RuleContext.from_store(store.connection, end="2024-01-15")
-        rows = selection.select(store.connection, context, "2024-01-15", "hinge")
+        rows = selection.select(
+            store.connection, context, "2024-01-15", "hinge", include_different=True,
+        )
     slot = pull_slot(rows)
     candidate = next(c for c in slot.candidates if c.exercise_id == "lat_pulldown")
     assert candidate.history_context is not None

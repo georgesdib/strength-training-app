@@ -94,27 +94,24 @@ def _item_structure_issues(
 def _fixed_template_slots(
     inputs: PrescriptionInputs, view: DocumentView, prescription: Prescription,
 ) -> list[tuple[str, set[str]]] | None:
-    """Slots allowed for a fixed-template build, including selection variants."""
+    """Slots allowed for a fixed-template build: collection membership."""
     template = inputs.template
     if template is None:
         if prescription.session_type not in templates.SESSION_TYPES:
             return None
         template = templates.SessionTemplate.from_document(
             prescription.session_type, view.config.session_types,
+            collections_document=view.config.collections,
+            entities=(view.taxonomy.entities if view.taxonomy is not None else None),
+            patterns_document=view.config.patterns,
         )
-    catalogue = view.config.variants
-    raw_slots = catalogue.get("slots") if isinstance(catalogue, Mapping) else None
-    day_slots = (
-        raw_slots.get(template.session_type) if isinstance(raw_slots, Mapping) else None
-    )
-    slots: list[tuple[str, set[str]]] = []
-    for slot in template.slots:
-        allowed = set(slot.exercises)
-        extras = day_slots.get(slot.id) if isinstance(day_slots, Mapping) else None
-        if isinstance(extras, Sequence) and not isinstance(extras, (str, bytes)):
-            allowed.update(str(exercise) for exercise in extras)
-        slots.append((slot.id, allowed))
-    return slots
+    elif any(not slot.members for slot in template.slots):
+        template = templates.resolve_collections(
+            template, view.config.collections,
+            entities=(view.taxonomy.entities if view.taxonomy is not None else None),
+            patterns_document=view.config.patterns,
+        )
+    return [(slot.id, set(slot.members)) for slot in template.slots]
 
 
 def _required_pattern_issues(
@@ -129,7 +126,7 @@ def _required_pattern_issues(
         inputs.config.resolver_policy,
         entities=taxonomy.entities,
         templates_body=inputs.config.session_types,
-        catalogue_document=inputs.config.variants,
+        collections_document=inputs.config.collections,
         patterns_document=inputs.config.patterns,
     )
     raw_required = tuple(policy.required_patterns.get(prescription.session_type, ()))
@@ -234,7 +231,12 @@ def validate_prescription_output(
     context = RuleContext.from_view(
         view,
         end=inputs.for_date,
-        rep_ranges=templates.all_rep_ranges(body=view.config.session_types),
+        rep_ranges=templates.all_rep_ranges(
+            body=view.config.session_types,
+            collections_document=view.config.collections,
+            entities=(view.taxonomy.entities if view.taxonomy is not None else None),
+            patterns_document=view.config.patterns,
+        ),
         history=History(sets=inputs.history.sets, sessions=inputs.history.sessions),
         spinal_cap=resolved.spinal_cap,
         spinal_costs=resolved.spinal_costs,

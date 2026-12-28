@@ -73,11 +73,16 @@ def _catalogue_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A tmp repo root holding copies of the real taxonomy and catalogue source."""
     taxonomy = paths.taxonomy_yaml()
     catalogue = paths.config_dir("catalogue.v1.yaml")
+    patterns = paths.config_dir("patterns.v1.yaml")
+    templates = paths.config_dir("templates/session-types.v1.yaml")
     monkeypatch.setattr(paths, "repo_root", lambda: tmp_path)
     cfg = tmp_path / "config"
     (cfg / "exercises").mkdir(parents=True)
+    (cfg / "templates").mkdir(parents=True)
     shutil.copy(taxonomy, cfg / "exercises/taxonomy.v1.yaml")
     shutil.copy(catalogue, cfg / "catalogue.v1.yaml")
+    shutil.copy(patterns, cfg / "patterns.v1.yaml")
+    shutil.copy(templates, cfg / "templates/session-types.v1.yaml")
     exercises.reload_taxonomy()
     return tmp_path
 
@@ -114,20 +119,9 @@ def test_exercise_save_waits_for_the_config_write_lock(tmp_path, monkeypatch):
 def test_exercise_add_waits_for_the_config_write_lock(tmp_path, monkeypatch):
     _catalogue_root(tmp_path, monkeypatch)
     result = _assert_blocked_by_lock(lambda: exercise_add.add(
-        "added_row", PROPS, tax=TAX, pools={"accessory_row": None},
+        "added_row", PROPS, tax=TAX, collections={"accessory_row": None},
     ))
     assert any(row["id"] == "added_row" for row in result["entities"])
-
-
-def test_catalogue_slot_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
-    _catalogue_root(tmp_path, monkeypatch)
-    _assert_blocked_by_lock(
-        lambda: exercise_add.set_slot_pool("squat", "squat_main", "bench_main")
-    )
-    source = yaml.safe_load(
-        (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
-    )
-    assert source["slots"]["squat"]["squat_main"] == "bench_main"
 
 
 def test_comparability_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
@@ -143,16 +137,16 @@ def test_comparability_edit_waits_for_the_config_write_lock(tmp_path, monkeypatc
     )
 
 
-def test_pool_order_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
+def test_collection_order_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
     _catalogue_root(tmp_path, monkeypatch)
-    current = list(exercise_add.choices()["pool_members"]["squat_main"])
+    current = list(exercise_add.choices()["collection_members"]["squat_main"])
     _assert_blocked_by_lock(
-        lambda: exercise_add.set_pool_order("squat_main", list(reversed(current)))
+        lambda: exercise_add.set_collection_order("squat_main", list(reversed(current)))
     )
     source = yaml.safe_load(
         (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
     )
-    assert source["pools"]["squat_main"]["exercises"] == list(reversed(current))
+    assert source["collections"]["squat_main"]["members"] == list(reversed(current))
 
 
 def test_template_write_waits_for_the_config_write_lock(tmp_path, monkeypatch):
@@ -256,7 +250,7 @@ def test_add_rollback_preserves_a_concurrent_edit(tmp_path, monkeypatch, concurr
     monkeypatch.setattr(exercise_add, "_refresh_outputs", refresh)
     with pytest.raises(ValueError, match="catalogue check failed") as excinfo:
         exercise_add.add(
-            "added_row", PROPS, tax=TAX, pools={"accessory_row": None},
+            "added_row", PROPS, tax=TAX, collections={"accessory_row": None},
             regenerate=True,
         )
 
@@ -294,7 +288,7 @@ def test_add_rollback_surfaces_a_failed_regeneration(tmp_path, monkeypatch):
     monkeypatch.setattr(exercise_add, "_refresh_outputs", refresh)
     with pytest.raises(ValueError, match="catalogue check failed") as excinfo:
         exercise_add.add(
-            "added_row", PROPS, tax=TAX, pools={"accessory_row": None},
+            "added_row", PROPS, tax=TAX, collections={"accessory_row": None},
             regenerate=True,
         )
     assert taxonomy_path.read_text(encoding="utf-8") == taxonomy_before
