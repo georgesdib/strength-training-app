@@ -1630,7 +1630,8 @@ def _apply_minimum_session_stage(
         )
         target = minimum_target_minutes or minimum_cfg.default_target_minutes
         pre_issues = validate_prescription(
-            tuple(items), context, document, session_type, for_date
+            tuple(items), context, document, session_type, for_date,
+            session_types_body=config.session_types if config is not None else None,
         )
         for exercise_id, reason in constraint_report.vetoes:
             pre_issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
@@ -1877,7 +1878,10 @@ def _finalize_prescription(
                 f"trimmed {', '.join(capped_ids)} to {cap_cfg.accessory_max_sets} set(s)"
             )
 
-    issues = validate_prescription(tuple(items), context, document, session_type, for_date)
+    issues = validate_prescription(
+        tuple(items), context, document, session_type, for_date,
+        session_types_body=config.session_types if config is not None else None,
+    )
     for exercise_id, reason in constraint_report.vetoes:
         issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
 
@@ -3902,13 +3906,13 @@ def _apply_undulation(
             name, exercise_id=item.exercise_id, essential=item.essential,
             maximal_hinge_allowed=maximal_hinge_allowed,
         ):
-            name = "strength" if item.essential else "accessory"
+            name = undulation.fallback_for(item.essential)
         scheme = schemes.get(name)
         pattern = context.entity(item.exercise_id).get("pattern")
         if (
-            name == "maximal"
+            name == schemes.maximal_hinge_scheme
             and item.essential
-            and str(pattern) == "hinge"
+            and str(pattern) in schemes.maximal_hinge_warning_patterns
         ):
             hinge_warnings.append(
                 f"DEC-RESOLVER-04: maximal hinge allowed for {item.exercise_id}; "
@@ -4829,9 +4833,12 @@ def validate_prescription(
     document,
     session_type: str,
     for_date: str,
+    *,
+    session_types_body: str | None = None,
 ) -> list[str]:
     """V0-SCOPE §4.4: a prescription must be executable before it is shown."""
     issues: list[str] = []
+    hinge_day = templates.hinge_day_for(session_type, session_types_body)
 
     for item in items:
         if item.load_kg is None:
@@ -4848,7 +4855,7 @@ def validate_prescription(
             )
         if (
             context.entity(item.exercise_id).get("direct_erector", False)
-            and session_type in templates.HINGE_SESSION_TYPES
+            and hinge_day
         ):
             # PRG-SCHED-001: direct erector work never belongs on the hinge day.
             issues.append(f"ERECTOR_ON_HINGE_DAY:{item.exercise_id}")

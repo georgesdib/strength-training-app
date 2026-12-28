@@ -16,6 +16,13 @@ maximal_hinge_allowed: true
 # resolves it into the Rust document's per-slot override fact.
 maximal_hinge_exercise_ids: [trap_bar_deadlift, sumo_deadlift, conventional_deadlift]
 
+# PRG/role policy extracted from code (issue #98 PR 1): which schemes are
+# main-lift-only, which scheme owns the maximal-hinge override/warning, and
+# which taxonomy patterns carry that warning on an essential lift.
+main_only_schemes: [maximal, strength]
+maximal_hinge_scheme: maximal
+maximal_hinge_warning_patterns: [hinge]
+
 schemes:
   maximal:
     label: "maximal strength (1-3 reps)"

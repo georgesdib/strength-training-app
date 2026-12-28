@@ -29,6 +29,13 @@ class Undulation:
     enabled: bool
     cycle_weeks: int
     weeks: Mapping[int, Mapping[str, str]]
+    #: YAML fallback scheme names per layer (issue #98 PR 1).
+    fallback_main: str = "strength"
+    fallback_accessory: str = "accessory"
+
+    def fallback_for(self, essential: bool) -> str:
+        """The configured fallback scheme for the slot's DUP layer."""
+        return self.fallback_main if essential else self.fallback_accessory
 
     def for_week(self, week_index: int) -> Mapping[str, str] | None:
         if not self.enabled or self.cycle_weeks <= 0 or week_index < 1:
@@ -56,10 +63,28 @@ class Undulation:
             if bad:
                 raise UndulationError(f"week {week} has unknown layers {sorted(bad)}")
             weeks[week] = MappingProxyType(layers)
+        fallbacks = raw.get("fallback_schemes")
+        if not isinstance(fallbacks, Mapping):
+            raise UndulationError(
+                "undulation document is missing fallback_schemes; the fallback "
+                "scheme names are YAML-owned with no code default"
+            )
+        fallback_main = fallbacks.get("main")
+        fallback_accessory = fallbacks.get("accessory")
+        if not isinstance(fallback_main, str) or not fallback_main.strip():
+            raise UndulationError(
+                "undulation.fallback_schemes.main must be a non-empty string"
+            )
+        if not isinstance(fallback_accessory, str) or not fallback_accessory.strip():
+            raise UndulationError(
+                "undulation.fallback_schemes.accessory must be a non-empty string"
+            )
         return cls(
             enabled=bool(raw.get("enabled", False)),
             cycle_weeks=cycle,
             weeks=MappingProxyType(weeks),
+            fallback_main=fallback_main,
+            fallback_accessory=fallback_accessory,
         )
 
     @classmethod

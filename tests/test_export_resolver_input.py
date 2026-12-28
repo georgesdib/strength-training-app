@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from strength_coach.prescribe import rust_validity
 from strength_coach.store import db, repositories
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,11 +66,16 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 17
+    assert document["schema_version"] == 18
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
-        "hinge_day": False,
+        "hinge_day_by_type": {
+            "squat": False,
+            "hinge": True,
+            "bench_squat": False,
+            "bench_hinge": True,
+        },
     }
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -101,11 +107,12 @@ def test_exports_full_document_for_synthetic_session() -> None:
     )
     assert competition["spinal_cost"] == 1.0
     assert ssb["stimulus_rating"] == 3
-    # No synthetic history: exposure unknown, top-set fact false (no
-    # usable e1RM basis), previous choice unknown.
-    assert ssb["exposure"] is None
-    assert ssb["top_set_would_apply"] is False
-    assert isinstance(ssb["top_set_lift_ineligible"], bool)
+    # Issue #98 PR 1: exposure, top-set eligibility and continuity are
+    # core-derived from raw facts, so they are not on the wire.
+    for field in (
+        "exposure", "top_set_would_apply", "top_set_lift_ineligible", "continuity",
+    ):
+        assert field not in ssb
     assert ssb["injury_regions"] == []
     assert main["previous_choice"] is None
     assert ssb["selection_tax"]["axial"] == 2
@@ -116,7 +123,6 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # No synthetic history: the e1RM basis is unknown, never invented.
     assert ssb["e1rm_basis"] is None
     assert ssb["load_increment_kg"] is not None
-    assert ssb["continuity"] is None  # no last-used date in synthetic store
     # Stub fields removed (issue #105): the schema carries neither.
     assert "equipment" not in ssb
     assert "top_set_safety_override" not in ssb
@@ -137,10 +143,12 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert constraints["spinal"]["intensity_factors"]
     assert constraints["time_target_minutes"] == 90
     assert constraints["top_set"]["intent"] in ("off", "preferred", "required")
-    # Schema v7 (#96): session top_rir is nullable in general (null =
-    # configured RIR above the ceiling); this synthetic off value is int.
-    assert isinstance(constraints["top_set"]["top_rir"], int)
-    assert constraints["top_set"]["top_rir"] >= 0
+    # Issue #98 PR 1: the competition window and top-set RIR are
+    # core-derived; the raw RIR policy travels instead.
+    assert constraints["top_set"]["rir_by_scheme"] == {"maximal": 1, "strength": 2}
+    assert constraints["top_set"]["default_rir"] == 2
+    assert "top_rir" not in constraints["top_set"]
+    assert "blockers" not in constraints["top_set"]
     # Programme facts are always present in v7, even with no anchor /
     # no observed landmark history.
     assert "undulation" in document
@@ -167,10 +175,16 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert document["under_mev"]["enabled"] is True
     assert document["under_mev"]["add_sets"] == 1
     assert document["under_mev"]["allow_main_top_up"] is True
-    assert all("dup" in slot for slot in document["slots"])
-    # Blockers are structure-only facts; readiness is retired and
-    # deload/flare block via their own facts, not stamped flags.
-    assert constraints["top_set"]["blockers"] == {"taper": False}
+    assert all("dup" not in slot for slot in document["slots"])
+    assert all(slot["allow_top_set"] is True for slot in document["slots"])
+    # Raw calendar/DUP/competition facts travel; their derivation is core-owned.
+    assert document["calendar"]["competition_date"] is None
+    assert document["calendar"]["block_start_date"] is None
+    assert document["undulation"]["enabled"] is True
+    assert document["undulation"]["cycle_weeks"] == 4
+    assert document["settings"]["competition"] == {
+        "override_enabled": True, "peak_weeks": 4, "taper_days": 7,
+    }
     # DEC-RESOLVER-14 absorbed-bump limit: YAML policy supplied in
     # the document, required by the core (no compiled default).
     assert constraints["top_set"]["max_absorbed_rir_bump"] == 1
@@ -586,7 +600,9 @@ def test_competition_taper_blocks_top_set_without_load_multiplier() -> None:
         )
     finally:
         store.close()
-    assert document["constraints"]["top_set"]["blockers"]["taper"] is True
+    prepared = rust_validity._prepare_document(document)
+    assert document["calendar"]["competition_date"] == "2026-11-08"
+    assert prepared["constraints"]["top_set"]["blockers"]["taper"] is True
     assert "taper" not in document["modifiers"]
     assert "taper_load_multiplier" not in document["settings"]["modifiers"]
 
@@ -600,7 +616,8 @@ def test_competition_peak_pins_top_rir_to_one() -> None:
         )
     finally:
         store.close()
-    top_set = document["constraints"]["top_set"]
+    prepared = rust_validity._prepare_document(document)
+    top_set = prepared["constraints"]["top_set"]
     assert top_set["blockers"]["taper"] is False
     assert top_set["top_rir"] == 1
 
@@ -613,7 +630,8 @@ def test_no_competition_date_is_neutral() -> None:
         )
     finally:
         store.close()
-    top_set = document["constraints"]["top_set"]
+    prepared = rust_validity._prepare_document(document)
+    top_set = prepared["constraints"]["top_set"]
     assert top_set["blockers"]["taper"] is False
     assert top_set["top_rir"] is None or top_set["top_rir"] >= 1
 
@@ -651,7 +669,25 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
         )
     finally:
         store.close()
-    assert document["undulation"] == {
+    # Raw DUP policy/calendar travels; the core derives the session plan.
+    assert document["undulation"]["enabled"] is True
+    assert document["undulation"]["cycle_weeks"] == 4
+    assert any(
+        entry["week"] == 3
+        and entry["plan"] == [
+            {"layer": "main", "scheme_name": "maximal"},
+            {"layer": "accessory", "scheme_name": "accessory"},
+        ]
+        for entry in document["undulation"]["weeks"]
+    )
+    assert document["calendar"]["block_start_date"] == "2026-10-19"
+    assert document["calendar"]["session_dates"] == [
+        "2026-10-19", "2026-10-26", FOR_DATE,
+    ]
+    for slot in document["slots"]:
+        assert "dup" not in slot
+    prepared = rust_validity._prepare_document(document)
+    assert prepared["undulation"] == {
         "cycle_week": 3,
         "plan": [
             {"layer": "main", "scheme_name": "maximal"},
@@ -659,8 +695,8 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
         ],
     }
     # Power never undulates.
-    assert _slot(document, "power")["dup"] is None
-    hinge = _slot(document, "hinge_main")["dup"]
+    assert _slot(prepared, "power")["dup"] is None
+    hinge = _slot(prepared, "hinge_main")["dup"]
     assert hinge["layer"] == "main"
     assert hinge["scheme_name"] == "maximal"
     assert (hinge["reps_low"], hinge["reps_high"]) == (1, 3)
@@ -676,10 +712,10 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
     assert "rdl" in hinge["excluded_exercise_ids"]
     assert "rdl" not in hinge["override_exercise_ids"]
     assert "trap_bar_deadlift" in hinge["warning_exercise_ids"]
-    bench = _slot(document, "bench_support")["dup"]
+    bench = _slot(prepared, "bench_support")["dup"]
     assert bench["scheme_name"] == "maximal"
     assert bench["warning_exercise_ids"] == []
-    row = _slot(document, "accessory_row")["dup"]
+    row = _slot(prepared, "accessory_row")["dup"]
     assert row["layer"] == "accessory"
     assert row["scheme_name"] == "accessory"
     assert (row["reps_low"], row["reps_high"]) == (8, 12)

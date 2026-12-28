@@ -102,7 +102,7 @@ def test_validate_text_accepts_the_shipped_document_and_rejects_bad_schema():
     text = paths.session_types_yaml().read_text(encoding="utf-8")
     parsed = templates.validate_text(text)
     assert set(parsed["session_types"]) == set(templates.SESSION_TYPES)
-    bad = text.replace('schema_version: "2.0.0"', 'schema_version: "9.9.9"')
+    bad = text.replace('schema_version: "2.1.0"', 'schema_version: "9.9.9"')
     try:
         templates.validate_text(bad)
     except templates.TemplateError:

@@ -19,7 +19,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 17;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 18;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -35,6 +35,9 @@ pub struct ResolverInput {
     pub schema_version: u32,
     /// Which session is being resolved.
     pub session: Session,
+    /// Raw calendar facts the core derives the block week and competition
+    /// window from (schema v18, issue #98 PR 1).
+    pub calendar: CalendarInput,
     /// Slots in template order. Candidate pools are in catalogue order.
     pub slots: Vec<SlotInput>,
     /// Exactly one alternative slot per group is emitted. Required
@@ -49,11 +52,10 @@ pub struct ResolverInput {
     /// `None` is unknown and neutral, never assumed favourable; it is
     /// named in diagnostics.
     pub modifiers: ModifierInputs,
-    /// DUP (weekly undulation) session facts, resolved adapter-side
-    /// from the YAML cycle and block anchor (schema v6, issue #96).
-    /// `None` = no DUP this session (disabled or no block anchor):
-    /// template schemes apply unchanged, never a guessed week.
-    pub undulation: Option<UndulationFacts>,
+    /// DUP (weekly undulation) policy and raw calendar inputs; the core
+    /// derives the cycle week, plan and per-slot scheme (schema v18,
+    /// issue #98 PR 1).
+    pub undulation: UndulationInput,
     /// Under-MEV accessory progression facts (schema v6, issue #96):
     /// multi-week landmark averages resolved adapter-side; the core
     /// owns the obligation to add the set (or record why it cannot).
@@ -91,6 +93,10 @@ pub struct ResolverInput {
     /// thresholds/classes, modifier constants. The hierarchy shape is
     /// code; every number that can move a comparison is in the document.
     pub settings: Settings,
+    /// Core-derived DUP session facts, filled by `derive::prepare`;
+    /// not on the wire.
+    #[serde(skip)]
+    pub resolved_undulation: Option<UndulationFacts>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,11 +108,45 @@ pub struct Session {
     /// Session type id, e.g. `squat`, `hinge`, `bench_squat`, `bench_hinge`.
     /// A label: the core never parses session-type vocabulary.
     pub session_type: String,
+    /// YAML-authoritative hinge-day flag per session type; the core derives
+    /// `hinge_day` from this mapping (schema v18, issue #98 PR 1).
+    pub hinge_day_by_type: BTreeMap<String, bool>,
     /// Whether this is a hinge day for the minimum-session
-    /// executability gate (direct-erector work refused,
-    /// PRG-SCHED-001), judged adapter-side from the session type
-    /// (schema v10) so no session-type names are compiled in.
+    /// executability gate (direct-erector work refused, PRG-SCHED-001),
+    /// derived by the core in `derive::prepare`; not on the wire.
+    #[serde(skip)]
     pub hinge_day: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Raw calendar facts, as of the session date. The core derives the block
+/// week and the competition window from these (schema v18, issue #98 PR 1).
+pub struct CalendarInput {
+    /// Declared block anchor (`block_start_date`), if any.
+    pub block_start_date: Option<String>,
+    /// Most recent non-voided session date strictly before this session.
+    pub last_session_date: Option<String>,
+    /// Non-voided session dates in the block window, ascending.
+    pub session_dates: Vec<String>,
+    /// Effective dates of measured test overrides in the block window.
+    pub measured_override_dates: Vec<String>,
+    /// Active declared break intervals (cancelled breaks already removed),
+    /// intersecting the block window.
+    pub break_intervals: Vec<BreakIntervalInput>,
+    /// Declared competition date, if any.
+    pub competition_date: Option<String>,
+    /// Long-break threshold that steps the block week back one stage
+    /// (thresholds YAML continuity long gap, supplied).
+    pub long_gap_days: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One active declared break interval; ISO weeks it touches are not trained.
+pub struct BreakIntervalInput {
+    pub starts_on: String,
+    pub ends_on: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -135,13 +175,14 @@ pub struct SlotInput {
     pub scheme: Scheme,
     /// Patterns a candidate may have and still fill this slot (hard eligibility).
     pub permitted_patterns: Vec<String>,
+    /// Whether this slot may take top-set structure and main-candidate
+    /// exposure inputs; false for forced amendment slots. The core still
+    /// owns the eligibility decision (schema v18, issue #98 PR 1).
+    pub allow_top_set: bool,
     /// Resolved DUP scheme for this slot (schema v6), or `None` when
-    /// DUP does not apply (no plan, no layer scheme, power slot, or a
-    /// forced substitution slot, whose amend shape is never undulated).
-    /// Applicability depends on the chosen exercise, so the exporter
-    /// supplies the scheme, its fallback and the exclusion/override
-    /// lists; the core picks per chosen candidate and solves loads at
-    /// the final reps.
+    /// DUP does not apply. Filled by `derive::prepare` from the raw
+    /// undulation policy/calendar; not on the wire.
+    #[serde(skip)]
     pub dup: Option<DupSlot>,
     /// Exercise actually performed in this slot in the last completed session
     /// of the same type, with the taxonomy facts specificity needs, if known.
@@ -258,6 +299,48 @@ pub struct UndulationLayer {
     pub layer: String,
     /// Scheme name configured for the layer this week.
     pub scheme_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Raw DUP policy/configuration; the core resolves the session plan, the
+/// per-slot scheme and the top-set RIRs from it (schema v18, issue #98 PR 1).
+pub struct UndulationInput {
+    pub enabled: bool,
+    pub cycle_weeks: u32,
+    /// Configured cycle-week -> per-layer scheme plan entries, in YAML order.
+    pub weeks: Vec<UndulationWeek>,
+    /// Named schemes from `schemes.v1.yaml` (reps and exclusions).
+    pub schemes: BTreeMap<String, SchemePolicy>,
+    /// Schemes valid only on an essential/main-layer slot.
+    pub main_only_schemes: Vec<String>,
+    pub fallback_main: String,
+    pub fallback_accessory: String,
+    /// The scheme whose exclusion list carries the maximal-hinge override
+    /// and warning.
+    pub maximal_hinge_scheme: String,
+    /// Profile-resolved `undulation.maximal_hinge_allowed`.
+    pub maximal_hinge_allowed: bool,
+    pub maximal_hinge_exercise_ids: Vec<String>,
+    /// Taxonomy patterns warned on an essential lift under that scheme.
+    pub hinge_warning_patterns: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One cycle week and its ordered layer->scheme plan.
+pub struct UndulationWeek {
+    pub week: u32,
+    pub plan: Vec<UndulationLayer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One named rep scheme's YAML policy facts.
+pub struct SchemePolicy {
+    pub reps_low: u32,
+    pub reps_high: u32,
+    pub exclude: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1061,34 +1144,26 @@ pub struct Candidate {
     /// by the exporter from the `local_muscular` demand profile and the
     /// compound flags. `None` = unrated, neutral in stimulus-to-fatigue.
     pub stimulus_rating: Option<u8>,
-    /// Exposure inputs; supplied for main-slot candidates, `None`
-    /// elsewhere (the exposure class only applies to the main role).
+    /// Core-derived exposure inputs, filled by `derive::prepare`; not on
+    /// the wire (issue #98 PR 1).
+    #[serde(skip)]
     pub exposure: Option<ExposureInputs>,
-    /// Supplied top-set fact for a main candidate: would a top-set
-    /// structure apply if this candidate filled the main slot, on the
-    /// exported facts (eligible lift, essential RIR scheme, at least two
-    /// sets, usable e1RM basis)? `None` = not a main candidate or
-    /// unknown, which is neutral for top-set intent. Session blockers
-    /// are not reflected in this supplied fact; the core applies
-    /// `constraints.top_set.blockers` itself.
+    /// Core-derived top-set eligibility fact, filled by `derive::prepare`;
+    /// not on the wire (issue #98 PR 1).
+    #[serde(skip)]
     pub top_set_would_apply: Option<bool>,
-    /// The selected main exercise is outside the top-set eligible-lift
-    /// policy on the exported facts: it is an essential RIR main slot
-    /// that fails the eligible-lift/session-main rule (the top-set
-    /// policy's `outside_policy` classification, `RESOLVER-ALGORITHM.md`
-    /// §8.2). Feeds the post-fit
-    /// injury-preference safety override; `false` for non-main
-    /// candidates and whenever higher-priority classification checks
-    /// already apply (or the lift is eligible).
+    /// Core-derived outside-policy fact, filled by `derive::prepare`; not
+    /// on the wire (issue #98 PR 1).
+    #[serde(skip)]
     pub top_set_lift_ineligible: bool,
     /// Active injury regions this exercise is linked to. The soft
     /// injury-preference load only counts linked exercises; an empty
     /// list means no active region loads it. Never a filter: hard
     /// injury exclusion is `injury_excluded` above.
     pub injury_regions: Vec<String>,
-    /// Continuity anchor: gap since this exercise was last performed and
-    /// the load/e1RM actually achieved then, if known. Feeds the clean
-    /// continuity modifier; `None` is neutral, never a fresh-start guess.
+    /// Core-derived continuity anchor, filled by `derive::prepare`; not on
+    /// the wire (issue #98 PR 1).
+    #[serde(skip)]
     pub continuity: Option<ContinuityAnchor>,
     /// Injury-ceiling + per-lift component facts (schema v7, issue
     /// #96 PR A). The ceiling is resolved adapter-side from the injury
@@ -1213,7 +1288,7 @@ pub struct VolumeConstraint {
     pub band_min_sets: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Top-set intent and back-off parameters.
 pub struct TopSetConstraint {
@@ -1232,22 +1307,27 @@ pub struct TopSetConstraint {
     /// not mechanism, so the core must not compile it in. A delta,
     /// not an effort target, so plain `u32` like the other bumps.
     pub max_absorbed_rir_bump: u32,
+    /// Top-set RIR configured per named scheme, e.g. maximal/strength.
+    /// Unknown scheme names use `default_rir`.
+    pub rir_by_scheme: BTreeMap<String, WorkingRir>,
+    /// Top-set RIR when no named scheme applies.
+    pub default_rir: WorkingRir,
     /// Resolved top-set RIR when no DUP scheme applies (off scheme /
-    /// competition peak, resolved in the exporter), before the
-    /// fallback cap in core. `None` = configured RIR above the
-    /// ceiling: structure withholds as outside policy. With DUP,
-    /// the slot's final-scheme RIR (`DupSlot::top_rir`) wins.
+    /// competition peak), before the fallback cap in core. Filled by
+    /// `derive::prepare`; not on the wire. `None` = configured RIR above
+    /// the ceiling: structure withholds as outside policy. With DUP, the
+    /// slot's final-scheme RIR (`DupSlot::top_rir`) wins.
+    #[serde(skip)]
     pub top_rir: Option<WorkingRir>,
-    /// Session blockers that prevent top-set structure, resolved by
-    /// the exporter (competition taper). An applied deload and a
-    /// full flare also block structure; the core derives those
-    /// from `deload.applied` (schema v7) and the supplied flare
-    /// severity (schema v10) rather than second stamped flags
-    /// that could disagree with the facts they restate.
+    /// Session blockers that prevent top-set structure. Filled by
+    /// `derive::prepare` (competition taper); not on the wire. An applied
+    /// deload and a full flare also block structure and are derived from
+    /// their own facts.
+    #[serde(skip)]
     pub blockers: TopSetBlockers,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Session facts that block top-set structure. Deload/flare
 /// blockers are derived in-core from their own facts (see
@@ -1448,10 +1528,23 @@ pub struct Settings {
     pub time: TimeSettings,
     /// Modifier policy constants, supplied — core owns arithmetic only.
     pub modifiers: ModifierSettings,
+    /// Competition-window policy (none/peak/taper), supplied (schema v18,
+    /// issue #98 PR 1).
+    pub competition: CompetitionSettings,
     /// Injury-ceiling bands + per-lift weights/threshold (schema v7),
     /// exported from `thresholds.v1.yaml` `load_adjustment`; a missing
     /// YAML key fails the export, never a code default.
     pub load_adjustment: LoadAdjustmentSettings,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Competition-window policy: days before competition that shape top-set
+/// structure, from the resolver settings profile (schema v18, issue #98 PR 1).
+pub struct CompetitionSettings {
+    pub override_enabled: bool,
+    pub peak_weeks: u32,
+    pub taper_days: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

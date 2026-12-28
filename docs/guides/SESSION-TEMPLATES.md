@@ -11,7 +11,7 @@ the current file untouched.
 ## Top level
 
 ```yaml
-schema_version: "2.0.0"
+schema_version: "2.1.0"
 
 session_types:
   squat: { ... }
@@ -20,15 +20,16 @@ session_types:
   bench_hinge: { ... }
 ```
 
-- **`schema_version`** — must be `2.0.0`; a mismatch fails loudly.
+- **`schema_version`** — must be `2.1.0`; a mismatch fails loudly.
 - **`session_types`** — exactly the four canonical types.
-- Each type has a **`label`** and a **`prescription`** block.
+- Each type has a **`label`**, a required **`hinge_day`** boolean (PRG-SCHED-001: true means direct-erector work is refused that day) and a **`prescription`** block.
 
 ## Prescription block
 
 ```yaml
 squat:
   label: "Squat emphasis"
+  hinge_day: false
   prescription:
     slots:
       - id: squat_main

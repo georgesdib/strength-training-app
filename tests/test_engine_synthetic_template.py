@@ -14,10 +14,11 @@ from strength_coach.store import db
 from strength_coach.utils import paths
 
 SYNTHETIC = {
-    "schema_version": "2.0.0",
+    "schema_version": "2.1.0",
     "session_types": {
         "squat": {
             "label": "Squat",
+            "hinge_day": False,
             "prescription": {
                 "slots": [
                     {"id": "main", "collection": "squat_main", "default_exercise": "ssb_squat", "role": "primary", "sets": 3,
@@ -31,6 +32,7 @@ SYNTHETIC = {
         },
         "hinge": {
             "label": "Hinge",
+            "hinge_day": True,
             "prescription": {
                 "slots": [
                     {"id": "main", "collection": "hinge_main", "default_exercise": "trap_bar_deadlift", "role": "primary", "sets": 3,
@@ -41,6 +43,7 @@ SYNTHETIC = {
         },
         "bench_squat": {
             "label": "Bench squat",
+            "hinge_day": False,
             "prescription": {
                 "slots": [
                     {"id": "main", "collection": "squat_main", "default_exercise": "ssb_squat", "role": "primary", "sets": 3,
@@ -51,6 +54,7 @@ SYNTHETIC = {
         },
         "bench_hinge": {
             "label": "Bench hinge",
+            "hinge_day": True,
             "prescription": {
                 "slots": [
                     {"id": "main", "collection": "hinge_main", "default_exercise": "trap_bar_deadlift", "role": "primary", "sets": 3,

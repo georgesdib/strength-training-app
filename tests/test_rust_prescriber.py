@@ -1754,8 +1754,9 @@ def test_forced_prune_neutralises_programme_facts() -> None:
         copy.deepcopy(document), "squat_main"
     )
     assert [slot["id"] for slot in pruned["slots"]] == ["squat_main"]
-    assert pruned["slots"][0]["dup"] is None
-    assert pruned["undulation"] is None
+    assert pruned["slots"][0]["allow_top_set"] is False
+    assert "dup" not in pruned["slots"][0]
+    assert pruned["undulation"]["enabled"] is False
     assert pruned["under_mev"]["enabled"] is False
     assert pruned["under_mev"]["groups"] == []
     # #96 PR B: trims neutralised, back-flare/stack facts kept.

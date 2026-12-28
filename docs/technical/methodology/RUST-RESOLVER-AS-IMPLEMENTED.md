@@ -12,7 +12,10 @@ schema v10), and the typed-RIR follow-up: absolute RIR
 targets/floors/caps typed as working RIR 0..=5, warm-ups stated
 as `"warm_up"`, schema v11, and continuity calibration in the
 for broader forced shapes, schema v15, issue #105 item 3c, and the
-top-set safety override plus dead input-stub removal, schema v17). It is the "what actually runs"
+top-set safety override plus dead input-stub removal, schema v17;
+issue #98 PR 1: raw policy/calendar facts with core-derived hinge day,
+block week, DUP cycle/scheme, competition/top-set, exposure and
+continuity, schema v18). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -33,7 +36,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v17)
+export (adapter) → input document (JSON, schema v18)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -99,7 +102,7 @@ flag-off path. This covers, among others:
 | Core modifier clamp `core_min_factor` / `core_max_factor` | `config/thresholds.v1.yaml` `modifiers:` | `settings.modifiers.min/max_factor` |
 | Weekly volume targets, band, tolerance | `config/volume.v1.yaml` | `constraints.volume` (exporter-derived done/target per group) |
 | Warm-up percents/reps/bar, set seconds, time target | features config, `config/volume.v1.yaml`, profile | `settings.warmup`, `settings.time`, `constraints.time_target_minutes` |
-| Undulation (DUP) cycle and schemes | `config/templates/undulation.v1.yaml`, `schemes.v1.yaml` (incl. `maximal_hinge_exercise_ids`) | `undulation` session plan + per-slot `dup` facts (§7); missing allowlist/unknown scheme fails the export |
+| Undulation (DUP) cycle and schemes | `config/templates/undulation.v1.yaml` (`fallback_schemes`), `schemes.v1.yaml` (incl. `maximal_hinge_exercise_ids`, `main_only_schemes`, `maximal_hinge_scheme`, `maximal_hinge_warning_patterns`) | raw `undulation` policy + `calendar` facts (§7); missing policy key/unknown scheme fails the export; core derives plan and per-slot schemes |
 | Under-MEV window/add/ceiling/landmarks | `config/volume.v1.yaml` | `under_mev` multi-week landmark facts (§7) |
 | Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
 | Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` (profile-overridable, Load adjustment settings group) | `settings.load_adjustment` (§6); missing key fails fast |
@@ -267,10 +270,10 @@ warning-count component.
 1. **Volume band gate** — post-session total inside
    `[band_low, band_high]` beats outside, unconditionally (§7).
 2. **Top-set intent** — only a *required* intent left unsatisfied,
-   judged on the supplied `top_set_would_apply` fact for the chosen
-   main candidate (the session-main eligibility rule lives in that
-   fact; `main_lift` alone is not sufficient and must not be used).
-   Unknown fact is neutral with a limitation.
+   judged on the core-derived `top_set_would_apply` fact for the chosen
+   main candidate (derived from the raw candidate/slot facts; `main_lift`
+   alone is not sufficient and must not be used). Unknown fact is
+   neutral with a limitation.
 3. **Role classes**, main → secondary → accessory, criteria in
    configured order (specificity, exposure, suitability;
    complementarity, volume usefulness, redundancy; coverage,
@@ -424,10 +427,13 @@ One owner per stage; nothing runs twice. The full table is in
 - **Typed policy facts** (schema v10, stacked on PR C): policy
   numbers arrive from YAML fail-fast; judgements arrive typed
   (flare severity, exposure signal, deload scope/source, e1RM
-  quality, flare state, hinge-day bool) and are matched, never
-  re-derived from raw levels/strings/session-type names in the
-  core. Absence is typed (`Option` tolerance, required
-  `choose_one_groups`), never a serde default or 0.0 filler,
+  quality, flare state) and are matched, never re-derived from raw
+  levels/strings/session-type names in the core. Absence is typed
+  (`Option` tolerance, required `choose_one_groups`), never a serde
+  default or 0.0 filler. Schema v18 (issue #98 PR 1) extends core
+  derivation to raw policy/calendar facts: hinge day, block week,
+  DUP cycle/scheme, competition window/top-set RIR, exposure and
+  continuity.
   and derived blockers (deload, full flare) are not restamped
   as flags. Remaining compiled constants are mechanism, named
   with rationale: one float `EPSILON`, the Epley divisor,
@@ -470,15 +476,15 @@ One owner per stage; nothing runs twice. The full table is in
   an applied note over cleared groups.
 - **Post-conversion stages**: VBT targets and finalise
   only. They never re-select.
-- **Top-set structure** is core-owned, gated on blockers plus supplied
-  `top_set_would_apply` not false, an `e1rm` load fact, and sees the final DUP scheme:
+- **Top-set structure** is core-owned, gated on blockers plus the
+  core-derived `top_set_would_apply` not false, an `e1rm` load fact, and sees the final DUP scheme:
   groups use final reps/trimmed sets and the per-final-scheme top
   RIR (fallback RIR for a fallback candidate; null resolved RIR
   withholds as outside policy). Blocked required intent is
   `unsatisfied`, preferred is `fallback` — the evaluator gate and the
   emitted structure cannot contradict. After the final session fit,
   an active injury-preference load (computed from the final
-  prescribed sets) and a supplied `top_set_lift_ineligible` primary
+  prescribed sets) and a core-derived `top_set_lift_ineligible` primary
   waive an `outside_policy` top set to `fallback`/`safety_override`
   under either intent (`RESOLVER-ALGORITHM.md` §8.2,
   `DEC-RESOLVER-40`); other blockers keep their existing statuses.
@@ -546,10 +552,10 @@ pick:
    "unconstrained" mechanism value, not a policy cap — §2), top-set
    intent off (an amended item keeps its given shape; set-group
    shaping stays with the caller). Programme facts are neutralised
-   too (issue #96): the forced slot carries `dup: null`, the session
-   undulation plan is cleared and under-MEV is disabled with no
-   groups, so an amended shape never gains DUP reps, a DUP warning
-   or an under-MEV set. Those are session-selection constraints and the rest of
+   too (issue #96, #98): the prune disables the raw undulation policy,
+   sets the forced slot's `allow_top_set` false, and disables under-MEV
+   with no groups, so an amended shape never gains DUP reps, a DUP
+   warning, a top set or an under-MEV set. Those are session-selection constraints and the rest of
    the session is already fixed. Modifier facts are *not*
    neutralised: flare level, continuity anchor and the YAML modifier
    constants reach core load solving exactly as in generation.
@@ -712,19 +718,21 @@ Consequences, all explicit in prescription notes rather than silent:
   stages say so in their note.
 
 **Undulation (DUP)** is always used by the owner and is core-owned
-flag-on (issue #96). The YAML cycle and block anchor stay
-adapter-side: the exporter resolves them (trained-week index)
-to an ordered session plan plus per-slot facts — layer
-(main when essential, else accessory), plan scheme/reps, fallback
-scheme/reps, excluded ids, maximal-hinge override ids (the allowlist
-moved from code into `schemes.v1.yaml`; missing key or unknown
-scheme fails the export), maximal-hinge warning ids, and
-per-final-scheme top RIRs. A main-only scheme on a non-essential
-slot is pre-resolved to its fallback by the exporter (the
-`Schemes.applicable` rule); the candidate-dependent branch is
-the core's:
+flag-on (issue #96; derivation schema v18, issue #98 PR 1). The
+exporter supplies the raw YAML cycle/scheme policy and the calendar
+facts (block start, block-window session and measured-override dates,
+active break intervals, last session, long-break threshold). The core
+derives the block week (trained ISO weeks, break weeks frozen, long
+break stepping back one) and the cycle week/session plan, then per
+slot the layer (main when essential, else accessory), plan scheme/reps,
+fallback scheme/reps, excluded ids, maximal-hinge override ids (the
+allowlist, main-only schemes, maximal-hinge scheme and warning patterns
+are YAML-owned; a missing key or unknown scheme fails the export),
+maximal-hinge warning ids and per-final-scheme top RIRs. A main-only
+scheme on a non-essential slot is pre-resolved to its fallback in core
+(the `Schemes.applicable` rule); the candidate-dependent branch is:
 excluded and not override-allowed → fallback, otherwise plan scheme.
-Power slots carry `dup: null` and never undulate. Loads, top-set
+Power slots carry no DUP and never undulate. Loads, top-set
 groups and warm-ups solve at final reps in the core — no post-hoc
 rescale, no second modifier pass. Conversion builds the item
 at the final shape, so double-progression/bodyweight loads

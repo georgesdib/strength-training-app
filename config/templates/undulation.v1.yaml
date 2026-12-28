@@ -10,6 +10,12 @@ schema_version: "1.0.0"
 enabled: true
 cycle_weeks: 4
 
+# Scheme substituted when the planned scheme does not apply to the slot
+# (issue #98 PR 1: extracted from the adapter's hardcoded fallback names).
+fallback_schemes:
+  main: strength
+  accessory: accessory
+
 weeks:
   1: {main: strength, accessory: accessory}
   2: {main: strength, accessory: volume}

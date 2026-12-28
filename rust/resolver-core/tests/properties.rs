@@ -284,6 +284,42 @@ fn session_fit_facts() -> SessionFitFacts {
     }
 }
 
+fn calendar_input() -> CalendarInput {
+    CalendarInput {
+        block_start_date: None,
+        last_session_date: None,
+        session_dates: Vec::new(),
+        measured_override_dates: Vec::new(),
+        break_intervals: Vec::new(),
+        competition_date: None,
+        long_gap_days: 56,
+    }
+}
+
+fn undulation_disabled() -> UndulationInput {
+    UndulationInput {
+        enabled: false,
+        cycle_weeks: 0,
+        weeks: Vec::new(),
+        schemes: BTreeMap::new(),
+        main_only_schemes: Vec::new(),
+        fallback_main: "strength".to_string(),
+        fallback_accessory: "accessory".to_string(),
+        maximal_hinge_scheme: "maximal".to_string(),
+        maximal_hinge_allowed: false,
+        maximal_hinge_exercise_ids: Vec::new(),
+        hinge_warning_patterns: Vec::new(),
+    }
+}
+
+fn competition_settings() -> CompetitionSettings {
+    CompetitionSettings {
+        override_enabled: true,
+        peak_weeks: 4,
+        taper_days: 7,
+    }
+}
+
 fn modifier_inputs() -> ModifierInputs {
     fn band() -> ContinuityBandEstimate {
         ContinuityBandEstimate {
@@ -509,6 +545,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                                 quality_stop: None,
                             },
                             permitted_patterns: PATTERNS.iter().map(|p| p.to_string()).collect(),
+                            allow_top_set: true,
                             dup: None,
                             previous_choice: None,
                             candidates,
@@ -531,6 +568,12 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     session: Session {
                         date: "2027-01-04".to_string(),
                         session_type: "squat".to_string(),
+                        hinge_day_by_type: BTreeMap::from([
+                            ("squat".to_string(), false),
+                            ("hinge".to_string(), true),
+                            ("bench_squat".to_string(), false),
+                            ("bench_hinge".to_string(), true),
+                        ]),
                         hinge_day: false,
                     },
                     slots,
@@ -572,12 +615,18 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                             backoff_percent: 0.85,
                             fallback_above_rir: rir(2),
                             max_absorbed_rir_bump: 1,
+                            rir_by_scheme: BTreeMap::from([
+                                ("maximal".to_string(), rir(1)),
+                                ("strength".to_string(), rir(2)),
+                            ]),
+                            default_rir: rir(2),
                             top_rir: Some(rir(1)),
                             blockers: TopSetBlockers { taper: false },
                         },
                     },
                     modifiers: modifier_inputs(),
-                    undulation: None,
+                    calendar: calendar_input(),
+                    undulation: undulation_disabled(),
                     under_mev: under_mev_disabled(),
                     deload: deload_neutral(),
                     back_flare: None,
@@ -619,8 +668,10 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                             warmup_set_seconds: 30.0,
                         },
                         modifiers: modifier_settings(),
+                        competition: competition_settings(),
                         load_adjustment: load_adjustment_settings(),
                     },
+                    resolved_undulation: None,
                 }
             },
         )
@@ -891,6 +942,12 @@ fn document_single_slot() -> ResolverInput {
         session: Session {
             date: "2027-01-04".to_string(),
             session_type: "squat".to_string(),
+            hinge_day_by_type: BTreeMap::from([
+                ("squat".to_string(), false),
+                ("hinge".to_string(), true),
+                ("bench_squat".to_string(), false),
+                ("bench_hinge".to_string(), true),
+            ]),
             hinge_day: false,
         },
         slots: vec![SlotInput {
@@ -909,6 +966,7 @@ fn document_single_slot() -> ResolverInput {
                 quality_stop: None,
             },
             permitted_patterns: vec!["squat".to_string()],
+            allow_top_set: true,
             dup: None,
             previous_choice: None,
             candidates: vec![candidate(
@@ -952,12 +1010,18 @@ fn document_single_slot() -> ResolverInput {
                 backoff_percent: 0.85,
                 fallback_above_rir: rir(2),
                 max_absorbed_rir_bump: 1,
+                rir_by_scheme: BTreeMap::from([
+                    ("maximal".to_string(), rir(1)),
+                    ("strength".to_string(), rir(2)),
+                ]),
+                default_rir: rir(2),
                 top_rir: Some(rir(1)),
                 blockers: TopSetBlockers { taper: false },
             },
         },
         modifiers: modifier_inputs(),
-        undulation: None,
+        calendar: calendar_input(),
+        undulation: undulation_disabled(),
         under_mev: under_mev_disabled(),
         deload: deload_neutral(),
         back_flare: None,
@@ -999,8 +1063,10 @@ fn document_single_slot() -> ResolverInput {
                 warmup_set_seconds: 30.0,
             },
             modifiers: modifier_settings(),
+            competition: competition_settings(),
             load_adjustment: load_adjustment_settings(),
         },
+        resolved_undulation: None,
     };
     input.slots[0].candidates[0].dwell_count = 1;
     input
