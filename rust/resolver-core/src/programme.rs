@@ -1352,8 +1352,8 @@ pub fn continuity_outcome(
         ContinuityBandOutcome {
             band,
             n: estimate.n,
-            // Note contract: median/CI at four decimals, as the
-            // Python calibration note rounds them.
+            // Note contract: median/CI at four decimals, per the
+            // documented continuity note shape.
             median: estimate.median.map(round4),
             ci_low: estimate.ci_low.map(round4),
             ci_high: estimate.ci_high.map(round4),

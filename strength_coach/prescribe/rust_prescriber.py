@@ -490,9 +490,9 @@ class ConvertedSession:
     time_fit_warning: str | None = None
     top_set_resize_warnings: tuple[str, ...] = ()
     #: Continuity calibration outcome (schema v14): note in the
-    #: Python calibration shape plus amended items, warning
-    #: separated for pipeline re-insertion (after back-flare,
-    #: before the load-stack cap, as the Python stage sat), and
+    #: documented calibration note shape plus amended items, warning
+    #: separated for pipeline re-insertion (after back-flare, before
+    #: the load-stack cap, at the documented stage position), and
     #: whether any amended item actually reduced (fallback level).
     continuity_note: dict[str, Any] | None = None
     continuity_warning: str | None = None
@@ -1232,7 +1232,7 @@ def _apply_rust_entry(
     else:
         # Adapter-supplied load: continuity, the injury/per-lift
         # factor and the deload ratio scaled it (schema v14), as
-        # the Python stages recorded.
+        # the flag-off pipeline recorded.
         load_factor = (
             item.load_factor
             * float(reduction.get("continuity_factor") or 1.0)
