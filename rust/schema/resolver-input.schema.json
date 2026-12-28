@@ -2559,7 +2559,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 15
+      "const": 16
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2624,6 +2624,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 15)",
+  "title": "Rust resolver input document (issue #80, schema_version 16)",
   "type": "object"
 }

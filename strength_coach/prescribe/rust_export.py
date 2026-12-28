@@ -245,7 +245,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 
 def _working_rir(value: Any, where: str) -> int:

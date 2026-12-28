@@ -24,8 +24,10 @@ automatic load-stack cap (issue #96 PR B), and
 the corpus harness + independent validity checker (P3, below). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-  plus `needs_load_basis`, never invented. Schema version is **15**
-  (accessory-only rescue + typed load facts for broader forced shapes;
+  plus `needs_load_basis`, never invented. Schema version is **16**
+  (top-set safety override via `top_set_lift_ineligible` and removal of
+  the dead `top_set_safety_override`/`equipment` fields; v15
+  accessory-only rescue + typed load facts for broader forced shapes;
   v14 continuity calibration typed fact; PR #107 removed the under-MEV per-item ceilings and made the main-lift top-up permission
   shared; v12 added scaled spinal accounting; issue #96 typed RIR broke v10 clean-slate: absolute RIR
 targets/floors/caps/windows are typed working RIR 0..=5 and
@@ -409,7 +411,7 @@ core to re-derive meaning from raw config.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `15`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `16`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `slots` | array | Slots in template order. |
 | `choose_one_groups` | array (required, schema v10) | Alternative slot groups; exactly one per group emitted. |
@@ -485,7 +487,7 @@ core to re-derive meaning from raw config.
 | `stimulus_rating` | integer 1–3 \| null | Provisional ordinal stimulus derived by exporter from `local_muscular` demand + compound flags. `null` unrated, neutral. |
 | `exposure` | object \| null | Main candidates only: `intensity` (planned Epley ratio estimate, not a load), `e1rm_quality`, `e1rm_age_days`, each nullable. `null` elsewhere / no basis. |
 | `top_set_would_apply` | bool \| null | Supplied top-set eligibility fact for main candidates (eligible lift, session-main rule, essential RIR scheme, ≥2 sets, usable basis). **The eligibility authority** for evaluator gate, top-set structure and validity checker alike: `false` withholds structure even for a taxonomy main lift, `true` applies even without the flag, `null` (unknown) is neutral and falls back to `main_lift`. Blockers are separate facts (below). |
-| `top_set_lift_ineligible` | bool | Main candidates: the essential RIR main lift fails the eligible-lift/session-main rule — the top-set policy's `outside_policy` classification (`RESOLVER-ALGORITHM.md` §8.2). Feeds the post-fit injury-preference safety override; `false` for non-main candidates or when a higher-priority classification already applies. |
+| `top_set_lift_ineligible` | bool | Main candidates (schema v16): the essential RIR main lift fails the eligible-lift/session-main rule — the top-set policy's `outside_policy` classification (`RESOLVER-ALGORITHM.md` §8.2). Feeds the post-fit injury-preference safety override; `false` for non-main candidates or when a higher-priority classification already applies. |
 | `injury_regions` | array of string | Active injury regions this exercise is linked to; soft load counts only linked work. Never a filter. |
 | `load_adjustment` | object | Injury-ceiling + per-lift facts (schema v7): `injury_ceiling` resolved adapter-side from the injury signal and YAML link table/`load_ceiling` (1.0 = none; low back excluded, MOD-BACK-001 owns it), `lift_components` history scores (`e1rm`/`rir`/`vbt`, absent = unavailable, never favourable), `lift_n_sets`, `lift_last_date`. The core derives factor/bump/trigger from `settings.load_adjustment`; neither fact steers selection. |
 | `back_flare_policy` | enum | `none` \| `hold` \| `dose` (schema v8): slot override, essential, taxonomy and power resolved adapter-side. |
@@ -548,7 +550,7 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `15`. |
+| `schema_version` | Output version, currently `16`. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
@@ -630,7 +632,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[15]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[16]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -643,7 +645,11 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `15`.
+- One integer `schema_version` for input and output; currently `16`.
+  Schema v16: candidate `top_set_safety_override` replaced by
+  `top_set_lift_ineligible`, dead `equipment` field removed, and the
+  injury-preference safety override derived after the final fit
+  (clean-slate, no shim).
   Schema v15: accessory-only rescue (`session_fit.accessory_fallback_enabled`,
   assignment
   `accessory_fill_sets`/`accessory_capped_sets`, diagnostics

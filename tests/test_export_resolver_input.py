@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 15
+    assert document["schema_version"] == 16
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
