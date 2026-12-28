@@ -1,6 +1,6 @@
 //! Input document: everything resolved, nothing to interpret.
 //!
-//! The exporter (`tools/export_resolver_input.py`) resolves template, catalogue,
+//! The exporter resolves template, catalogue,
 //! taxonomy, settings and history-derived facts into this document. The core
 //! never reads YAML, SQLite or the clock. Missing data is explicit (`None` /
 //! `Unknown`), never an optimistic default.
