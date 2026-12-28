@@ -49,13 +49,17 @@ def test_hinge_collections_reach_offline_candidates_and_rdl_has_a_route() -> Non
 
     catalogue = yaml.safe_load((ROOT / "config/catalogue.v1.yaml").read_text())
     collections = catalogue["collections"]
-    assert collections["hinge_main"]["members"][:3] == [
-        "trap_bar_deadlift", "sumo_deadlift", "conventional_deadlift",
-    ]
-    assert "rdl" in collections["accessory_hinge_unilateral"]["members"]
-    assert collections["hinge_support"]["members"] == [
+    assert collections["hinge_main"] == {"role": "primary", "patterns": ["hinge"]}
+    from strength_coach.utils import exercise_collections
+
+    derived = exercise_collections.load_collections()
+    assert {"trap_bar_deadlift", "sumo_deadlift", "conventional_deadlift"} <= set(
+        derived.members("hinge_main")
+    )
+    assert "rdl" in derived.members("accessory_hinge_unilateral")
+    assert set(derived.members("hinge_support")) == {
         "sumo_deadlift", "trap_bar_deadlift",
-    ]
+    }
     # No slot-keyed duplicate mappings remain.
     assert "slots" not in catalogue and "pools" not in catalogue
     resolver = yaml.safe_load(

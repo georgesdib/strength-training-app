@@ -42,7 +42,7 @@ Within a session you can change:
 
 Outside the template, `Settings → Volume budget` controls weekly targets, session caps, floors,
 landmarks, drop and compensation. The resolver policy is in `Settings → Resolver`; its candidate
-collection memberships, candidate order and comparability classes are edited on the
+derived collection membership and comparability classes are edited on the
 **Exercises** tab (§2.5); which collection a slot uses is edited in the session template.
 
 **Accessory** here means a slot with `essential: false`. Power slots are also
@@ -155,32 +155,24 @@ does not change any training rule.
 
 Open a lift from **Exercises → Exercise catalogue**. The dialog contains:
 
-- **Session roles** — `primary` and/or `support` checkboxes. These feed collection
-  selectors: a lift is in a selector collection only when its pattern/family and session
-  roles make the selector expand to exactly that collection's members. Session roles are
-  distinct from **main lift** (tracked reference lift) and **primary compound** (heavy
-  compound classification), which remain separate checkboxes.
-- **Collections** — one row per membership, with a 1-based position inside that collection.
-  Add a row for each existing collection the lift should be eligible for; remove the row to
-  remove that membership. A lift in any collection must have all four tax ordinals.
+- **Session roles** — `primary`/`support`/`accessory`/`power` checkboxes. Together with
+  the pattern they determine collection membership: a collection defines a role and
+  patterns, and the lift belongs when its pattern is listed and its session roles contain
+  the collection role. Session roles are distinct from **main lift** (tracked reference
+  lift) and **primary compound** (heavy compound classification), which remain separate
+  checkboxes.
+- **Collections (derived)** — read-only list of the collections the pattern and session
+  roles currently derive. A lift in any collection must have all four tax ordinals.
   Membership makes the lift available to the resolver for slots referencing that collection;
-  it does not program the lift in a session by itself. For a selector collection, saving
-  fails unless the lift's pattern/session roles match the selector exactly — change them in
-  the same save.
+  it does not program the lift in a session by itself.
 - **Load basis** — the implement/load family used by selection comparability.
 - **Inference lists** — hints used only when importing or reconstructing history to infer the
   session type. They do not affect prescriptions or exercise selection. The singular `hinge_lift`
   remains hand-authored.
 
 The **Exercises → Selection catalogue** sub-page lists every collection with its role,
-selector (or **curated** when it has none), member count and the template slots that use it,
-and has two editors:
-
-- **Collection order** — choose an existing collection, move its members up or down, then
-  **Save order**. Every member is explicit and movable; member order is the resolver
-  candidate order. Add or remove membership in the exercise dialog. Order affects the
-  resolver's deterministic candidate preference and tie-breaking, not the lift's quality,
-  volume or load.
+patterns, derived member count and the template slots that use it, shows the derived
+members read-only, and has one editor:
 - **Comparability pairs** — classify two exercises as A (load-comparable, applied automatically),
   B (near-comparable, confirmation required) or C (different lift, never automatic). **Save pair**
   sets the pair; if the pair is already in another class it moves; **Remove pair** deletes it.
@@ -190,13 +182,13 @@ and has two editors:
 Which collection a slot draws from is **not** edited here: change the slot's `collection:`
 (and `role:`/`default_exercise:` as needed) in **Exercises → Session templates**.
 
-Saving any of these validates the names, rejects duplicate collections or an order that drops
-or repeats a member, regenerates the derived catalogue files, and refreshes generated docs. A
+Saving any of these validates the names, regenerates the derived catalogue files, and
+refreshes generated docs. A
 rejected save leaves the source unchanged. The changes apply to new prescriptions and forecasts;
 existing prescriptions and started workouts keep their frozen plans. Preview the affected
 session in **Workflow → Preview** before relying on a change.
 
-Creating, renaming or deleting a collection, changing a collection's role or selector, and
+Creating, renaming or deleting a collection, changing a collection's role or patterns, and
 recording catalogue exceptions remain hand-authored in `config/catalogue.v1.yaml` and
 `config/catalogue-exceptions.yaml`. Use Route B below for those, then regenerate the
 catalogue files.
@@ -218,10 +210,10 @@ Use this when you are changing the checked-in defaults rather than one athlete's
    [Exercise collections](../technical/features/EXERCISE-VARIANTS.md)) and rebuild the derived
    files; collections themselves are consumed directly and are not generated. Do not edit the
    generated `selection-tax.v1.yaml` by hand. The **Exercises → Selection catalogue** sub-page
-   edits comparability pairs and member order within existing collections through the same
-   shared service, and the exercise dialog covers tax, session roles, multiple existing
-   collections, load basis and inference lists. Collection definitions, roles and selectors
-   remain hand-authored.
+   edits comparability pairs through the same
+   shared service, and the exercise dialog covers tax, session roles (which derive
+   collection membership), load basis and inference lists. Collection definitions remain
+   hand-authored.
 5. Regenerate the checked-in documentation:
 
    ```bash
@@ -310,7 +302,7 @@ prescriptions without a rebuild. If you edited `config/catalogue.v1.yaml` by han
 - [Volume budget guide](VOLUME-BUDGET.md) — targets, caps, floors and profile precedence.
 - [Resolver algorithm](../technical/methodology/RESOLVER-ALGORITHM.md) — collections, required patterns and the beam.
 - [Dwell and rotation](../technical/methodology/DWELL-AND-ROTATION.md) — why the resolver repeats a lift.
-- [Exercise collections](../technical/features/EXERCISE-VARIANTS.md) — collections, selectors and generated files.
+- [Exercise collections](../technical/features/EXERCISE-VARIANTS.md) — collections and generated files.
 - [How workout generation works](../technical/methodology/WORKOUT-GENERATION.md) — the pipeline from template to
   prescription.
 - [User Guide](../../USER-GUIDE.md) — day-to-day use.

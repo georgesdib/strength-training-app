@@ -124,75 +124,25 @@ function populateExerciseAddCatalogue() {
   if (inferenceHost && !inferenceHost.children.length) {
     populateExerciseInferenceChoices([]);
   }
-  for (const select of document.querySelectorAll("#exercise-collection-memberships [data-collection-name]")) {
-    const current = select.value;
-    select.innerHTML = exerciseCollectionOptionHtml(current);
-    select.value = current;
-  }
 }
 
-function exerciseCollectionOptionHtml(selected) {
-  const collections = (window.__exerciseCatalog?.catalogue?.collections || []).map(String);
-  const chosen = String(selected || "");
-  const values = new Set(collections);
-  let markup = '<option value="">— none —</option>' + collections.map((name) =>
-    `<option value="${esc(name)}"${name === chosen ? " selected" : ""}>${esc(name)}</option>`
-  ).join("");
-  if (chosen && !values.has(chosen)) {
-    markup += `<option value="${esc(chosen)}" selected>${esc(chosen)} (legacy)</option>`;
-  }
-  return markup;
+function derivedCollectionMemberships(pattern, roles) {
+  const catalogue = window.__exerciseCatalog?.catalogue || {};
+  return (catalogue.collections || []).filter((name) =>
+    (catalogue.collection_patterns?.[name] || []).includes(pattern)
+    && (roles || []).includes(catalogue.collection_roles?.[name]));
 }
 
-function addExerciseCollectionRow(collection, position) {
+function renderExerciseCollectionRows() {
   const host = $("#exercise-collection-memberships");
   if (!host) return;
-  const row = document.createElement("div");
-  row.className = "form-row";
-  row.dataset.collectionRow = "true";
-  row.innerHTML = `<label>Collection <select data-collection-name>${exerciseCollectionOptionHtml(collection || "")}</select></label>
-    <label>Position <input data-collection-position type="number" min="1" step="1" placeholder="append"></label>
-    <button class="ghost" type="button" data-remove-collection-row>Remove</button>`;
-  const positionInput = row.querySelector("[data-collection-position]");
-  if (positionInput) positionInput.value = position == null ? "" : String(position);
-  host.appendChild(row);
-}
-
-function renderExerciseCollectionRows(memberships) {
-  const host = $("#exercise-collection-memberships");
-  if (!host) return;
-  host.innerHTML = "";
-  const entries = Array.isArray(memberships)
-    ? memberships
-    : Object.entries(memberships || {}).map(([collection, position]) => ({ collection, position }));
-  for (const entry of entries) addExerciseCollectionRow(entry.collection, entry.position);
-  if (!entries.length) addExerciseCollectionRow("", "");
-}
-
-function readExerciseCollectionMemberships() {
-  const rows = [...document.querySelectorAll("#exercise-collection-memberships [data-collection-row]")];
-  const memberships = {};
-  const duplicates = [];
-  for (const row of rows) {
-    const name = row.querySelector("[data-collection-name]")?.value || "";
-    if (!name) continue;
-    if (Object.prototype.hasOwnProperty.call(memberships, name)) {
-      duplicates.push(name);
-      continue;
-    }
-    const rawPosition = (row.querySelector("[data-collection-position]")?.value || "").trim();
-    memberships[name] = rawPosition ? Number(rawPosition) : null;
-  }
-  return { memberships, duplicates: [...new Set(duplicates)] };
-}
-
-function sameCollectionMemberships(left, right) {
-  const a = left || {};
-  const b = right || {};
-  const keys = Object.keys(a);
-  if (keys.length !== Object.keys(b).length) return false;
-  return keys.every((key) =>
-    Object.prototype.hasOwnProperty.call(b, key) && (a[key] ?? null) === (b[key] ?? null));
+  const pattern = $("#exercise-detail-pattern")?.value || "";
+  const roles = ["primary", "support", "accessory", "power"]
+    .filter((role) => $(`#exercise-detail-session-${role}`)?.checked);
+  const names = derivedCollectionMemberships(pattern, roles);
+  host.innerHTML = names.length
+    ? names.map((name) => `<span class="pill">${esc(name)}</span>`).join(" ")
+    : '<span class="muted">No collection derives this exercise yet.</span>';
 }
 
 function inferenceChoicesHtml(selected) {
@@ -414,6 +364,8 @@ function openExerciseDetails(row) {
   $("#exercise-detail-main").checked = !!props.main_lift;
   $("#exercise-detail-session-primary").checked = (props.session_roles || []).includes("primary");
   $("#exercise-detail-session-support").checked = (props.session_roles || []).includes("support");
+  $("#exercise-detail-session-accessory").checked = (props.session_roles || []).includes("accessory");
+  $("#exercise-detail-session-power").checked = (props.session_roles || []).includes("power");
   $("#exercise-detail-spinal").checked = !!props.high_fatigue_spinal;
   $("#exercise-detail-erector").checked = !!props.erector_family;
   $("#exercise-detail-direct-erector").checked = !!props.direct_erector;
@@ -427,7 +379,7 @@ function openExerciseDetails(row) {
     basisSelect.disabled = false;
     populateExerciseAddCatalogue();
     populateExerciseInferenceChoices(isNew ? [] : (current.inference || []));
-    renderExerciseCollectionRows(isNew ? [] : currentCollections);
+    renderExerciseCollectionRows();
     for (const axis of TAX_AXES) {
       const value = currentTax[axis];
       $(`#exercise-add-tax-${axis}`).value = value == null ? "" : String(value);
@@ -586,6 +538,8 @@ function saveExerciseDetails(event) {
     session_roles: [
       ...($("#exercise-detail-session-primary").checked ? ["primary"] : []),
       ...($("#exercise-detail-session-support").checked ? ["support"] : []),
+      ...($("#exercise-detail-session-accessory").checked ? ["accessory"] : []),
+      ...($("#exercise-detail-session-power").checked ? ["power"] : []),
     ],
     high_fatigue_spinal: $("#exercise-detail-spinal").checked,
     erector_family: $("#exercise-detail-erector").checked,
@@ -616,16 +570,9 @@ function saveExerciseDetails(event) {
     if (raw) tax[axis] = Number(raw);
   }
   const taxCount = Object.keys(tax).length;
-  const { memberships: collectionMemberships, duplicates: duplicateCollections }
-    = readExerciseCollectionMemberships();
-  const collectionCount = Object.keys(collectionMemberships).length;
+  const collectionCount = derivedCollectionMemberships(props.pattern, props.session_roles).length;
   const loadBasis = $("#exercise-add-load-basis")?.value || "";
   const inference = selectedInferenceIn("#exercise-add-inference");
-  if (duplicateCollections.length) {
-    $("#exercise-details-msg").textContent =
-      "Each collection can appear once: " + duplicateCollections.join(", ");
-    return;
-  }
   if (taxCount > 0 && taxCount !== 4) {
     $("#exercise-details-msg").textContent =
       "Fill all four tax ordinals or leave all four blank.";
@@ -634,26 +581,20 @@ function saveExerciseDetails(event) {
   }
   if (isNew && collectionCount && taxCount !== 4) {
     $("#exercise-details-msg").textContent =
-      "All four tax ordinals are required when adding to a collection.";
+      "All four tax ordinals are required when pattern/session roles derive a collection.";
     $("#exercise-add-tax-axial").focus();
     return;
   }
   const catalogue = {};
-  const currentCollectionMap = {};
-  for (const entry of rowCatalogue.collections || []) currentCollectionMap[entry.collection] = entry.position;
   if (isNew) {
     if (collectionCount || loadBasis || taxCount || inference.length) {
       catalogue.tax = taxCount ? tax : null;
-      catalogue.collections = collectionMemberships;
       catalogue.load_basis = loadBasis || null;
       if (inference.length) catalogue.inference = inference;
     }
   } else {
     if (!sameTax(taxCount ? tax : null, rowCatalogue.tax || null)) {
       catalogue.tax = taxCount ? tax : null;
-    }
-    if (!sameCollectionMemberships(collectionMemberships, currentCollectionMap)) {
-      catalogue.collections = collectionMemberships;
     }
     const existingBasis = rowCatalogue.load_basis || "";
     if ((loadBasis || "") !== existingBasis) {
@@ -787,21 +728,14 @@ function renderCatalogueCollections() {
     host.innerHTML = "<p class='empty'>No collections.</p>";
     return;
   }
-  const selectorText = (selector) => {
-    if (!selector) return "curated";
-    const parts = [
-      ...(selector.patterns || []).map((name) => "pattern " + name),
-      ...(selector.families || []).map((name) => "family " + name),
-    ];
-    if (selector.session_role) parts.push("session role " + selector.session_role);
-    return parts.join(" + ");
-  };
+  const patternsText = (patterns) =>
+    (patterns || []).map((name) => "pattern " + name).join(" + ");
   host.innerHTML = `<div class="table-scroll"><table>
-    <thead><tr><th>Collection</th><th>Role</th><th>Selector</th><th>Members</th><th>Used by</th></tr></thead>
+    <thead><tr><th>Collection</th><th>Role</th><th>Patterns</th><th>Members</th><th>Used by</th></tr></thead>
     <tbody>${names.map((name) => `<tr>
       <td><code>${esc(name)}</code></td>
       <td>${esc(catalogue.collection_roles?.[name] || "")}</td>
-      <td>${esc(selectorText(catalogue.collection_selectors?.[name]))}</td>
+      <td>${esc(patternsText(catalogue.collection_patterns?.[name]))}</td>
       <td>${(catalogue.collection_members?.[name] || []).length}</td>
       <td>${(catalogue.collection_usage?.[name] || []).map((ref) => `<code>${esc(ref)}</code>`).join(", ") || "—"}</td>
     </tr>`).join("")}</tbody></table></div>`;
@@ -828,22 +762,19 @@ function renderCataloguePairs() {
     <tbody>${body}</tbody></table></div>`;
 }
 
-let catalogueCollectionOrder = [];
-let catalogueCollectionOrderName = "";
-
 function populateCatalogueEditors() {
   const data = window.__exerciseCatalog;
   if (!data) return;
   const catalogue = data.catalogue || {};
   const entities = data.entities || [];
-  const collectionOrderSelect = $("#catalogue-collection-select");
+  const collectionSelect = $("#catalogue-collection-select");
   const collectionMembers = catalogue.collection_members || {};
-  if (collectionOrderSelect) {
-    const current = collectionOrderSelect.value;
+  if (collectionSelect) {
+    const current = collectionSelect.value;
     const names = Object.keys(collectionMembers);
-    collectionOrderSelect.innerHTML = names.map((name) =>
+    collectionSelect.innerHTML = names.map((name) =>
       `<option value="${esc(name)}">${esc(name)}</option>`).join("");
-    if (current && names.includes(current)) collectionOrderSelect.value = current;
+    if (current && names.includes(current)) collectionSelect.value = current;
   }
   const classSelect = $("#catalogue-pair-class");
   if (classSelect) {
@@ -864,70 +795,19 @@ function populateCatalogueEditors() {
   }
   renderCatalogueCollections();
   renderCataloguePairs();
-  loadCatalogueCollectionOrder();
+  renderCatalogueCollectionMembers();
 }
 
-function loadCatalogueCollectionOrder() {
-  const select = $("#catalogue-collection-select");
-  const members = window.__exerciseCatalog?.catalogue?.collection_members || {};
-  catalogueCollectionOrderName = select ? select.value : "";
-  catalogueCollectionOrder = (members[catalogueCollectionOrderName] || []).map(String);
-  renderCatalogueCollectionOrder();
-}
-
-function renderCatalogueCollectionOrder() {
-  const host = $("#catalogue-collection-order");
+function renderCatalogueCollectionMembers() {
+  const host = $("#catalogue-collection-members");
   if (!host) return;
-  const saveButton = $("#catalogue-collection-save-order");
-  if (!catalogueCollectionOrderName) {
-    host.innerHTML = "<p class='empty'>Choose a collection.</p>";
-    if (saveButton) saveButton.disabled = true;
-    return;
-  }
-  if (!catalogueCollectionOrder.length) {
-    host.innerHTML = "<p class='empty'>This collection has no members.</p>";
-    if (saveButton) saveButton.disabled = true;
-    return;
-  }
-  const catalogue = window.__exerciseCatalog?.catalogue || {};
-  const selector = catalogue.collection_selectors?.[catalogueCollectionOrderName];
-  const last = catalogueCollectionOrder.length - 1;
-  const body = catalogueCollectionOrder.map((exerciseId, index) => `<tr>
-      <td>${index + 1}</td>
-      <td><code>${esc(exerciseId)}</code></td>
-      <td><div class="row-actions">
-        <button class="ghost" type="button" data-catalogue-collection-move="up" data-index="${index}"${index === 0 ? " disabled" : ""}>↑</button>
-        <button class="ghost" type="button" data-catalogue-collection-move="down" data-index="${index}"${index === last ? " disabled" : ""}>↓</button>
-      </div></td>
-    </tr>`).join("");
-  const selectorNote = selector
-    ? `<p class="muted">Selector collection: membership must keep matching the selector exactly; reordering members does not change membership.</p>`
-    : `<p class="muted">Curated collection (no selector): membership is exactly this list.</p>`;
-  host.innerHTML = `<div class="table-scroll"><table>
-    <thead><tr><th>#</th><th>Exercise</th><th></th></tr></thead>
-    <tbody>${body}</tbody></table></div>${selectorNote}`;
-  if (saveButton) saveButton.disabled = !catalogueCollectionOrder.length;
-}
-
-async function saveCatalogueCollectionOrder() {
-  const collection = catalogueCollectionOrderName || $("#catalogue-collection-select")?.value || "";
-  const msg = $("#catalogue-collection-order-msg");
-  if (!collection) {
-    if (msg) msg.textContent = "Choose a collection.";
-    return;
-  }
-  if (msg) msg.textContent = "Saving…";
-  try {
-    await api("/api/catalogue/collections/order", {
-      method: "POST",
-      body: JSON.stringify({ collection, members: catalogueCollectionOrder }),
-    });
-    await loadExerciseCatalog();
-    if (msg) msg.textContent = "Collection order saved.";
-    notify("Selection catalogue updated.");
-  } catch (error) {
-    if (msg) msg.innerHTML = `<span class="warnbox">${esc(error.message)}</span>`;
-  }
+  const name = $("#catalogue-collection-select")?.value || "";
+  const members = window.__exerciseCatalog?.catalogue?.collection_members?.[name] || [];
+  host.innerHTML = members.length
+    ? `<div class="table-scroll"><table><thead><tr><th>#</th><th>Exercise</th></tr></thead>
+       <tbody>${members.map((id, index) =>
+         `<tr><td>${index + 1}</td><td><code>${esc(id)}</code></td></tr>`).join("")}</tbody></table></div>`
+    : "<p class='empty'>Choose a collection.</p>";
 }
 
 function loadCataloguePairIntoForm(klass, first, second) {
@@ -1148,27 +1028,11 @@ $("#exercise-search").addEventListener("input", renderExerciseCatalog);
 $("#exercise-filter").addEventListener("change", renderExerciseCatalog);
 $("#exercise-refresh").addEventListener("click", loadExerciseCatalog);
 $("#exercise-add").addEventListener("click", () => openExerciseDetails(null));
-$("#exercise-collection-memberships").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-remove-collection-row]");
-  if (!button) return;
-  const row = button.closest("[data-collection-row]");
-  if (row) row.remove();
-});
-$("#exercise-add-collection-row").addEventListener("click", () => addExerciseCollectionRow("", ""));
-$("#catalogue-collection-select").addEventListener("change", loadCatalogueCollectionOrder);
-$("#catalogue-collection-order").addEventListener("click", (event) => {
-  const button = event.target.closest("[data-catalogue-collection-move]");
-  if (!button) return;
-  const index = Number(button.dataset.index);
-  const target = button.dataset.catalogueCollectionMove === "up" ? index - 1 : index + 1;
-  if (!Number.isInteger(index) || target < 0 || target >= catalogueCollectionOrder.length) return;
-  const [item] = catalogueCollectionOrder.splice(index, 1);
-  catalogueCollectionOrder.splice(target, 0, item);
-  renderCatalogueCollectionOrder();
-  const msg = $("#catalogue-collection-order-msg");
-  if (msg) msg.textContent = "Unsaved order.";
-});
-$("#catalogue-collection-save-order").addEventListener("click", saveCatalogueCollectionOrder);
+for (const role of ["primary", "support", "accessory", "power"]) {
+  $(`#exercise-detail-session-${role}`).addEventListener("change", renderExerciseCollectionRows);
+}
+$("#exercise-detail-pattern").addEventListener("change", renderExerciseCollectionRows);
+$("#catalogue-collection-select").addEventListener("change", renderCatalogueCollectionMembers);
 $("#catalogue-pair-list").addEventListener("click", (event) => {
   const button = event.target.closest("[data-catalogue-pair-edit]");
   if (!button) return;

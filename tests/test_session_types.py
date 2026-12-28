@@ -116,7 +116,7 @@ def test_validate_text_rejects_retired_slots_and_missing_essential_work():
 
     text = paths.session_types_yaml().read_text(encoding="utf-8")
     retired = text.replace(
-        "          collection: power_box_jump",
+        "          collection: power_jump",
         "          exercise: box_jump",
         1,
     )

@@ -75,14 +75,15 @@ Slot role is explicit configuration, validated to agree with the collection's ro
 
 Main-slot detection is by role, never by comparing exercise ids with a session-level primary
 exercise (that field was removed in issue #113 stage 1). Taxonomy `session_roles`
-(`primary`/`support`) feed collection selectors and are distinct from `main_lift`,
+(`primary`/`support`/`accessory`/`power`) with pattern determine collection membership
+and are distinct from `main_lift`,
 `primary_compound` and `essential`.
 
 Membership is the permission: `_permitted_patterns()` returns the patterns present among the
 slot collection's members, and no policy file can widen a slot beyond its members. The former
 `allowed_patterns`/`allowed_families`/`slot_pools` policy maps and the generated variants
-catalogue were removed; a selector collection (patterns/families plus `session_role`) must
-expand to exactly its explicit member set, so taxonomy changes cannot silently widen a pool.
+catalogue were removed; a collection defines role + patterns and membership is derived
+from taxonomy pattern + `session_roles`, never re-listed.
 
 The four canonical session types and their primary collections are:
 
@@ -98,32 +99,31 @@ scores better. The resolver may rotate within the collection, but it cannot chan
 session's structural identity. Accessories have exactly the flexibility their collection
 members give them — for example the knee-flexion collection spans knee-flexion and
 hamstring-eccentric patterns, while the row collection is horizontal-pull only. Widening an
-accessory collection is a deliberate catalogue edit (a later stage of issue #113), never a
-side effect of a taxonomy tag.
+accessory collection is a deliberate pattern/session-role edit (a later stage of
+issue #113).
 
 ## 3. Candidate pools
 
-A slot's raw pool is its collection's explicit ordered `members` — one source, no precedence
-rules and no default-derived permission or ordering. For example `hinge_main` is:
+A slot's raw pool is derived from its collection's role + patterns — one source, no
+precedence rules and no default-derived permission or ordering. For example `hinge_main`
+is:
 
 ```yaml
 collections:
   hinge_main:
     role: primary
-    selector: {patterns: [hinge], session_role: primary}
-    members:
-    - trap_bar_deadlift
-    - sumo_deadlift
-    - conventional_deadlift
-    # ...
+    patterns: [hinge]
 ```
+
+which derives every hinge-pattern exercise tagged `primary` in `session_roles`.
 
 Conventional deadlift was added to the hinge pool and to the top-set list on 2026-12-12
 (`DEC-RESOLVER-39`). It remains a `primary_compound`, not a main lift; its higher spinal cost
-(3) stays in the weekly cap. `hinge_support` is sumo first, then trap bar. The member list is
-the entire search space: nothing outside it can be prescribed by the resolver for that slot.
+(3) stays in the weekly cap. `hinge_support` derives sumo and trap bar. The derived
+member set is the entire search space: nothing outside it can be prescribed by the
+resolver for that slot.
 
-Member order is deterministic candidate order. In the production path that order is **not**
+Derived order (pattern order, then taxonomy order) is deterministic candidate order. In the production path that order is **not**
 an exercise-quality ranking; it is used only as a deterministic computational ordering and
 tie-break cost by the beam. (Seeded ordering is issue #113 stage 3 and is not implemented
 yet.)

@@ -3,265 +3,102 @@
 # config/templates/inference.v1.yaml and the load_basis/pairs half of
 # config/selection-comparability.v1.yaml from this file. Edit here, not there.
 #
-# Collections are the single source of candidate membership (issue #113 Stage 1).
-# `members` is the explicit ordered candidate list. A `selector` (patterns and/or
-# families, plus an optional taxonomy `session_role`) must expand to exactly the
-# same set: it documents and validates membership without widening it, while
-# `members` keeps the Stage 1 ordering. Collections with no selector are genuine
-# curated deltas whose pattern contains exercises that were not previously eligible.
-# Template slots reference a collection and carry one optional default exercise;
-# the resolver reads membership here and ignores the default.
+# Collections define candidate membership by pattern and role (issue #113
+# Stage 1): an exercise belongs to a collection when its taxonomy `pattern`
+# is listed here and its taxonomy `session_roles` contains the collection
+# `role`. Exercises are never re-listed under a collection. Template slots
+# reference a collection and carry one optional default exercise; the
+# resolver derives membership and ignores the default.
 schema_version: "2.0.0"
 collections:
-  power_box_jump:
+  power_jump:
     role: power
-    members:
-    - box_jump
-  power_broad_jump:
+    patterns: [power_jump]
+  power_throw:
     role: power
-    members:
-    - broad_jump
-  power_medicine_ball_chest_pass:
-    role: power
-    members:
-    - medicine_ball_chest_pass
+    patterns: [power_throw]
   squat_main:
     role: primary
-    selector: {patterns: [squat], session_role: primary}
-    members:
-    - ssb_squat
-    - competition_squat
-    - front_squat
-    - front_squat_to_box
-    - high_bar_squat
-    - hack_squat
-    - belt_squat
-    - deep_squat
-    - landmine_squat
-    - squat_to_box
-    - squat_2s_pause
-    - squat_2s_pause_halfway_down
-    - squat_2s_pause_halfway_up
-    - squat_from_pins
-    - squat_narrow_stance
-    - squat_partial_range_of_motion
-    - squat_w_chains
-    - squat_w_bands
+    patterns: [squat]
   squat_support:
     role: support
-    selector: {patterns: [squat], session_role: support}
-    members:
-    - competition_squat
-    - ssb_squat
-    - front_squat
-    - front_squat_to_box
-    - high_bar_squat
-    - hack_squat
-    - belt_squat
-    - deep_squat
-    - landmine_squat
-    - squat_to_box
-    - squat_2s_pause
-    - squat_2s_pause_halfway_down
-    - squat_2s_pause_halfway_up
-    - squat_from_pins
-    - squat_narrow_stance
-    - squat_partial_range_of_motion
-    - squat_w_chains
-    - squat_w_bands
+    patterns: [squat]
   bench_main:
     role: primary
-    selector: {patterns: [horizontal_push], session_role: primary}
-    members:
-    - bench_press
-    - bench_press_pause
+    patterns: [horizontal_push]
   bench_support:
     role: support
-    selector: {patterns: [horizontal_push], session_role: support}
-    members:
-    - bench_press_narrow
-    - bench_press_pause
-    - bench_press_w_bands
-    - bench_press_w_chains
-    - bench_press_from_pins
-    - bench_press_w_cambered_bar
-    - bench_press_elevated_legs
-    - bench_press_medium_grip
-    - bench_press_reverse_grip
-    - bench_press_negative
-    - bench_press_explosive
-    - floor_press
-    - board_press
-    - incline_press
-    - decline_bench_press
-    - incline_db_bench_press
-    - dumbbell_bench_press
+    patterns: [horizontal_push]
   hinge_main:
     role: primary
-    selector: {patterns: [hinge], session_role: primary}
-    members:
-    - trap_bar_deadlift
-    - sumo_deadlift
-    - conventional_deadlift
-    - deadlift_w_bands
-    - deadlift_w_chains
-    - deadlift_w_chains_off_blocks
-    - deficit_deadlift_w_chains
+    patterns: [hinge]
   hinge_support:
     role: support
-    selector: {patterns: [hinge], session_role: support}
-    members:
-    - sumo_deadlift
-    - trap_bar_deadlift
+    patterns: [hinge]
   erector:
     role: accessory
-    selector: {patterns: [erector_extension]}
-    members:
-    - back_extension
-    - hyperextension
-    - reverse_hyperextension
+    patterns: [erector_extension]
   accessory_row:
     role: accessory
-    members:
-    - dumbbell_row
-    - bent_over_row
-    - seated_cable_row
-    - dumbbell_chest_supported_row
-    - t_bar_row
-    - seal_row
-    - 1_arm_row
+    patterns: [horizontal_pull]
   accessory_pull_up:
     role: accessory
-    selector: {patterns: [vertical_pull]}
-    members:
-    - pull_up
-    - lat_pulldown
-    - close_grip_pulldown
+    patterns: [vertical_pull]
   accessory_vertical_press:
     role: accessory
-    members:
-    - overhead_press_seated
-    - landmine_press
-    - dumbbell_press_alternating
-    - overhead_press_behind_the_neck
+    patterns: [vertical_push]
   accessory_split_squat:
     role: accessory
-    selector: {patterns: [squat_unilateral]}
-    members:
-    - split_squat
-    - bulgarian_split_squat
-    - side_lunges
+    patterns: [squat_unilateral]
   accessory_knee_flexion:
     role: accessory
-    selector: {patterns: [knee_flexion, hamstring_eccentric]}
-    members:
-    - seated_cable_leg_curl
-    - lying_leg_curls
-    - nordic_curl
+    patterns: [knee_flexion, hamstring_eccentric]
   core_anti_extension:
     role: accessory
-    selector: {patterns: [core_anti_extension]}
-    members:
-    - ab_wheel
+    patterns: [core_anti_extension]
   core_isometric:
     role: accessory
-    selector: {patterns: [core_isometric]}
-    members:
-    - plank
-    - side_plank
+    patterns: [core_isometric]
   core_flexion:
     role: accessory
-    selector: {patterns: [core_flexion]}
-    members:
-    - hanging_leg_raise
+    patterns: [core_flexion]
   core_stability:
     role: accessory
-    selector: {patterns: [core_stability]}
-    members:
-    - bird_dog
-    - pallof_press
+    patterns: [core_stability]
   core_dynamic:
     role: accessory
-    selector: {patterns: [core]}
-    members:
-    - flat_bench_sit_ups
-    - high_to_low_cable_chop
-    - incline_sit_ups
+    patterns: [core]
   core_carry:
     role: accessory
-    selector: {patterns: [carry]}
-    members:
-    - carry
+    patterns: [carry]
   accessory_arms:
     role: accessory
-    selector: {families: [arms]}
-    members:
-    - dumbell_curl_alternating
-    - barbell_curl
-    - preacher_curl
-    - standing_single_arm_cable_curls_shoulder_flexed
-    - straight_bar_cable_curl
-    - 1_arm_tricep_pushdown
-    - cable_bent_over_triceps_extension
-    - dumbbell_kickbacks
-    - dumbbell_tricep_extension
-    - french_press
-    - overhead_tricep_extension
-    - single_arm_cable_triceps_kickback
-    - tricep_pushdown
+    patterns: [elbow_flexion, triceps_extension]
   accessory_shoulder:
     role: accessory
-    selector: {families: [shoulder]}
-    members:
-    - lateral_raise
-    - seated_dumbbell_external_rotation
-    - front_raise
-    - upright_row
-    - shoulder_shrugs
+    patterns: [shoulder_abduction, rotator_cuff, shoulder_isolation, upper_trap]
   accessory_lower_leg:
     role: accessory
-    selector: {families: [lower_leg]}
-    members:
-    - barbell_calf_raises
-    - tib_bar_calves
-    - seated_calf_raises
+    patterns: [dorsiflexion, plantar_flexion]
   accessory_pull_isolation:
     role: accessory
-    selector: {patterns: [rear_delt_pull, lat_isolation]}
-    members:
-    - face_pull
-    - rear_lateral_raise
-    - dumbbell_pullover
-    - straight_arm_pulldown
+    patterns: [rear_delt_pull, lat_isolation]
   accessory_knee_extension:
     role: accessory
-    selector: {patterns: [knee_extension]}
-    members:
-    - leg_extension
-    - reverse_nordic_curl
+    patterns: [knee_extension]
   accessory_push_isolation:
     role: accessory
-    selector: {patterns: [horizontal_push_bw, horizontal_push_isolation]}
-    members:
-    - pushups_chest_emphasis
-    - pushups_tricep_emphasis
-    - dips
-    - bench_dips
-    - flat_dumbbell_flyes
+    patterns: [horizontal_push_bw, horizontal_push_isolation]
   accessory_hinge_ballistic:
     role: accessory
-    selector: {patterns: [hinge_ballistic]}
-    members:
-    - kettlebell_swing
+    patterns: [hinge_ballistic]
   accessory_hinge_unilateral:
     role: accessory
-    members:
-    - single_leg_db_rdl
-    - rdl
+    patterns: [hinge_unilateral, hinge]
   accessory_hip_extension:
     role: accessory
-    members:
-    - hip_thrust
+    patterns: [hip_extension]
+
 tax:
   1_arm_row:
     axial: 1

@@ -6083,23 +6083,6 @@ class Handler(BaseHTTPRequestHandler):
             _schedule_generated_doc_refresh()
             self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
             return True
-        if path == "/api/catalogue/collections/order":
-            raw_members = body.get("members")
-            if not isinstance(raw_members, list):
-                raise FieldError(
-                    "members must be a list of exercise ids", {"members": "must be a list"}
-                )
-            try:
-                exercise_add.set_collection_order(
-                    str(body.get("collection") or ""),
-                    [str(item) for item in raw_members],
-                    regenerate=True,
-                )
-            except ValueError as exc:
-                raise FieldError(str(exc), {"members": str(exc)}) from exc
-            _schedule_generated_doc_refresh()
-            self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
-            return True
         if path == "/api/exercises":
             entity_id = str(body.get("id") or "").strip()
             props = body.get("props") or {}
@@ -6128,17 +6111,18 @@ class Handler(BaseHTTPRequestHandler):
                 if catalogue is not None:
                     if not isinstance(catalogue, dict):
                         raise ValueError("catalogue must be an object")
-                    collections = catalogue.get("collections") or {}
+                    if "collections" in catalogue:
+                        raise ValueError(
+                            "collection membership is derived from pattern and "
+                            "session_roles; catalogue.collections is not editable"
+                        )
                     inference = catalogue.get("inference") or []
-                    if not isinstance(collections, dict):
-                        raise ValueError("catalogue.collections must be an object")
                     if not isinstance(inference, list):
                         raise ValueError("catalogue.inference must be a list")
                     if is_new:
                         payload = exercise_add.add(
                             entity_id, props,
                             tax=catalogue.get("tax") or None,
-                            collections=collections,
                             load_basis=catalogue.get("load_basis") or None,
                             inference=[str(item) for item in inference],
                             regenerate=True,
@@ -6147,8 +6131,6 @@ class Handler(BaseHTTPRequestHandler):
                         kwargs: dict[str, Any] = {}
                         if "tax" in catalogue:
                             kwargs["tax"] = catalogue.get("tax") or None
-                        if "collections" in catalogue:
-                            kwargs["collections"] = collections
                         if "load_basis" in catalogue:
                             kwargs["load_basis"] = catalogue.get("load_basis") or None
                         if "inference" in catalogue:

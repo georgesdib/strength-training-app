@@ -54,9 +54,6 @@ def _exceptions() -> tuple[dict[str, str], dict[str, str]]:
 def _referenced_ids() -> list[tuple[str, str, str]]:
     """(file, key, id) for every id a hand-authored list names."""
     out: list[tuple[str, str, str]] = []
-    for name, collection in (_load(SOURCE).get("collections") or {}).items():
-        for exercise_id in (collection or {}).get("members") or ():
-            out.append((SOURCE, f"collections.{name}.members", str(exercise_id)))
     for key, values in _load("config/templates/inference.v1.yaml").items():
         if isinstance(values, list):
             for exercise_id in values:
@@ -121,7 +118,7 @@ def problems() -> list[str]:
         if exercise_id not in reachable and exercise_id not in unreachable_ok:
             found.append(
                 f"config/exercises/demands.v1.yaml: {exercise_id} is rated but not reachable "
-                f"(add it to a collection, record it in {EXCEPTIONS}, or drop the "
+                f"(tag its session_roles so a collection derives it, record it in {EXCEPTIONS}, or drop the "
                 "rating)"
             )
     for exercise_id, reason in sorted(unreachable_ok.items()):
@@ -132,8 +129,8 @@ def problems() -> list[str]:
             )
 
     # 5. Generated files must match the source (below).
-    # 6. Collections must parse against taxonomy + patterns, selectors must
-    #    expand to exactly their members, and every template slot must
+    # 6. Collections must parse against taxonomy + patterns (membership
+    #    derived from pattern + session_roles), and every template slot must
     #    reference an existing collection with a matching role/default.
     try:
         patterns, _source = config_io.load_yaml("patterns")

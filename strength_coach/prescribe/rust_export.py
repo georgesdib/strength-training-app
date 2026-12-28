@@ -29,7 +29,7 @@ would see:
   (`role_quality.stimulus_rating`), main-candidate exposure inputs and
   top-set supplied fact, and active injury regions each candidate loads.
 
-Pools are the *raw* pools (collection members, member order), including
+Pools are the *raw* pools (derived collection members, canonical order), including
 candidates the Python eligibility layer would exclude: the facts that exclude
 them travel with each candidate so the Rust core owns eligibility and can
 report every exclusion in its diagnostics. Suggestion-only filtering is

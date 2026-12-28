@@ -854,7 +854,7 @@ def candidate_pools_from_store(
     """Return eligible candidate pools for the joint beam.
 
     Only candidates that pass the same hard eligibility, injury, suitability, can_do and dwell
-    rules as generate() are returned. The pool order is collection member order; the
+    rules as generate() are returned. The pool order is derived collection order; the
     dwell factor is a score, not a reordering, and a slot whose candidates are all at or above
     the dwell target keeps them (the generator then picks the best remainder).
 

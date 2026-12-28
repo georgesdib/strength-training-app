@@ -91,7 +91,7 @@ def test_the_api_payload_carries_the_quality_fields_and_a_null_rir():
 
 def test_the_template_rejects_a_power_rir_or_a_missing_stop_rule():
     base = {
-        "id": "power", "collection": "power_box_jump",
+        "id": "power", "collection": "power_jump",
         "default_exercise": "box_jump", "role": "power", "sets": 3,
         "reps": {"low": 3, "high": 5}, "rest_s": 120, "power": True,
         "load_source": "bodyweight",

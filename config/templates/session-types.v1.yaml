@@ -14,7 +14,7 @@ session_types:
     prescription:
       slots:
         - id: power
-          collection: power_box_jump
+          collection: power_jump
           default_exercise: box_jump
           role: power
           sets: 3
@@ -217,7 +217,7 @@ session_types:
     prescription:
       slots:
         - id: power
-          collection: power_broad_jump
+          collection: power_jump
           default_exercise: broad_jump
           role: power
           sets: 3
@@ -396,7 +396,7 @@ session_types:
     prescription:
       slots:
         - id: power
-          collection: power_medicine_ball_chest_pass
+          collection: power_throw
           default_exercise: medicine_ball_chest_pass
           role: power
           sets: 3
@@ -589,7 +589,7 @@ session_types:
     prescription:
       slots:
         - id: power
-          collection: power_medicine_ball_chest_pass
+          collection: power_throw
           default_exercise: medicine_ball_chest_pass
           role: power
           sets: 3

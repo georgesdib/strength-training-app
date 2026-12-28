@@ -153,7 +153,7 @@ This example is generated from a deterministic synthetic fixture, [`tests/fixtur
 The block below is rendered from the actual `build_prescription` output by [`tools/workout_generation_example.py`](../../../tools/workout_generation_example.py). Do not edit it by hand: after a template, threshold or engine change run `python tools/workout_generation_example.py --write`. [`tests/test_workout_generation_doc.py`](../../../tests/test_workout_generation_doc.py) fails when the committed block is stale.
 
 <!-- BEGIN GENERATED WORKOUT EXAMPLE -->
-<!-- source:sha256:d174771e12ab5df6 -->
+<!-- source:sha256:9a7a7c4b7cd45618 -->
 
 ### 12.1 Inputs
 
@@ -187,7 +187,7 @@ The Lateral Raise row is part of the shared fixture but has no slot in the `hing
 
 | Order | Exercise selected | Sets | Reps | Target effort | Load | Load basis | Rest | Warm-up | Provenance |
 |---:|---|---:|---:|---|---:|---|---:|---|---|
-| 1 | Broad Jump | 3 | 3–5 | quality stop | bodyweight (0 kg external) | Bodyweight | 120 s | — | — |
+| 1 | Box Jump | 3 | 3–5 | quality stop | bodyweight (0 kg external) | Bodyweight | 120 s | — | — |
 | 2 | Trap-Bar Deadlift | 4 | 3–5 | RIR 2 | 158.5 kg | e1RM | 180 s | 20 kg × 10; 79 kg × 5; 110.5 kg × 3; 134.5 kg × 2 | PRG-RIR-001, set:2024-01-01/1, MOD-VOL-002 |
 | 3 | Bench Press (narrow grip) | 4 | 3–5 | RIR 2 | 95 kg | e1RM | 180 s | 20 kg × 10; 47.5 kg × 5; 66.5 kg × 3; 80.5 kg × 2 | PRG-RIR-001, set:2024-01-01/2, MOD-VOL-002 |
 | 4 | Pull-up | 4 | 6–10 | RIR 2 | bodyweight (0 kg external) | Bodyweight | 90 s | — | PRG-DP-001, set:2024-01-01/5, MOD-VOL-002 |
@@ -196,7 +196,7 @@ The Lateral Raise row is part of the shared fixture but has no slot in the `hing
 | 7 | Hip Thrust | 4 | 8–12 | RIR 2 | 60 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/9, MOD-VOL-002 |
 | 8 | Split Squat | 4 | 8–10 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/4, MOD-VOL-002 |
 | 9 | Seated Cable Leg Curl | 4 | 8–12 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/8, MOD-VOL-002 |
-| 10 | Lateral Raise | 3 | 10–15 | RIR 2 | 12.5 kg | Double progression | 60 s | — | PRG-DP-001, set:2024-01-01/3 |
+| 10 | Dumbell Curl (alternating) | 3 | 8–12 | RIR 2 | 12 kg | Double progression | 60 s | — | PRG-DP-001, set:2024-01-01/11 |
 
 Required target: **90 min** from Athlete → Profile. Engine estimate: **90.0 min**; already within target, so no time-fit trim. The target is a planning ceiling, not a measured duration.
 Spinal cost: **2.3** against a cap of **6.0** (week 2024-W02).
@@ -205,7 +205,7 @@ Executable: **True**. Issues: none.
 
 Engine warnings:
 
-- broad_jump: power work — Maximal intent; full recovery; stop when distance or landing quality drops
+- box_jump: power work — Maximal intent; full recovery; stop when distance or landing quality drops
 - trap_bar_deadlift: e1RM source has one eligible set; confidence limited
 - bench_press_narrow: e1RM source has one eligible set; confidence limited
 - pull_up: bodyweight, progress by reps or sets, not load

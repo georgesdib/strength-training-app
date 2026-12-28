@@ -29,6 +29,7 @@ PROPS = {
     "display": "Added Row",
     "log_names": ["Added Row"],
     "pattern": "horizontal_pull",
+    "session_roles": ["accessory"],
     "primary_muscles": ["lats"],
     "loadable": True,
 }
@@ -119,7 +120,7 @@ def test_exercise_save_waits_for_the_config_write_lock(tmp_path, monkeypatch):
 def test_exercise_add_waits_for_the_config_write_lock(tmp_path, monkeypatch):
     _catalogue_root(tmp_path, monkeypatch)
     result = _assert_blocked_by_lock(lambda: exercise_add.add(
-        "added_row", PROPS, tax=TAX, collections={"accessory_row": None},
+        "added_row", PROPS, tax=TAX,
     ))
     assert any(row["id"] == "added_row" for row in result["entities"])
 
@@ -135,18 +136,6 @@ def test_comparability_edit_waits_for_the_config_write_lock(tmp_path, monkeypatc
         entry["pair"] == ["bench_press", "floor_press"]
         for entry in exercise_add.comparability_pairs()
     )
-
-
-def test_collection_order_edit_waits_for_the_config_write_lock(tmp_path, monkeypatch):
-    _catalogue_root(tmp_path, monkeypatch)
-    current = list(exercise_add.choices()["collection_members"]["squat_main"])
-    _assert_blocked_by_lock(
-        lambda: exercise_add.set_collection_order("squat_main", list(reversed(current)))
-    )
-    source = yaml.safe_load(
-        (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
-    )
-    assert source["collections"]["squat_main"]["members"] == list(reversed(current))
 
 
 def test_template_write_waits_for_the_config_write_lock(tmp_path, monkeypatch):
@@ -250,7 +239,7 @@ def test_add_rollback_preserves_a_concurrent_edit(tmp_path, monkeypatch, concurr
     monkeypatch.setattr(exercise_add, "_refresh_outputs", refresh)
     with pytest.raises(ValueError, match="catalogue check failed") as excinfo:
         exercise_add.add(
-            "added_row", PROPS, tax=TAX, collections={"accessory_row": None},
+            "added_row", PROPS, tax=TAX,
             regenerate=True,
         )
 
@@ -288,7 +277,7 @@ def test_add_rollback_surfaces_a_failed_regeneration(tmp_path, monkeypatch):
     monkeypatch.setattr(exercise_add, "_refresh_outputs", refresh)
     with pytest.raises(ValueError, match="catalogue check failed") as excinfo:
         exercise_add.add(
-            "added_row", PROPS, tax=TAX, collections={"accessory_row": None},
+            "added_row", PROPS, tax=TAX,
             regenerate=True,
         )
     assert taxonomy_path.read_text(encoding="utf-8") == taxonomy_before

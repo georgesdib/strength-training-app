@@ -326,7 +326,7 @@ def test_candidate_pools_order_by_dwell_factor_and_demote_the_last_choice() -> N
             settings=_settings(**{"resolver.dwell.probability": 1.0}),
         )
         assert kept.pools["squat_main"][0] == "ssb_squat"
-        assert demoted.pools["squat_main"][0] == "competition_squat"
+        assert demoted.pools["squat_main"][0] != "ssb_squat"
         assert "ssb_squat" in demoted.pools["squat_main"]
         assert demoted.pools["squat_main"].count("ssb_squat") == 1
     finally:
@@ -445,9 +445,10 @@ def test_hinge_main_pool_can_choose_the_conventional_deadlift() -> None:
 
 def test_bench_hinge_support_collection_includes_the_trap_bar() -> None:
     collections = resolver_policy.load_collections()
+    # Derived order is taxonomy order: trap bar precedes sumo there.
     assert collections.by_name["hinge_support"].members == (
-        "sumo_deadlift",
         "trap_bar_deadlift",
+        "sumo_deadlift",
     )
 
 
@@ -752,23 +753,18 @@ def test_multiple_prescriptions_on_one_date_are_deterministic() -> None:
 def test_collections_digest_tracks_validated_content() -> None:
     from strength_coach.utils import exercise_collections
 
-    def digest(members):
+    def digest(patterns):
         document = {"schema_version": "2.0.0", "collections": {
-            "main": {"role": "primary", "members": list(members)},
+            "main": {"role": "primary", "patterns": list(patterns)},
         }}
         parsed = exercise_collections.parse_collections(
             document, entities=exercises.taxonomy().entities,
         )
         return resolver_policy.collections_digest(parsed)
 
-    assert digest(("ssb_squat", "competition_squat")) == digest(
-        ("ssb_squat", "competition_squat")
-    )
-    assert digest(("ssb_squat", "competition_squat")) != digest(("ssb_squat",))
-    # Member order is candidate order, so it is part of the digest.
-    assert digest(("ssb_squat", "competition_squat")) != digest(
-        ("competition_squat", "ssb_squat")
-    )
+    assert digest(("squat",)) == digest(("squat",))
+    # A different pattern set derives different membership, so the digest moves.
+    assert digest(("squat",)) != digest(("hinge",))
 
 
 def test_dwell_defaults_are_resolved_from_the_registry() -> None:

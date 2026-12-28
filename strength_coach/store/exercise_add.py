@@ -1,12 +1,11 @@
 """Edit the taxonomy and the selection-catalogue source safely.
 
 This is the deterministic path behind the CLI exercise commands, the Exercises-tab add/edit
-dialog and the catalogue collection-order and comparability editors. It writes the taxonomy
+dialog and the catalogue comparability editor. It writes the taxonomy
 with the existing comment-preserving editor, updates `config/catalogue.v1.yaml` only for the
 explicitly supplied judgmental fields, and can refresh the generated catalogue files. It
-never invents a tax ordinal, collection position or collection name. Membership edits in a
-selector collection are validated against the selector: they fail clearly unless the
-exercise's pattern/session_roles make the selector expand to exactly the new members.
+never invents a tax ordinal or collection name. Collection membership is derived from the
+exercise's pattern and session_roles; it is never edited directly.
 """
 
 from __future__ import annotations
@@ -78,15 +77,8 @@ def choices() -> dict[str, Any]:
         "collection_roles": {
             name: collection.role for name, collection in parsed.by_name.items()
         },
-        "collection_selectors": {
-            name: (
-                {
-                    "patterns": list(collection.selector.patterns),
-                    "families": list(collection.selector.families),
-                    "session_role": collection.selector.session_role,
-                }
-                if collection.selector is not None else None
-            )
+        "collection_patterns": {
+            name: list(collection.patterns)
             for name, collection in parsed.by_name.items()
         },
         "collection_usage": {
@@ -157,108 +149,6 @@ def _section_bounds(lines: list[str], section: str) -> tuple[int, int]:
     return start, end
 
 
-_COLLECTION_SUBKEY = re.compile(
-    r"^(?P<indent>\s*)(?P<key>members):(?P<rest>.*)$"
-)
-
-
-def _collection_block_end(lines: list[str], header: int, section_end: int) -> int:
-    """Return the index one past the last line of one collection's mapping."""
-    return next(
-        (
-            index for index in range(header + 1, section_end)
-            if _COLLECTION_HEADER.match(lines[index])
-        ),
-        section_end,
-    )
-
-
-def _collection_key_line(
-    line: str, key: str,
-) -> tuple[str, str | None, str] | None:
-    """Parse a collection's `members` line.
-
-    Returns `(indent, inline_list, comment)`; `inline_list` includes the brackets for
-    an inline flow sequence and is None for a block-style or bare key.
-    """
-    match = _COLLECTION_SUBKEY.match(line)
-    if match is None or match.group("key") != key:
-        return None
-    indent = match.group("indent")
-    rest = match.group("rest")
-    stripped = rest.strip()
-    if stripped.startswith("["):
-        closing = stripped.find("]")
-        if closing == -1:
-            raise ValueError(f"unterminated inline {key} list on {line.strip()!r}")
-        inline = stripped[: closing + 1]
-        tail = stripped[closing + 1 :].strip()
-        comment = tail if tail.startswith("#") else ""
-        return indent, inline, comment
-    comment = rest[rest.index("#") :].strip() if "#" in rest else ""
-    return indent, None, comment
-
-
-def _inline_collection_items(inline: str, where: str) -> list[str]:
-    """Parse one inline flow list of collection member names."""
-    try:
-        value = yaml.safe_load(inline)
-    except yaml.YAMLError as exc:
-        raise ValueError(f"{where}: inline list is not valid YAML: {exc}") from exc
-    if not isinstance(value, list):
-        raise ValueError(f"{where}: inline list must be a list")
-    items: list[str] = []
-    for raw in value:
-        if not isinstance(raw, str) or not raw.strip():
-            raise ValueError(f"{where}: entries must be non-empty strings")
-        items.append(raw.strip())
-    return items
-
-
-def _collection_members_index(
-    lines: list[str], header: int, block_end: int,
-) -> int | None:
-    """Return the collection's `members:` line index, if it has one."""
-    return next(
-        (
-            index for index in range(header + 1, block_end)
-            if _collection_key_line(lines[index], "members") is not None
-        ),
-        None,
-    )
-
-
-def _normalize_collection_members(
-    lines: list[str], header: int, block_end: int, collection: str,
-) -> tuple[int, int]:
-    """Give one collection a block-style members list; return its line and new end."""
-    index = _collection_members_index(lines, header, block_end)
-    if index is None:
-        lines.insert(header + 1, "    members:")
-        return header + 1, block_end + 1
-    parsed = _collection_key_line(lines[index], "members")
-    assert parsed is not None
-    indent, inline, comment = parsed
-    if inline is None:
-        return index, block_end
-    items = _inline_collection_items(inline, f"collections.{collection}.members")
-    header_text = f"{indent}members:" + (f" {comment}" if comment else "")
-    replacement = [header_text] + [f"{indent}- {item}" for item in items]
-    lines[index : index + 1] = replacement
-    return index, block_end + len(items)
-
-
-def _collection_members_stop(
-    lines: list[str], members_at: int, block_end: int,
-) -> int:
-    """Return where a collection's members block ends (next sub-key or block end)."""
-    return next(
-        (
-            index for index in range(members_at + 1, block_end)
-            if re.match(r"^    [A-Za-z_][A-Za-z0-9_]*:", lines[index])
-        ),
-        block_end,
-    )
 
 
 def _insert_list_item(
@@ -280,14 +170,6 @@ def _insert_list_item(
             comment = lines[header][lines[header].index(" #"):]
         lines[header] = f"  {group}:{comment}"
     scan_end = end
-    if section == "collections":
-        # Structured collection: descend into its members sub-list, bounded by
-        # the next collection so a list is never borrowed from a later one.
-        block_end = _collection_block_end(lines, header, end)
-        header, block_end = _normalize_collection_members(
-            lines, header, block_end, group
-        )
-        scan_end = block_end
     items: list[tuple[int, str, str]] = []
     index = header + 1
     while index < scan_end:
@@ -303,16 +185,16 @@ def _insert_list_item(
         raise ValueError(f"{item!r} is already in {section}.{group}")
     if position is not None:
         if isinstance(position, bool) or not isinstance(position, int):
-            raise ValueError("collection position must be an integer or null")
+            raise ValueError("position must be an integer or null")
         if not 1 <= position <= len(items) + 1:
             raise ValueError(
-                f"position must be between 1 and {len(items) + 1} for collection {group!r}"
+                f"position must be between 1 and {len(items) + 1} for {section}.{group}"
             )
     if position is None or position == len(items) + 1:
         insert_at = items[-1][0] + 1 if items else header + 1
     else:
         insert_at = items[position - 1][0]
-    prefix = items[0][1] if items else ("    - " if section == "collections" else "  - ")
+    prefix = items[0][1] if items else "  - "
     lines.insert(insert_at, f"{prefix}{item}")
     return "\n".join(lines) + "\n"
 
@@ -369,64 +251,8 @@ def _replace_tax_entry(text: str, entity_id: str, tax: Mapping[str, int] | None)
     return "\n".join(updated) + "\n"
 
 
-def _remove_collection_members(text: str, item: str) -> tuple[str, bool]:
-    """Remove one exercise from every collection's members list."""
-    lines = text.splitlines()
-    start, end = _section_bounds(lines, "collections")
-    removed = False
-    index = start + 1
-    while index < end:
-        header_match = _COLLECTION_HEADER.match(lines[index])
-        if header_match is None:
-            index += 1
-            continue
-        collection = header_match.group(1)
-        block_end = _collection_block_end(lines, index, end)
-        members_at = _collection_members_index(lines, index, block_end)
-        if members_at is None:
-            index = block_end
-            continue
-        parsed = _collection_key_line(lines[members_at], "members")
-        assert parsed is not None
-        indent, inline, comment = parsed
-        if inline is not None:
-            items = _inline_collection_items(inline, f"collections.{collection}.members")
-            if item not in items:
-                index = block_end
-                continue
-            remaining = [value for value in items if value != item]
-            header_text = f"{indent}members:" + (f" {comment}" if comment else "")
-            replacement = [header_text] + [
-                f"{indent}- {value}" for value in remaining
-            ]
-            lines[members_at : members_at + 1] = replacement
-            delta = len(replacement) - 1
-            end += delta
-            index = block_end + delta
-            removed = True
-            continue
-        stop = _collection_members_stop(lines, members_at, block_end)
-        drop = [
-            i for i in range(members_at + 1, stop)
-            if (match := _LIST_ITEM.match(lines[i]))
-            and match.group(3).strip() == item
-        ]
-        if drop:
-            for i in reversed(drop):
-                del lines[i]
-            delta = len(drop)
-            end -= delta
-            index = block_end - delta
-            removed = True
-            continue
-        index = block_end
-    return "\n".join(lines) + "\n", removed
-
-
 def _remove_from_section_lists(text: str, section: str, item: str) -> tuple[str, bool]:
     """Remove one item from every list group of a top-level section."""
-    if section == "collections":
-        return _remove_collection_members(text, item)
     lines = text.splitlines()
     start, end = _section_bounds(lines, section)
     kept: list[str] = []
@@ -565,9 +391,8 @@ def _validate_catalogue_text(
 ) -> None:
     """Reject edits whose YAML or collections would be invalid.
 
-    Selector collections must still expand to exactly their members against
-    the (prospective) taxonomy, so a membership edit that the selector does
-    not describe fails here rather than silently widening or narrowing.
+    Collections must still derive non-empty membership against the
+    (prospective) taxonomy.
     """
     try:
         document = yaml.safe_load(text)
@@ -583,9 +408,7 @@ def _validate_catalogue_text(
             )
         except exercise_collections.CollectionError as exc:
             raise ValueError(
-                f"the catalogue edit would leave invalid collections: {exc}. "
-                "For a selector collection, the exercise's pattern/session_roles "
-                "must make the selector expand to exactly the members."
+                f"the catalogue edit would leave invalid collections: {exc}"
             ) from exc
 
 
@@ -632,93 +455,6 @@ def _edit_catalogue_source(mutate: Callable[[str], str], *, regenerate: bool) ->
         for note in notes:
             exc.add_note(note)
         raise
-
-
-def _set_collection_order_text(text: str, collection: str, members: Sequence[str]) -> str:
-    """Replace one collection's ordered members while preserving the rest."""
-    lines = text.splitlines()
-    start, end = _section_bounds(lines, "collections")
-    header = next(
-        (
-            index for index in range(start + 1, end)
-            if (match := _COLLECTION_HEADER.match(lines[index])) and match.group(1) == collection
-        ),
-        None,
-    )
-    if header is None:
-        raise ValueError(f"catalogue source has no {collection!r} collection")
-    block_end = _collection_block_end(lines, header, end)
-    members_at, block_end = _normalize_collection_members(
-        lines, header, block_end, collection
-    )
-    stop = _collection_members_stop(lines, members_at, block_end)
-    item_indices = [
-        index for index in range(members_at + 1, stop)
-        if _LIST_ITEM.match(lines[index])
-    ]
-    if item_indices:
-        first = _LIST_ITEM.match(lines[item_indices[0]])
-        assert first is not None
-        prefix = f"{first.group(1)}-{first.group(2)}"
-        insert_at = item_indices[0]
-        for index in reversed(item_indices):
-            del lines[index]
-        lines[insert_at:insert_at] = [f"{prefix}{member}" for member in members]
-    else:
-        parsed = _collection_key_line(lines[members_at], "members")
-        assert parsed is not None
-        indent = parsed[0]
-        insert_at = members_at + 1
-        lines[insert_at:insert_at] = [f"{indent}- {member}" for member in members]
-    return "\n".join(lines) + "\n"
-
-
-def set_collection_order(
-    collection: str, members: Sequence[str], *, regenerate: bool = False,
-) -> None:
-    """Reorder the existing members of one collection.
-
-    The set of members is unchanged; add or remove membership through the exercise
-    dialog. A no-op when the order already matches.
-    """
-    with config_write.CONFIG_WRITE_LOCK:
-        _set_collection_order_locked(collection, members, regenerate=regenerate)
-
-
-def _set_collection_order_locked(
-    collection: str, members: Sequence[str], *, regenerate: bool,
-) -> None:
-    """Apply one collection order with the config-write lock already held."""
-    collection_name = str(collection).strip()
-    if isinstance(members, (str, bytes)) or not isinstance(members, Sequence):
-        raise ValueError("members must be a list of exercise ids")
-    doc = _read_document()
-    parsed = exercise_collections.parse_collections(doc)
-    if collection_name not in parsed:
-        known = ", ".join(sorted(parsed.by_name))
-        raise ValueError(f"unknown collection {collection_name!r}; known: {known}")
-    current = list(parsed.members(collection_name))
-    desired = [str(item).strip() for item in members]
-    if any(not item for item in desired):
-        raise ValueError("collection order cannot contain a blank exercise id")
-    if len(desired) != len(set(desired)):
-        raise ValueError("collection order must not repeat an exercise")
-    current_ids = [str(item) for item in current]
-    if set(desired) != set(current_ids):
-        raise ValueError(
-            "collection order must contain exactly the same exercises; use the exercise dialog "
-            "to add or remove membership"
-        )
-    entities = exercises.taxonomy().entities
-    for exercise_id in desired:
-        if exercise_id not in entities:
-            raise ValueError(f"unknown exercise id {exercise_id!r}")
-    if desired == current_ids:
-        return
-    _edit_catalogue_source(
-        lambda text: _set_collection_order_text(text, collection_name, desired),
-        regenerate=regenerate,
-    )
 
 
 def _comparability_classes(
@@ -877,23 +613,36 @@ def _prospective_entities(
     entities[entity_id] = current
     return entities
 
+def _derived_memberships(
+    entity_id: str, props: Mapping[str, Any], doc: Mapping[str, Any],
+) -> list[str]:
+    """Collections the exercise will belong to, from pattern + session_roles."""
+    patterns, _source = config_io.load_yaml("patterns")
+    parsed = exercise_collections.parse_collections(
+        doc,
+        entities=_prospective_entities(entity_id, props),
+        patterns_document=patterns or {},
+    )
+    return [
+        name for name, collection in parsed.by_name.items()
+        if entity_id in collection.members
+    ]
+
 
 def add(
     entity_id: str,
     props: Mapping[str, Any],
     *,
     tax: Mapping[str, Any] | None = None,
-    collections: Mapping[str, int | None] | None = None,
     load_basis: str | None = None,
     inference: Sequence[str] = (),
     regenerate: bool = False,
 ) -> dict[str, Any]:
     """Create a new exercise and its explicitly supplied selection-catalogue entries.
 
-    `collections` maps a collection name to a 1-based insert position (or None to append).
-    `tax` is required when a collection is supplied because that makes the id reachable and the
-    catalogue check requires the four ordinals. Tax values, collection names/positions, load-basis
-    names and inference keys are validated before either file is written.
+    Collection membership is derived from the exercise's pattern and
+    session_roles. `tax` is required when that derivation makes the id
+    reachable, because the catalogue check requires the four ordinals.
 
     The whole validate-snapshot-write-regenerate sequence (and any rollback) runs under
     the shared config-write lock, so a concurrent exercise/template edit or generated-doc
@@ -901,7 +650,7 @@ def add(
     """
     with config_write.CONFIG_WRITE_LOCK:
         return _add_locked(
-            entity_id, props, tax=tax, collections=collections, load_basis=load_basis,
+            entity_id, props, tax=tax, load_basis=load_basis,
             inference=inference, regenerate=regenerate,
         )
 
@@ -911,7 +660,6 @@ def _add_locked(
     props: Mapping[str, Any],
     *,
     tax: Mapping[str, Any] | None,
-    collections: Mapping[str, int | None] | None,
     load_basis: str | None,
     inference: Sequence[str],
     regenerate: bool,
@@ -921,11 +669,14 @@ def _add_locked(
         raise ValueError("id must be lower snake case and start with a letter or digit")
     if entity_id in exercises.taxonomy().entities:
         raise ValueError(f"exercise id {entity_id!r} already exists")
-    placements = dict(collections or {})
     tax_values = _validate_tax(tax) if tax is not None else None
-    if placements and tax_values is None:
-        raise ValueError("tax ordinals are required when adding to a collection")
     doc = _read_document()
+    memberships = _derived_memberships(entity_id, props, doc)
+    if memberships and tax_values is None:
+        raise ValueError(
+            "tax ordinals are required: pattern/session_roles place the "
+            f"exercise in {', '.join(memberships)}"
+        )
     if load_basis is not None and load_basis not in (doc.get("load_basis") or {}):
         raise ValueError(
             "unknown load_basis " + repr(load_basis) + "; known: "
@@ -943,16 +694,6 @@ def _add_locked(
             raise ValueError(f"inference.{name} is not a list")
         if entity_id in values:
             raise ValueError(f"{entity_id!r} is already in inference.{name}")
-    known_collections = exercise_collections.parse_collections(doc)
-    for collection, position in placements.items():
-        if collection not in known_collections:
-            known = ", ".join(sorted(known_collections.by_name))
-            raise ValueError(f"unknown collection {collection!r}; known: {known}")
-        if position is not None and (
-            isinstance(position, bool) or not isinstance(position, int)
-        ):
-            raise ValueError("collection position must be an integer or null")
-
     catalogue_path = _catalogue_path()
     catalogue_before = catalogue_path.read_text(encoding="utf-8") if catalogue_path.exists() else ""
     taxonomy_path = paths.taxonomy_yaml()
@@ -960,8 +701,6 @@ def _add_locked(
     text = catalogue_before
     if tax_values is not None:
         text = _insert_tax(text, entity_id, tax_values)
-    for collection, position in placements.items():
-        text = _insert_list_item(text, "collections", collection, entity_id, position)
     if load_basis is not None:
         text = _insert_list_item(text, "load_basis", load_basis, entity_id, None)
     for name in inference:
@@ -1030,7 +769,6 @@ def update(
     props: Mapping[str, Any],
     *,
     tax: Any = _UNSET,
-    collections: Any = _UNSET,
     load_basis: Any = _UNSET,
     inference: Any = _UNSET,
     regenerate: bool = False,
@@ -1038,15 +776,15 @@ def update(
     """Edit one existing exercise and any explicitly changed catalogue fields.
 
     Omitted keyword arguments leave the catalogue untouched. `tax=None`/`tax={}` removes the
-    tax entry; `collections` with `None` or `{}` removes collection membership (otherwise it is the complete
-    desired membership mapping); `load_basis=None` removes the load-basis group; `inference`
+    tax entry; collection membership is derived from pattern/session_roles and
+    changes only through those props; `load_basis=None` removes the load-basis group; `inference`
     with `None` or `[]` removes all list memberships (otherwise it is the complete desired
     set of inference lists). Adding a complete tax entry also removes that id's stale
     `missing_tax` exception, which would otherwise make the catalogue check reject the edit.
     """
     with config_write.CONFIG_WRITE_LOCK:
         return _update_locked(
-            entity_id, props, tax=tax, collections=collections, load_basis=load_basis,
+            entity_id, props, tax=tax, load_basis=load_basis,
             inference=inference, regenerate=regenerate,
         )
 
@@ -1056,7 +794,6 @@ def _update_locked(
     props: Mapping[str, Any],
     *,
     tax: Any,
-    collections: Any,
     load_basis: Any,
     inference: Any,
     regenerate: bool,
@@ -1073,24 +810,6 @@ def _update_locked(
             tax_values = _validate_tax(tax)
         else:
             raise ValueError("tax must be an object with axial/systemic/skill/rom")
-    placements: Any = _UNSET
-    if collections is not _UNSET:
-        if collections is None:
-            placements = {}
-        elif isinstance(collections, Mapping):
-            placements = {}
-            known_collections = exercise_collections.parse_collections(doc)
-            for collection, position in collections.items():
-                if collection not in known_collections:
-                    known = ", ".join(sorted(known_collections.by_name))
-                    raise ValueError(f"unknown collection {collection!r}; known: {known}")
-                if position is not None and (
-                    isinstance(position, bool) or not isinstance(position, int)
-                ):
-                    raise ValueError("collection position must be an integer or null")
-                placements[str(collection)] = position
-        else:
-            raise ValueError("collections must be an object")
     load_group: Any = _UNSET
     if load_basis is not _UNSET:
         if not load_basis:
@@ -1123,6 +842,17 @@ def _update_locked(
         else:
             raise ValueError("inference must be a list of inference list names")
 
+    memberships = _derived_memberships(entity_id, props, doc)
+    has_tax = (
+        tax_values not in (_UNSET, None)
+        or (tax_values is _UNSET and entity_id in (doc.get("tax") or {}))
+    )
+    if memberships and not has_tax:
+        raise ValueError(
+            "tax ordinals are required: pattern/session_roles place the "
+            f"exercise in {', '.join(memberships)}"
+        )
+
     catalogue_path = _catalogue_path()
     catalogue_before = catalogue_path.read_text(encoding="utf-8") if catalogue_path.exists() else ""
     exceptions_path = paths.config_dir("catalogue-exceptions.yaml")
@@ -1134,10 +864,6 @@ def _update_locked(
     text = catalogue_before
     if tax_values is not _UNSET:
         text = _replace_tax_entry(text, entity_id, tax_values)
-    if placements is not _UNSET:
-        text, _ = _remove_from_section_lists(text, "collections", entity_id)
-        for collection, position in placements.items():
-            text = _insert_list_item(text, "collections", collection, entity_id, position)
     if load_group is not _UNSET:
         text, _ = _remove_from_section_lists(text, "load_basis", entity_id)
         if load_group is not None:
@@ -1169,7 +895,7 @@ def _update_locked(
         if exceptions_changed:
             config_write.atomic_write_text(exceptions_path, exceptions_text)
             exceptions_written = exceptions_text
-        if regenerate and (catalogue_changed or exceptions_changed):
+        if regenerate and (catalogue_changed or exceptions_changed or memberships):
             refresh_attempted = True
             problems = _refresh_outputs()
             if problems:

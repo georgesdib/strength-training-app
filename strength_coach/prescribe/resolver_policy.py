@@ -185,7 +185,7 @@ def load_collections(
 def collections_digest(
     collections: exercise_collections.Collections,
 ) -> str:
-    """Deterministic digest of collection membership, roles and selectors."""
+    """Deterministic digest of collection definitions and derived membership."""
     return collections.digest()
 
 
@@ -459,16 +459,19 @@ def _templates_by_session(
     if collections_document is None:
         document, _source = config_io.load_yaml("catalogue")
         collections_document = document or {}
-    return {
-        session: templates.SessionTemplate.from_document(
-            session,
-            templates_body,
-            collections_document=collections_document,
-            entities=entities,
-            patterns_document=patterns_document,
-        )
-        for session in SESSION_TYPES
-    }
+    try:
+        return {
+            session: templates.SessionTemplate.from_document(
+                session,
+                templates_body,
+                collections_document=collections_document,
+                entities=entities,
+                patterns_document=patterns_document,
+            )
+            for session in SESSION_TYPES
+        }
+    except templates.TemplateError as exc:
+        raise ResolverPolicyError(str(exc)) from exc
 
 
 def _mapping(value: Any, where: str) -> Mapping[str, Any]:

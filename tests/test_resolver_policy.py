@@ -42,12 +42,12 @@ def test_default_policy_loads_and_hashes() -> None:
                  "candidate_catalogue"):
         assert not hasattr(policy, gone)
     collections = load_collections()
-    assert collections.by_name["hinge_main"].members[:3] == (
-        "trap_bar_deadlift", "sumo_deadlift", "conventional_deadlift",
+    assert {"trap_bar_deadlift", "sumo_deadlift", "conventional_deadlift"} <= set(
+        collections.by_name["hinge_main"].members
     )
-    assert collections.by_name["hinge_support"].members == (
+    assert set(collections.by_name["hinge_support"].members) == {
         "sumo_deadlift", "trap_bar_deadlift",
-    )
+    }
     assert policy.redundancy.max_per_pattern == 2
     assert "ssb_squat" in policy.top_set.eligible_lifts
     assert "conventional_deadlift" in policy.top_set.eligible_lifts
@@ -201,19 +201,20 @@ def test_collections_document_must_have_the_expected_structure() -> None:
         load_collections({"schema_version": "2.0.0", "collections": []})
 
 
-def test_collections_reject_unknown_exercises() -> None:
+def test_collections_reject_listed_exercises() -> None:
     document = {"schema_version": "2.0.0", "collections": {
-        "main": {"role": "primary", "members": ["not_an_exercise"]},
+        "main": {"role": "primary", "patterns": ["squat"],
+                 "members": ["ssb_squat"]},
     }}
-    with pytest.raises(ResolverPolicyError, match="unknown exercise"):
+    with pytest.raises(ResolverPolicyError, match="only role and patterns"):
         load_collections(document)
 
 
-def test_collections_reject_empty_members() -> None:
+def test_collections_reject_empty_derivation() -> None:
     document = {"schema_version": "2.0.0", "collections": {
-        "main": {"role": "primary", "members": []},
+        "main": {"role": "primary", "patterns": ["core_isometric"]},
     }}
-    with pytest.raises(ResolverPolicyError, match="must not be empty"):
+    with pytest.raises(ResolverPolicyError, match="match no exercise"):
         load_collections(document)
 
 

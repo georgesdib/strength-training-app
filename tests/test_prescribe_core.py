@@ -1258,13 +1258,18 @@ def _document_with_pattern(store, exercise_id: str, pattern: str):
     }
     taxonomy_overrides["entities"] = override_entities
     overrides["taxonomy"] = taxonomy_overrides
-    # The mutated pattern would break selector exactness for the collections
-    # containing this exercise; strip selectors so the document stays a
-    # valid curated-membership document (membership itself is unchanged).
-    collections = {
-        name: {key: value for key, value in dict(spec).items() if key != "selector"}
-        for name, spec in (source.config.collections.get("collections") or {}).items()
-    }
+    # Membership is derived from pattern + session_roles, so add the mutated
+    # pattern to the collections this exercise derived into; membership itself
+    # is unchanged (no other exercise carries that pattern with those roles).
+    original = entities.get(exercise_id) or {}
+    collections = {}
+    for name, spec in (source.config.collections.get("collections") or {}).items():
+        spec = dict(spec)
+        if spec.get("role") in (original.get("session_roles") or []):
+            patterns = list(spec.get("patterns") or [])
+            if pattern not in patterns:
+                spec["patterns"] = [*patterns, pattern]
+        collections[name] = spec
     config = replace(
         source.config,
         collections={**dict(source.config.collections), "collections": collections},
@@ -1389,13 +1394,13 @@ def test_the_accessory_fallback_replays_in_a_cold_process(store, tmp_path) -> No
     is built from the document's taxonomy. A fall-through to the process taxonomy would try
     to load `config/` in the fresh interpreter and fail the child.
     """
-    source = _document_with_pattern(store, "ssb_squat", "hinge")
+    source = _document_with_pattern(store, "ssb_squat", "core_flexion")
     from strength_coach.utils.exercises import Taxonomy
 
     injected = Taxonomy.from_document(
         source.catalogue.taxonomy, source.catalogue.overrides.get("taxonomy") or {}
     )
-    assert injected.entities["ssb_squat"]["pattern"] == "hinge"
+    assert injected.entities["ssb_squat"]["pattern"] == "core_flexion"
     saved = tmp_path / "accessory-document.json"
     document.write(saved, source)
     repository = Path(__file__).resolve().parents[1]
@@ -1410,7 +1415,7 @@ def test_the_accessory_fallback_replays_in_a_cold_process(store, tmp_path) -> No
     payload = json.loads(completed.stdout)
     note = payload["notes"]["injury_modified"]
     assert note["fallback"] == "accessory_only"
-    assert note["omitted_required_patterns"] == ["hinge"]
+    assert note["omitted_required_patterns"] == ["core_flexion"]
     assert "touched config" not in completed.stderr
 
 

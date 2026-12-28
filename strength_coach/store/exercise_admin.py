@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import config_write, exercises, paths
+from strength_coach.utils import config_write, exercise_collections, exercises, paths
 
 # Ids are slug keys, not Python identifiers. A leading digit is fine (`1_arm_row` is a real
 # exercise); the only restriction is that the key is lower-case ASCII with digits/underscores.
@@ -256,18 +256,18 @@ def _normalise(entity_id: str, props: Mapping[str, Any], current: Mapping[str, A
         )
     merged["pattern"] = pattern
 
-    # Session roles tag primary/support collection selectors. They are
+    # Session roles plus pattern determine collection membership. They are
     # distinct from main_lift (tracked reference) and primary_compound
-    # (heavy compound classification); an exercise may hold both.
+    # (heavy compound classification); an exercise may hold several.
     if "session_roles" in merged:
         roles = [str(role).strip() for role in _as_list(merged.get("session_roles"), "session_roles")]
-        unknown_roles = sorted({role for role in roles if role not in ("primary", "support")})
+        unknown_roles = sorted({role for role in roles if role not in exercise_collections.SESSION_ROLES})
         if unknown_roles:
             raise ValueError(
-                "session_roles may only contain primary/support: "
+                "session_roles may only contain primary/support/accessory/power: "
                 + ", ".join(unknown_roles)
             )
-        ordered_roles = [role for role in ("primary", "support") if role in roles]
+        ordered_roles = [role for role in exercise_collections.SESSION_ROLES if role in roles]
         if ordered_roles:
             merged["session_roles"] = ordered_roles
         else:
@@ -357,12 +357,15 @@ def _derived_day_roles() -> dict[str, list[str]]:
         return {}
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     catalogue = yaml.safe_load(catalogue_path.read_text(encoding="utf-8")) or {}
-    collections = catalogue.get("collections") or {}
+    try:
+        collections = exercise_collections.parse_collections(catalogue)
+    except exercise_collections.CollectionError:
+        return {}
     out: dict[str, set[str]] = {}
     for session_type, body in (raw.get("session_types") or {}).items():
         for slot in ((body or {}).get("prescription") or {}).get("slots") or []:
-            collection = collections.get(str(slot.get("collection") or "")) or {}
-            ids = [str(x) for x in collection.get("members") or []]
+            collection = collections.get(str(slot.get("collection") or ""))
+            ids = list(collection.members) if collection is not None else []
             if slot.get("default_exercise"):
                 ids.append(str(slot["default_exercise"]))
             for exercise_id in ids:

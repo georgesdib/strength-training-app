@@ -80,13 +80,14 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert main["permitted_patterns"] == ["squat"]
     assert main["scheme"]["sets"] >= 1
     candidate_ids = [c["exercise_id"] for c in main["candidates"]]
+    # Derived order: pattern order, then taxonomy order (SSB first in taxonomy).
     assert candidate_ids[0] == "ssb_squat"
     # Raw pool: the cannot-do candidate stays, with the facts that exclude it.
     assert "front_squat" in candidate_ids
     front = next(c for c in main["candidates"] if c["exercise_id"] == "front_squat")
     assert front["suitability"]["can_do"] is False
 
-    ssb = main["candidates"][0]
+    ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
     assert ssb["pattern"] == "squat"
     assert ssb["family"] == "squat"
     assert ssb["volume_target_key"] == "squat"
@@ -506,7 +507,7 @@ def test_repeated_builds_identical_and_see_new_rows() -> None:
             c for c in main["candidates"] if c["exercise_id"] == "front_squat"
         )
         assert front["suitability"]["can_do"] is True
-        ssb = main["candidates"][0]
+        ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
         assert ssb["e1rm_basis"]["selector"] == "override"
         assert ssb["e1rm_basis"]["kg"] > 0
 
@@ -520,7 +521,9 @@ def test_repeated_builds_identical_and_see_new_rows() -> None:
         fourth = exporter.build_document(
             store.connection, for_date=FOR_DATE, session_type="squat", seed=42
         )
-        assert _slot(fourth, "squat_main")["candidates"][0]["e1rm_basis"] is None
+        ssb = next(c for c in _slot(fourth, "squat_main")["candidates"]
+                   if c["exercise_id"] == "ssb_squat")
+        assert ssb["e1rm_basis"] is None
     finally:
         store.close()
 
@@ -570,7 +573,8 @@ def test_e1rm_basis_uses_window_not_whole_history() -> None:
         )
     finally:
         store.close()
-    basis = _slot(document, "squat_main")["candidates"][0]["e1rm_basis"]
+    basis = next(c for c in _slot(document, "squat_main")["candidates"]
+                 if c["exercise_id"] == "ssb_squat")["e1rm_basis"]
     assert basis is not None
     assert basis["age_days"] == 7
     # 100 kg x 5 @ RIR 2 is ~123 kg e1RM before decay; the old 200 kg

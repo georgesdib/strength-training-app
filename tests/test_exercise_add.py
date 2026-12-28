@@ -43,6 +43,7 @@ PROPS = {
     "display": "Added Row",
     "log_names": ["Added Row"],
     "pattern": "horizontal_pull",
+    "session_roles": ["accessory"],
     "primary_muscles": ["lats"],
     "loadable": True,
 }
@@ -53,12 +54,15 @@ def test_add_updates_taxonomy_catalogue_and_inference(tmp_path, monkeypatch):
     _root(tmp_path, monkeypatch)
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     result = exercise_add.add(
-        "added_row", PROPS, tax=TAX, collections={"accessory_row": 2},
+        "added_row", PROPS, tax=TAX,
         load_basis="dumbbell", inference=["hinge_support_lifts"],
     )
     assert any(row["id"] == "added_row" for row in result["entities"])
     catalogue = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert catalogue["collections"]["accessory_row"]["members"][1] == "added_row"
+    assert catalogue["collections"]["accessory_row"] == {
+        "role": "accessory", "patterns": ["horizontal_pull"],
+    }
+    assert "added_row" in exercise_add.choices()["collection_members"]["accessory_row"]
     assert catalogue["tax"]["added_row"] == TAX
     assert catalogue["load_basis"]["dumbbell"][-1] == "added_row"
     assert "added_row" in catalogue["inference"]["hinge_support_lifts"]
@@ -67,7 +71,7 @@ def test_add_updates_taxonomy_catalogue_and_inference(tmp_path, monkeypatch):
     assert taxonomy["entities"]["added_row"]["pattern"] == "horizontal_pull"
 
 
-def test_collection_needs_tax_and_bad_position_writes_nothing(tmp_path, monkeypatch):
+def test_derived_membership_needs_tax_and_writes_nothing(tmp_path, monkeypatch):
     _root(tmp_path, monkeypatch)
     taxonomy_path = tmp_path / "config/exercises/taxonomy.v1.yaml"
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
@@ -75,11 +79,7 @@ def test_collection_needs_tax_and_bad_position_writes_nothing(tmp_path, monkeypa
     catalogue_before = catalogue_path.read_text(encoding="utf-8")
 
     with pytest.raises(ValueError, match="tax ordinals are required"):
-        exercise_add.add("added_row", PROPS, collections={"accessory_row": None})
-    with pytest.raises(ValueError, match="position must be between"):
-        exercise_add.add(
-            "added_row", PROPS, tax=TAX, collections={"accessory_row": 9999},
-        )
+        exercise_add.add("added_row", PROPS)
     assert taxonomy_path.read_text(encoding="utf-8") == taxonomy_before
     assert catalogue_path.read_text(encoding="utf-8") == catalogue_before
     assert "added_row" not in exercises.taxonomy().entities
@@ -87,8 +87,6 @@ def test_collection_needs_tax_and_bad_position_writes_nothing(tmp_path, monkeypa
 
 def test_unknown_catalogue_names_are_refused(tmp_path, monkeypatch):
     _root(tmp_path, monkeypatch)
-    with pytest.raises(ValueError, match="unknown collection"):
-        exercise_add.add("added_row", PROPS, tax=TAX, collections={"no_such_collection": None})
     with pytest.raises(ValueError, match="unknown load_basis"):
         exercise_add.add("added_row", PROPS, tax=TAX, load_basis="no_such_basis")
     with pytest.raises(ValueError, match="unknown inference"):
@@ -109,10 +107,7 @@ def test_regenerate_failure_rolls_both_files_back(tmp_path, monkeypatch):
     catalogue_before = catalogue_path.read_text(encoding="utf-8")
     monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: ["forced failure"])
     with pytest.raises(ValueError, match="catalogue check failed"):
-        exercise_add.add(
-            "added_row", PROPS, tax=TAX, collections={"accessory_row": None},
-            regenerate=True,
-        )
+        exercise_add.add("added_row", PROPS, tax=TAX, regenerate=True)
     assert taxonomy_path.read_text(encoding="utf-8") == taxonomy_before
     assert catalogue_path.read_text(encoding="utf-8") == catalogue_before
     assert "added_row" not in exercises.taxonomy().entities
@@ -125,10 +120,8 @@ def test_choices_expose_collections_and_lists(tmp_path, monkeypatch):
     assert "squat_main" in values["collections"]
     assert values["collection_usage"]["squat_main"] == ["squat/squat_main"]
     assert values["collection_roles"]["squat_main"] == "primary"
-    assert values["collection_selectors"]["squat_main"] == {
-        "patterns": ["squat"], "families": [], "session_role": "primary",
-    }
-    assert values["collection_selectors"]["accessory_row"] is None
+    assert values["collection_patterns"]["squat_main"] == ["squat"]
+    assert values["collection_patterns"]["accessory_row"] == ["horizontal_pull"]
     assert any(entry["class"] == "B" for entry in values["comparability_pairs"])
     assert "ssb_squat" in values["collection_members"]["squat_main"]
     assert "barbell_curl" in values["collection_members"]["accessory_arms"]
@@ -150,17 +143,18 @@ def test_update_moves_existing_catalogue_fields(tmp_path, monkeypatch):
     _root(tmp_path, monkeypatch)
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     exercise_add.update(
-        "ssb_squat", {"session_roles": []},
+        "ssb_squat",
+        {"pattern": "horizontal_pull", "session_roles": ["accessory"]},
         tax={"axial": 3, "systemic": 3, "skill": 3, "rom": 3},
-        collections={"accessory_row": 1},
         load_basis="dumbbell",
     )
     source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     assert source["tax"]["ssb_squat"] == {
         "axial": 3, "systemic": 3, "skill": 3, "rom": 3,
     }
-    assert "ssb_squat" not in source["collections"]["squat_main"]["members"]
-    assert source["collections"]["accessory_row"]["members"][0] == "ssb_squat"
+    members = exercise_add.choices()["collection_members"]
+    assert "ssb_squat" not in members["squat_main"]
+    assert "ssb_squat" in members["accessory_row"]
     assert "ssb_squat" not in source["load_basis"]["safety_bar"]
     assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
 
@@ -169,9 +163,10 @@ def test_update_can_clear_memberships_without_touching_unmentioned_fields(tmp_pa
     _root(tmp_path, monkeypatch)
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     before = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    exercise_add.update("ssb_squat", {"session_roles": []}, collections={})
+    exercise_add.update("ssb_squat", {"session_roles": []})
     middle = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert all("ssb_squat" not in c.get("members", []) for c in middle["collections"].values())
+    members = exercise_add.choices()["collection_members"]
+    assert all("ssb_squat" not in ids for ids in members.values())
     assert middle["tax"] == before["tax"]
     assert middle["load_basis"] == before["load_basis"]
     exercise_add.update("ssb_squat", {}, tax=None, load_basis=None)
@@ -195,8 +190,9 @@ def test_update_failure_rolls_both_files_back(tmp_path, monkeypatch):
     monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: ["forced failure"])
     with pytest.raises(ValueError, match="catalogue check failed"):
         exercise_add.update(
-            "ssb_squat", {"session_roles": []},
-            collections={"accessory_row": None}, regenerate=True,
+            "ssb_squat",
+            {"pattern": "horizontal_pull", "session_roles": ["accessory"]},
+            tax=TAX, regenerate=True,
         )
     assert taxonomy_path.read_text(encoding="utf-8") == taxonomy_before
     assert catalogue_path.read_text(encoding="utf-8") == catalogue_before
@@ -225,14 +221,14 @@ def test_cli_exercise_add_writes_taxonomy_and_catalogue(tmp_path, monkeypatch):
 
     code = cli.main([
         "exercise", "add", "--id", "cli_added_row", "--json", json.dumps(PROPS),
-        "--tax", json.dumps(TAX), "--collection", "accessory_row:3",
+        "--tax", json.dumps(TAX),
         "--load-basis", "dumbbell", "--inference", "hinge_support_lifts",
     ])
     assert code == 0
     source = yaml.safe_load(
         (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
     )
-    assert source["collections"]["accessory_row"]["members"][2] == "cli_added_row"
+    assert "cli_added_row" in exercise_add.choices()["collection_members"]["accessory_row"]
     assert source["tax"]["cli_added_row"] == TAX
 
 
@@ -267,70 +263,27 @@ def test_update_refuses_an_invalid_inference_value(tmp_path, monkeypatch):
     assert catalogue_path.read_text(encoding="utf-8") == before
 
 
-def test_update_replaces_multiple_collection_memberships(tmp_path, monkeypatch):
+def test_update_derives_multiple_collection_memberships(tmp_path, monkeypatch):
     _root(tmp_path, monkeypatch)
-    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     exercise_add.update(
-        "ssb_squat", {"session_roles": []},
-        collections={"accessory_row": 1, "accessory_vertical_press": None},
+        "ssb_squat",
+        {"pattern": "horizontal_push", "session_roles": ["primary", "support"]},
     )
-    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert source["collections"]["accessory_row"]["members"][0] == "ssb_squat"
-    assert "ssb_squat" in source["collections"]["accessory_vertical_press"]["members"]
-    assert "ssb_squat" not in source["collections"]["squat_main"]["members"]
+    members = exercise_add.choices()["collection_members"]
+    assert "ssb_squat" in members["bench_main"]
+    assert "ssb_squat" in members["bench_support"]
+    assert "ssb_squat" not in members["squat_main"]
 
 
-def test_collection_order_permutes_existing_members(tmp_path, monkeypatch):
-    _root(tmp_path, monkeypatch)
-    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
-    current = list(exercise_add.choices()["collection_members"]["squat_main"])
-    reordered = list(reversed(current))
-    exercise_add.set_collection_order("squat_main", reordered)
-    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert source["collections"]["squat_main"]["members"] == reordered
-
-
-def test_collection_order_refuses_invalid_requests_and_keeps_source(tmp_path, monkeypatch):
+def test_membership_changes_only_through_pattern_and_roles(tmp_path, monkeypatch):
+    """Removing the session roles removes derived membership; nothing is listed."""
     _root(tmp_path, monkeypatch)
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     before = catalogue_path.read_text(encoding="utf-8")
-    current = list(exercise_add.choices()["collection_members"]["squat_main"])
-    with pytest.raises(ValueError, match="unknown collection"):
-        exercise_add.set_collection_order("no_such_collection", current)
-    with pytest.raises(ValueError, match="same exercises"):
-        exercise_add.set_collection_order("squat_main", current[:-1])
-    with pytest.raises(ValueError, match="must not repeat"):
-        exercise_add.set_collection_order("squat_main", current + [current[0]])
-    with pytest.raises(ValueError, match="members must be a list"):
-        exercise_add.set_collection_order("squat_main", "ssb_squat")
+    exercise_add.update("ssb_squat", {"session_roles": []})
     assert catalogue_path.read_text(encoding="utf-8") == before
-
-
-def test_collection_order_rolls_back_when_regeneration_fails(tmp_path, monkeypatch):
-    _root(tmp_path, monkeypatch)
-    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
-    before = catalogue_path.read_text(encoding="utf-8")
-    current = list(exercise_add.choices()["collection_members"]["squat_main"])
-    monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: ["forced failure"])
-    with pytest.raises(ValueError, match="catalogue check failed"):
-        exercise_add.set_collection_order(
-            "squat_main", list(reversed(current)), regenerate=True,
-        )
-    assert catalogue_path.read_text(encoding="utf-8") == before
-
-
-def test_selector_collection_membership_edit_must_match_selector(tmp_path, monkeypatch):
-    """Removing a selector member without removing its session role fails clearly."""
-    _root(tmp_path, monkeypatch)
-    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
-    before = catalogue_path.read_text(encoding="utf-8")
-    with pytest.raises(ValueError, match="invalid collections"):
-        exercise_add.update("ssb_squat", {}, collections={})
-    assert catalogue_path.read_text(encoding="utf-8") == before
-    # With the role removed in the same edit, the membership change is exact.
-    exercise_add.update("ssb_squat", {"session_roles": []}, collections={})
-    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert "ssb_squat" not in source["collections"]["squat_main"]["members"]
+    members = exercise_add.choices()["collection_members"]
+    assert "ssb_squat" not in members["squat_main"]
 
 
 def test_comparability_pair_can_be_added_moved_and_removed(tmp_path, monkeypatch):
@@ -376,10 +329,8 @@ def test_catalogue_edit_rolls_back_when_regeneration_fails(tmp_path, monkeypatch
     before = catalogue_path.read_text(encoding="utf-8")
     monkeypatch.setattr(exercise_add, "_refresh_outputs", lambda: ["forced failure"])
     with pytest.raises(ValueError, match="catalogue check failed"):
-        exercise_add.set_collection_order(
-            "squat_main",
-            list(reversed(exercise_add.choices()["collection_members"]["squat_main"])),
-            regenerate=True,
+        exercise_add.set_comparability_pair(
+            "B", "bench_press", "floor_press", regenerate=True,
         )
     assert catalogue_path.read_text(encoding="utf-8") == before
 
@@ -391,28 +342,33 @@ def test_cli_exercise_edit_writes_catalogue_and_can_clear_it(tmp_path, monkeypat
 
     code = cli.main([
         "exercise", "edit", "--id", "ssb_squat",
-        "--json", json.dumps({"session_roles": []}),
-        "--tax", json.dumps(TAX), "--collection", "accessory_row:1",
+        "--json", json.dumps(
+            {"pattern": "horizontal_pull", "session_roles": ["accessory"]}
+        ),
+        "--tax", json.dumps(TAX),
         "--load-basis", "dumbbell", "--inference", "bench_lifts",
     ])
     assert code == 0
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     assert source["tax"]["ssb_squat"] == TAX
-    assert source["collections"]["accessory_row"]["members"][0] == "ssb_squat"
-    assert "ssb_squat" not in source["collections"]["squat_main"]["members"]
+    members = exercise_add.choices()["collection_members"]
+    assert "ssb_squat" in members["accessory_row"]
+    assert "ssb_squat" not in members["squat_main"]
     assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
     assert "ssb_squat" in source["inference"]["bench_lifts"]
 
     code = cli.main([
         "exercise", "edit", "--id", "ssb_squat",
-        "--clear-tax", "--clear-collections", "--clear-load-basis",
+        "--json", json.dumps({"session_roles": []}),
+        "--clear-tax", "--clear-load-basis",
         "--clear-inference",
     ])
     assert code == 0
     source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     assert "ssb_squat" not in source["tax"]
-    assert all("ssb_squat" not in c.get("members", []) for c in source["collections"].values())
+    members = exercise_add.choices()["collection_members"]
+    assert all("ssb_squat" not in ids for ids in members.values())
     assert all("ssb_squat" not in values for values in source["load_basis"].values())
     assert all(
         "ssb_squat" not in values
@@ -421,63 +377,18 @@ def test_cli_exercise_edit_writes_catalogue_and_can_clear_it(tmp_path, monkeypat
     )
 
 
-_INLINE_COLLECTIONS_CATALOGUE = """schema_version: "2.0.0"
-collections:
-  inline:
-    role: accessory
-    members: [ab_wheel, hanging_leg_raise]
-  curated:
-    role: accessory
-    members: [carry]
-  next_collection:
-    role: accessory
-    members: [plank]
-tax:
-"""
 
 
-def test_collection_edits_handle_inline_member_lists(tmp_path, monkeypatch):
-    _root(tmp_path, monkeypatch)
-    catalogue_path = tmp_path / "config/catalogue.v1.yaml"
-
-    catalogue_path.write_text(_INLINE_COLLECTIONS_CATALOGUE, encoding="utf-8")
-    exercise_add.set_collection_order("inline", ["hanging_leg_raise", "ab_wheel"])
-    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert source["collections"]["inline"]["members"] == [
-        "hanging_leg_raise", "ab_wheel",
-    ]
-
-    catalogue_path.write_text(_INLINE_COLLECTIONS_CATALOGUE, encoding="utf-8")
-    exercise_add.update("ab_wheel", {}, collections={})
-    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert source["collections"]["inline"]["members"] == ["hanging_leg_raise"]
-    assert source["collections"]["next_collection"]["members"] == ["plank"]
-
-    catalogue_path.write_text(_INLINE_COLLECTIONS_CATALOGUE, encoding="utf-8")
-    exercise_add.add("new_row", PROPS, tax=TAX, collections={"curated": None})
-    source = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
-    assert source["collections"]["curated"]["members"] == ["carry", "new_row"]
-    assert source["collections"]["next_collection"]["members"] == ["plank"]
-
-
-@pytest.mark.parametrize(
-    "solo",
-    [
-        "  solo:\n    role: accessory\n    members: [carry]\n",
-        "  solo:\n    role: accessory\n    members:\n    - carry\n",
-    ],
-)
-def test_removing_last_collection_member_is_rejected_before_writing(
-    tmp_path, monkeypatch, solo: str,
-) -> None:
+def test_emptying_a_collection_is_rejected_before_writing(tmp_path, monkeypatch) -> None:
     _root(tmp_path, monkeypatch)
     catalogue_path = tmp_path / "config/catalogue.v1.yaml"
     catalogue_path.write_text(
-        'schema_version: "2.0.0"\ncollections:\n' + solo
-        + "  other:\n    role: accessory\n    members: [ab_wheel]\ntax: {}\n",
+        'schema_version: "2.0.0"\ncollections:\n'
+        "  solo:\n    role: accessory\n    patterns: [carry]\n"
+        "  other:\n    role: accessory\n    patterns: [core_anti_extension]\ntax: {}\n",
         encoding="utf-8",
     )
     before = catalogue_path.read_text(encoding="utf-8")
-    with pytest.raises(ValueError, match="must not be empty"):
-        exercise_add.update("carry", {}, collections={})
+    with pytest.raises(ValueError, match="match no exercise"):
+        exercise_add.update("carry", {"session_roles": []})
     assert catalogue_path.read_text(encoding="utf-8") == before

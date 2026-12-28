@@ -22,7 +22,7 @@ an exercise, changes the session type, or writes to the store.
 Invariants:
 
 - Python is authoritative. No LLM computes selection, load, RIR, volume or fatigue.
-- Candidate pools are finite and explicit: a slot pool is its collection's ordered members. Nothing outside the collection can be prescribed, and the slot default grants no permission or ordering.
+- Candidate pools are finite: a slot pool is its collection's derived members. Nothing outside the collection can be prescribed, and the slot default grants no permission or ordering.
 - Hard feasibility precedes every soft comparison. There is no composite score.
 - The pre-build dwell layer owns repetition/variation; role quality does not re-score dwell.
 - The evaluator owns specificity, exposure, suitability, complementarity, coverage and
@@ -63,12 +63,14 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
 
 ## 3. Candidate pools and hard eligibility
 
-A slot pool is the explicit ordered `members` list of the collection the template slot
-references in `config/catalogue.v1.yaml` — one source, no template/catalogue/policy
-precedence and no default-derived permission. A selector collection (patterns/families plus
-taxonomy `session_role`) must expand to exactly its member set, so membership never widens
-silently. Slot role (`primary`/`support`/`accessory`/`power`) agrees with the collection
-role; the main slot is the `primary`-role slot. Power collections are singletons.
+A slot pool is derived from the collection the template slot references in
+`config/catalogue.v1.yaml`: the collection defines a role and patterns, and an exercise
+belongs when its taxonomy pattern is listed and its `session_roles` contains the role.
+Exercises are never listed under a collection. No template/catalogue/policy precedence
+and no default-derived permission. Derived order is canonical (pattern order, then
+exercise id). Slot role (`primary`/`support`/`accessory`/`power`) agrees with the
+collection role; the main slot is the `primary`-role slot. `power_jump` derives box jump
+and broad jump; `power_throw` derives the medicine-ball chest pass.
 
 Hard exclusions happen before ranking:
 
@@ -104,7 +106,7 @@ class. It is retained as a fallback, not removed. The last choice is the most re
 for an exercise in clean_set, so a shaped template that renumbers slots keeps the same key.
 
 Precedence in the pool is: structural pattern, factor within pattern, draw demotion within the
-class, collection member order. Required-pattern coverage is not a pool sort key; it is enforced by the
+class, derived collection order. Required-pattern coverage is not a pool sort key; it is enforced by the
 beam's structural reserve before truncation.
 
 ## 5. Beam search

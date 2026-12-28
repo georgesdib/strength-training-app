@@ -313,10 +313,6 @@ def _build_parser() -> argparse.ArgumentParser:
                        help='JSON object of properties, e.g. {"pattern":"squat"}')
     adder.add_argument("--tax", default=None,
                        help='JSON object with axial/systemic/skill/rom ordinals 1-3')
-    adder.add_argument(
-        "--collection", action="append", default=[], metavar="NAME[:POSITION]",
-        help="collection to add the new id to; blank position appends (repeatable)",
-    )
     adder.add_argument("--load-basis", default=None, help="load-basis group")
     adder.add_argument(
         "--inference", action="append", default=[],
@@ -330,18 +326,12 @@ def _build_parser() -> argparse.ArgumentParser:
                              help='JSON object of taxonomy properties (default {})')
     edit_parser.add_argument("--tax", default=None,
                              help='JSON object with axial/systemic/skill/rom ordinals 1-3')
-    edit_parser.add_argument(
-        "--collection", action="append", default=[], metavar="NAME[:POSITION]",
-        help="collection to include; replaces collection membership (repeatable)",
-    )
     edit_parser.add_argument("--load-basis", default=None, help="load-basis group")
     edit_parser.add_argument(
         "--inference", action="append", default=[],
         help="inference list to include; replaces inference membership (repeatable)",
     )
     edit_parser.add_argument("--clear-tax", action="store_true", help="remove the tax entry")
-    edit_parser.add_argument("--clear-collections", action="store_true",
-                             help="remove all collection membership")
     edit_parser.add_argument("--clear-load-basis", action="store_true",
                              help="remove the load-basis group")
     edit_parser.add_argument("--clear-inference", action="store_true",
@@ -1940,24 +1930,6 @@ def _cmd_exercise_demands(args) -> int:
     return 0
 
 
-def _parse_exercise_collections(values: list[str]) -> tuple[dict[str, int | None], str | None]:
-    """Parse repeatable NAME[:POSITION] collection arguments."""
-    collections: dict[str, int | None] = {}
-    for raw in values:
-        name, separator, position = raw.partition(":")
-        if not name:
-            return {}, "--collection requires a collection name (or name:position)"
-        if separator and position:
-            try:
-                parsed = int(position)
-            except ValueError:
-                return {}, f"--collection position must be an integer: {raw!r}"
-            collections[name] = parsed
-        else:
-            collections[name] = None
-    return collections, None
-
-
 def _parse_exercise_inference(values: list[str]) -> list[str]:
     """Parse repeatable or comma-separated inference-list names."""
     return [
@@ -1983,14 +1955,10 @@ def _cmd_exercise(args) -> int:
         except json.JSONDecodeError as exc:
             print(f"exercise add: invalid JSON: {exc}")
             return 2
-        collections, collection_error = _parse_exercise_collections(args.collection)
-        if collection_error:
-            print(collection_error)
-            return 2
         inference = _parse_exercise_inference(args.inference)
         try:
             result = exercise_add.add(
-                args.id, props, tax=tax, collections=collections,
+                args.id, props, tax=tax,
                 load_basis=args.load_basis, inference=inference, regenerate=True,
             )
         except ValueError as exc:
@@ -2010,7 +1978,6 @@ def _cmd_exercise(args) -> int:
             return 2
         conflicts = [
             ("--tax", args.tax is not None, "--clear-tax", args.clear_tax),
-            ("--collection", bool(args.collection), "--clear-collections", args.clear_collections),
             ("--load-basis", args.load_basis is not None, "--clear-load-basis",
              args.clear_load_basis),
             ("--inference", bool(args.inference), "--clear-inference",
@@ -2029,14 +1996,6 @@ def _cmd_exercise(args) -> int:
             except json.JSONDecodeError as exc:
                 print(f"exercise edit: invalid --tax JSON: {exc}")
                 return 2
-        if args.clear_collections:
-            kwargs["collections"] = {}
-        elif args.collection:
-            collections, collection_error = _parse_exercise_collections(args.collection)
-            if collection_error:
-                print(collection_error)
-                return 2
-            kwargs["collections"] = collections
         if args.clear_load_basis:
             kwargs["load_basis"] = None
         elif args.load_basis is not None:

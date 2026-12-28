@@ -50,7 +50,7 @@ squat:
 | field | meaning |
 |---|---|
 | `id` | stable slot identity within the session type; unique |
-| `collection` | name of a collection in `config/catalogue.v1.yaml`; its explicit ordered `members` are the slot's resolver candidates |
+| `collection` | name of a collection in `config/catalogue.v1.yaml`; its derived members (pattern + session role) are the slot's resolver candidates |
 | `default_exercise` | optional; one member of the collection, used by the fixed-template path and for display. The resolver ignores it: it grants no permission and does not affect candidate order |
 | `role` | `primary`, `support`, `accessory` or `power`; must agree with the collection's role. Exactly one slot per session is `primary` — that slot is the main slot |
 | `sets` | working sets |
@@ -68,14 +68,15 @@ must not carry `quality_stop`.
 
 ## Collections, defaults and day roles
 
-Candidate membership lives in **collections** (`config/catalogue.v1.yaml`), not in the
-template. Each collection has a role and an explicit ordered `members` list; that order is
-the resolver candidate order. A collection may also carry a `selector` (patterns and/or
-families, plus an optional taxonomy `session_role` of `primary`/`support`): validation
-requires the selector to expand to exactly the member set, so a taxonomy or pattern change
-can never silently widen a pool — membership and order are edited deliberately. Collections
-without a selector are curated lists where the raw pattern contains exercises that are not
-eligible for that slot.
+Candidate membership is derived from **collections** (`config/catalogue.v1.yaml`), not
+listed in the template or the collection. Each collection defines only a role and
+`patterns`; an exercise belongs when its taxonomy `pattern` is listed and its taxonomy
+`session_roles` contains the collection role (`primary`/`support`/`accessory`/`power`).
+Exercises are never re-listed under a collection. Derived order is canonical — pattern
+order as listed, then taxonomy order — so no candidate ordering lives in configuration.
+For example `accessory_row` is `role: accessory, patterns: [horizontal_pull]`; the
+half-kneeling cable row stays out because it carries no `accessory` session role, and
+`power_jump` derives both box jump and broad jump.
 
 The slot's `default_exercise` is only the fixed-template/display choice. Changing it does not
 change what the resolver may pick or in what order. Main-slot detection is by `role: primary`,
@@ -173,10 +174,8 @@ group is skipped with a warning.
 Fine patterns remain the history/analytics labels. `config/patterns.v1.yaml`
 maps each pattern to a coarse family and an `enabled` flag (Exercises →
 Patterns in the web UI). The panel shows the family read-only and edits only
-`enabled`. Families feed collection selectors in `config/catalogue.v1.yaml`:
-changing a family can change a selector's expansion, and validation then
-requires the collection's explicit members to match exactly — there is no
-silent widening. A disabled pattern is eligible nowhere; required coverage
+`enabled`. Collections list patterns directly, so changing a family does
+not change membership. A disabled pattern is eligible nowhere; required coverage
 for a disabled pattern is ignored with a warning, and a slot whose collection
 members are all disabled is skipped. A pattern is shown as reachable when a
 collection referenced by a template slot contains an exercise of that
