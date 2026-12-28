@@ -34,7 +34,9 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use crate::input::{DemandLevel, LoadSource, ResolverInput, Role, TopSetIntent};
+use crate::input::{
+    DemandLevel, LoadFactKind, LoadUnknownReason, ResolverInput, Role, TopSetIntent,
+};
 use crate::loads::epley_fraction;
 use crate::output::{
     Infeasibility, InfeasibleConstraint, QualityKeyBreakdown, RoleClassEntry, UnderMevOutcome,
@@ -715,9 +717,8 @@ fn assignment_warnings(assignment: &[Chosen<'_>]) -> (Vec<Warning>, Vec<String>)
                 slot_id: Some(chosen.slot.id.clone()),
             });
         }
-        if chosen.slot.scheme.load_source == LoadSource::E1rm
-            && chosen.candidate.loadable
-            && chosen.candidate.e1rm_basis.is_none()
+        if chosen.candidate.load_fact.kind == LoadFactKind::Unknown
+            && chosen.candidate.load_fact.unknown_reason == Some(LoadUnknownReason::NoE1rmBasis)
         {
             warnings.push(Warning {
                 code: "unknown_load_basis".to_string(),
@@ -981,9 +982,9 @@ pub fn key_core(
         .map(|chosen| {
             u32::from(chosen.candidate.suitability.is_none())
                 + u32::from(
-                    chosen.slot.scheme.load_source == LoadSource::E1rm
-                        && chosen.candidate.loadable
-                        && chosen.candidate.e1rm_basis.is_none(),
+                    chosen.candidate.load_fact.kind == LoadFactKind::Unknown
+                        && chosen.candidate.load_fact.unknown_reason
+                            == Some(LoadUnknownReason::NoE1rmBasis),
                 )
         })
         .sum();

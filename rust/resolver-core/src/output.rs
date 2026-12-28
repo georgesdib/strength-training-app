@@ -96,6 +96,13 @@ pub struct SlotAssignment {
     /// addition, then the deload set reduction when in scope. The
     /// volume ledger and time estimate use the final count.
     pub under_mev_added_sets: u32,
+    /// Sets the accessory-only rescue fill added to this slot
+    /// (schema v15; 0 outside the rescue). `sets` above is final:
+    /// template + under-MEV + fill - capped, then reductions.
+    pub accessory_fill_sets: u32,
+    /// Sets the accessory per-slot cap removed from this slot in
+    /// the rescue (template + under-MEV above the cap).
+    pub accessory_capped_sets: u32,
     /// Injury-ceiling / per-lift / deload load reduction applied to
     /// this slot (schema v7, issue #96 PR A).
     pub load_reduction: LoadReduction,
@@ -365,7 +372,7 @@ pub struct LoadReduction {
     /// (1.0 when a prior factor was already at/below the deload
     /// multiplier — most restrictive wins, never multiplied).
     pub deload_load_ratio: f64,
-    /// Combined ratio for an adapter-supplied load: adjustment
+    /// Combined ratio for a supplied-base load fact: adjustment
     /// factor, the Epley re-solve ratio for the RIR bump, and the
     /// deload ratio. Core-solved e1RM loads already include it and
     /// must not be scaled again.
@@ -385,7 +392,7 @@ pub struct LoadReduction {
     pub continuity_band: Option<ContinuityBand>,
     /// Continuity factor applied to this item (calibrated else
     /// fixed; 1.0 when no band). Core-solved loads already carry
-    /// it in `adjusted_e1rm_kg`; adapter-supplied loads carry it
+    /// it in `adjusted_e1rm_kg`; supplied-base loads carry it
     /// in `supplied_load_ratio`, and conversion records it in the
     /// item load factor.
     pub continuity_factor: f64,
@@ -811,6 +818,10 @@ pub struct Diagnostics {
     pub time_fit: Option<TimeFitOutcome>,
     /// Continuity calibration + amended items (schema v14).
     pub continuity: ContinuityOutcome,
+    /// Accessory-only rescue outcome (schema v15): always
+    /// present, `applied` false on an ordinary session, so the
+    /// omission/fill decision is reconstructible from output.
+    pub accessory_only: AccessoryOnlyOutcome,
     /// Missing-data limitations that applied to the winning assignment
     /// (or, when infeasible, to the search as a whole), as
     /// `code:slot_id` strings. Missing data is neutral, and each
@@ -848,6 +859,7 @@ impl Diagnostics {
             minimum: None,
             time_fit: None,
             continuity: ContinuityOutcome::default(),
+            accessory_only: AccessoryOnlyOutcome::default(),
             limitations: Vec::new(),
         }
     }
@@ -861,6 +873,72 @@ impl Diagnostics {
             && self.quality_key.is_none()
             && self.search_order.is_empty()
             && self.limitations.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Accessory-only rescue status (schema v15).
+pub enum AccessoryOnlyStatus {
+    /// A main lift was eligible (or the rescue is disabled):
+    /// ordinary session, nothing omitted by the rescue.
+    NotApplied,
+    /// Rescue applied and the fill reached the target estimate
+    /// (or the base session already met it).
+    Applied,
+    /// Rescue applied; caps stopped the fill short of target.
+    Partial,
+    /// No eligible main lift and no feasible accessory session:
+    /// typed infeasibility, never a silent empty session.
+    Infeasible,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Fill sets added to one slot by the accessory-only rescue.
+pub struct AccessoryFillEntry {
+    pub slot_id: String,
+    pub added_sets: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Accessory-only rescue outcome (schema v15, issue #105).
+/// `target_minutes` is the effective fill target: the YAML
+/// rescue target, shortened by a requested minimum or the
+/// required time target when either is smaller.
+pub struct AccessoryOnlyOutcome {
+    pub applied: bool,
+    pub status: AccessoryOnlyStatus,
+    /// Main slot (or choose-one group) whose empty pool triggered
+    /// the rescue; `None` when not applied.
+    pub main_slot_id: Option<String>,
+    /// Essential slots omitted by the rescue, template order.
+    pub omitted_essential_slot_ids: Vec<String>,
+    pub target_minutes: u32,
+    /// Fill estimate before/after adding sets (minimum-session
+    /// estimate constants), one-decimal minutes.
+    pub before_minutes: f64,
+    pub after_minutes: f64,
+    pub added_sets: u32,
+    pub capped_sets: u32,
+    pub filled: Vec<AccessoryFillEntry>,
+}
+
+impl Default for AccessoryOnlyOutcome {
+    fn default() -> Self {
+        Self {
+            applied: false,
+            status: AccessoryOnlyStatus::NotApplied,
+            main_slot_id: None,
+            omitted_essential_slot_ids: Vec::new(),
+            target_minutes: 0,
+            before_minutes: 0.0,
+            after_minutes: 0.0,
+            added_sets: 0,
+            capped_sets: 0,
+            filled: Vec::new(),
+        }
     }
 }
 

@@ -9,10 +9,13 @@ structure, warm-up ramp, volume ledger, time estimate, DUP final
 scheme, under-MEV obligation, the injury-ceiling/per-lift/deload
 load reduction and the back-flare hold/dose, automatic load-stack
 cap, exposure/MRV/spinal trims, technique throttle/minimum
-session/time fit (issue #96) and continuity calibration
-(schema v14: band status/factor re-derived from the supplied
-gates, calibrated-else-fixed factor, short-gap RIR, bodyweight
-set loss, supplied-load factor). Selection-time facts (required
+session/time fit (issue #96), continuity calibration
+(schema v14) and, schema v15 (issue #105), typed load facts
+(every shape validated and its base load recomputed from the
+stated evidence, modifiers applied in the core) and the
+accessory-only rescue (trigger, essential omission, fill/cap
+sets within time/volume/spinal/per-slot caps, outcome and
+warning re-derived). Selection-time facts (required
 coverage, spinal selection total, stable order, programme
 outcomes) are judged on the pre-trim assignment reconstructed from
 the spinal/minimum/time-fit `removed_slots`; ledger/time/loads/
@@ -39,12 +42,13 @@ exporter produced a document the core rejected.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 14
+SUPPORTED_SCHEMA_VERSION = 15
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -167,6 +171,197 @@ def _epley_load(e1rm_kg: float, reps: int, rir: int) -> float:
     # use), restated here so the checker stays independent; it is
     # not a tunable threshold and does not belong in YAML.
     return e1rm_kg / (1.0 + (reps + rir) / 30.0)
+
+
+LOAD_FACT_KINDS = {
+    "e1rm", "bodyweight", "power_quality", "double_progression",
+    "time_based", "not_loadable", "latest_load", "unknown",
+}
+LOAD_UNKNOWN_REASONS = {
+    "power_quality_stop_no_load_target", "no_e1rm_basis",
+    "no_working_history", "bodyweight_source_mismatch",
+}
+
+
+def _fact_increment(candidate: Mapping[str, Any]) -> float:
+    increment = _num(candidate.get("load_increment_kg"))
+    return increment if increment is not None and increment > 0 else UNKNOWN_INCREMENT_KG
+
+
+def _expected_base_load(candidate: Mapping[str, Any]) -> float | None:
+    """Base load the fact's evidence supports, recomputed."""
+    fact = candidate.get("load_fact") or {}
+    kind = fact.get("kind")
+    prior = _num(fact.get("prior_load_kg"))
+    increment = _fact_increment(candidate)
+    if kind in ("e1rm", "unknown"):
+        return None
+    if kind == "bodyweight":
+        return 0.0
+    if kind == "power_quality":
+        return 0.0 if candidate.get("bodyweight") else None
+    if kind == "time_based":
+        if candidate.get("bodyweight"):
+            return 0.0
+        return _round_down(prior, increment) if prior is not None else None
+    if kind == "double_progression":
+        if prior is None:
+            return 0.0 if candidate.get("bodyweight") else None
+        if candidate.get("bodyweight") and prior == 0.0:
+            return 0.0
+        raw = prior + increment if fact.get("decision") == "add_increment" else prior
+        return _round_down(raw, increment)
+    if kind in ("not_loadable", "latest_load"):
+        return _round_down(prior, increment) if prior is not None else None
+    return None
+
+
+def load_fact_error(
+    slot: Mapping[str, Any], candidate: Mapping[str, Any]
+) -> str | None:
+    """First load-fact inconsistency, or None (schema v15).
+
+    Restated from rust/README.md: the fact must match the slot
+    scheme and candidate facts, carry evidence exactly when it
+    carries a prior load, state a decision only for double
+    progression, state an unknown reason exactly when it has no
+    base load, and state the base load its evidence recomputes.
+    """
+    fact = candidate.get("load_fact")
+    if not isinstance(fact, dict):
+        return "load_fact is missing or not an object"
+    kind = fact.get("kind")
+    if kind not in LOAD_FACT_KINDS:
+        return f"load_fact.kind {kind!r} is not a typed load shape"
+    scheme = slot.get("scheme") or {}
+    base = fact.get("base_load_kg")
+    prior = fact.get("prior_load_kg")
+    for name, value in (("base_load_kg", base), ("prior_load_kg", prior)):
+        if value is not None and (
+            _num(value) is None or not math.isfinite(float(value)) or float(value) < 0
+        ):
+            return f"{name} must be finite and non-negative"
+    increment = candidate.get("load_increment_kg")
+    if increment is not None and (
+        _num(increment) is None or float(increment) <= 0
+    ):
+        return "load_increment_kg must be finite and positive"
+    evidence = fact.get("evidence_ref")
+    if (prior is None) != (evidence is None) or (
+        evidence is not None and not str(evidence).strip()
+    ):
+        return "evidence_ref must be present and non-empty exactly when prior_load_kg is"
+    decision = fact.get("decision")
+    if kind == "double_progression":
+        if decision not in ("hold_load", "add_increment"):
+            return "double_progression requires a hold/add decision"
+    elif decision is not None:
+        return "decision is only valid for double_progression"
+    reason = fact.get("unknown_reason")
+    if reason is not None and reason not in LOAD_UNKNOWN_REASONS:
+        return f"unknown_reason {reason!r} is not a typed reason"
+    if kind == "e1rm" and reason is not None:
+        return "e1rm fact carries no unknown_reason"
+    if kind != "e1rm" and base is None and reason is None:
+        return "a fact with no base load requires unknown_reason"
+    if base is not None and reason is not None:
+        return "unknown_reason requires no base load"
+    if candidate.get("top_set_would_apply") is True and kind != "e1rm":
+        return "top_set_would_apply requires an e1rm load fact"
+    power = bool(scheme.get("power"))
+    source = scheme.get("load_source")
+    bodyweight = bool(candidate.get("bodyweight"))
+    loadable = bool(candidate.get("loadable"))
+    time_based = bool(candidate.get("time_based"))
+    basis = candidate.get("e1rm_basis")
+    if kind == "e1rm":
+        if power or source != "e1rm":
+            return "e1rm fact requires a non-power e1rm scheme"
+        if not loadable or time_based:
+            return "e1rm fact requires a loadable, non-time-based exercise"
+        if basis is None:
+            return "e1rm fact requires an e1rm basis"
+        if base is not None or prior is not None:
+            return "e1rm fact carries no base/prior load; the core solves it"
+    elif kind == "bodyweight":
+        if power or time_based or source != "bodyweight":
+            return "bodyweight fact requires a non-power, non-time bodyweight scheme"
+        if not bodyweight:
+            return "bodyweight fact requires a bodyweight exercise"
+    elif kind == "power_quality":
+        if not power:
+            return "power_quality fact requires a power scheme"
+        if not str(scheme.get("quality_stop") or "").strip():
+            return "power_quality fact requires a quality_stop rule"
+        if reason is not None and reason != "power_quality_stop_no_load_target":
+            return "power_quality unknown reason must be power_quality_stop_no_load_target"
+        if bodyweight and base != 0.0:
+            return "bodyweight power work has a zero base load"
+        if not bodyweight and base is not None:
+            return "implement power work has no load target; base must be unknown"
+    elif kind == "double_progression":
+        if power or time_based or source != "double_progression":
+            return (
+                "double_progression fact requires a non-power, non-time "
+                "double-progression scheme"
+            )
+        if not loadable and not bodyweight:
+            return "a not-loadable non-bodyweight exercise uses the not_loadable fact"
+        if reason is not None and reason != "no_working_history":
+            return "double_progression unknown reason must be no_working_history"
+    elif kind == "time_based":
+        if power or not time_based:
+            return "time_based fact requires a non-power scheme and a time-based exercise"
+        if reason is not None and reason != "no_working_history":
+            return "time_based unknown reason must be no_working_history"
+    elif kind == "not_loadable":
+        if power or time_based or loadable or bodyweight:
+            return (
+                "not_loadable fact requires a non-power, non-time, "
+                "not-loadable, non-bodyweight exercise"
+            )
+        if reason is not None and reason != "no_working_history":
+            return "not_loadable unknown reason must be no_working_history"
+    elif kind == "latest_load":
+        if power or time_based or source != "e1rm":
+            return "latest_load fact requires a non-power, non-time e1rm scheme"
+        if not loadable:
+            return "latest_load fact requires a loadable exercise"
+        if basis is not None:
+            return "latest_load fact requires no e1rm basis; use e1rm"
+        if prior is None:
+            return "latest_load fact requires a prior working load"
+    elif kind == "unknown":
+        if base is not None or prior is not None:
+            return "unknown fact carries no base/prior load"
+        if reason == "no_e1rm_basis":
+            if power or source != "e1rm":
+                return "no_e1rm_basis requires a non-power e1rm scheme"
+            if basis is not None:
+                return "no_e1rm_basis requires no e1rm basis"
+        elif reason == "bodyweight_source_mismatch":
+            if source != "bodyweight" or bodyweight:
+                return (
+                    "bodyweight_source_mismatch requires a bodyweight "
+                    "scheme on a non-bodyweight exercise"
+                )
+        else:
+            return (
+                "unknown fact reason must be no_e1rm_basis or "
+                "bodyweight_source_mismatch"
+            )
+    if kind != "e1rm":
+        expected = _expected_base_load(candidate)
+        if (base is None) != (expected is None) or (
+            base is not None
+            and expected is not None
+            and abs(float(base) - expected) > 1e-9
+        ):
+            return (
+                f"base_load_kg {base!r} disagrees with the "
+                f"evidence-recomputed base {expected!r}"
+            )
+    return None
 
 
 def hard_exclusion_reason(
@@ -728,13 +923,7 @@ def _reduction(
         refs.append("MOD-GAP-001")
     scheme = slot["scheme"]
     basis = candidate.get("e1rm_basis")
-    core_solved = (
-        scheme.get("load_source") == "e1rm"
-        and basis is not None
-        and bool(candidate.get("loadable"))
-        and not candidate.get("time_based")
-        and not scheme.get("power")
-    )
+    core_solved = (candidate.get("load_fact") or {}).get("kind") == "e1rm"
     if scheme.get("power"):
         base_rir = None
     elif core_solved:
@@ -769,10 +958,11 @@ def _reduction(
         )
         and (cfg.get("include_essential") or not slot.get("essential"))
     )
+    fact_base = _num((candidate.get("load_fact") or {}).get("base_load_kg"))
     bodyweight_set_loss = bool(
         continuity_factor < 1.0 - 1e-9
         and candidate.get("bodyweight")
-        and candidate.get("supplied_load") != "positive"
+        and not (fact_base is not None and fact_base > 0)
         and not core_solved
     )
     sets = max(1, pre_sets - 1) if bodyweight_set_loss else pre_sets
@@ -1036,29 +1226,30 @@ def _expected_load(
         # The erector-dose ceiling is the load, never an unknown.
         expected["load_kg"] = _dose_load_kg(reduction["dose"])
         return expected
-    if scheme.get("power") or scheme.get("rir_low") is None:
-        expected["load_unknown_reason"] = "power_quality_stop_no_load_target"
-        expected["effective_rir"] = None
+    fact = candidate.get("load_fact") or {}
+    kind = fact.get("kind")
+    increment = _fact_increment(candidate)
+    if kind == "e1rm":
+        if adjusted is None:
+            expected["load_unknown_reason"] = "no_e1rm_basis"
+            expected["needs_load_basis"] = True
+            return expected
+        effective_rir = int(reduction["effective_rir"])
+        raw = _epley_load(adjusted, _final_scheme(slot, candidate)[1], effective_rir)
+        expected["load_kg"] = _round_down(raw, increment)
+        expected["effective_rir"] = effective_rir
         return expected
-    if not candidate.get("loadable") or candidate.get("time_based"):
-        expected["load_unknown_reason"] = "not_loadable"
-        return expected
-    if scheme.get("load_source") != "e1rm":
-        expected["load_unknown_reason"] = "load_source_not_e1rm"
-        return expected
-    if adjusted is None:
-        expected["load_unknown_reason"] = "no_e1rm_basis"
-        expected["needs_load_basis"] = True
-        return expected
-    effective_rir = int(reduction["effective_rir"])
-    raw = _epley_load(adjusted, _final_scheme(slot, candidate)[1], effective_rir)
-    increment = _num(candidate.get("load_increment_kg"))
-    if increment is not None and increment > 0:
-        load = _round_down(raw, increment)
+    # Supplied shape: the validated base scaled by the combined
+    # modifier ratio, rounded down — decided in the core.
+    base = _num(fact.get("base_load_kg"))
+    if base is None:
+        expected["load_unknown_reason"] = fact.get("unknown_reason")
+        expected["needs_load_basis"] = fact.get("unknown_reason") == "no_e1rm_basis"
     else:
-        load = math.floor(raw * 100.0) / 100.0
-    expected["load_kg"] = load
-    expected["effective_rir"] = effective_rir
+        ratio = float(reduction["load_reduction"]["supplied_load_ratio"])
+        expected["load_kg"] = _round_down(base * ratio, increment)
+    if scheme.get("power"):
+        expected["effective_rir"] = None
     return expected
 
 
@@ -1109,7 +1300,7 @@ def _expected_top_set(
     # withholds structure even for a taxonomy main lift, true applies
     # even without the flag, null (unknown) falls back to main_lift.
     would_apply = candidate.get("top_set_would_apply")
-    outside_policy = (
+    outside_policy = (candidate.get("load_fact") or {}).get("kind") != "e1rm" or (
         not would_apply if would_apply is not None else not candidate.get("main_lift")
     )
     if outside_policy:
@@ -1495,8 +1686,10 @@ def _classify_fit_load(
 ) -> tuple[str, float | None, str | None]:
     """(load class, summary load, unknown reason) restated from README.
 
-    Classes: ``positive`` (value known or adapter-supplied),
-    ``bodyweight_total_zero``, ``zero``, ``unknown``.
+    Classes: ``positive``, ``bodyweight_total_zero``, ``zero``,
+    ``unknown`` — judged from the core-known load (schema v15:
+    every shape's load is core-decided, so a known load always
+    carries its value).
     """
     exercise_id = candidate.get("exercise_id")
     dose = reduction["dose"]
@@ -1504,55 +1697,27 @@ def _classify_fit_load(
         if dose.get("kind") == "added_kg":
             return "positive", _dose_load_kg(dose), None
         return "bodyweight_total_zero", 0.0, None
-    scheme = slot["scheme"]
-    if scheme.get("power") or scheme.get("rir_low") is None:
+    load = expected["load_kg"]
+    if load is not None and load > 0:
+        return "positive", load, None
+    if load is not None:
         if candidate.get("bodyweight"):
             return "bodyweight_total_zero", 0.0, None
-        return "unknown", None, f"{exercise_id}: power work is bodyweight/implement-only"
-    if scheme.get("load_source") == "bodyweight":
-        if candidate.get("bodyweight"):
-            return "bodyweight_total_zero", 0.0, None
-        return (
-            "unknown",
-            None,
-            f"{exercise_id}: bodyweight load_source on a non-bodyweight exercise",
-        )
-    supplied = candidate.get("supplied_load")
-    if scheme.get("load_source") == "e1rm":
-        if candidate.get("e1rm_basis") is not None:
-            load = expected["load_kg"]
-            if load is not None and load > 0:
-                return "positive", load, None
-            if load is not None:
-                return "zero", 0.0, None
-            return "positive", None, None
-        if supplied == "positive":
-            return "positive", None, None
-        if supplied == "zero":
-            return (
-                ("bodyweight_total_zero", 0.0, None)
-                if candidate.get("bodyweight")
-                else ("zero", 0.0, None)
-            )
+        return "zero", 0.0, None
+    reason = (candidate.get("load_fact") or {}).get("unknown_reason")
+    if reason == "power_quality_stop_no_load_target":
+        text = f"{exercise_id}: power work is bodyweight/implement-only"
+    elif reason == "bodyweight_source_mismatch":
+        text = f"{exercise_id}: bodyweight load_source on a non-bodyweight exercise"
+    elif reason == "no_working_history":
+        text = f"no working history for {exercise_id}"
+    else:
         window = (document.get("session_fit") or {}).get("e1rm_window_days")
-        return (
-            "unknown",
-            None,
+        text = (
             f"no usable e1RM for {exercise_id} in the last {window} days, "
-            "and no earlier working load",
+            "and no earlier working load"
         )
-    # Double progression.
-    if supplied == "positive":
-        return "positive", None, None
-    if supplied == "zero":
-        return (
-            ("bodyweight_total_zero", 0.0, None)
-            if candidate.get("bodyweight")
-            else ("zero", 0.0, None)
-        )
-    if candidate.get("bodyweight"):
-        return "bodyweight_total_zero", 0.0, None
-    return "unknown", None, f"no working history for {exercise_id}"
+    return "unknown", None, text
 
 
 def _session_fit(
@@ -2221,6 +2386,275 @@ def _session_fit(
     )
 
 
+def _accessory_plan(
+    document: dict[str, Any], eligibility: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Accessory-only rescue trigger, re-derived (schema v15).
+
+    Triggered when the rescue is enabled and a main-role unit
+    (slot or choose-one group, template order) has no eligible
+    candidate. The effective target is the requested minimum target, else the
+    minimum-session YAML default, capped by the required time target.
+    """
+    fit = document.get("session_fit") or {}
+    if not fit.get("accessory_fallback_enabled"):
+        return None
+    slots = document.get("slots") or []
+    slot_by_id = {slot["id"]: slot for slot in slots}
+    grouped: dict[str, dict[str, Any]] = {}
+    for group in document.get("choose_one_groups") or []:
+        for slot_id in group.get("slot_ids") or []:
+            grouped[slot_id] = group
+    units: list[tuple[str, list[dict[str, Any]]]] = []
+    emitted_groups: set[str] = set()
+    for slot in slots:
+        group = grouped.get(slot["id"])
+        if group is None:
+            units.append((slot["id"], [slot]))
+        elif group["id"] not in emitted_groups:
+            emitted_groups.add(group["id"])
+            units.append(
+                (
+                    group["id"],
+                    [
+                        slot_by_id[slot_id]
+                        for slot_id in group.get("slot_ids") or []
+                        if slot_id in slot_by_id
+                    ],
+                )
+            )
+    main_unit = next(
+        (
+            unit_id
+            for unit_id, alternatives in units
+            if any(slot.get("role") == "main" for slot in alternatives)
+            and not any(_eligible(slot, eligibility) for slot in alternatives)
+        ),
+        None,
+    )
+    if main_unit is None:
+        return None
+    cfg = fit.get("config") or {}
+    # No separate fallback length: smallest minimum-session target
+    # (or the requested minimum target), capped by time fit below.
+    target = min(cfg.get("targets_minutes") or [cfg.get("default_target_minutes") or 0])
+    minimum = fit.get("minimum") or {}
+    if minimum.get("requested") and minimum.get("target_minutes") is not None:
+        target = int(minimum["target_minutes"])
+    time_fit = fit.get("time_fit") or {}
+    if time_fit.get("enabled"):
+        target = min(target, int(time_fit.get("target_minutes") or target))
+    return {
+        "main_slot_id": main_unit,
+        "omitted_essential_slot_ids": [
+            slot["id"] for slot in slots if slot.get("essential")
+        ],
+        "target_minutes": target,
+    }
+
+
+def _accessory_outcome(
+    plan: dict[str, Any] | None, status: str
+) -> dict[str, Any]:
+    if plan is None:
+        return {
+            "applied": False,
+            "status": "not_applied",
+            "main_slot_id": None,
+            "omitted_essential_slot_ids": [],
+            "target_minutes": 0,
+            "before_minutes": 0.0,
+            "after_minutes": 0.0,
+            "added_sets": 0,
+            "capped_sets": 0,
+            "filled": [],
+        }
+    return {
+        "applied": True,
+        "status": status,
+        "main_slot_id": plan["main_slot_id"],
+        "omitted_essential_slot_ids": list(plan["omitted_essential_slot_ids"]),
+        "target_minutes": plan["target_minutes"],
+        "before_minutes": 0.0,
+        "after_minutes": 0.0,
+        "added_sets": 0,
+        "capped_sets": 0,
+        "filled": [],
+    }
+
+
+def _accessory_warning(
+    document: dict[str, Any], plan: dict[str, Any]
+) -> tuple[str, str]:
+    session_type = (document.get("session") or {}).get("session_type")
+    return (
+        "accessory_only_fallback",
+        "accessory-only session: no eligible main lift for the "
+        f"requested {session_type} session; essential slot(s) "
+        f"{', '.join(plan['omitted_essential_slot_ids'])} omitted, "
+        f"accessory sets fill toward {plan['target_minutes']} "
+        "minutes within caps",
+    )
+
+
+def _round1(value: float) -> float:
+    # One-decimal half-even, as the core's format-then-parse.
+    return round(value, 1)
+
+
+def _accessory_fill(
+    document: dict[str, Any],
+    plan: dict[str, Any],
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+    under_added: list[int],
+) -> tuple[list[int], list[int], list[int], dict[str, Any]]:
+    """Fill/cap re-derivation, restated from rust/README.md.
+
+    Cap every winning slot at the per-slot accessory cap, then
+    round-robin accessory-role non-power slots while the estimate
+    stays under target and the volume band high (per group and
+    total), MRV landmark and scaled spinal caps hold.
+    """
+    fit = document.get("session_fit") or {}
+    cfg = fit.get("config") or {}
+    cap = int(cfg.get("accessory_max_sets") or 0)
+    sets = [
+        int(slot["scheme"]["sets"]) + under_added[position]
+        for position, (slot, _candidate, _entry) in enumerate(chosen)
+    ]
+    capped = [max(0, value - cap) for value in sets]
+    sets = [min(value, cap) for value in sets]
+
+    def estimate(values: list[int]) -> float:
+        total = sum(
+            count
+            * (
+                float(cfg.get("set_seconds") or 0)
+                + float(slot["scheme"].get("rest_seconds") or 0)
+            )
+            for (slot, _c, _e), count in zip(chosen, values, strict=True)
+        )
+        return _round1(total / 60.0)
+
+    def group_sets(values: list[int], group: str) -> float:
+        return float(
+            sum(
+                count
+                for (_slot, candidate, _e), count in zip(chosen, values, strict=True)
+                if candidate.get("volume_target_key") == group
+            )
+        )
+
+    spinal = (document.get("constraints") or {}).get("spinal") or {}
+
+    def spinal_ok(values: list[int]) -> bool:
+        by_exercise: dict[str, list[Any]] = {}
+        for (slot, candidate, _e), count in zip(chosen, values, strict=True):
+            cost = candidate.get("spinal_cost")
+            if cost is None:
+                return False
+            intensity = (candidate.get("exposure") or {}).get("intensity")
+            if intensity is None and slot["scheme"].get("rir_low") is not None:
+                reps_low = _final_scheme(slot, candidate)[1]
+                intensity = 1.0 / (
+                    1.0 + (reps_low + slot["scheme"]["rir_low"]) / 30.0
+                )
+            entry = by_exercise.setdefault(
+                candidate["exercise_id"], [float(cost), 0, None]
+            )
+            entry[1] += count
+            if intensity is not None:
+                entry[2] = intensity if entry[2] is None else max(entry[2], intensity)
+        total = float(spinal.get("spent") or 0.0) + sum(
+            base
+            * _band_factor(float(count), spinal.get("set_factors") or [])
+            * _band_factor(intensity, spinal.get("intensity_factors") or [])
+            for base, count, intensity in by_exercise.values()
+        )
+        return total <= float(spinal.get("cap") or 0.0) + 1e-9
+
+    volume = (document.get("constraints") or {}).get("volume") or {}
+    groups = volume.get("groups") or []
+    mrv = (document.get("trims") or {}).get("mrv") or {}
+    before = estimate(sets)
+    fill = [0] * len(chosen)
+    target = float(plan["target_minutes"])
+    while estimate(sets) < target:
+        progressed = False
+        for position, (slot, candidate, _entry) in enumerate(chosen):
+            if estimate(sets) >= target:
+                break
+            if (
+                slot.get("role") != "accessory"
+                or slot["scheme"].get("power")
+                or sets[position] >= cap
+            ):
+                continue
+            trial = list(sets)
+            trial[position] += 1
+            if estimate(trial) > target:
+                continue
+            key = candidate.get("volume_target_key")
+            blocked = False
+            if key is not None:
+                for group in groups:
+                    if group.get("group") == key:
+                        band_high = float(group["target_sets"]) + max(
+                            float(volume.get("band_min_sets") or 0.0),
+                            float(volume.get("tolerance") or 0.0)
+                            * float(group["target_sets"]),
+                        )
+                        if (
+                            float(group["done_sets"]) + group_sets(trial, key)
+                            > band_high + 1e-9
+                        ):
+                            blocked = True
+                if mrv.get("enabled"):
+                    for fact in mrv.get("groups") or []:
+                        if fact.get("group") == key and (
+                            float(fact["prior_sets"]) + group_sets(trial, key)
+                            > float(fact["mrv"]) + 1e-9
+                        ):
+                            blocked = True
+            if blocked:
+                continue
+            if groups:
+                total_done = sum(float(g["done_sets"]) for g in groups)
+                total_session = sum(
+                    group_sets(trial, str(g["group"])) for g in groups
+                )
+                if (
+                    total_done + total_session
+                    > float(volume.get("band_high_total_sets") or 0.0) + 1e-9
+                ):
+                    continue
+            if not spinal_ok(trial):
+                continue
+            sets = trial
+            fill[position] += 1
+            progressed = True
+        if not progressed:
+            break
+    after = estimate(sets)
+    outcome = _accessory_outcome(
+        plan, "applied" if after >= target else "partial"
+    )
+    outcome.update(
+        {
+            "before_minutes": before,
+            "after_minutes": after,
+            "added_sets": sum(fill),
+            "capped_sets": sum(capped),
+            "filled": [
+                {"slot_id": slot["id"], "added_sets": added}
+                for (slot, _c, _e), added in zip(chosen, fill, strict=True)
+                if added > 0
+            ],
+        }
+    )
+    return sets, fill, capped, outcome
+
+
 def _covers(candidate: dict[str, Any], required: str) -> bool:
     return candidate.get("volume_target_key") == required or candidate.get("pattern") == required
 
@@ -2337,6 +2771,10 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             diagnostics.get("continuity"), dict
         ):
             fail("diagnostics.continuity is not a JSON object")
+        if diagnostics.get("accessory_only") is not None and not isinstance(
+            diagnostics.get("accessory_only"), dict
+        ):
+            fail("diagnostics.accessory_only is not a JSON object")
     if output.get("warnings") is not None and not is_list_of_dicts(
         output.get("warnings")
     ):
@@ -2392,7 +2830,10 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             entry.get("dup_scheme_name"), str
         ):
             fail(f"assignment[{index}].dup_scheme_name is not a string or null")
-        for field in ("sets", "reps_low", "reps_high", "under_mev_added_sets"):
+        for field in (
+            "sets", "reps_low", "reps_high", "under_mev_added_sets",
+            "accessory_fill_sets", "accessory_capped_sets",
+        ):
             value = entry.get(field)
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, int)
@@ -2577,6 +3018,24 @@ def validate_output(
 
     for problem in _continuity_fact_violations(document):
         fail("continuity_mismatch", problem)
+    # Typed load facts (schema v15): every candidate's fact must
+    # validate against its slot, resolved or infeasible — an
+    # inconsistent fact is malformed input, never a guessed load.
+    for slot in document.get("slots") or []:
+        if not isinstance(slot, dict):
+            continue
+        for candidate in slot.get("candidates") or []:
+            if isinstance(candidate, dict):
+                problem = load_fact_error(slot, candidate)
+                if problem is not None:
+                    fail(
+                        "load_fact_invalid",
+                        f"slot {slot.get('id')} exercise "
+                        f"{candidate.get('exercise_id')}: {problem}",
+                        slot.get("id") if isinstance(slot.get("id"), str) else None,
+                    )
+    eligibility_early = (document.get("settings") or {}).get("eligibility") or {}
+    accessory_plan = _accessory_plan(document, eligibility_early)
     diagnostics = output.get("diagnostics") or {}
     search = diagnostics.get("search") or {}
     budget = search.get("node_budget")
@@ -2673,6 +3132,33 @@ def validate_output(
                 "malformed_infeasible",
                 "infeasible output continuity outcome disagrees with the "
                 "calibration fact (bands echo, no items)",
+            )
+        expected_accessory = _accessory_outcome(
+            accessory_plan,
+            "infeasible" if accessory_plan is not None else "not_applied",
+        )
+        if not _deep_close(diagnostics.get("accessory_only"), expected_accessory):
+            fail(
+                "accessory_only_mismatch",
+                f"infeasible diagnostics.accessory_only "
+                f"{diagnostics.get('accessory_only')!r} != recomputed "
+                f"{expected_accessory!r}",
+            )
+        warning_pairs_early = [
+            (str(w.get("code") or ""), str(w.get("message") or ""))
+            for w in output.get("warnings") or []
+            if isinstance(w, dict)
+        ]
+        if accessory_plan is not None:
+            if _accessory_warning(document, accessory_plan) not in warning_pairs_early:
+                fail(
+                    "accessory_only_mismatch",
+                    "accessory-only rescue warning missing on infeasible output",
+                )
+        elif any(code == "accessory_only_fallback" for code, _m in warning_pairs_early):
+            fail(
+                "accessory_only_mismatch",
+                "accessory-only warning present although no rescue triggered",
             )
         return violations
     if status != "resolved":
@@ -2777,7 +3263,11 @@ def validate_output(
     for group in document.get("choose_one_groups") or []:
         emitted = [s for s in group.get("slot_ids") or [] if s in pretrim_seen]
         alternatives = [slot_by_id[s] for s in group.get("slot_ids") or [] if s in slot_by_id]
-        any_eligible = any(_eligible(slot, eligibility) for slot in alternatives)
+        any_eligible = any(
+            _eligible(slot, eligibility)
+            for slot in alternatives
+            if accessory_plan is None or not slot.get("essential")
+        )
         has_main = any(slot.get("role") == "main" for slot in alternatives)
         if len(emitted) > 1:
             fail(
@@ -2790,7 +3280,7 @@ def validate_output(
                 f"group {group['id']} emitted none although an alternative "
                 "has eligible candidates",
             )
-        elif not emitted and has_main:
+        elif not emitted and has_main and accessory_plan is None:
             fail(
                 "choose_one_exactly_one",
                 f"main group {group['id']} empty in a resolved output; "
@@ -2799,6 +3289,8 @@ def validate_output(
     for slot in slots:
         if slot["id"] in pretrim_seen or slot["id"] in grouped:
             continue
+        if accessory_plan is not None and slot.get("essential"):
+            continue  # omitted by the accessory-only rescue
         if slot.get("role") == "main" or (
             slot.get("essential") and _eligible(slot, eligibility)
         ):
@@ -2817,13 +3309,35 @@ def validate_output(
                 slot["id"],
             )
 
+    if accessory_plan is not None:
+        for slot, _candidate, _entry in pretrim_chosen:
+            if slot.get("essential"):
+                fail(
+                    "accessory_only_mismatch",
+                    f"essential slot {slot['id']} assigned although the "
+                    "accessory-only rescue omits essential slots",
+                    slot["id"],
+                )
     under_added, under_outcome = _under_mev_plan(document, pretrim_chosen)
+    if accessory_plan is not None:
+        accessory_sets, accessory_fill, accessory_capped, accessory_expected = (
+            _accessory_fill(document, accessory_plan, pretrim_chosen, under_added)
+        )
+    else:
+        accessory_sets = [0] * len(pretrim_chosen)
+        accessory_fill = [0] * len(pretrim_chosen)
+        accessory_capped = [0] * len(pretrim_chosen)
+        accessory_expected = _accessory_outcome(None, "not_applied")
     # Reduction pre-pass over the pre-trim winner, then trims, so
     # final-entry checks can judge trimmed sets/refs.
     reductions: list[dict[str, Any]] = []
     expected_loads: list[dict[str, Any]] = []
     for position, (slot, candidate, _entry) in enumerate(pretrim_chosen):
-        pre_sets = int(slot["scheme"]["sets"]) + under_added[position]
+        pre_sets = (
+            accessory_sets[position]
+            if accessory_plan is not None
+            else int(slot["scheme"]["sets"]) + under_added[position]
+        )
         expected = _expected_load(slot, candidate, document, pre_sets=pre_sets)
         expected_loads.append(expected)
         reductions.append(expected["reduction"])
@@ -2897,6 +3411,8 @@ def validate_output(
             "rir_high": scheme.get("rir_high"),
             "dup_scheme_name": dup_name,
             "under_mev_added_sets": under_added[position],
+            "accessory_fill_sets": accessory_fill[position],
+            "accessory_capped_sets": accessory_capped[position],
         }
         for field, want in expected_scheme.items():
             if entry.get(field) != want:
@@ -3196,7 +3712,8 @@ def validate_output(
         covering_slots = sum(
             1
             for slot in slots
-            if any(
+            if (accessory_plan is None or not slot.get("essential"))
+            and any(
                 _covers(candidate, pattern)
                 for candidate in _eligible(slot, eligibility)
             )
@@ -3686,6 +4203,23 @@ def validate_output(
                 "session_fit_mismatch",
                 f"{code} warning count {got_count} != recomputed {want_count}",
             )
+    if not _deep_close(diagnostics.get("accessory_only"), accessory_expected):
+        fail(
+            "accessory_only_mismatch",
+            f"diagnostics.accessory_only {diagnostics.get('accessory_only')!r} "
+            f"!= recomputed {accessory_expected!r}",
+        )
+    if accessory_plan is not None:
+        if _accessory_warning(document, accessory_plan) not in warning_pairs:
+            fail(
+                "accessory_only_mismatch",
+                "accessory-only rescue warning missing or misstated",
+            )
+    elif any(code == "accessory_only_fallback" for code, _msg in warning_pairs):
+        fail(
+            "accessory_only_mismatch",
+            "accessory-only warning present although no rescue triggered",
+        )
     warning_codes = [w.get("code") for w in output.get("warnings") or []]
     if bool(search.get("budget_bound")) != ("search_budget_bound" in warning_codes):
         fail(

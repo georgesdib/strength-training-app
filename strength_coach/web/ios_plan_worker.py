@@ -152,7 +152,10 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     scheduled_suggestion = None
     mark("deload")
 
-    target_minutes = 30 if accessory_fallback else settings.get("minimum_target_minutes")
+    target_minutes = (
+        min(resolved.minimum_session.targets_minutes)
+        if accessory_fallback else settings.get("minimum_target_minutes")
+    )
     # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete
     # explicitly chose "train normally". The recovery shape is the fixed-template minimum
     # session (reduced volume, no top set); the athlete still chose to train, so this is not a
@@ -190,7 +193,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
                     "omitted_slots": [],
                     "omitted_required_patterns": [],
                     "active_regions": active,
-                    "target_minutes": 30,
+                    "target_minutes": target_minutes,
                     "reason": "no full session type is available",
                 },
             },

@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 14
+    assert document["schema_version"] == 15
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -152,6 +152,16 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert document["deload"]["config"]["primary_rir_cap"] == 4
     assert ssb["load_adjustment"]["injury_ceiling"] == 1.0
     assert ssb["load_adjustment"]["lift_components"] == {}
+    # Typed load facts (schema v15): no history/basis is an
+    # explicit unknown; power work states its quality-stop shape;
+    # no separate accessory-fallback length exists in the document.
+    assert ssb["load_fact"]["kind"] == "unknown"
+    assert ssb["load_fact"]["unknown_reason"] == "no_e1rm_basis"
+    power = _slot(document, "power")
+    assert power["candidates"][0]["load_fact"]["kind"] == "power_quality"
+    assert document["session_fit"]["accessory_fallback_enabled"] is True
+    assert "accessory_fallback_target_minutes" not in document["session_fit"]["config"]
+    assert document["session_fit"]["config"]["default_target_minutes"] == 45
     assert document["under_mev"]["enabled"] is True
     assert document["under_mev"]["add_sets"] == 1
     assert document["under_mev"]["allow_main_top_up"] is True
@@ -247,7 +257,10 @@ def test_exports_full_document_for_synthetic_session() -> None:
     )
     assert fit["config"]["targets_minutes"] == [30, 45, 60]
     assert fit["config"]["warmup_set_seconds"] == 30
-    assert ssb["supplied_load"] in {"unknown", "zero", "positive"}
+    assert ssb["load_fact"]["kind"] in {
+        "e1rm", "bodyweight", "power_quality", "double_progression",
+        "time_based", "not_loadable", "latest_load", "unknown",
+    }
     assert ssb["direct_erector"] is False
     assert ssb["rounding_increment_kg"] > 0
     assert trims["spinal"]["prior_mix"] == []
@@ -942,3 +955,75 @@ def test_back_flare_facts_export_from_dated_state() -> None:
         for c in main["candidates"]
     )
     assert any(c["back_flare_policy"] == "hold" for c in main["candidates"])
+
+
+def test_load_fact_shapes_from_evidence() -> None:
+    """Schema v15 fact derivation: every shape, forced hold, unknowns."""
+    from types import SimpleNamespace
+
+    from strength_coach.prescribe import rust_export as exporter
+
+    def slot(load_source, power=False):
+        return SimpleNamespace(load_source=load_source, power=power)
+
+    evidence = {
+        "prior_load_kg": 47.5,
+        "evidence_ref": "set:2026-11-01/7",
+        "decision": "add_increment",
+    }
+    entity = {"bodyweight_type": False, "loadable": True, "time_based": False}
+    fact = exporter._load_fact(
+        slot=slot("double_progression"), entity=entity, e1rm_basis=None,
+        evidence=evidence, increment_kg=2.5, forced_hold=False,
+    )
+    assert fact["kind"] == "double_progression"
+    assert fact["decision"] == "add_increment"
+    assert fact["base_load_kg"] == 50.0
+    # An amendment's forced pick holds, never progresses.
+    held = exporter._load_fact(
+        slot=slot("double_progression"), entity=entity, e1rm_basis=None,
+        evidence=evidence, increment_kg=2.5, forced_hold=True,
+    )
+    assert held["decision"] == "hold_load"
+    assert held["base_load_kg"] == 47.5
+    # Latest-load reuse, time-based, not-loadable, bodyweight,
+    # power and explicit unknown shapes.
+    latest = exporter._load_fact(
+        slot=slot("e1rm"), entity=entity, e1rm_basis=None,
+        evidence=evidence, increment_kg=2.5, forced_hold=False,
+    )
+    assert latest["kind"] == "latest_load" and latest["base_load_kg"] == 47.5
+    timed = exporter._load_fact(
+        slot=slot("e1rm"), entity={**entity, "time_based": True},
+        e1rm_basis=None, evidence=evidence, increment_kg=2.5,
+        forced_hold=False,
+    )
+    assert timed["kind"] == "time_based"
+    not_loadable = exporter._load_fact(
+        slot=slot("double_progression"),
+        entity={**entity, "loadable": False}, e1rm_basis=None,
+        evidence=evidence, increment_kg=2.5, forced_hold=False,
+    )
+    assert not_loadable["kind"] == "not_loadable"
+    bodyweight = exporter._load_fact(
+        slot=slot("bodyweight"), entity={**entity, "bodyweight_type": True},
+        e1rm_basis=None, evidence=evidence, increment_kg=2.5,
+        forced_hold=False,
+    )
+    assert bodyweight["kind"] == "bodyweight"
+    assert bodyweight["base_load_kg"] == 0.0
+    power = exporter._load_fact(
+        slot=slot("bodyweight", power=True), entity=entity,
+        e1rm_basis=None, evidence=evidence, increment_kg=2.5,
+        forced_hold=False,
+    )
+    assert power["kind"] == "power_quality"
+    assert power["unknown_reason"] == "power_quality_stop_no_load_target"
+    unknown = exporter._load_fact(
+        slot=slot("e1rm"), entity=entity, e1rm_basis=None,
+        evidence={"prior_load_kg": None, "evidence_ref": None,
+                  "decision": "hold_load"},
+        increment_kg=2.5, forced_hold=False,
+    )
+    assert unknown["kind"] == "unknown"
+    assert unknown["unknown_reason"] == "no_e1rm_basis"

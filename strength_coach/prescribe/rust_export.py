@@ -183,6 +183,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import sqlite3
 import sys
 from collections.abc import Mapping
@@ -245,7 +246,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -619,9 +620,10 @@ def _candidate(
     load_adjustment: Mapping[str, Any],
     back_flare_policy: str,
     decay_factor: float,
-    supplied_load: str,
+    load_evidence: Mapping[str, Any],
     rir_window: Mapping[str, Any] | None,
     dup: Mapping[str, Any] | None = None,
+    forced_hold: bool = False,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     entity = taxonomy.get(exercise_id, {})
@@ -647,6 +649,17 @@ def _candidate(
             and e1rm_basis is not None
             and entity.get("loadable")
         )
+    load_fact = _load_fact(
+        slot=slot,
+        entity=entity,
+        e1rm_basis=e1rm_basis,
+        evidence=load_evidence,
+        increment_kg=float(thresholds.increment_for(exercise_id)),
+        forced_hold=forced_hold,
+    )
+    if top_set_would_apply and load_fact["kind"] != "e1rm":
+        # A supplied load shape has no e1RM top set to structure.
+        top_set_would_apply = False
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
@@ -704,12 +717,11 @@ def _candidate(
         "back_flare_policy": back_flare_policy,
         "bodyweight": bool(entity.get("bodyweight_type")),
         "decay_factor": float(decay_factor),
-        # Session-fit facts (schema v9, issue #96 PR C): supplied
-        # load class from full clean-set history, direct-erector
-        # taxonomy flag, PRG-RIR-001 window and the builder's
-        # rounding increment. The core owns technique/minimum/
-        # time fit; neither fact steers selection.
-        "supplied_load": supplied_load,
+        # Typed load fact (schema v15, issue #105): shape +
+        # evidence from full clean-set history. The core
+        # validates it, recomputes the base load and applies
+        # every modifier; no load bypasses that validation.
+        "load_fact": load_fact,
         "direct_erector": bool(entity.get("direct_erector")),
         "rir_window": (
             {
@@ -923,7 +935,7 @@ def _forced_slot_document(
     load_adjustment: Mapping[str, Any],
     symptom_flare: bool | None,
     decay_factor: float,
-    supplied_load: str,
+    load_evidence: Mapping[str, Any],
     rir_window: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """The appended amendment slot: one forced candidate, amend shape.
@@ -945,11 +957,12 @@ def _forced_slot_document(
     the registry) carry no RIR in the scheme, whatever shape was
     carried across (DEC-POWER-02), and the scheme's quality-stop
     wording is the registry document's `quality_stop_default`.
-    These exported facts are what the
-    prescriber's pre-validation judges: flag-on, every shape except
-    loadable e1RM with a usable basis refuses as unsupported (owner
-    decision), so the scheme facts must state the shape honestly
-    rather than dressing it as e1RM.
+    The candidate carries the typed load fact for its shape
+    (bodyweight, power/quality-stop, double progression held at
+    the prior load in an amendment, time-based, not-loadable,
+    latest-load reuse or explicit unknown — schema v15), which
+    the core validates and applies modifiers to; the scheme facts
+    state the shape honestly rather than dressing it as e1RM.
     """
     entity = taxonomy.get(forced.exercise_id, {})
     pattern = entity.get("pattern")
@@ -1033,8 +1046,9 @@ def _forced_slot_document(
                     symptom_flare=symptom_flare,
                 ),
                 decay_factor=decay_factor,
-                supplied_load=supplied_load,
+                load_evidence=load_evidence,
                 rir_window=rir_window,
+                forced_hold=True,
             )
         ],
     }
@@ -1343,22 +1357,50 @@ def _trim_facts(
 
 
 
-def _supplied_load_classes(
+def _round_down(value: float, increment: float) -> float:
+    """Round down to the equipment increment (core arithmetic)."""
+    if increment <= 0:
+        return float(value)
+    return math.floor((float(value) + 1e-9) / increment) * increment
+
+
+def _load_evidence(
+    view: StoreView,
     conn: sqlite3.Connection,
     taxonomy: Mapping[str, Any],
     exercise_ids: list[str],
     for_date: str,
-) -> dict[str, str]:
-    """Latest working-load class per candidate (schema v9).
+) -> dict[str, dict[str, Any]]:
+    """Load evidence per candidate (schema v15, issue #105).
 
-    Restates the builder's `_last_working_set` over the full
-    clean-set history (the exporter's bounded frame would miss a
-    double-progression load older than the e1RM window): clean,
-    non-voided, non-superseded working sets with a load, history
-    equivalents included, latest by (date, set_id) at or before
-    the session date — the builder context's own bound. Only the
-    class travels; the value stays adapter-side.
+    One grouped pass over the full clean-set history (the
+    exporter's bounded frame would miss a load older than the
+    e1RM window): clean, non-voided, non-superseded sets, history
+    equivalents included, at or before the session date. Per
+    candidate: the latest working load with its set provenance,
+    and the PRG-DP-001 hold/add-increment decision judged exactly
+    as the rule judges it — scoped exercises only, last
+    `window_sessions` sessions containing the lift, comparable
+    sets working with RIR present and no REPS_TYPO flag, add only
+    when every comparable set reached the rep-range top at or
+    above `min_rir_at_top`. Rule params are YAML-owned and
+    fail-fast: a missing key fails the export, never defaults.
     """
+    document = rules_loader.load_document_text(view.config.rule_document)
+    rule = document.rule("PRG-DP-001")
+    params = rule.params
+    if "min_rir_at_top" not in params or "window_sessions" not in rule.check_args:
+        raise ValueError(
+            "PRG-DP-001 requires min_rir_at_top and window_sessions; "
+            "missing rule params fail the export, never default"
+        )
+    min_rir = int(params["min_rir_at_top"])
+    window_sessions = int(rule.check_args["window_sessions"])
+    if window_sessions <= 0:
+        raise ValueError("PRG-DP-001 window_sessions must be positive")
+    scoped = set(document.scope_exercises(rule.scope) or ())
+    rep_ranges = templates.all_rep_ranges(body=view.config.session_types)
+
     equivalents_of: dict[str, list[str]] = {}
     for candidate, props in taxonomy.items():
         target = props.get("history_equivalent_of")
@@ -1369,34 +1411,171 @@ def _supplied_load_classes(
         for exercise_id in exercise_ids
     }
     query_ids = sorted({eid for ids in wanted.values() for eid in ids})
-    latest: dict[str, tuple[str, int, float]] = {}
+    # exercise -> rows (date, set_id, session_id, load, reps, rir,
+    # flags, is_working), sorted by (date, set_id).
+    rows_by_exercise: dict[str, list[tuple[Any, ...]]] = {}
     if query_ids:
         placeholders = ", ".join("?" for _ in query_ids)
         rows = conn.execute(
-            "SELECT s.exercise_id, s.occurred_on, s.set_id, s.load_kg"
+            "SELECT s.exercise_id, s.occurred_on, s.set_id, s.session_id,"
+            " s.load_kg, s.reps, s.rir, s.flags, s.is_working_set"
             " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
             " JOIN session sess ON sess.session_id = s.session_id"
             " WHERE s.voided = 0 AND sess.voided = 0"
             " AND NOT EXISTS (SELECT 1 FROM clean_set child"
             " WHERE child.supersedes_id = s.set_id)"
-            " AND s.is_working_set = 1 AND s.load_kg IS NOT NULL"
-            f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})",
+            f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})"
+            " ORDER BY s.occurred_on, s.set_id",
             (for_date, *query_ids),
         )
-        for exercise_id, occurred_on, set_id, load_kg in rows:
-            key = str(exercise_id)
-            stamp = (str(occurred_on), int(set_id), float(load_kg))
-            if key not in latest or stamp[:2] > latest[key][:2]:
-                latest[key] = stamp
-    classes: dict[str, str] = {}
+        for row in rows:
+            rows_by_exercise.setdefault(str(row[0]), []).append(tuple(row[1:]))
+
+    evidence: dict[str, dict[str, Any]] = {}
     for exercise_id, equivalents in wanted.items():
-        found = [latest[eid] for eid in equivalents if eid in latest]
-        if not found:
-            classes[exercise_id] = "unknown"
-        else:
-            load = max(found, key=lambda stamp: stamp[:2])[2]
-            classes[exercise_id] = "positive" if load > 0 else "zero"
-    return classes
+        history = sorted(
+            (
+                row
+                for eid in equivalents
+                for row in rows_by_exercise.get(eid, [])
+            ),
+            key=lambda row: (str(row[0]), int(row[1])),
+        )
+        latest: tuple[str, int, float] | None = None
+        for occurred_on, set_id, _session, load_kg, *_rest in history:
+            if load_kg is None:
+                continue
+            stamp = (str(occurred_on), int(set_id), float(load_kg))
+            # Working sets only carry a load forward.
+            if _rest[-1] and (latest is None or stamp[:2] > latest[:2]):
+                latest = stamp
+        decision = "hold_load"
+        rep_range = rep_ranges.get(exercise_id)
+        if exercise_id in scoped and rep_range is not None and history:
+            session_order = list(dict.fromkeys(str(row[2]) for row in history))
+            recent = set(session_order[-window_sessions:])
+            comparable = [
+                row
+                for row in history
+                if str(row[2]) in recent
+                and row[7]
+                and row[4] is not None
+                and row[5] is not None
+                and "REPS_TYPO" not in str(row[6] or "")
+            ]
+            if comparable and all(
+                int(row[4]) >= int(rep_range[1]) and float(row[5]) >= min_rir
+                for row in comparable
+            ):
+                decision = "add_increment"
+        evidence[exercise_id] = {
+            "prior_load_kg": latest[2] if latest is not None else None,
+            "evidence_ref": (
+                f"set:{latest[0]}/{latest[1]}" if latest is not None else None
+            ),
+            "decision": decision,
+        }
+    return evidence
+
+
+def _load_fact(
+    *,
+    slot: Any,
+    entity: Mapping[str, Any],
+    e1rm_basis: Mapping[str, Any] | None,
+    evidence: Mapping[str, Any],
+    increment_kg: float,
+    forced_hold: bool,
+) -> dict[str, Any]:
+    """Typed load fact for one candidate in one slot (schema v15).
+
+    The adapter judges which shape the history supports and
+    stamps the evidence; the core validates the fact, recomputes
+    the base load from the evidence and applies every modifier.
+    An amendment's forced pick holds its prior load (the amend
+    shape never progresses a substitution the athlete just chose).
+    """
+    prior = evidence.get("prior_load_kg")
+    prior = None if prior is None else float(prior)
+    evidence_ref = evidence.get("evidence_ref") if prior is not None else None
+    bodyweight = bool(entity.get("bodyweight_type"))
+    loadable = bool(entity.get("loadable"))
+    time_based = bool(entity.get("time_based"))
+    load_source = str(slot.load_source)
+
+    def fact(
+        kind: str,
+        base: float | None,
+        *,
+        decision: str | None = None,
+        unknown_reason: str | None = None,
+        with_prior: bool = True,
+    ) -> dict[str, Any]:
+        return {
+            "kind": kind,
+            "base_load_kg": base,
+            "prior_load_kg": prior if with_prior else None,
+            "decision": decision,
+            "evidence_ref": evidence_ref if with_prior else None,
+            "unknown_reason": unknown_reason,
+        }
+
+    if bool(slot.power):
+        if bodyweight:
+            return fact("power_quality", 0.0)
+        return fact(
+            "power_quality",
+            None,
+            unknown_reason="power_quality_stop_no_load_target",
+        )
+    if time_based:
+        if bodyweight:
+            return fact("time_based", 0.0)
+        if prior is not None:
+            return fact("time_based", _round_down(prior, increment_kg))
+        return fact("time_based", None, unknown_reason="no_working_history")
+    if load_source == "bodyweight":
+        if bodyweight:
+            return fact("bodyweight", 0.0)
+        return fact(
+            "unknown",
+            None,
+            unknown_reason="bodyweight_source_mismatch",
+            with_prior=False,
+        )
+    if load_source == "e1rm":
+        if loadable and e1rm_basis is not None:
+            return fact("e1rm", None, with_prior=False)
+        if not loadable:
+            if prior is not None:
+                return fact("not_loadable", _round_down(prior, increment_kg))
+            return fact("not_loadable", None, unknown_reason="no_working_history")
+        if prior is not None:
+            return fact("latest_load", _round_down(prior, increment_kg))
+        return fact(
+            "unknown", None, unknown_reason="no_e1rm_basis", with_prior=False
+        )
+    # Double progression.
+    if not loadable and not bodyweight:
+        if prior is not None:
+            return fact("not_loadable", _round_down(prior, increment_kg))
+        return fact("not_loadable", None, unknown_reason="no_working_history")
+    decision = "hold_load" if forced_hold else str(evidence.get("decision") or "hold_load")
+    if prior is None:
+        if bodyweight:
+            return fact("double_progression", 0.0, decision=decision)
+        return fact(
+            "double_progression",
+            None,
+            decision=decision,
+            unknown_reason="no_working_history",
+        )
+    if bodyweight and prior == 0.0:
+        return fact("double_progression", 0.0, decision=decision)
+    raw = prior + increment_kg if decision == "add_increment" else prior
+    return fact(
+        "double_progression", _round_down(raw, increment_kg), decision=decision
+    )
 
 
 def _rir_windows(
@@ -1460,6 +1639,11 @@ def _session_fit_facts(
             "enabled": True,
             "target_minutes": int(required_minutes),
         },
+        # Accessory-only rescue (schema v15): generation rescues
+        # an empty main pool; the prescriber disables it on the
+        # pruned forced document, whose chosen slot must resolve
+        # or refuse explicitly.
+        "accessory_fallback_enabled": True,
         "config": {
             "targets_minutes": [int(v) for v in minimum_cfg.targets_minutes],
             "default_target_minutes": int(minimum_cfg.default_target_minutes),
@@ -1594,7 +1778,7 @@ def build_document(
     e1rm_bases, decay_factors = _e1rm_bases(
         view, context, thresholds, all_candidates, for_date
     )
-    supplied_loads = _supplied_load_classes(conn, taxonomy, all_candidates, for_date)
+    load_evidence = _load_evidence(view, conn, taxonomy, all_candidates, for_date)
     rir_windows = _rir_windows(view, all_candidates)
     # Load-reduction facts (schema v7, issue #96 PR A): injury
     # ceiling per candidate from the resolved signal + YAML link
@@ -1732,7 +1916,10 @@ def build_document(
                     "rest_seconds": slot.rest_s,
                     "load_source": str(slot.load_source),
                     "power": bool(slot.power),
-                    "quality_stop": slot.quality_stop,
+                    "quality_stop": (
+                        slot.quality_stop
+                        or (registry.quality_stop_default if slot.power else None)
+                    ),
                 },
                 "permitted_patterns": sorted(
                     generator._permitted_patterns(
@@ -1781,7 +1968,7 @@ def build_document(
                             symptom_flare=context.symptom_flare,
                         ),
                         decay_factor=decay_factors.get(exercise_id, 1.0),
-                        supplied_load=supplied_loads[exercise_id],
+                        load_evidence=load_evidence[exercise_id],
                         rir_window=rir_windows.get(exercise_id),
                         dup=dup_by_slot.get(slot.id),
                     )
@@ -1817,7 +2004,7 @@ def build_document(
                 load_adjustment=load_adjustment_facts[forced_slot.exercise_id],
                 symptom_flare=context.symptom_flare,
                 decay_factor=decay_factors.get(forced_slot.exercise_id, 1.0),
-                supplied_load=supplied_loads[forced_slot.exercise_id],
+                load_evidence=load_evidence[forced_slot.exercise_id],
                 rir_window=rir_windows.get(forced_slot.exercise_id),
             )
         )

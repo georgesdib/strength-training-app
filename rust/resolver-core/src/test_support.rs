@@ -9,12 +9,13 @@ use crate::input::{
     ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands, ContinuityCalibration,
     DeloadConfigFacts, DeloadInput, DemandLevel, DwellSettings, EligibilitySettings,
     ExposureSettings, ExposureTrimFacts, FactorBand, InjuryPreferenceSettings,
-    LoadAdjustmentSettings, LoadSource, MinimumFacts, ModifierInputs, ModifierSettings,
-    MrvTrimFacts, Role, RoleQualityCriteria, RoleQualitySettings, Scheme, SelectionTax, Session,
-    SessionFitConfig, SessionFitFacts, Settings, SlotInput, SpinalConstraint, SpinalTrimFacts,
-    Suitability, SuitabilityClasses, SuppliedLoad, TaxMandatoryAxes, TechniqueFacts, TimeFitFacts,
-    TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput,
-    UnratedMode, VolumeConstraint, VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
+    LoadAdjustmentSettings, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, MinimumFacts,
+    ModifierInputs, ModifierSettings, MrvTrimFacts, Role, RoleQualityCriteria, RoleQualitySettings,
+    Scheme, SelectionTax, Session, SessionFitConfig, SessionFitFacts, Settings, SlotInput,
+    SpinalConstraint, SpinalTrimFacts, Suitability, SuitabilityClasses, TaxMandatoryAxes,
+    TechniqueFacts, TimeFitFacts, TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent,
+    TrimFacts, UnderMevInput, UnratedMode, VolumeConstraint, VolumeGroupConstraint, WarmupSettings,
+    SUPPORTED_SCHEMA_VERSION,
 };
 use crate::rir::WorkingRir;
 use crate::ResolverInput;
@@ -218,7 +219,16 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
         back_flare_policy: BackFlarePolicy::None,
         bodyweight: false,
         decay_factor: 1.0,
-        supplied_load: SuppliedLoad::Unknown,
+        // Default synthetic shape: e1RM scheme, no basis, no
+        // earlier load — an explicit unknown fact.
+        load_fact: LoadFact {
+            kind: LoadFactKind::Unknown,
+            base_load_kg: None,
+            prior_load_kg: None,
+            decision: None,
+            evidence_ref: None,
+            unknown_reason: Some(LoadUnknownReason::NoE1rmBasis),
+        },
         direct_erector: false,
         rir_window: None,
         rounding_increment_kg: 2.5,
@@ -361,6 +371,7 @@ pub fn session_fit_facts() -> SessionFitFacts {
             enabled: true,
             target_minutes: 90,
         },
+        accessory_fallback_enabled: true,
         config: SessionFitConfig {
             targets_minutes: vec![30, 45, 60],
             default_target_minutes: 45,
@@ -401,7 +412,8 @@ pub fn slot(id: &str, role: Role, essential: bool, candidates: Vec<Candidate>) -
             rest_seconds: Some(120),
             load_source: LoadSource::E1rm,
             power: role == Role::Power,
-            quality_stop: None,
+            quality_stop: (role == Role::Power)
+                .then(|| "Maximal intent; stop when quality drops".to_string()),
         },
         permitted_patterns,
         dup: None,

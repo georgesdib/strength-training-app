@@ -73,7 +73,6 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.prescribe import generated as generated_snapshot
-from strength_coach.prescribe import loads as loads_mod
 from strength_coach.prescribe import rust_export, rust_validity
 from strength_coach.prescribe.canonical import canonical_json
 from strength_coach.prescribe.models import PrescriptionItem, SetGroup, WarmupSet
@@ -497,6 +496,9 @@ class ConvertedSession:
     continuity_note: dict[str, Any] | None = None
     continuity_warning: str | None = None
     continuity_reduced: bool = False
+    #: Accessory-only rescue outcome (schema v15): the core
+    #: diagnostics row verbatim when applied, else None.
+    accessory_only: dict[str, Any] | None = None
 
 
 def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -627,6 +629,8 @@ def _omitted_slot_rows(
     Omitted = not assigned and no eligible ordered pool (including an
     empty choose-one alternative whose sibling was chosen). A
     non-chosen alternative with eligible candidates is not omitted.
+    Essential slots omitted by the accessory-only rescue are always
+    rows, eligible pool or not, with the rescue as their reason.
     """
     diagnostics = output.get("diagnostics") or {}
     ordered = {
@@ -644,10 +648,18 @@ def _omitted_slot_rows(
         if eligibility.get("unrated_mode") == "confirm"
         else "unrated_excluded"
     )
+    accessory = diagnostics.get("accessory_only") or {}
+    rescue_omitted = (
+        {str(slot_id) for slot_id in accessory.get("omitted_essential_slot_ids") or []}
+        if accessory.get("applied")
+        else set()
+    )
     rows: list[dict[str, Any]] = []
     for slot in document.get("slots") or []:
         slot_id = str(slot["id"])
-        if slot_id in assigned or ordered.get(slot_id):
+        if slot_id in assigned:
+            continue
+        if ordered.get(slot_id) and slot_id not in rescue_omitted:
             continue
         candidates = list(slot.get("candidates") or [])
         if not candidates:
@@ -681,14 +693,27 @@ def _omitted_slot_rows(
                 if code in _OMISSION_CAUSE and code != "active_injury"
             }
             cause = groups.pop() if len(groups) == 1 else "mixed"
-        rows.append(
-            {
-                "slot": slot_id,
-                "cause": cause,
-                "reason": _OMISSION_REASON[cause],
-                "excluded": dict(sorted(excluded.items())),
-            }
-        )
+        if slot_id in rescue_omitted:
+            rows.append(
+                {
+                    "slot": slot_id,
+                    "cause": cause,
+                    "reason": (
+                        "accessory-only fallback: no eligible main lift, "
+                        "essential slots omitted"
+                    ),
+                    "excluded": dict(sorted(excluded.items())),
+                }
+            )
+        else:
+            rows.append(
+                {
+                    "slot": slot_id,
+                    "cause": cause,
+                    "reason": _OMISSION_REASON[cause],
+                    "excluded": dict(sorted(excluded.items())),
+                }
+            )
     return rows
 
 
@@ -872,6 +897,11 @@ def convert(
                 "rust_failure": "infeasible",
                 "constraint": constraint,
                 "slot_id": slot_id,
+                "accessory_only": bool(
+                    ((output.get("diagnostics") or {}).get("accessory_only") or {}).get(
+                        "applied"
+                    )
+                ),
             },
         )
     if output.get("status") != "resolved":
@@ -897,10 +927,10 @@ def convert(
         )
         if require_can_do and candidate.get("suitability") is None:
             pending.append(exercise_id)
-        # The builder sees the final shape (DUP reps, under-MEV sets)
-        # so Python-supplied loads (double progression, bodyweight)
-        # and warm-up ramps are built for the prescribed scheme, as
-        # the flag-off DUP rebuild did; Rust-solved loads overlay.
+        # The builder sees the final shape (DUP reps, under-MEV and
+        # accessory-fill sets) so item provenance is built for the
+        # prescribed scheme; the core-decided load overlays it for
+        # every shape (schema v15), never an adapter-solved load.
         effective_slot = {
             **slot,
             "scheme": {
@@ -982,10 +1012,26 @@ def convert(
         )
         for group in document.get("choose_one_groups") or []
     }
+    candidates_by_slot = {
+        str(slot["id"]): {
+            str(c.get("exercise_id")): c for c in slot.get("candidates") or []
+        }
+        for slot in document.get("slots") or []
+    }
     assignment_details = tuple(
         {
             "slot_id": str(entry.get("slot_id")),
             "exercise_id": str(entry.get("exercise_id")),
+            "load_fact": dict(
+
+                    candidates_by_slot.get(str(entry.get("slot_id")), {}).get(
+                        str(entry.get("exercise_id")), {}
+                    ).get("load_fact")
+                    or {}
+
+            ),
+            "accessory_fill_sets": entry.get("accessory_fill_sets"),
+            "accessory_capped_sets": entry.get("accessory_capped_sets"),
             "modifier_reasons": list(entry.get("modifier_reasons") or []),
             "load_unknown_reason": entry.get("load_unknown_reason"),
             "adjusted_e1rm_kg": entry.get("adjusted_e1rm_kg"),
@@ -1125,6 +1171,12 @@ def convert(
             float(row.get("factor") or 1.0) < 1.0
             for row in continuity_note["items"]
         ),
+        accessory_only=(
+            dict(diagnostics["accessory_only"])
+            if isinstance(diagnostics.get("accessory_only"), Mapping)
+            and diagnostics["accessory_only"].get("applied")
+            else None
+        ),
     )
 
 
@@ -1171,17 +1223,14 @@ def _apply_rust_entry(
 ) -> PrescriptionItem:
     """Overlay the Rust-solved facts on the Python-built item.
 
-    Rust owns selection, the e1RM-solved load, the effective RIR, the
-    top-set/back-off groups, the warm-up ramp and (schema v7) the
-    injury/per-lift/deload reduction, the back-flare hold/dose, the
-    automatic load-stack cap and the exposure/MRV/spinal trims
-    (schema v8). Python owns the item provenance
-    (load basis, increment, reps unit, effort model, e1RM reference)
-    and supplies the loads Rust left null (double progression,
-    bodyweight, unknown-basis reuse); those are scaled here by the
-    core-decided `supplied_load_ratio` — a format conversion of the
-    core's arithmetic to a load only the adapter knows, rounded down
-    to the item increment exactly as the Python reducers rounded.
+    Rust owns selection, the load for every shape (e1RM-solved, or
+    the validated supplied base scaled by the core-decided modifier
+    ratio — schema v15), the effective RIR, the top-set/back-off
+    groups, the warm-up ramp and the reduction/trim stages.
+    The adapter owns only item provenance (increment, reps unit, effort
+    model, e1RM reference). A core null load is an explicit
+    unknown: the builder's load never resurrects it, and no load
+    is scaled here — scaling already happened in the core.
     """
     scheme = slot.get("scheme") or {}
     rust_load = entry.get("load_kg")
@@ -1223,16 +1272,21 @@ def _apply_rust_entry(
     basis = candidate.get("e1rm_basis") or {}
     basis_kg = basis.get("kg")
     reduction = entry.get("load_reduction") or {}
-    supplied_ratio = float(reduction.get("supplied_load_ratio") or 1.0)
-    if rust_load is not None and adjusted_e1rm is not None and basis_kg:
+    fact = candidate.get("load_fact") or {}
+    if (
+        rust_load is not None
+        and fact.get("kind") == "e1rm"
+        and adjusted_e1rm is not None
+        and basis_kg
+    ):
         # Core-solved: adjusted/basis already carries flare/
         # continuity, the injury/per-lift factor and the deload
         # ratio (most-restrictive, never squared).
         load_factor = float(adjusted_e1rm) / float(basis_kg)
     else:
-        # Adapter-supplied load: continuity, the injury/per-lift
-        # factor and the deload ratio scaled it (schema v14), as
-        # the flag-off pipeline recorded.
+        # Supplied load: continuity, the injury/per-lift factor
+        # and the deload ratio scaled the validated base in the
+        # core; the factor record follows the same stages.
         load_factor = (
             item.load_factor
             * float(reduction.get("continuity_factor") or 1.0)
@@ -1252,12 +1306,10 @@ def _apply_rust_entry(
         # _warmup_sets), and downstream storage/logging stamps the
         # RIR 6 sentinel (DEC-RIR-01/05) like any Python ramp. The
         # sentinel exists only at that boundary, never here.
-        # An empty Rust ramp on a null-load item keeps the Python ramp
-        # for the load Python supplied (double progression / bodyweight)
-        # — except a dose item, whose core ramp (possibly empty at a
-        # bodyweight dose) is exact and must not resurrect the
-        # builder's ramp for the pre-dose load.
-        "warmup": warmups if (warmups or dose is not None) else item.warmup,
+        # The core ramp is exact for the core-decided load (empty
+        # at a zero/unknown load); a builder ramp for a load the
+        # core did not decide must not resurrect.
+        "warmup": warmups,
         "load_factor": load_factor,
         "flare": str(entry.get("flare_state") or "none"),
     }
@@ -1282,50 +1334,30 @@ def _apply_rust_entry(
         # external; no float equality decodes a sentinel.
         updates["load_basis"] = (
             "bodyweight_total"
-            if isinstance(dose, Mapping) and dose.get("kind") == "bodyweight"
+            if (
+                isinstance(dose, Mapping) and dose.get("kind") == "bodyweight"
+            )
+            or (candidate.get("bodyweight") and float(rust_load) == 0.0)
             else "external"
         )
     else:
-        # Adapter-supplied load (double progression, bodyweight,
-        # unknown-basis reuse, not-loadable): the core reduction
-        # still applies. Scale by the core-decided ratio, rounded
-        # down to the increment, and take the final effective RIR.
-        # Power/quality work keeps its shape: no RIR target exists
-        # to bump, and a zero/bodyweight load does not scale.
-        if (
-            supplied_ratio != 1.0
-            and item.load_kg not in (None, 0.0)
-            and item.effort_model == "rir"
-        ):
-            increment = float(item.rounding_increment_kg or 0.0)
-            updates["load_kg"] = loads_mod.round_down(
-                float(item.load_kg) * supplied_ratio,
-                increment if increment > 0 else loads_mod.UNKNOWN_INCREMENT_KG,
-            )
-            if item.set_groups:
-                updates["set_groups"] = tuple(
-                    replace(
-                        group,
-                        load_kg=loads_mod.round_down(
-                            float(group.load_kg) * supplied_ratio,
-                            increment if increment > 0 else loads_mod.UNKNOWN_INCREMENT_KG,
-                        ),
-                    )
-                    if group.load_kg not in (None, 0.0)
-                    else group
-                    for group in item.set_groups
-                )
-            # The builder's ramp was for the unscaled load; the
-            # engine rebuilds it from the final load.
-            if not warmups:
-                updates["warmup"] = ()
+        # Explicit unknown: never the builder's load, never
+        # invented. The typed reason names why; the final
+        # effective RIR still applies to RIR work.
+        updates["load_kg"] = None
+        updates["set_groups"] = ()
+        reason = str(entry.get("load_unknown_reason") or "unknown")
+        updates["unknown_load_reason"] = (
+            item.unknown_load_reason
+            if item.unknown_load_reason and reason in item.unknown_load_reason
+            else f"{item.exercise_id}: load unknown ({reason}); not invented"
+        )
         if entry.get("effective_rir") is not None and item.effort_model == "rir":
             updates["rir_target"] = int(entry["effective_rir"])
     # Automatic load-stack cap stamp (schema v8): the core raised
     # the cumulative factor to the YAML floor. Only an item with an
     # actual positive load is stamped (factor + ref); a null/zero
-    # adapter-supplied load cannot be raised, matching the Python
-    # reducer, and the warning is filtered the same way.
+    # load cannot be raised, and the warning is filtered the same way.
     final_load = updates.get("load_kg", item.load_kg)
     stack_stamped = bool(
         stack_capped and final_load not in (None, 0, 0.0) and stack_floor > 0
@@ -1459,6 +1491,8 @@ def snapshot_and_metadata(
             "technique": converted.diagnostics.get("technique"),
             "minimum": converted.diagnostics.get("minimum"),
             "time_fit": converted.diagnostics.get("time_fit"),
+            "continuity": converted.diagnostics.get("continuity"),
+            "accessory_only": converted.diagnostics.get("accessory_only"),
         },
         "assignment_details": [dict(row) for row in converted.assignment_details],
         "omitted_slots": [dict(row) for row in converted.omitted_slots],
@@ -1552,6 +1586,10 @@ def preview_parts(prescription: Any) -> dict[str, Any]:
         )
     return {
         "assignment": assignment,
+        "accessory_only": (generated.get("rust") or {})
+        .get("diagnostics", {})
+        .get("accessory_only"),
+        "omitted_slots": (generated.get("rust") or {}).get("omitted_slots") or [],
         "choices": choices,
         "beam": metadata.get("beam"),
         "policy_digest": metadata.get("policy_digest"),
@@ -1584,26 +1622,28 @@ def _forced_ineligible(exercise_id: str, reason: str, detail: str) -> ResolverBu
     )
 
 
-def _forced_unsupported(
+def _forced_invalid_fact(
     exercise_id: str, shape: str, detail: str
 ) -> ResolverBuildError:
-    """Unsupported forced shape: fail clearly, never hybrid (owner).
+    """Invalid/unsupported load fact: fail clearly, never hybrid.
 
-    Bodyweight, power/quality-stop, double-progression/non-e1RM load
-    source, not-loadable/time-based and no-e1RM-basis picks are not
-    load-solved by the core, and flag-on they must not become a
-    Python-solved or unknown-load item either. The remedy is named:
-    disable the flag to use the Python resolver for that shape.
+    Every supported shape (bodyweight, power/quality-stop, double
+    progression, time-based, not-loadable, latest-load reuse,
+    explicit unknown) reaches the core as a typed load fact the
+    core validates and applies modifiers to. A fact that does not
+    validate refuses here naming the shape and the inconsistency —
+    no adapter-solved load bypasses the core, and the amendment
+    layer maps the refusal to 409.
     """
     return ResolverBuildError(
         "assignment_search",
-        f"rust resolver cannot substitute {exercise_id}: unsupported "
-        f"shape ({shape}): {detail}; choose another exercise or "
+        f"rust resolver cannot substitute {exercise_id}: invalid "
+        f"load fact ({shape}): {detail}; choose another exercise or "
         "disable the Rust resolver in Settings -> Resolver -> Rust "
         "resolver to use the Python resolver",
         details={
-            "rust_failure": "forced_unsupported_shape",
-            "reason": f"unsupported_{shape}",
+            "rust_failure": "forced_invalid_load_fact",
+            "reason": "invalid_load_fact",
             "shape": shape,
             "exercise_id": exercise_id,
         },
@@ -1631,11 +1671,12 @@ def _validate_forced_candidate(
     too: the core prunes it because feasibility cannot be proved, and
     unknown is never read as zero.
 
-    Unsupported shapes refuse next (owner decision): only a loadable,
-    non-bodyweight, non-power, non-time-based exercise with an e1RM
-    load source and a usable e1RM basis reaches the CLI. Everything
-    else fails here naming the shape — no hybrid Python solve and no
-    unknown-load item flag-on.
+    The typed load fact validates next (schema v15): bodyweight,
+    power/quality-stop, double-progression, time-based,
+    not-loadable, latest-load and explicit-unknown shapes all
+    reach the CLI as facts the core validates and applies
+    modifiers to; an inconsistent fact refuses here naming the
+    shape — no hybrid adapter solve flag-on.
     """
     exercise_id = str(candidate.get("exercise_id") or "")
     if candidate.get("pattern_disabled"):
@@ -1687,43 +1728,12 @@ def _validate_forced_candidate(
         raise _forced_ineligible(
             exercise_id, "feels_bad", "it is rated feels-bad"
         )
-    scheme = slot.get("scheme") or {}
-    if scheme.get("power"):
-        raise _forced_unsupported(
+    fact_error = rust_validity.load_fact_error(slot, candidate)
+    if fact_error is not None:
+        raise _forced_invalid_fact(
             exercise_id,
-            "power",
-            "power/quality-stop work carries no core-solved load",
-        )
-    if entity.get("bodyweight_type") or scheme.get("load_source") == "bodyweight":
-        raise _forced_unsupported(
-            exercise_id,
-            "bodyweight",
-            "bodyweight work is not load-solved by the core",
-        )
-    if candidate.get("time_based"):
-        raise _forced_unsupported(
-            exercise_id,
-            "time_based",
-            "time-based work is not load-solved by the core",
-        )
-    if not candidate.get("loadable"):
-        raise _forced_unsupported(
-            exercise_id,
-            "not_loadable",
-            "the exercise is not loadable",
-        )
-    if scheme.get("load_source") != "e1rm":
-        raise _forced_unsupported(
-            exercise_id,
-            "non_e1rm_load_source",
-            f"load source {scheme.get('load_source')!r} is not e1RM "
-            "(double-progression/non-e1RM shapes are not core-solved)",
-        )
-    if not candidate.get("e1rm_basis"):
-        raise _forced_unsupported(
-            exercise_id,
-            "no_e1rm_basis",
-            "no usable e1RM basis; a load will not be invented",
+            str((candidate.get("load_fact") or {}).get("kind") or "unknown"),
+            fact_error,
         )
     if candidate.get("spinal_cost") is None:
         raise _forced_ineligible(
@@ -1838,6 +1848,10 @@ def _prune_to_forced_slot(
     minimum["include_main"] = False
     time_fit = session_fit.setdefault("time_fit", {})
     time_fit["enabled"] = False
+    # The accessory-only rescue never applies to a forced pick:
+    # the chosen slot resolves or refuses explicitly, it is never
+    # rescued away into an accessory session (schema v15).
+    session_fit["accessory_fallback_enabled"] = False
     return document
 
 
@@ -1850,15 +1864,16 @@ def _forced_item_builder(
 ) -> ItemBuilder:
     """Base item for a forced pick, from candidate/taxonomy facts only.
 
-    Deliberately not the Python solver: no load is solved here. The
-    base carries provenance (increment, reps unit, effort model, e1RM
-    basis) and `_apply_rust_entry` overlays the core-solved
-    load/RIR/warm-ups. Unsupported shapes never reach this builder
-    (pre-validation refuses them); the null-load branches below are
-    defensive only, so a core null can still never become an invented
-    load. `quality_stop_default` is the registry YAML wording
-    (`config/patterns.v1.yaml`), supplied by the caller; the exported
-    scheme normally already carries it, and no wording is compiled in.
+    Deliberately not a load solver: no load is solved here.
+    The base carries provenance (increment, reps unit, effort
+    model, e1RM basis, load-fact refs/warnings) and
+    `_apply_rust_entry` overlays the core-decided load/RIR/warm-ups
+    for every shape — bodyweight, power/quality-stop, double
+    progression, time-based, not-loadable, latest-load reuse and
+    explicit unknown alike (schema v15). `quality_stop_default` is
+    the registry YAML wording (`config/patterns.v1.yaml`), supplied
+    by the caller; the exported scheme normally already carries
+    it, and no wording is compiled in.
     """
     bodyweight = bool(entity.get("bodyweight_type"))
 
@@ -1878,44 +1893,61 @@ def _forced_item_builder(
             else None
         )
         basis = candidate.get("e1rm_basis") or {}
+        fact = candidate.get("load_fact") or {}
+        kind = str(fact.get("kind") or "unknown")
+        evidence_ref = fact.get("evidence_ref")
         warnings: list[str] = []
-        load: float | None
+        refs: tuple[str, ...] = (FORCED_REF,)
+        load: float | None = None
         unknown_reason: str | None = None
-        if power:
+        if kind == "power_quality":
             load = 0.0 if bodyweight else None
             if load is None:
                 unknown_reason = (
-                    f"{exercise_id}: power work is bodyweight/implement-only"
+                    f"{exercise_id}: power work is bodyweight/implement-only "
+                    "(power_quality_stop_no_load_target)"
                 )
             warnings.append(f"{exercise_id}: power work — {quality_stop}")
-        elif scheme.get("load_source") == "bodyweight":
+        elif kind == "bodyweight":
             load = 0.0
             warnings.append(
                 f"{exercise_id}: bodyweight; progress by reps or sets, not load"
             )
-        elif scheme.get("load_source") == "e1rm" and candidate.get("time_based"):
-            # Time-based work is never load-solved by the core
-            # (not_loadable), basis or not.
-            load = None
-            unknown_reason = (
-                f"{exercise_id}: time-based work is not load-solved "
-                "(not_loadable); load unknown, not invented"
-            )
-        elif scheme.get("load_source") == "e1rm":
-            # The core solves this from the basis, or reports
-            # needs_load_basis; either way nothing is invented here.
-            load = None
+        elif kind == "double_progression":
+            refs = refs + ("PRG-DP-001",)
+            if evidence_ref:
+                refs = refs + (str(evidence_ref),)
+            if fact.get("base_load_kg") is None:
+                unknown_reason = (
+                    f"no working history for {exercise_id} "
+                    "(no_working_history); load unknown, not invented"
+                )
+        elif kind in ("time_based", "not_loadable", "latest_load"):
+            if evidence_ref:
+                refs = refs + (str(evidence_ref),)
+            if kind == "latest_load":
+                warnings.append(
+                    f"{exercise_id}: no usable e1RM basis; reusing the "
+                    "latest working load"
+                )
+            if fact.get("base_load_kg") is None:
+                unknown_reason = (
+                    f"no working history for {exercise_id} "
+                    "(no_working_history); load unknown, not invented"
+                )
+        elif kind == "e1rm":
             unknown_reason = (
                 f"no usable e1RM basis for {exercise_id} "
-                "(needs_load_basis); load unknown, not invented"
+                "(no_e1rm_basis); load unknown, not invented"
             )
-        else:
-            load = None
+        else:  # explicit unknown fact
+            reason = str(fact.get("unknown_reason") or "unknown")
             unknown_reason = (
-                f"{exercise_id}: not loadable and not bodyweight; "
-                "no load basis (load_source_not_e1rm)"
+                f"{exercise_id}: load unknown ({reason}); not invented"
             )
         increment = candidate.get("load_increment_kg")
+        if not increment:
+            increment = candidate.get("rounding_increment_kg")
         item = PrescriptionItem(
             order_index=int(order_index),
             exercise_id=exercise_id,
@@ -1933,7 +1965,7 @@ def _forced_item_builder(
             rest_s=scheme.get("rest_seconds"),
             essential=bool(slot.get("essential")),
             reps_unit="seconds" if candidate.get("time_based") else "reps",
-            rationale_refs=(FORCED_REF,),
+            rationale_refs=refs,
             unknown_load_reason=unknown_reason,
             e1rm_kg=float(basis["kg"]) if basis.get("kg") is not None else None,
             e1rm_quality=str(basis["quality"]) if basis.get("quality") else None,
@@ -2063,7 +2095,11 @@ def resolve_forced_exercise(
     item = converted.items[0]
     detail = converted.assignment_details[0] if converted.assignment_details else {}
     refs = item.rationale_refs
-    if item.load_kg not in (None, 0.0) and "PRG-RIR-001" not in refs:
+    if (
+        item.load_kg not in (None, 0.0)
+        and (detail.get("load_fact") or {}).get("kind") in ("e1rm", "latest_load")
+        and "PRG-RIR-001" not in refs
+    ):
         refs = refs + ("PRG-RIR-001",)
     updates: dict[str, Any] = {"rationale_refs": refs}
     if item.load_kg is None and item.unknown_load_reason is None:
@@ -2072,9 +2108,8 @@ def resolve_forced_exercise(
             f"{exercise_id}: load unknown ({reason}); not invented"
         )
     elif item.load_kg is None and detail.get("load_unknown_reason"):
-        # Name the core's reason explicitly (needs_load_basis is
-        # carried as no_e1rm_basis; not_loadable covers time-based and
-        # non-loadable work) instead of only the builder's generic text.
+        # Name the core's typed reason explicitly instead of only
+        # the builder's generic text.
         reason = str(detail["load_unknown_reason"])
         if reason not in str(item.unknown_load_reason):
             updates["unknown_load_reason"] = (
