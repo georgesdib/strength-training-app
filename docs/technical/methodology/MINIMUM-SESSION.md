@@ -141,11 +141,18 @@ policy or a will-do/feels-bad preference keeps its own neutral label: an empty c
 not by itself evidence of an injury.
 
 When **no main lift at all** is eligible, the build falls back to the existing `accessory`
-identity with a 30-minute target instead of returning a dead end (`DEC-RESOLVER-41`). The plan has
+identity with the effective minimum-session target (requested minimum target, else the smallest
+configured minimum target, capped by `athlete_profile.max_session_minutes`; 30 minutes at the
+current config) instead of returning a dead end (`DEC-RESOLVER-41`). The plan has
 no main lift, carries `injury_modified.fallback: accessory_only`, names the requested session,
 the blocked main pattern and the active regions, and adds a warning. The automatic scheduler, the iOS worker and the CLI use
 the same fallback when no session type is available. Other resolver failures
 still raise; no main lift is restored or substituted.
+
+With the flagged Rust prescriber the rescue instead happens inside the requested template and
+keeps the requested `session_type`; `rust/README.md` and
+[`RUST-RESOLVER-AS-IMPLEMENTED.md`](RUST-RESOLVER-AS-IMPLEMENTED.md) §6.2 own that shape. The
+effective target rule is the same.
 
 ## 4. Time estimate
 

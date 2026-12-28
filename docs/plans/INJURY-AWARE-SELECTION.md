@@ -124,11 +124,15 @@ This is additive on the wire (`reason_code` is a string), so no client change is
 
 When no main lift is eligible (for example, a mild back flare removes every hinge on a hinge
 day), the resolver reports `no_main_lift`. The engine then issues the existing **accessory**
-session identity with a **30-minute** target instead of failing the request. The plan carries an
-`injury_modified` note naming the requested session, the blocked pattern, the active regions and
-`fallback: accessory_only`, plus a warning. Web auto scheduling, the iOS worker and the CLI do
-the same when the scheduler has no session type at all. No main lift is restored or substituted; other
-resolver errors still raise.
+session identity with the effective minimum-session target (requested minimum target, else the
+smallest configured minimum target, capped by the profile maximum; 30 minutes at the current
+config) instead of failing the request. The plan carries an `injury_modified` note naming the
+requested session, the blocked pattern, the active regions and `fallback: accessory_only`, plus
+a warning. Web auto scheduling, the iOS worker and the CLI do the same when the scheduler has no
+session type at all. With the flagged Rust prescriber the rescue happens inside the requested
+template and keeps the requested `session_type` (see `rust/README.md` and
+[`RUST-RESOLVER-AS-IMPLEMENTED.md`](../technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md) §6.2).
+No main lift is restored or substituted; other resolver errors still raise.
 
 ### 3.6 Switch
 
