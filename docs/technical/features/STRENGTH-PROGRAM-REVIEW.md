@@ -22,9 +22,12 @@ are history.
   2026-12-06 (`DEC-READINESS-25`). The per-lift performance adjustment remains.
 - **Strength testing:** the strength-test interface, measured-test calibration and 3RM/5RM
   cadence reminder were retired on 2026-12-25.
-- **Continuity/fatigue:** continuity load scaling and calibration remain applied in the Python
-  path (`DEC-CONTINUITY-06`); flag-on Rust uses fixed continuity bands (partial port, issue #105).
-  The fitness-fatigue model is shadow/reporting only and does not change loads.
+- **Continuity/fatigue:** continuity load scaling and calibration are applied in both paths:
+  Python by `DEC-CONTINUITY-06` and flag-on Rust core since schema v14 (PR #108), including
+  calibrated-else-fixed bands, the short-gap band, anchor cap and bodyweight set loss. The
+  cross-resolver trigger, load-solve and note-shape differences are documented in
+  [`RUST-VS-PYTHON-RESOLVER.md`](../methodology/RUST-VS-PYTHON-RESOLVER.md). The fitness-fatigue
+  model is shadow/reporting only and does not change loads.
 - **Volume:** MRV cap, under-MEV progression and the shared main-lift top-up permission
   (PR #107) apply to both resolver paths. The weekly volume budget is Python-only and opt-in via
   the athlete profile; flag-on Rust drops it (owner accepted, issue #105).
@@ -48,9 +51,10 @@ valve were retired (2026-12-06); the strength-test interface, measured-test cali
 3RM/5RM cadence were retired (2026-12-25); knee-flexion, broad-jump and medicine-ball additions
 are in the generated block above. Individualized MRV is closed as not estimable from the
 available data; main-lift volume experimentation was deliberately not done. The retrospective
-check did not validate a prospective candidate; continuity calibration remains applied in
-Python by owner decision (`DEC-CONTINUITY-06`), flag-on Rust uses fixed continuity bands, and the
-fatigue model is shadow-only. Weakness/injury targeting is deferred (`DEC-SELECT-04/05`). The
+check did not validate a prospective candidate; continuity calibration remains applied by owner
+decision (`DEC-CONTINUITY-06`) in both paths (Rust core since schema v14, PR #108, with the
+documented cross-resolver differences), and the fatigue model is shadow-only. Weakness/injury
+targeting is deferred (`DEC-SELECT-04/05`). The
 groups that remain unprescribed are recorded as accepted gaps in `LIM-54`.
 
 **Method:** read the templates, constitution, prescription engine, evidence notes and references;
@@ -152,7 +156,7 @@ settled by trials.
 | 8 | Scheduled and reactive deload policy | Weak/Methodology | Practical deload recommendations exist, but the comparative evidence for a fixed deload schedule is thin. The implemented policy is a low-volume week every six weeks plus reactive triggers, explicitly framed as fatigue management rather than a proven strength intervention. ([practical deload review](https://shura.shu.ac.uk/35313/3/Bell-APracticalApproach%28AM%29.pdf)) | Implemented as a policy; evidence remains weak |
 | 9 | Readiness reduces load, not volume (historical) | Moderate/Weak | Autoregulated load has not clearly beaten standard percentage prescription; readiness is a fatigue-management tool, not a proven strength optimiser. ([Hickmott 2022](https://doi.org/10.1186/s40798-021-00404-9)) | Retired 2026-12-06 (`DEC-READINESS-25`); not live policy |
 | 10 | Trap-bar hinge is the main hinge; direct erector work is not stacked with it | Moderate for trap-bar biomechanics; methodology for the stacking rule | Trap-bar deadlift has lower peak lumbar moments than a straight bar. The no-stacking rule is plausible fatigue management but not established by trials. ([Swinton 2011](https://doi.org/10.1519/JSC.0b013e3181e73f87); [TRAINING-GUIDELINES](../methodology/TRAINING-GUIDELINES.md)) | Trap-bar supported; stacking is methodology |
-| 11 | Fixed continuity bands, calibrated from returns in Python | Weak for fixed cut-points; improving with calibration | Detraining occurs within weeks, but exact −5%/−10% cut-points are assumptions. The calibration model estimates observed e1RM retention per band and falls back to fixed values when a band is sparse; it is applied in Python by `DEC-CONTINUITY-06`. Flag-on Rust uses fixed bands (partial port, issue #105). ([CONTINUITY](../readiness/CONTINUITY.md); [Yamashita 2023](https://doi.org/10.1371/journal.pone.0288344)) | Applied in Python; Rust fixed-band partial |
+| 11 | Continuity bands calibrated from returns (Python and Rust) | Weak for fixed cut-points; improving with calibration | Detraining occurs within weeks, but exact −5%/−10% cut-points are assumptions. The calibration model estimates observed e1RM retention per band and falls back to fixed values when a band is sparse; it is applied in Python by `DEC-CONTINUITY-06` and core-owned in flag-on Rust since schema v14 (PR #108), with the documented cross-resolver differences. ([CONTINUITY](../readiness/CONTINUITY.md); [Yamashita 2023](https://doi.org/10.1371/journal.pone.0288344)) | Applied in Python; core-owned in Rust (schema v14) |
 | 12 | Exercise selection can substitute variants | Weak for algorithmic selection; strong for specificity | Specificity matters; variation is not automatically beneficial. There is no trial showing algorithmic selection beats a fixed programme. Substituting a different load basis is a programme change, not a neutral swap. ([specificity review](https://pubmed.ncbi.nlm.nih.gov/7674868/); [exercise variation review](https://recyt.fecyt.es/index.php/retos/article/download/106279/80441)) | Useful shadow tool; needs guardrails |
 | 13 | Strength is associated with longevity (outcome evidence) | Moderate observational | Higher strength is associated with lower all-cause mortality; this is association, not proof that a particular programme causes longevity. ([Jochem 2019](https://doi.org/10.1016/j.jamda.2019.05.015)) | Supports the goal, not the exact dose; in-app strength-test interface/calibration retired 2026-12-25 |
 
@@ -181,8 +185,8 @@ settled by trials.
    cites a rule, constraints and injury signals are applied, and the LLM cannot compute or veto.
 4. **Progression is explicit.** Double progression for accessories, e1RM-based loading for main
    lifts, and a configurable undulating cycle are all auditable.
-5. **The system is honest about uncertainty.** The fatigue model is shadow-only; Python continuity
-   has a calibrated/fixed fallback while flag-on Rust uses fixed bands; the evidence notes
+5. **The system is honest about uncertainty.** The fatigue model is shadow-only; both continuity
+   paths have a calibrated/fixed fallback, with their differences documented; the evidence notes
    distinguish assumptions from findings.
 6. **The power and pulling additions are directionally right.** Power work and a vertical pull
    are better than a pure squat/bench/deadlift programme for a longevity-first athlete.
@@ -301,7 +305,7 @@ Status reflects the implementation, not only the original recommendation.
 - [x] Upper-body row in every session.
 - [x] Overhead press on bench-emphasis sessions.
 - [x] Readiness set reduction (accessories + main lifts) and editable valve — **retired 2026-12-06** (`DEC-READINESS-25`).
-- [x] Continuity calibration from observed returns, with fixed-band fallback — Python path; flag-on Rust uses fixed bands (partial, issue #105).
+- [x] Continuity calibration from observed returns, with fixed-band fallback — Python path and flag-on Rust core since schema v14 (PR #108).
 - [x] Dorsiflexion readiness category for the tib-bar lift — **retired with readiness**; no live category.
 - [x] Volume v1: ledger, MEV/MAV/MRV, conservative MRV cap.
 - [x] Selection comparability A/B/C guard.
@@ -324,7 +328,7 @@ Status reflects the implementation, not only the original recommendation.
 | P1 | Define a rolling next-session policy that preserves A/B/C balance across missed weeks | Current fixed sequence is brittle | Medium | **Done** (session types) |
 | P2 | Schedule a 3RM/5RM calibration every 8–12 weeks; no routine 1RM | Keeps e1RM honest without adding maximal testing | Small | **Done (historical)** — 10-week reminder; retired 2026-12-25 |
 | P2 | Add warm-up/ramp sets to the prescription or document the assumption explicitly | The template only describes working sets | Small | **Done** — 50/70/85 ramp |
-| P2 | Validate the calibrated continuity and selection models prospectively before letting them drive loads automatically | Avoid overfitting to a small, noisy log | Large | **Moved** to ROADMAP-RETIRED.md §4.20 — no candidate; continuity calibration remains applied in Python by `DEC-CONTINUITY-06`, flag-on Rust uses fixed bands |
+| P2 | Validate the calibrated continuity and selection models prospectively before letting them drive loads automatically | Avoid overfitting to a small, noisy log | Large | **Moved** to ROADMAP-RETIRED.md §4.20 — no candidate; continuity calibration remains applied in both paths (`DEC-CONTINUITY-06`; Rust core since schema v14, PR #108) |
 | P3 | Parent-variant e1RM ratios and weakness/injury selection | Useful later, but not needed to fix the current programme | Large | **Moved** to ROADMAP-RETIRED.md §4.20; targeting deferred (`DEC-SELECT-04/05`) |
 
 ## 5. Bottom line
