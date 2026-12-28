@@ -237,6 +237,7 @@ def test_rolling_windows_end_at_as_of_not_at_the_last_workout(conn):
     assert later["rolling"]["7d"]["total_minutes"] == 0
     assert later["rolling"]["28d"]["total_minutes"] == 45
     assert len(later["weeks"]) == 4
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_continuity_admits_dense_series_and_rejects_sparse(conn):
     dense = _workout(conn, "2026-01-11T08:00:00+00:00", 10, mets=9.0)
     sparse = _workout(conn, "2026-01-12T08:00:00+00:00", 120, mets=4.0)

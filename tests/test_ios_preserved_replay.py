@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime
 import uuid
 
+import pytest
 from test_ios_workflow import (
     _add_set,
     _first_item,
@@ -461,6 +462,7 @@ def test_preserved_header_does_not_bypass_watch_read_only(ios, monkeypatch):
     )) == 0
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_preserved_replay_suppresses_duplicates_across_repeated_repairing(ios):
     old_token, old_device = _paired(ios)
     old_pairing = old_device["device_id"]
@@ -543,6 +545,7 @@ def test_preserved_replay_suppresses_duplicates_across_repeated_repairing(ios):
     assert conflict["code"] == "idempotency_conflict"
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_preserved_replay_beyond_receipt_retention_does_not_duplicate(ios):
     old_token, old_device = _paired(ios)
     old_pairing = old_device["device_id"]
