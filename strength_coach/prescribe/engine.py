@@ -81,6 +81,33 @@ def _main_exercise(template) -> str | None:
     return main.default_exercise if main is not None else None
 
 
+def _normalise_slot_defaults(template, registry, entities):
+    """Fill a disabled/missing fixed-path default from enabled collection members.
+
+    The default is the fixed-template/display choice only. Normalising it
+    before the stage pipeline keeps top-set/session-main facts aligned with
+    the exercise the fixed path will actually use when the configured default
+    is missing or its pattern is disabled.
+    """
+    slots = []
+    for slot in template.slots:
+        default = slot.default_exercise
+        if registry is None or (
+            default is not None and registry.exercise_enabled(default, entities)
+        ):
+            slots.append(slot)
+            continue
+        usable = [
+            exercise_id for exercise_id in slot.members
+            if registry.exercise_enabled(exercise_id, entities)
+        ]
+        if not usable:
+            slots.append(slot)
+            continue
+        slots.append(replace(slot, default_exercise=usable[0]))
+    return replace(template, slots=tuple(slots))
+
+
 def _primary_rir(items, primary_exercise: str | None) -> int | None:
     """The primary main lift's current RIR target, or None when it has none."""
     return next(
@@ -2545,12 +2572,14 @@ def _build_on_store(
         selection_rows = {row.slot_id: row for row in selected}
         selection_notes = [row.as_dict() for row in selected]
 
+    registry = pattern_registry.registry_from_config(
+        getattr(config, "patterns", None), entities=context.entities
+    )
+    template = _normalise_slot_defaults(template, registry, context.entities)
     items, item_warnings = _build_items_from_template(
         derived, context, template, thresholds, for_date, decisions,
         selection_rows, selection_notes, selection_confirmed,
-        registry=pattern_registry.registry_from_config(
-            getattr(config, "patterns", None), entities=context.entities
-        ),
+        registry=registry,
     )
     warnings.extend(item_warnings)
     items, dup_plan, undulation_warnings = _apply_undulation_week(
@@ -4357,7 +4386,7 @@ def build_item_from_store(
 ) -> tuple[PrescriptionItem, tuple[str, ...]]:
     """`build_item`, reading through the store view.
 
-    `registry` is the gathered pattern registry (power family +
+    `registry` is the gathered pattern registry (power_patterns +
     quality-stop wording from `config/patterns.v1.yaml`); callers that
     already hold the build's config snapshot pass it so a snapshot
     replay reads its own document. Without one, the shipped YAML is

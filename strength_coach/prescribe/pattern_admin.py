@@ -57,7 +57,7 @@ def reachable_patterns(
     return reachable
 
 def state(path: str | Path | None = None) -> dict[str, Any]:
-    """Registry rows with family, enablement and reachability for the panel."""
+    """Registry rows with power policy, enablement and reachability for the panel."""
     registry = pattern_registry.PatternRegistry.load(path)
     try:
         reachable = reachable_patterns()
@@ -66,7 +66,7 @@ def state(path: str | Path | None = None) -> dict[str, Any]:
     rows = [
         {
             "pattern": entry.pattern,
-            "family": entry.family,
+            "power": entry.power,
             "enabled": entry.enabled,
             "reachable": entry.pattern in reachable,
         }
@@ -74,7 +74,6 @@ def state(path: str | Path | None = None) -> dict[str, Any]:
     ]
     return {
         "patterns": rows,
-        "families": list(registry.families()),
         "unreachable": [row["pattern"] for row in rows if not row["reachable"]],
     }
 
@@ -85,7 +84,7 @@ def save(
     path: str | Path | None = None,
     backups: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Apply {pattern: {family, enabled}} updates after full validation.
+    """Apply {pattern: {enabled}} updates after full validation.
 
     The whole document is re-validated before anything is written; an invalid
     save leaves the file untouched.
@@ -100,12 +99,14 @@ def save(
                 raise pattern_registry.PatternRegistryError(
                     f"patterns.{pattern}: entry must be a mapping"
                 )
-            body[str(pattern)] = {
-                "family": entry.get("family"),
-                "enabled": entry.get("enabled"),
-            }
+            extra = sorted(set(entry) - {"enabled"})
+            if extra:
+                raise pattern_registry.PatternRegistryError(
+                    f"patterns.{pattern}: unknown keys {extra}; the panel edits enabled only"
+                )
+            body[str(pattern)] = {"enabled": entry.get("enabled")}
         document["patterns"] = body
-        document.setdefault("schema_version", "1.0.0")
+        document.setdefault("schema_version", "2.0.0")
         pattern_registry.PatternRegistry.from_document(document)
         text = yaml.safe_dump(document, sort_keys=False)
         if source.exists():

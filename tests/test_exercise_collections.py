@@ -29,10 +29,12 @@ def test_membership_is_derived_from_pattern_and_role() -> None:
         "bench_main": {"role": "primary", "patterns": ["horizontal_push"]},
         "row": {"role": "accessory", "patterns": ["horizontal_pull"]},
     }), entities=_entities(), patterns_document=_patterns())
-    assert parsed.members("bench_main") == ("bench_press", "bench_press_pause")
-    # Pattern alone is not enough: the untagged row variant stays out.
-    assert "half_kneeling_single_arm_cable_row" not in parsed.members("row")
-    assert len(parsed.members("row")) == 7
+    assert parsed.members("bench_main") == (
+        "bench_press", "bench_press_narrow", "bench_press_pause",
+    )
+    # Pattern alone is not enough: the accessory role is required too.
+    assert "half_kneeling_single_arm_cable_row" in parsed.members("row")
+    assert len(parsed.members("row")) == 8
 
 
 def test_exercises_are_not_listed_under_a_collection() -> None:
@@ -46,24 +48,6 @@ def test_exercises_are_not_listed_under_a_collection() -> None:
             "x": {"role": "accessory",
                   "selector": {"patterns": ["core_isometric"]}},
         }), entities=_entities(), patterns_document=_patterns())
-
-
-def test_derived_order_is_pattern_order_then_exercise_id() -> None:
-    entities = {
-        "b": {"pattern": "core_isometric", "session_roles": ["accessory"]},
-        "a": {"pattern": "core_anti_extension", "session_roles": ["accessory"]},
-        "c": {"pattern": "core_isometric", "session_roles": ["accessory"]},
-        "d": {"pattern": "core_isometric"},
-    }
-    patterns = {"schema_version": "1.0.0", "quality_stop_default": "stop", "patterns": {
-        "core_anti_extension": {"family": "core", "enabled": True},
-        "core_isometric": {"family": "core", "enabled": True},
-    }}
-    parsed = exercise_collections.parse_collections(_doc({
-        "core": {"role": "accessory",
-                 "patterns": ["core_isometric", "core_anti_extension"]},
-    }), entities=entities, patterns_document=patterns)
-    assert parsed.members("core") == ("b", "c", "a")
 
 
 @pytest.mark.parametrize("collections,match", [
@@ -90,32 +74,38 @@ def test_invalid_taxonomy_session_role_fails() -> None:
         )
 
 
-def test_shipped_collections_derive_stage1_pools() -> None:
-    """Stage 1 pool sets reproduced by derivation; order is canonical."""
+def test_shipped_collections_derive_expected_memberships() -> None:
+    """Membership is derived from pattern + session role; order is canonical."""
     doc = yaml.safe_load(paths.config_dir("catalogue.v1.yaml").read_text())
     for spec in doc["collections"].values():
         assert set(spec) == {"role", "patterns"}
     parsed = exercise_collections.parse_collections(
         doc, entities=_entities(), patterns_document=_patterns(),
     )
-    assert set(parsed.members("bench_main")) == {"bench_press", "bench_press_pause"}
+    assert set(parsed.members("bench_main")) == {
+        "bench_press", "bench_press_narrow", "bench_press_pause",
+    }
     assert set(parsed.members("hinge_support")) == {"sumo_deadlift", "trap_bar_deadlift"}
     assert set(parsed.members("accessory_pull_up")) == {
         "pull_up", "lat_pulldown", "close_grip_pulldown",
     }
     assert set(parsed.members("accessory_hinge_unilateral")) == {
-        "single_leg_db_rdl", "rdl",
+        "single_leg_db_rdl", "rdl", "good_morning", "jefferson_curl",
     }
-    assert parsed.members("accessory_hip_extension") == ("hip_thrust",)
-    # Previously ineligible variants stay out: they carry no accessory tag.
-    assert "half_kneeling_single_arm_cable_row" not in parsed.members("accessory_row")
-    assert "push_press" not in parsed.members("accessory_vertical_press")
-    assert "depth_jumps" not in parsed.members("power_jump")
-    assert set(parsed.members("power_jump")) == {"box_jump", "broad_jump"}
+    assert set(parsed.members("accessory_hip_extension")) == {
+        "chinese_plank", "cable_glute_kickback", "cable_pull_through",
+        "sl_glute_bridge", "hip_thrust",
+    }
+    # Previously excluded variants are now classified and reachable.
+    assert "half_kneeling_single_arm_cable_row" in parsed.members("accessory_row")
+    assert "push_press" in parsed.members("accessory_vertical_press")
+    assert set(parsed.members("power_jump")) == {
+        "box_jump", "broad_jump", "depth_jumps", "jump_squats",
+    }
     assert parsed.members("power_throw") == ("medicine_ball_chest_pass",)
-    assert len(parsed.members("squat_main")) == 18
+    assert len(parsed.members("squat_main")) == 21
     assert parsed.members("squat_main") == parsed.members("squat_support")
-    assert len(parsed.members("bench_support")) == 17
+    assert len(parsed.members("bench_support")) == 18
 
 
 def test_session_role_tags_reproduce_pools() -> None:
@@ -126,7 +116,7 @@ def test_session_role_tags_reproduce_pools() -> None:
         )
         for role in exercise_collections.SESSION_ROLES
     }
-    assert counts == {"primary": 27, "support": 37, "accessory": 69, "power": 3}
+    assert counts == {"primary": 47, "support": 41, "accessory": 77, "power": 5}
 
 
 def test_default_grants_no_permission_or_order() -> None:

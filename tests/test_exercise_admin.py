@@ -196,7 +196,9 @@ def test_a_digit_leading_id_can_be_edited_and_created(tmp_path, monkeypatch):
 
 def test_catalogue_day_roles_are_derived_from_templates():
     rows = {row["id"]: row["props"].get("day_roles") for row in exercise_admin.catalog()["entities"]}
-    assert rows["bench_press_narrow"] == ["squat", "hinge"]
+    assert rows["bench_press_narrow"] == [
+        "squat", "hinge", "bench_squat", "bench_hinge",
+    ]
     assert rows["bench_press_pause"] == ["squat", "hinge", "bench_squat", "bench_hinge"]
     assert rows["1_arm_row"] == ["squat", "hinge", "bench_squat", "bench_hinge"]  # accessory_row member
 

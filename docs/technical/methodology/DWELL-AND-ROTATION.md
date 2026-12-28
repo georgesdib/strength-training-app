@@ -59,10 +59,11 @@ not sessions of a slot.
 
   where c is the counter and tau is the exposure scale. f(0) = 0; f rises quickly and
   saturates below 1. With the shipped tau = 0.5: f(1) = 0.86, f(2) = 0.98, f(6) = 0.99999.
-* **Pool ordering (production).** The factor orders candidates only within the slot's structural
-  pattern class; it never moves a candidate across a pattern, never overrides eligibility or the
-  cap, and is followed by the draw and catalogue order. It changes the beam's rank cost, not the
-  evaluator's winner.
+* **Pool ordering (production).** Structural classes with at least one performance-history
+  candidate come first; within a class the factor orders candidates only inside that pattern
+  class, never moving a candidate across a pattern, never overriding eligibility or the cap.
+  Ties prefer candidates with performance history and then canonical exercise id; the draw
+  follows. It changes the beam's rank cost, not the evaluator's winner.
 
 * **Legacy generator score (tests only).** The generator's independent score still contains a
   weighted dwell term:

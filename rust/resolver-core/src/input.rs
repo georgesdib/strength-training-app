@@ -19,7 +19,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 16;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 17;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -177,8 +177,6 @@ pub struct PreviousChoice {
     pub exercise_id: String,
     /// Its taxonomy pattern, if classified.
     pub pattern: Option<String>,
-    /// Its coarse registry pattern family, if known.
-    pub family: Option<String>,
     /// Its lift-group family (`summary.LIFT_GROUPS` label), if grouped.
     pub lift_group_family: Option<String>,
     /// Its materialised volume-target key, if it has a pattern.
@@ -1011,12 +1009,9 @@ pub struct Candidate {
     /// Taxonomy movement pattern; `None` when unclassified (neutral, not permitted
     /// by default: eligibility decides).
     pub pattern: Option<String>,
-    /// Coarse pattern family from the pattern registry, if known.
-    pub family: Option<String>,
     /// Lift-group family (`summary.LIFT_GROUPS` label), if grouped. This
     /// is the family specificity/complementarity/redundancy/coverage
-    /// compare; the registry `family` above is coarser and is not a
-    /// substitute for it.
+    /// compare.
     pub lift_group_family: Option<String>,
     /// Materialised volume-target key (`volume_target_key(pattern)`):
     /// the weekly ledger group this exercise's sets count towards, and

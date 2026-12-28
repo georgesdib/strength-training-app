@@ -261,7 +261,11 @@ def test_minimum_session_omits_the_blocked_support_slot(conn_with_knee_history):
         for item in modification["omitted_slots"]
     )
     exercised = {item.exercise_id for item in prescription.items}
-    assert "ssb_squat" in exercised
+    taxonomy = exercises.taxonomy().entities
+    assert any(
+        (taxonomy.get(exercise_id) or {}).get("pattern") == "squat"
+        for exercise_id in exercised
+    )
     assert not exercised & {
         "bench_press_narrow", "bench_press_pause", "dumbbell_row",
     }

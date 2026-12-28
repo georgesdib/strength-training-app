@@ -12,11 +12,12 @@ A collection defines only `role` and `patterns`. Membership is derived: an exerc
 belongs when its taxonomy `pattern` is listed and its taxonomy `session_roles`
 (`primary`/`support`/`accessory`/`power`; an exercise may hold several) contains the
 collection role. Exercises are never re-listed under a collection, so the taxonomy is the
-single place membership changes. Derived order is canonical — pattern order as listed,
-then taxonomy order. For example `accessory_row` excludes
-`half_kneeling_single_arm_cable_row` and `accessory_vertical_press` excludes `push_press`
-because neither carries the `accessory` session role, while `power_jump` derives both
-box jump and broad jump.
+single place membership changes. An exercise with no matching role is derived into no
+collection and is never selected by normal generation. Membership is stored in canonical
+order — pattern name, then exercise id — while the resolver owns selection ordering.
+For example `accessory_row` derives all horizontal-pull exercises tagged `accessory`
+(including the half-kneeling cable row), `accessory_vertical_press` includes `push_press`,
+and `power_jump` derives box jump, broad jump, depth jumps and jump squats.
 
 `session_roles` is distinct from `main_lift` (tracked reference lifts/history),
 `primary_compound` (heavy compound classification; drives top-set eligibility) and
@@ -55,7 +56,7 @@ remain hand-authored.
 | Add catalogue tax ordinals, a load-basis group and inference lists for a new exercise | Yes | `exercise add` | all four tax ordinals are required when pattern/`session_roles` derive a collection |
 | Edit catalogue fields for an existing exercise | Yes for tax ordinals, the load-basis group and inference lists | API `POST /api/exercises`; CLI `exercise edit` | collection membership is derived from pattern/`session_roles` and is not editable directly |
 | Edit inference membership for an existing exercise | Yes | API `POST /api/exercises` with `catalogue`; CLI `exercise edit` | list-valued inference membership only; the singular `hinge_lift` reference remains hand-authored |
-| Reorder members within an existing collection | No | No | derived order is pattern order, then taxonomy order; no per-collection ordering in configuration |
+| Reorder members within an existing collection | No | No | membership is a set stored in canonical pattern-name then exercise-id order; the resolver owns selection ordering |
 | Create, rename or delete collections; change role/patterns | No | No dedicated command | hand-authored in `config/catalogue.v1.yaml`; a deliberate scope choice |
 | Point a slot at a different collection | Yes, in the Session templates editor | edit `config/templates/session-types.v1.yaml` | save validates the collection exists, roles agree and the default is a member; there is no catalogue slot-mapping endpoint |
 | Edit comparability pairs | Yes, in the Selection catalogue sub-page | API `POST /api/catalogue/comparability`; no CLI command | setting a pair in another class moves it; A/B/C retain their apply policy |

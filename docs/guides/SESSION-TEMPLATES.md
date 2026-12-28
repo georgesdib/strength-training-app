@@ -72,15 +72,18 @@ Candidate membership is derived from **collections** (`config/catalogue.v1.yaml`
 listed in the template or the collection. Each collection defines only a role and
 `patterns`; an exercise belongs when its taxonomy `pattern` is listed and its taxonomy
 `session_roles` contains the collection role (`primary`/`support`/`accessory`/`power`).
-Exercises are never re-listed under a collection. Derived order is canonical — pattern
-order as listed, then taxonomy order — so no candidate ordering lives in configuration.
-For example `accessory_row` is `role: accessory, patterns: [horizontal_pull]`; the
-half-kneeling cable row stays out because it carries no `accessory` session role, and
-`power_jump` derives both box jump and broad jump.
+Exercises are never re-listed under a collection, and an exercise with no matching
+`session_roles` entry is derived into no collection (so normal prescription never selects
+it). Membership is stored in canonical order — pattern name, then exercise id — while the
+resolver owns candidate ordering. For example `accessory_row` is
+`role: accessory, patterns: [horizontal_pull]` and derives all horizontal-pull exercises
+tagged `accessory` (including the half-kneeling cable row), while `power_jump` derives
+box jump, broad jump, depth jumps and jump squats.
 
-The slot's `default_exercise` is only the fixed-template/display choice. Changing it does not
-change what the resolver may pick or in what order. Main-slot detection is by `role: primary`,
-never by comparing exercise ids. `session_roles` in the taxonomy is distinct from `main_lift`
+The slot's `default_exercise` is only the fixed-template/display choice; it may be omitted,
+in which case the collection's first canonical member is used for that display/fixed path.
+Changing it does not change what the resolver may pick or in what order. Main-slot detection
+is by `role: primary`, never by comparing exercise ids. `session_roles` in the taxonomy is distinct from `main_lift`
 (tracked reference lifts), `primary_compound` (heavy compound classification, which drives
 top-set eligibility) and `essential` (slot retention under trimming).
 
@@ -172,14 +175,14 @@ fixed-template path picks the first usable alternative. If none is usable the
 group is skipped with a warning.
 
 Fine patterns remain the history/analytics labels. `config/patterns.v1.yaml`
-maps each pattern to a coarse family and an `enabled` flag (Exercises →
-Patterns in the web UI). The panel shows the family read-only and edits only
-`enabled`. Collections list patterns directly, so changing a family does
-not change membership. A disabled pattern is eligible nowhere; required coverage
+maps each pattern to an `enabled` flag and carries an explicit
+`power_patterns` list (Exercises → Patterns in the web UI). The panel shows
+power policy read-only and edits only `enabled`. Collections list patterns
+directly, so pattern metadata does not change membership. A disabled pattern is eligible nowhere; required coverage
 for a disabled pattern is ignored with a warning, and a slot whose collection
 members are all disabled is skipped. A pattern is shown as reachable when a
 collection referenced by a template slot contains an exercise of that
-pattern. The `power` family is also the power-work policy: a pattern in it
+pattern. The `power_patterns` list is the power-work policy: a pattern in it
 is quality-limited (no RIR) wherever it is rebuilt, and the file's top-level
 `quality_stop_default` is the stop-rule wording for power work outside a
 template slot (template power slots carry their own per-slot wording).

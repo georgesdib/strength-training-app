@@ -48,8 +48,10 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
 3. generator.candidate_pools builds each slot's raw pool and applies hard eligibility.
 4. The dwell cap removes candidates at or above the target; if all are at the cap, the pool is
    kept with a warning.
-5. The dwell order applies the bounded factor and the deterministic draw within each structural
-   pattern; catalogue order is the remaining tie-break.
+5. The dwell order puts structural classes with a performance-history candidate first and
+   applies the bounded factor within each pattern; ties prefer candidates with performance
+   history and then canonical exercise id, and the deterministic draw demotes the last choice
+   within its class.
 6. beam.search explores complete assignments. It keeps at most width = 4 partials, at most 6
    candidates per slot, and fully evaluates at most 4 finalists.
 7. evaluator.evaluate_assignment builds each finalist through the normal prescription pipeline
@@ -67,10 +69,11 @@ A slot pool is derived from the collection the template slot references in
 `config/catalogue.v1.yaml`: the collection defines a role and patterns, and an exercise
 belongs when its taxonomy pattern is listed and its `session_roles` contains the role.
 Exercises are never listed under a collection. No template/catalogue/policy precedence
-and no default-derived permission. Derived order is canonical (pattern order, then
-exercise id). Slot role (`primary`/`support`/`accessory`/`power`) agrees with the
-collection role; the main slot is the `primary`-role slot. `power_jump` derives box jump
-and broad jump; `power_throw` derives the medicine-ball chest pass.
+and no default-derived permission. Membership is stored in canonical order (pattern
+name, then exercise id); candidate ordering belongs to the resolver. Slot role
+(`primary`/`support`/`accessory`/`power`) agrees with the collection role; the main slot
+is the `primary`-role slot. `power_jump` derives box jump, broad jump, depth jumps and
+jump squats; `power_throw` derives the medicine-ball chest pass.
 
 Hard exclusions happen before ranking:
 

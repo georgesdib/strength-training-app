@@ -1,5 +1,5 @@
 {
-  "schema_version": 16,
+  "schema_version": 17,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -30,7 +30,6 @@
         {
           "exercise_id": "synthetic_box_jump",
           "pattern": "power_jump",
-          "family": "power",
           "lift_group_family": null,
           "volume_target_key": null,
           "primary_muscles": [
@@ -123,7 +122,6 @@
       "previous_choice": {
         "exercise_id": "synthetic_ssb_squat",
         "pattern": "squat",
-        "family": "squat",
         "lift_group_family": "squat",
         "volume_target_key": "squat",
         "primary_muscles": [
@@ -136,7 +134,6 @@
         {
           "exercise_id": "synthetic_ssb_squat",
           "pattern": "squat",
-          "family": "squat",
           "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
@@ -216,7 +213,6 @@
         {
           "exercise_id": "synthetic_front_squat",
           "pattern": "squat",
-          "family": "squat",
           "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
@@ -290,7 +286,6 @@
         {
           "exercise_id": "synthetic_belt_squat",
           "pattern": "squat",
-          "family": "squat",
           "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
@@ -350,7 +345,6 @@
         {
           "exercise_id": "synthetic_paused_squat",
           "pattern": "squat",
-          "family": "squat",
           "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
@@ -406,7 +400,6 @@
         {
           "exercise_id": "synthetic_squat_to_box",
           "pattern": "squat",
-          "family": "squat",
           "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
@@ -497,7 +490,6 @@
       "previous_choice": {
         "exercise_id": "synthetic_narrow_bench",
         "pattern": "horizontal_push",
-        "family": "push",
         "lift_group_family": "bench",
         "volume_target_key": "horizontal_push",
         "primary_muscles": [
@@ -509,7 +501,6 @@
         {
           "exercise_id": "synthetic_narrow_bench",
           "pattern": "horizontal_push",
-          "family": "push",
           "lift_group_family": "bench",
           "volume_target_key": "horizontal_push",
           "primary_muscles": [
@@ -578,7 +569,6 @@
         {
           "exercise_id": "synthetic_paused_bench",
           "pattern": "horizontal_push",
-          "family": "push",
           "lift_group_family": "bench",
           "volume_target_key": "horizontal_push",
           "primary_muscles": [
@@ -640,7 +630,6 @@
         {
           "exercise_id": "synthetic_floor_press",
           "pattern": "horizontal_push",
-          "family": "push",
           "lift_group_family": "bench",
           "volume_target_key": "horizontal_push",
           "primary_muscles": [
@@ -738,7 +727,6 @@
         {
           "exercise_id": "synthetic_dumbbell_row",
           "pattern": "horizontal_pull",
-          "family": "pull",
           "lift_group_family": "horizontal row",
           "volume_target_key": "horizontal_pull",
           "primary_muscles": [
@@ -802,7 +790,6 @@
         {
           "exercise_id": "synthetic_cable_row",
           "pattern": "horizontal_pull",
-          "family": "pull",
           "lift_group_family": "horizontal row",
           "volume_target_key": "horizontal_pull",
           "primary_muscles": [
@@ -863,7 +850,6 @@
         {
           "exercise_id": "synthetic_lat_pulldown",
           "pattern": "vertical_pull",
-          "family": "pull",
           "lift_group_family": "vertical pull",
           "volume_target_key": "vertical_pull",
           "primary_muscles": [
@@ -960,7 +946,6 @@
         {
           "exercise_id": "synthetic_ab_wheel",
           "pattern": "core_anti_extension",
-          "family": "core",
           "lift_group_family": "core",
           "volume_target_key": "core",
           "primary_muscles": [
@@ -1057,7 +1042,6 @@
         {
           "exercise_id": "synthetic_plank",
           "pattern": "core_isometric",
-          "family": "core",
           "lift_group_family": "core",
           "volume_target_key": "core",
           "primary_muscles": [

@@ -71,7 +71,7 @@ Slot role is explicit configuration, validated to agree with the collection's ro
 | Primary main lift | The one slot with `role: primary` | Its collection's members only |
 | Secondary/support lift | Slot with `role: support` | Its collection's members only |
 | Accessory | Slot with `role: accessory` | Its collection's members only |
-| Power | Slot with `role: power` (`power: true`) | Singleton collection; never substituted |
+| Power | Slot with `role: power` (`power: true`) | Its collection's members only; quality-limited (no RIR) |
 
 Main-slot detection is by role, never by comparing exercise ids with a session-level primary
 exercise (that field was removed in issue #113 stage 1). Taxonomy `session_roles`
@@ -123,10 +123,10 @@ Conventional deadlift was added to the hinge pool and to the top-set list on 202
 member set is the entire search space: nothing outside it can be prescribed by the
 resolver for that slot.
 
-Derived order (pattern order, then taxonomy order) is deterministic candidate order. In the production path that order is **not**
-an exercise-quality ranking; it is used only as a deterministic computational ordering and
-tie-break cost by the beam. (Seeded ordering is issue #113 stage 3 and is not implemented
-yet.)
+Membership is stored in canonical order (pattern name, then exercise id). In the production
+path that order is **not** an exercise-quality ranking; it is used only as a deterministic
+computational ordering and tie-break cost by the beam. (Seeded ordering is issue #113 stage
+3 and is not implemented yet.)
 
 ## 4. Hard eligibility and suitability
 
@@ -459,8 +459,8 @@ records the resulting `top_set` note in its snapshot.
 
 | Dimension | Primary main lift | Secondary/support lift | Accessory |
 |---|---|---|---|
-| Candidate source | Template/catalogue or explicit policy pool | Template/catalogue or explicit policy pool | Template/catalogue or explicit policy pool |
-| Pattern flexibility | Restricted to the primary pattern family | Restricted to its support pattern family | Explicitly configurable by slot |
+| Candidate source | Primary collection members | Support collection members | Accessory collection members |
+| Pattern flexibility | Restricted to the primary collection | Restricted to the support collection | Restricted to the accessory collection |
 | Suitability filters | Yes | Yes | Yes |
 | Injury exclusions | Yes | Yes | Yes |
 | `can_do` requirement | Yes | Yes | Yes |

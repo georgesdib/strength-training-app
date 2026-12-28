@@ -342,7 +342,6 @@ def _select_slots(
         role = _slot_role(slot, main_slot)
         pool = pools[slot.id]
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
-        default_id = _default_id(slot)
         last_id, _sessions_since_change = _last_choice(history, index)
         auto, slot_suggestions, _exclusions = _classify_candidates(
             pool, permitted, vetoed, active_linked, suitability, settings, taxonomy,
@@ -358,16 +357,6 @@ def _select_slots(
         for candidate in slot_suggestions:
             if candidate not in suggestions:
                 suggestions.append(candidate)
-        if default_id is None:
-            raise GenerationError(
-                f"{session_type}/{slot.id}: no blueprint default exercise",
-                session_type=session_type,
-                slot_id=slot.id,
-            )
-        default_state, _default_reason = _candidate_class(
-            default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy,
-            state.registry,
-        )
         if group is not None and group not in chosen_alternatives:
             # Exactly one alternative: the usable one whose best candidate ranks
             # best (score, then config order). Others are skipped below.
@@ -393,7 +382,7 @@ def _select_slots(
                     spinal_cap, None, week_start, week_end,
                 )
                 score_alt = ranked_alt[0].score if ranked_alt else float("inf")
-                if best_score is None or score_alt < best_score:
+                if best_score is None or score_alt > best_score:
                     best_alt, best_score = alt_id, score_alt
             if best_alt is None:
                 warnings.append(
@@ -432,20 +421,7 @@ def _select_slots(
         )
         rotate = bool(last_id is not None and rotation_draw < settings.dwell_probability)
 
-        if slot.power:
-            if default_state != AUTO and not (
-                default_state == SUGGESTION and default_id not in suitability
-            ):
-                raise GenerationError(
-                    f"{session_type}/{slot.id}: fixed power exercise {default_id!r} "
-                    f"is {_state_reason(default_state)}",
-                    session_type=session_type,
-                    slot_id=slot.id,
-                )
-            chosen = default_id
-            reasons = ("fixed power slot",)
-            score = 1.0
-        elif auto:
+        if auto:
             candidates = [c for c in auto if not (rotate and c == last_id)]
             if not candidates:
                 candidates = list(auto)
@@ -471,7 +447,7 @@ def _select_slots(
             )
             raise GenerationError(
                 f"{session_type}/{slot.id}: no automatically eligible candidate"
-                f" (default {default_id!r} is {_state_reason(default_state)}){hint}",
+                f"{hint}",
                 session_type=session_type,
                 slot_id=slot.id,
             )
@@ -625,10 +601,11 @@ def _dwell_ordered_pool(
 ) -> list[str]:
     """Order one eligible pool by the bounded dwell rule.
 
-    Precedence is structural class, factor, draw, catalogue. The factor only reorders
-    candidates that share a pattern, so it cannot move a lift across a structural class or
-    override coverage; the draw demotes the slot's last choice to the end of its class instead
-    of removing it, keeping the fallback available.
+    Precedence is structural class (classes with a known-history candidate first), factor,
+    known-history-first tie, canonical exercise id and finally the draw. The factor only
+    reorders candidates that share a pattern, so it cannot move a lift across a structural
+    class or override coverage; the draw demotes the slot's last choice to the end of its
+    class instead of removing it, keeping the fallback available.
     """
     if variant not in {"cap", "cap_draw", "full", "pure_factor"}:
         raise ValueError(f"unknown dwell variant {variant!r}")
@@ -654,15 +631,28 @@ def _dwell_ordered_pool(
             class_order.append(key)
         classes[key].append(exercise_id)
     if variant == "full":
+        history_order = {
+            exercise_id: (0 if exercise_id in last_used else 1, exercise_id)
+            for exercise_id in candidates
+        }
         for key in class_order:
             classes[key].sort(
                 key=lambda exercise_id: (
                     -dwell_feature.factor(
                         int(counts.get(exercise_id, 0)), settings.dwell_tau
                     ),
-                    catalogue_order[exercise_id],
+                    history_order[exercise_id],
                 )
             )
+        # Prefer structural classes that contain a lift with usable history, so
+        # beam truncation does not crowd out every executable option with
+        # zero-history alternatives from another class.
+        class_order.sort(
+            key=lambda key: (
+                0 if any(ex in last_used for ex in classes[key]) else 1,
+                key,
+            )
+        )
     last_choice = None
     if last_used:
         available = [c for c in candidates if c in last_used]
@@ -1318,7 +1308,13 @@ def _slot_role(slot: templates.Slot, main_slot: templates.Slot | None = None) ->
 
 
 def _default_id(slot: templates.Slot) -> str | None:
-    return slot.default_exercise
+    """Canonical first collection member for resolver scoring baselines.
+
+    The fixed-template ``default_exercise`` grants no permission and does not
+    influence resolver scoring; the collection's canonical first member is the
+    stable baseline for unselected slots.
+    """
+    return slot.members[0] if slot.members else None
 
 
 def _pattern(exercise_id: str, taxonomy: Mapping[str, Mapping[str, Any]]) -> str | None:
@@ -2046,8 +2042,8 @@ def _repair_candidates(
     """Return eligible candidates whose pattern covers one of the missing requirements.
 
     The dwell rule is applied first so the repair respects the same rotation as generation;
-    the slot's blueprint default is the only non-dwell fallback, and only when it is still
-    automatically eligible.
+    the slot's first canonical collection member is the only non-dwell fallback, and only
+    when it is still automatically eligible.
     """
     auto, _slot_suggestions, _exclusions = _classify_candidates(
         pool, permitted, vetoed, active_linked, suitability, settings, taxonomy, registry,

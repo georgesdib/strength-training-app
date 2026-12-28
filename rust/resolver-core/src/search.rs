@@ -860,7 +860,6 @@ mod tests {
         main_slot.previous_choice = Some(crate::input::PreviousChoice {
             exercise_id: "a".into(),
             pattern: Some("squat".into()),
-            family: None,
             lift_group_family: None,
             volume_target_key: Some("squat".into()),
             primary_muscles: vec![],

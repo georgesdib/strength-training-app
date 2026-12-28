@@ -16,8 +16,10 @@ taxonomy ``session_roles`` contains the collection role. Exercises are never
 re-listed under a collection, so adding an exercise (or changing its pattern
 or session roles) is the single edit that changes membership.
 
-Derived member order is pattern order as listed in the collection, then
-taxonomy order. No per-collection candidate ordering lives in configuration.
+Collection membership is a set. The derived member list is stored in a
+canonical order (pattern name, then exercise id) for deterministic output;
+candidate ranking is owned by the resolver, not by collection or taxonomy
+order. No per-collection candidate ordering lives in configuration.
 
 Roles are slot eligibility, distinct from taxonomy ``main_lift`` (tracked
 reference lifts), ``primary_compound`` (heavy/effort classification) and the
@@ -156,7 +158,8 @@ def derive_members(
 ) -> tuple[str, ...]:
     """Exercises whose pattern matches and whose session_roles hold the role.
 
-    Ordered by pattern order in the collection, then taxonomy order.
+    Membership is a set. The tuple is stored in canonical pattern-then-id
+    order for deterministic output; the resolver owns selection ordering.
     """
     known_patterns = set(registry.entries)
     for pattern in collection.patterns:
@@ -164,19 +167,19 @@ def derive_members(
             raise CollectionError(
                 f"collections.{collection.name}: unknown pattern {pattern!r}"
             )
-    pattern_rank = {pattern: index for index, pattern in enumerate(collection.patterns)}
-    matched: list[tuple[int, str]] = []
+    patterns = set(collection.patterns)
+    matched: list[tuple[str, str]] = []
     for exercise_id, entity in entities.items():
         if not isinstance(entity, Mapping):
             continue
         pattern = str(entity.get("pattern") or "")
-        if pattern not in pattern_rank:
+        if pattern not in patterns:
             continue
         if collection.role not in session_roles_of(entity):
             continue
-        matched.append((pattern_rank[pattern], str(exercise_id)))
-    matched.sort(key=lambda item: item[0])  # stable: taxonomy order within a pattern
-    return tuple(exercise_id for _rank, exercise_id in matched)
+        matched.append((pattern, str(exercise_id)))
+    matched.sort()
+    return tuple(exercise_id for _pattern, exercise_id in matched)
 
 
 def parse_collections(

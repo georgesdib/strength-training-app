@@ -196,7 +196,10 @@ def resolve_collections(
 
     Collection existence, role agreement and default membership are checked
     here, so a template edit that names a missing collection or a default
-    outside it fails before any prescription reads it.
+    outside it fails before any prescription reads it. A missing default is
+    filled with the collection's first canonical member for the fixed-template
+    path and display only; the resolver still derives its candidate pool from
+    collection membership.
     """
     from dataclasses import replace as _replace
 
@@ -221,16 +224,18 @@ def resolve_collections(
                 f"{template.session_type}/{slot.id}: slot role {slot.role!r} does "
                 f"not match collection {slot.collection!r} role {collection.role!r}"
             )
-        if (
-            slot.default_exercise is not None
-            and slot.default_exercise not in collection.members
-        ):
+        default_exercise = slot.default_exercise
+        if default_exercise is None:
+            default_exercise = collection.members[0]
+        if default_exercise not in collection.members:
             raise TemplateError(
                 f"{template.session_type}/{slot.id}: default_exercise "
-                f"{slot.default_exercise!r} is not a member of collection "
+                f"{default_exercise!r} is not a member of collection "
                 f"{slot.collection!r}"
             )
-        slots.append(_replace(slot, members=collection.members))
+        slots.append(_replace(
+            slot, default_exercise=default_exercise, members=collection.members,
+        ))
     return _replace(template, slots=tuple(slots))
 
 

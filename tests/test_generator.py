@@ -227,7 +227,7 @@ def test_unrated_power_slot_is_suggested_when_can_do_is_required() -> None:
         store.close()
 
 
-def test_power_slot_is_safety_checked() -> None:
+def test_power_slot_is_safety_checked_across_the_collection() -> None:
     store = db.Store(":memory:")
     try:
         _rate_defaults(store.connection, "squat")
@@ -238,10 +238,14 @@ def test_power_slot_is_safety_checked() -> None:
             severity="hard_exclude",
             forbidden_exercises=("box_jump",),
         )
-        with pytest.raises(generator.GenerationError, match="fixed power exercise"):
-            generator.generate(
-                store.connection, for_date="2026-11-01", session_type="squat"
-            )
+        session = generator.generate(
+            store.connection, for_date="2026-11-01", session_type="squat"
+        )
+        power = next(slot for slot in session.slots if slot.slot_id == "power")
+        assert power.exercise_id != "box_jump"
+        assert power.exercise_id in {
+            "broad_jump", "depth_jumps", "jump_squats",
+        }
     finally:
         store.close()
 
@@ -445,11 +449,10 @@ def test_hinge_main_pool_can_choose_the_conventional_deadlift() -> None:
 
 def test_bench_hinge_support_collection_includes_the_trap_bar() -> None:
     collections = resolver_policy.load_collections()
-    # Derived order is taxonomy order: trap bar precedes sumo there.
-    assert collections.by_name["hinge_support"].members == (
+    assert set(collections.by_name["hinge_support"].members) == {
         "trap_bar_deadlift",
         "sumo_deadlift",
-    )
+    }
 
 
 def test_bench_hinge_support_can_choose_the_trap_bar() -> None:
@@ -507,8 +510,8 @@ def test_pattern_flexibility_can_change_a_core_slot() -> None:
         store.close()
 
 
-def test_required_pattern_repair_uses_the_default_as_dwell_fallback() -> None:
-    """Repair fallback: the slot default is the only non-dwell candidate.
+def test_required_pattern_repair_uses_the_first_member_as_dwell_fallback() -> None:
+    """Repair fallback: the first canonical member is the only non-dwell candidate.
 
     Membership is the permission now (issue #113), so the old slot_pools
     scenario -- a row exercise permitted in the pull-up slot -- cannot be
@@ -532,13 +535,13 @@ def test_required_pattern_repair_uses_the_default_as_dwell_fallback() -> None:
         _strict(),
         taxonomy,
         # Every elbow-flexion member is at the dwell cap, so dwell
-        # exclusion leaves only triceps candidates; the default (an
-        # elbow-flexion member) is the documented fallback.
+            # exclusion leaves only triceps candidates; the first canonical
+            # member (an elbow-flexion member) is the documented fallback.
         {exercise_id: 7 for exercise_id in slot.members
          if taxonomy[exercise_id].get("pattern") == "elbow_flexion"},
         {"elbow_flexion"},
     )
-    assert candidates == [slot.default_exercise]
+    assert candidates == [slot.members[0]]
 
 
 def test_generated_hinge_session_covers_required_patterns_from_collections() -> None:

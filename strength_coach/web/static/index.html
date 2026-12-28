@@ -978,8 +978,8 @@
       </nav>
       <div class="panel">
         <div class="panel-head"><h2>Patterns</h2><span class="muted">families &amp; enablement</span></div>
-        <p class="section-help"><span>Fine patterns stay the history labels; families group them for eligibility and a disabled pattern is eligible nowhere.</span> <a class="doc-link" href="#docs?doc=docs/guides/SESSION-TEMPLATES.md">Session templates and patterns</a></p>
-        <p class="section-help"><span>Coarse family and global enable/disable per fine pattern (<code>config/patterns.v1.yaml</code>). The family is read-only here: collections in <code>config/catalogue.v1.yaml</code> list patterns directly, so families do not change membership. A disabled pattern is not eligible anywhere; a slot whose collection members are all disabled is skipped with a warning. Reachable means some referenced collection contains an exercise of the pattern.</span></p>
+        <p class="section-help"><span>Fine patterns stay the history labels; a disabled pattern is eligible nowhere.</span> <a class="doc-link" href="#docs?doc=docs/guides/SESSION-TEMPLATES.md">Session templates and patterns</a></p>
+        <p class="section-help"><span>Global enable/disable and power-work policy per fine pattern (<code>config/patterns.v1.yaml</code>). Collections in <code>config/catalogue.v1.yaml</code> list patterns directly; this file does not define collection membership. A disabled pattern is not eligible anywhere; a slot whose collection members are all disabled is skipped with a warning. Power patterns are quality-limited and carry no RIR wherever they are rebuilt. Reachable means some referenced collection contains an exercise of the pattern.</span></p>
         <div id="pattern-list"></div>
         <div class="form-row">
           <button class="primary" id="patterns-save" type="button">Save patterns</button>

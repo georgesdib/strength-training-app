@@ -58,12 +58,13 @@ decisions:
 # (config/templates/session-types.v1.yaml); it is read-only in the UI and never stored here.
 # Scheduling reads the templates. The retired A/B/C labels are gone (DEC-SESSION-01).
 # ---------------------------------------------------------------------------
+# `session_roles` is the global slot-eligibility layer: an exercise belongs to a
+# collection when its `pattern` and `session_roles` match the collection. An exercise
+# with no matching role is derived into no collection and is not automatically selected.
+# Its order here is cosmetic; candidate ordering is owned by the resolver.
+# `session_roles` is distinct from `main_lift`, `primary_compound` and the slot-level
+# `essential` flag.
 entities:
-
-  # Entity order is candidate preference: collection membership is derived
-  # from pattern + session_roles, and derived order is pattern order in the
-  # collection, then the order entities appear here. Keep preferred lifts
-  # earlier within their pattern.
 
   # ---- Main lifts (constitution §2) ---------------------------------------
   ssb_squat:
@@ -133,7 +134,7 @@ entities:
     display: "Bench Press (narrow grip)"
     log_names: ["Bench Press (narrow grip)"]
     pattern: horizontal_push
-    session_roles: [support]
+    session_roles: [primary, support]
     main_lift: true                # hinge-session close-grip slot
     primary_compound: true
     vbt_family: bench              # pools with bench for calibration
@@ -141,6 +142,24 @@ entities:
     loadable: true
     time_based: false
     primary_muscles: [biceps, chest, front_delts, triceps]
+
+  bench_press_pause:
+    display: "Bench Press (pause)"
+    # The constitution's Day B allows "close-grip OR pause bench", so the pause
+    # variants are first-class programme lifts, not generic accessories.
+    log_names:
+      - "Bench Press (2s pause)"
+      - "Bench Press (3s pause)"
+      - "Bench Press (5s pause)"
+      - "Bench Press (2s pause at sticking point)"
+    pattern: horizontal_push
+    session_roles: [primary, support]
+    main_lift: true
+    primary_compound: true
+    vbt_family: bench
+    default_rir_target: [2, 3]
+    loadable: true
+    time_based: false
 
   trap_bar_deadlift:
     display: "Trap-Bar Deadlift"
@@ -213,6 +232,129 @@ entities:
     time_based: false
     progressive_dose: true         # subject to the 8-12 week ramp
 
+  hyperextension:
+    display: "Hyperextension (historical)"
+    # Historical rows keep their own id, but they DO count as back-extension history
+    # (DEC-BACKEXT-02, amending DEC-BACKEXT-01).
+    history_equivalent_of: back_extension
+    log_names: ["Hyperextensions"]
+    pattern: erector_extension
+    session_roles: [accessory]
+    main_lift: false
+    bodyweight_type: true
+    e1rm_applicable: false
+    direct_erector: true
+    erector_family: true
+    high_fatigue_spinal: true
+    spinal_cost: 1
+    counts_toward_back_extension_dose: false
+    applies_to_history_only: true
+    loadable: true
+    time_based: false
+
+  reverse_hyperextension:
+    display: "Reverse Hyperextension"
+    log_names: ["Reverse Hyperextensions"]
+    pattern: erector_extension
+    session_roles: [accessory]
+    bodyweight_type: true
+    e1rm_applicable: false
+    direct_erector: false          # hip extension bias, not spinal erector dose
+    erector_family: true
+    high_fatigue_spinal: true
+    spinal_cost: 1
+    substitutable_for_back_extension: false
+    loadable: true
+    time_based: false
+
+  # ---- Other high-fatigue spinal work (weekly cap) ------------------------
+  rdl:
+    display: "Romanian Deadlift"
+    log_names: ["Romanian Deadlift"]
+    pattern: hinge
+    session_roles: [accessory]
+    e1rm_applicable: false         # short ROM vs a deadlift: e1RM is inflated, not a max
+    high_fatigue_spinal: true
+    spinal_cost: 2
+    substitutable_for_back_extension: false   # constitution §2: never the erector dose
+    erector_family: true
+    direct_erector: false
+    vbt_family: rdl
+    loadable: true
+    time_based: false
+
+  good_morning:
+    display: "Good Morning"
+    log_names: ["Good Morning (seated)", "Good Morning (standing)", "Good Morning (from blocks)"]
+    pattern: hinge
+    session_roles: [accessory]
+    e1rm_applicable: false         # technique/erector lift, never taken near a true max
+    # Its own VBT family: the long lever and seated/standing variants do not share a
+    # load-velocity curve with a deadlift or a squat variant. Own family avoids pooling.
+    vbt_family: good_morning
+    high_fatigue_spinal: true
+    spinal_cost: 3        # long lever arm = high lumbar moment
+    substitutable_for_back_extension: false
+    erector_family: true
+    direct_erector: false
+    loadable: true
+    time_based: false
+
+  rack_pull:
+    display: "Rack Pull"
+    log_names: ["Rack Pull"]
+    pattern: hinge
+    session_roles: [primary]
+    main_lift: false
+    primary_compound: true         # a heavy hinge, so the RIR effort window applies to it
+    primary_muscles: [erectors, glutes]
+    bodyweight_type: false
+    # Enabled from the local override on 2026-11-14. The caveat still stands: pulled from pins,
+    # the short ROM inflates any extrapolation, so treat a rack-pull estimate as partial-ROM.
+    e1rm_applicable: true
+    # Own VBT family: partial ROM changes the load-velocity curve; never pool with a full pull.
+    vbt_family: rack_pull
+    high_fatigue_spinal: true
+    spinal_cost: 3        # supramaximal loads are the point of the movement
+    substitutable_for_back_extension: false
+    erector_family: true
+    direct_erector: false
+    loadable: true
+    time_based: false
+
+  jefferson_curl:
+    display: "Jefferson Curl"
+    log_names: ["Jefferson Curl"]
+    pattern: hinge
+    session_roles: [accessory]
+    high_fatigue_spinal: true
+    spinal_cost: 2
+    substitutable_for_back_extension: false
+    direct_erector: true
+    loadable: true
+    time_based: false
+
+  conventional_deadlift:
+    display: "Conventional Deadlift"
+    log_names: ["Deadlift (conventional)"]
+    pattern: hinge
+    session_roles: [primary]
+    main_lift: false               # not a constitution main lift, but a heavy hinge the athlete logs
+    # DEC-RESOLVER-13: classified as a heavy compound so the RIR effort window applies to it.
+    # The marker also makes it a valid top-set lift if the explicit policy list opts in.
+    primary_compound: true
+    primary_muscles: [erectors, glutes, hamstrings]
+    e1rm_applicable: true          # full-range barbell pull: a 1RM is meaningful
+    bodyweight_type: false
+    high_fatigue_spinal: true
+    spinal_cost: 3        # straighter bar path = longer lumbar moment than the trap bar
+    substitutable_for_back_extension: false
+    erector_family: true
+    direct_erector: false
+    vbt_family: conventional_deadlift
+    loadable: true
+    time_based: false
+
   # ---- Bodyweight / time-based (tonnage and reps-as-reps are invalid here) --
   ab_wheel:
     display: "Ab Wheel"
@@ -235,6 +377,35 @@ entities:
     loadable: true                # added load is possible
     time_based: false
     primary_muscles: [lats, upper_back, upper_trap]
+
+  lat_pulldown:
+    display: "Lat Pulldown"
+    # Substitutable for the pull-up in the vertical-pull slot (DEC-PULL-02): same prime movers,
+    # but open-chain and loadable below bodyweight, so the loads are not comparable and
+    # progression is tracked per variant. See docs/technical/features/LONGEVITY-REVIEW.md.
+    log_names: ["Lat Pulldown"]
+    pattern: vertical_pull
+    session_roles: [accessory]
+    bodyweight_type: false
+    rep_semantics: reps
+    loadable: true
+    time_based: false
+    primary_muscles: [lats, biceps, upper_back]
+    e1rm_applicable: false
+
+  close_grip_pulldown:
+    display: "Close Grip Pulldown"
+    # A grip variant of the lat pulldown, not the same lift: the narrower grip changes
+    # leverage and the load you can use, so it keeps its own history and selection slot.
+    log_names: ["Close Grip Pulldown"]
+    pattern: vertical_pull
+    session_roles: [accessory]
+    bodyweight_type: false
+    rep_semantics: reps
+    loadable: true
+    time_based: false
+    primary_muscles: [lats, biceps, upper_back]
+    e1rm_applicable: false
 
   box_jump:
     display: "Box Jump"
@@ -288,6 +459,34 @@ entities:
     loadable: true                # plate added on back is common
     primary_muscles: [abs]
 
+  # DEC-VARIANT-04/DEC-VARIANT-05: split from the generic plank. Side Plank is a trunk hold;
+  # Chinese Plank is a hip-extension hold (glutes), not a trunk plank. Both keep seconds in
+  # Reps_Done (DQ-REPS-01), never reps.
+  side_plank:
+    display: "Side Plank"
+    log_names: ["Side Plank"]
+    pattern: core_isometric
+    session_roles: [accessory]
+    bodyweight_type: true
+    rep_semantics: seconds
+    time_based: true
+    loadable: true
+    e1rm_applicable: false
+    primary_muscles: [abs, erectors]
+
+  chinese_plank:
+    display: "Chinese Plank"
+    log_names: ["Chinese Plank"]
+    # A hip-extension hold, not a trunk plank (DEC-VARIANT-05).
+    pattern: hip_extension
+    session_roles: [accessory]
+    bodyweight_type: true
+    rep_semantics: seconds
+    time_based: true
+    loadable: true
+    e1rm_applicable: false
+    primary_muscles: [glutes]
+
   carry:
     display: "Carry"
     log_names: ["Suitcase Carry", "Farmer's Carry", "Farmer Carry"]
@@ -338,284 +537,6 @@ entities:
     erector_family: false
     direct_erector: false
 
-  barbell_calf_raises:
-    display: "Barbell Calf Raises"
-    log_names: ["Barbell Calf Raises"]
-    pattern: plantar_flexion
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [calves]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: plantar_flexion
-    erector_family: false
-
-  bird_dog:
-    display: "Bird dog "
-    log_names: ["Bird dog "]
-    pattern: core_stability
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [abs]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: core_stability
-    erector_family: false
-
-  dumbbell_row:
-    display: "Dumbbell Row"
-    log_names: ["Dumbbell Row"]
-    pattern: horizontal_pull
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [lats, upper_back]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_pull
-    erector_family: false
-    e1rm_applicable: true
-    main_lift: false
-    high_fatigue_spinal: false
-    direct_erector: false
-
-  dumbell_curl_alternating:
-    display: "Dumbell Curl (alternating)"
-    log_names: ["Dumbell Curl (alternating)"]
-    pattern: elbow_flexion
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [biceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: elbow_flexion
-    erector_family: false
-
-  face_pull:
-    display: "Face Pull"
-    log_names: ["Face Pull "]
-    pattern: rear_delt_pull
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [rear_delts, rotator_cuff]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: rear_delt_pull
-    erector_family: false
-
-  flat_bench_sit_ups:
-    display: "Flat-bench Sit-ups"
-    log_names: ["Flat-bench Sit-ups"]
-    pattern: core
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [abs]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: core
-    erector_family: false
-
-  hip_thrust:
-    display: "Hip Thrust"
-    log_names: ["Hip Thrust"]
-    pattern: hip_extension
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hip_extension
-    erector_family: false
-
-  kettlebell_swing:
-    display: "Kettlebell Swing"
-    log_names: ["Kettlebell Swing"]
-    pattern: hinge_ballistic
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge_ballistic
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Excluded by hinge_ballistic pattern; explicit cost documents the intent.
-    spinal_cost: 1
-    e1rm_applicable: true
-    main_lift: false
-
-  leg_extension:
-    display: "Leg Extension"
-    log_names: ["Leg Extension"]
-    pattern: knee_extension
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: knee_extension
-    erector_family: false
-
-  overhead_press_seated:
-    display: "Overhead Press (seated)"
-    log_names: ["Overhead Press (seated)"]
-    pattern: vertical_push
-    session_roles: [accessory]
-    primary_compound: true
-    primary_muscles: [front_delts, triceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: vertical_push
-    erector_family: false
-
-  pushups_chest_emphasis:
-    display: "Pushups (chest emphasis)"
-    log_names: ["Pushups (chest emphasis)"]
-    pattern: horizontal_push_bw
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push_bw
-    erector_family: false
-    e1rm_applicable: true
-    main_lift: false
-    high_fatigue_spinal: false
-    direct_erector: false
-
-  single_leg_db_rdl:
-    display: "Single Leg DB RDL"
-    log_names: ["Single Leg DB RDL"]
-    pattern: hinge_unilateral
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [hamstrings]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge_unilateral
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: false  # unilateral accessory; low axial spinal exposure
-    # Evidence: single-leg RDL changes trunk/hip activation versus bilateral work,
-    # but there is no direct lumbar-load comparison. Classified as non-counting, not zero load.
-    spinal_cost: 0
-    e1rm_applicable: true
-    main_lift: false
-
-  seated_cable_leg_curl:
-    display: Seated Cable Leg Curl
-    log_names: [Seated Cable Leg Curl]
-    pattern: knee_flexion
-    session_roles: [accessory]
-    main_lift: false
-    primary_compound: false
-    primary_muscles: [hamstrings]
-    e1rm_applicable: true
-    bodyweight_type: false
-    direct_erector: false
-    erector_family: false
-    high_fatigue_spinal: false
-    vbt_family: knee_flexion
-    loadable: true
-    time_based: false
-
-  bench_press_pause:
-    display: "Bench Press (pause)"
-    # The constitution's Day B allows "close-grip OR pause bench", so the pause
-    # variants are first-class programme lifts, not generic accessories.
-    log_names:
-      - "Bench Press (2s pause)"
-      - "Bench Press (3s pause)"
-      - "Bench Press (5s pause)"
-      - "Bench Press (2s pause at sticking point)"
-    pattern: horizontal_push
-    session_roles: [primary, support]
-    main_lift: true
-    primary_compound: true
-    vbt_family: bench
-    default_rir_target: [2, 3]
-    loadable: true
-    time_based: false
-
-  hyperextension:
-    display: "Hyperextension (historical)"
-    # Historical rows keep their own id, but they DO count as back-extension history
-    # (DEC-BACKEXT-02, amending DEC-BACKEXT-01).
-    history_equivalent_of: back_extension
-    log_names: ["Hyperextensions"]
-    pattern: erector_extension
-    session_roles: [accessory]
-    main_lift: false
-    bodyweight_type: true
-    e1rm_applicable: false
-    direct_erector: true
-    erector_family: true
-    high_fatigue_spinal: true
-    spinal_cost: 1
-    counts_toward_back_extension_dose: false
-    applies_to_history_only: true
-    loadable: true
-    time_based: false
-
-  # ---- Other high-fatigue spinal work (weekly cap) ------------------------
-  rdl:
-    display: "Romanian Deadlift"
-    log_names: ["Romanian Deadlift"]
-    pattern: hinge
-    session_roles: [accessory]
-    e1rm_applicable: false         # short ROM vs a deadlift: e1RM is inflated, not a max
-    high_fatigue_spinal: true
-    spinal_cost: 2
-    substitutable_for_back_extension: false   # constitution §2: never the erector dose
-    erector_family: true
-    direct_erector: false
-    vbt_family: rdl
-    loadable: true
-    time_based: false
-
-  lat_pulldown:
-    display: "Lat Pulldown"
-    # Substitutable for the pull-up in the vertical-pull slot (DEC-PULL-02): same prime movers,
-    # but open-chain and loadable below bodyweight, so the loads are not comparable and
-    # progression is tracked per variant. See docs/technical/features/LONGEVITY-REVIEW.md.
-    log_names: ["Lat Pulldown"]
-    pattern: vertical_pull
-    session_roles: [accessory]
-    bodyweight_type: false
-    rep_semantics: reps
-    loadable: true
-    time_based: false
-    primary_muscles: [lats, biceps, upper_back]
-    e1rm_applicable: false
-
-  # DEC-VARIANT-04/DEC-VARIANT-05: split from the generic plank. Side Plank is a trunk hold;
-  # Chinese Plank is a hip-extension hold (glutes), not a trunk plank. Both keep seconds in
-  # Reps_Done (DQ-REPS-01), never reps.
-  side_plank:
-    display: "Side Plank"
-    log_names: ["Side Plank"]
-    pattern: core_isometric
-    session_roles: [accessory]
-    bodyweight_type: true
-    rep_semantics: seconds
-    time_based: true
-    loadable: true
-    e1rm_applicable: false
-    primary_muscles: [abs, erectors]
-
   bulgarian_split_squat:
     display: "Bulgarian Split Squat"
     # Rear foot elevated: the same unilateral pattern, but a longer hip range, a smaller base of
@@ -644,6 +565,44 @@ entities:
 # Exact-string overrides. Highest priority; use when a name is ambiguous or
 # when a user decision overrides the obvious reading.
 # --- canonical variants generated from the training log (2026-10-20) -----------
+  1_arm_row:
+    display: "1 Arm Row"
+    log_names: ["1 Arm Row"]
+    pattern: horizontal_pull
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [upper_back]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_pull
+    erector_family: false
+
+  1_arm_tricep_pushdown:
+    display: "1 Arm Tricep Pushdown"
+    log_names: ["1 Arm Tricep Pushdown"]
+    pattern: triceps_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [triceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: triceps_extension
+    erector_family: false
+
+  barbell_calf_raises:
+    display: "Barbell Calf Raises"
+    log_names: ["Barbell Calf Raises"]
+    pattern: plantar_flexion
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [calves]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: plantar_flexion
+    erector_family: false
 
   barbell_curl:
     display: "Barbell Curl"
@@ -656,6 +615,149 @@ entities:
     loadable: true
     time_based: false
     vbt_family: elbow_flexion
+    erector_family: false
+
+  belt_squat:
+    display: "Belt Squat"
+    log_names: ["Belt Squat"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  bench_dips:
+    display: "Bench Dips"
+    log_names: ["Bench Dips"]
+    pattern: horizontal_push_bw
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [triceps]
+    bodyweight_type: true
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push_bw
+    erector_family: false
+
+  bench_press_elevated_legs:
+    display: "Bench Press (elevated legs)"
+    log_names: ["Bench Press (elevated legs)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  bench_press_explosive:
+    display: "Bench Press (explosive)"
+    log_names: ["Bench Press (explosive)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  bench_press_from_pins:
+    display: "Bench Press (from pins)"
+    log_names: ["Bench Press (from pins)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  bench_press_medium_grip:
+    display: "Bench Press (medium grip)"
+    log_names: ["Bench Press (medium grip)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  bench_press_negative:
+    display: "Bench Press (negative)"
+    log_names: ["Bench Press (negative)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  bench_press_reverse_grip:
+    display: "Bench Press (reverse grip)"
+    log_names: ["Bench Press (reverse grip)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  bench_press_w_bands:
+    display: "Bench Press (w/bands)"
+    log_names: ["Bench Press (w/bands)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  bench_press_w_cambered_bar:
+    display: "Bench Press (w/cambered bar)"
+    log_names: ["Bench Press (w/cambered bar)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  bench_press_w_chains:
+    display: "Bench Press (w/chains)"
+    log_names: ["Bench Press (w/chains)"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
     erector_family: false
 
   bent_over_row:
@@ -671,6 +773,707 @@ entities:
     vbt_family: horizontal_pull
     erector_family: false
 
+  bird_dog:
+    display: "Bird dog "
+    log_names: ["Bird dog "]
+    pattern: core_stability
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [abs]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: core_stability
+    erector_family: false
+
+  board_press:
+    display: "Board Press"
+    log_names: ["Board Press"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  cable_bent_over_triceps_extension:
+    display: "Cable Bent-over Triceps Extension"
+    log_names: ["Cable Bent-over Triceps Extension"]
+    pattern: triceps_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [triceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: triceps_extension
+    erector_family: false
+
+  cable_glute_kickback:
+    display: "Cable Glute Kickback"
+    log_names: ["Cable Glute Kickback"]
+    pattern: hip_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hip_extension
+    erector_family: false
+
+  cable_pull_through:
+    display: "Cable Pull Through"
+    log_names: ["Cable Pull Through"]
+    pattern: hip_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [hamstrings]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hip_extension
+    erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
+
+  deadlift_above_knees_off_blocks:
+    display: "Deadlift (above knees, off blocks)"
+    log_names: ["Deadlift (above knees, off blocks)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_below_knees_off_blocks:
+    display: "Deadlift (below knees, off blocks)"
+    log_names: ["Deadlift (below knees, off blocks)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_below_knees_off_blocks_pause_above:
+    display: "Deadlift (below knees, off blocks, pause above)"
+    log_names: ["Deadlift (below knees, off blocks, pause above)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_from_center_block:
+    display: "Deadlift (from center block)"
+    log_names: ["Deadlift (from center block)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [hamstrings]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_pause_above_knees:
+    display: "Deadlift (pause above knees)"
+    log_names: ["Deadlift (pause above knees)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_pause_below_knees:
+    display: "Deadlift (pause below knees)"
+    log_names: ["Deadlift (pause below knees)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_plus_deadlift_from_above_knees:
+    display: "Deadlift (plus deadlift from above knees)"
+    log_names: ["Deadlift (plus deadlift from above knees)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_plus_deadlift_from_below_knees:
+    display: "Deadlift (plus deadlift from below knees)"
+    log_names: ["Deadlift (plus deadlift from below knees)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_snatch_grip_slow_descent:
+    display: "Deadlift (snatch grip, slow descent)"
+    log_names: ["Deadlift (snatch grip, slow descent)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_to_knees:
+    display: "Deadlift (to knees)"
+    log_names: ["Deadlift (to knees)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_to_knees_plus_full_deadlift:
+    display: "Deadlift (to knees, plus full deadlift)"
+    log_names: ["Deadlift (to knees, plus full deadlift)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_w_bands:
+    display: "Deadlift (w/bands)"
+    log_names: ["Deadlift (w/bands)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_w_chains:
+    display: "Deadlift (w/chains)"
+    log_names: ["Deadlift (w/chains)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deadlift_w_chains_off_blocks:
+    display: "Deadlift (w/chains, off blocks)"
+    log_names: ["Deadlift (w/chains, off blocks)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  decline_bench_press:
+    display: "Decline Bench Press"
+    log_names: ["Decline Bench Press"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  deep_squat:
+    display: "Deep Squat"
+    log_names: ["Deep Squat"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  deficit_deadlift_conventional:
+    display: "Deficit Deadlift (conventional)"
+    log_names: ["Deficit Deadlift (conventional)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deficit_deadlift_pause_above_knees:
+    display: "Deficit Deadlift (pause above knees)"
+    log_names: ["Deficit Deadlift (pause above knees)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deficit_deadlift_pause_below_knees:
+    display: "Deficit Deadlift (pause below knees)"
+    log_names: ["Deficit Deadlift (pause below knees)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deficit_deadlift_sumo:
+    display: "Deficit Deadlift (sumo)"
+    log_names: ["Deficit Deadlift (sumo)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  deficit_deadlift_w_chains:
+    display: "Deficit Deadlift (w/chains)"
+    log_names: ["Deficit Deadlift (w/chains)"]
+    pattern: hinge
+    session_roles: [primary]
+    primary_compound: true
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Explicit cost: all missing variants default to the conservative conventional cost.
+    spinal_cost: 3
+
+  depth_jumps:
+    display: "Depth Jumps"
+    log_names: ["Depth Jumps"]
+    pattern: power_jump
+    session_roles: [power]
+    primary_compound: false
+    primary_muscles: [quadriceps]
+    bodyweight_type: true
+    loadable: true
+    time_based: false
+    vbt_family: power_jump
+    erector_family: false
+    e1rm_applicable: false
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
+
+  dips:
+    display: "Dips"
+    log_names: ["Dips"]
+    pattern: horizontal_push_bw
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [triceps]
+    bodyweight_type: true
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push_bw
+    erector_family: false
+
+  dumbbell_bench_press:
+    display: "Dumbbell Bench Press"
+    log_names: ["Dumbbell Bench Press"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  dumbbell_chest_supported_row:
+    display: "Dumbbell Chest Supported Row"
+    log_names: ["Dumbbell Chest Supported Row"]
+    pattern: horizontal_pull
+    session_roles: [accessory]
+    primary_compound: false
+    # Upper back included so the row still covers the dumbbell row's declared stimulus; the
+    # fatigue-selection swap requires the candidate's muscles to be a superset (2026-11-22).
+    primary_muscles: [lats, upper_back]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_pull
+    erector_family: false
+
+  dumbbell_kickbacks:
+    display: "Dumbbell Kickbacks"
+    log_names: ["Dumbbell Kickbacks"]
+    pattern: triceps_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [triceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: triceps_extension
+    erector_family: false
+
+  dumbbell_press_alternating:
+    display: "Dumbbell Press (alternating)"
+    log_names: ["Dumbbell Press (alternating)"]
+    pattern: vertical_push
+    session_roles: [accessory]
+    primary_compound: true
+    primary_muscles: [front_delts]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: vertical_push
+    erector_family: false
+
+  dumbbell_pullover:
+    display: "Dumbbell Pullover"
+    log_names: ["Dumbbell Pullover"]
+    pattern: lat_isolation
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: lat_isolation
+    erector_family: false
+
+  dumbbell_row:
+    display: "Dumbbell Row"
+    log_names: ["Dumbbell Row"]
+    pattern: horizontal_pull
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [lats, upper_back]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_pull
+    erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
+
+  dumbbell_tricep_extension:
+    display: "Dumbbell Tricep Extension"
+    log_names: ["Dumbbell Tricep Extension"]
+    pattern: triceps_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [triceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: triceps_extension
+    erector_family: false
+
+  dumbell_curl_alternating:
+    display: "Dumbell Curl (alternating)"
+    log_names: ["Dumbell Curl (alternating)"]
+    pattern: elbow_flexion
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [biceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: elbow_flexion
+    erector_family: false
+
+  face_pull:
+    display: "Face Pull"
+    log_names: ["Face Pull "]
+    pattern: rear_delt_pull
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [rear_delts, rotator_cuff]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: rear_delt_pull
+    erector_family: false
+
+  flat_dumbbell_flyes:
+    display: "Flat Dumbbell Flyes"
+    log_names: ["Flat Dumbbell Flyes"]
+    pattern: horizontal_push_isolation
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push_isolation
+    erector_family: false
+
+  flat_bench_sit_ups:
+    display: "Flat-bench Sit-ups"
+    log_names: ["Flat-bench Sit-ups"]
+    pattern: core
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [abs]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: core
+    erector_family: false
+
+  floor_press:
+    display: "Floor Press"
+    log_names: ["Floor Press"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  french_press:
+    display: "French Press"
+    log_names: ["French Press"]
+    pattern: triceps_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [triceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: triceps_extension
+    erector_family: false
+
+  front_raise:
+    display: "Front Raise"
+    log_names: ["Front Raise"]
+    pattern: shoulder_abduction
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [front_delts]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: shoulder_abduction
+    erector_family: false
+
+  front_squat:
+    display: "Front Squat"
+    log_names: ["Front Squat"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  front_squat_to_box:
+    display: "Front Squat (to box)"
+    log_names: ["Front Squat (to box)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  hack_squat:
+    display: "Hack Squat"
+    log_names: ["Hack Squat"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  half_kneeling_single_arm_cable_row:
+    display: "Half-Kneeling Single Arm Cable Row"
+    log_names: ["Half-Kneeling Single Arm Cable Row"]
+    pattern: horizontal_pull
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [lats, upper_back]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_pull
+    erector_family: false
+
+  high_bar_squat:
+    display: "High Bar Squat"
+    log_names: ["High Bar Squat"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
   high_to_low_cable_chop:
     display: "High To Low Cable Chop"
     log_names: ["High To Low Cable Chop"]
@@ -684,6 +1487,90 @@ entities:
     vbt_family: core
     erector_family: false
 
+  hip_thrust:
+    display: "Hip Thrust"
+    log_names: ["Hip Thrust"]
+    pattern: hip_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hip_extension
+    erector_family: false
+
+  incline_db_bench_press:
+    display: "Incline DB Bench Press"
+    log_names: ["Incline DB Bench Press"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  incline_press:
+    display: "Incline Press"
+    log_names: ["Incline Press"]
+    pattern: horizontal_push
+    session_roles: [support]
+    primary_compound: true
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push
+    erector_family: false
+
+  incline_sit_ups:
+    display: "Incline Sit-ups"
+    log_names: ["Incline Sit-ups"]
+    pattern: core
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [abs]
+    bodyweight_type: true
+    loadable: true
+    time_based: false
+    vbt_family: core
+    erector_family: false
+
+  jump_squats:
+    display: "Jump Squats"
+    log_names: ["Jump Squats"]
+    pattern: power_jump
+    session_roles: [power]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: power_jump
+    erector_family: false
+
+  kettlebell_swing:
+    display: "Kettlebell Swing"
+    log_names: ["Kettlebell Swing"]
+    pattern: hinge_ballistic
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [glutes]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge_ballistic
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: true
+    # Excluded by hinge_ballistic pattern; explicit cost documents the intent.
+    spinal_cost: 1
+    e1rm_applicable: true
+    main_lift: false
+
   landmine_press:
     display: "Landmine Press"
     log_names: ["Landmine Press"]
@@ -695,6 +1582,32 @@ entities:
     loadable: true
     time_based: false
     vbt_family: vertical_push
+    erector_family: false
+
+  landmine_squat:
+    display: "Landmine Squat"
+    log_names: ["Landmine Squat"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  leg_extension:
+    display: "Leg Extension"
+    log_names: ["Leg Extension"]
+    pattern: knee_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: knee_extension
     erector_family: false
 
   lying_leg_curls:
@@ -714,6 +1627,71 @@ entities:
     direct_erector: false
     high_fatigue_spinal: false
 
+  nordic_curl:
+    display: "Nordic Curl"
+    log_names: ["Nordic Curl"]
+    pattern: hamstring_eccentric
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [hamstrings]
+    bodyweight_type: true
+    loadable: true
+    time_based: false
+    vbt_family: hamstring_eccentric
+    erector_family: false
+
+  push_press:
+    display: "Push Press"
+    log_names: ["Push Press"]
+    pattern: vertical_push
+    session_roles: [accessory]
+    primary_compound: true
+    primary_muscles: [front_delts, triceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: vertical_push
+    erector_family: false
+
+  overhead_press_behind_the_neck:
+    display: "Overhead Press (behind the neck)"
+    log_names: ["Overhead Press (behind the neck)"]
+    pattern: vertical_push
+    session_roles: [accessory]
+    primary_compound: true
+    primary_muscles: [front_delts]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: vertical_push
+    erector_family: false
+
+  overhead_press_seated:
+    display: "Overhead Press (seated)"
+    log_names: ["Overhead Press (seated)"]
+    pattern: vertical_push
+    session_roles: [accessory]
+    primary_compound: true
+    primary_muscles: [front_delts, triceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: vertical_push
+    erector_family: false
+
+  overhead_tricep_extension:
+    display: "Overhead Tricep Extension"
+    log_names: ["Overhead Tricep Extension"]
+    pattern: triceps_extension
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [triceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: triceps_extension
+    erector_family: false
+
   pallof_press:
     display: "Pallof Press"
     log_names: ["Pallof Press"]
@@ -726,6 +1704,36 @@ entities:
     time_based: false
     vbt_family: core_stability
     erector_family: false
+
+  preacher_curl:
+    display: "Preacher Curl"
+    log_names: ["Preacher Curl"]
+    pattern: elbow_flexion
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [biceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: elbow_flexion
+    erector_family: false
+
+  pushups_chest_emphasis:
+    display: "Pushups (chest emphasis)"
+    log_names: ["Pushups (chest emphasis)"]
+    pattern: horizontal_push_bw
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [chest]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: horizontal_push_bw
+    erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   pushups_tricep_emphasis:
     display: "Pushups (tricep emphasis)"
@@ -771,200 +1779,39 @@ entities:
     vbt_family: knee_extension
     erector_family: false
 
-  seated_dumbbell_external_rotation:
-    display: "Seated Dumbbell External Rotation"
-    log_names: ["Seated Dumbbell External Rotation"]
-    pattern: rotator_cuff
+  sl_glute_bridge:
+    display: "SL Glute Bridge"
+    log_names: ["SL Glute Bridge"]
+    pattern: hip_extension
     session_roles: [accessory]
     primary_compound: false
-    primary_muscles: [rotator_cuff]
+    primary_muscles: [glutes]
     bodyweight_type: false
     loadable: true
     time_based: false
-    vbt_family: rotator_cuff
+    vbt_family: hip_extension
     erector_family: false
-
-  tib_bar_calves:
-    display: "Tib Bar Calves"
-    log_names: ["Tib Bar Calves"]
-    # Tibialis anterior raises are ankle dorsiflexion, the opposite of a calf raise.
-    # There is deliberately no readiness category for dorsiflexion yet.
-    pattern: dorsiflexion
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [tibialis_anterior]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: dorsiflexion
-    erector_family: false
-
-  reverse_hyperextension:
-    display: "Reverse Hyperextension"
-    log_names: ["Reverse Hyperextensions"]
-    pattern: erector_extension
-    session_roles: [accessory]
-    bodyweight_type: true
-    e1rm_applicable: false
-    direct_erector: false          # hip extension bias, not spinal erector dose
-    erector_family: true
-    high_fatigue_spinal: true
-    spinal_cost: 1
-    substitutable_for_back_extension: false
-    loadable: true
-    time_based: false
-
-  conventional_deadlift:
-    display: "Conventional Deadlift"
-    log_names: ["Deadlift (conventional)"]
-    pattern: hinge
-    session_roles: [primary]
-    main_lift: false               # not a constitution main lift, but a heavy hinge the athlete logs
-    # DEC-RESOLVER-13: classified as a heavy compound so the RIR effort window applies to it.
-    # The marker also makes it a valid top-set lift if the explicit policy list opts in.
-    primary_compound: true
-    primary_muscles: [erectors, glutes, hamstrings]
-    e1rm_applicable: true          # full-range barbell pull: a 1RM is meaningful
-    bodyweight_type: false
-    high_fatigue_spinal: true
-    spinal_cost: 3        # straighter bar path = longer lumbar moment than the trap bar
-    substitutable_for_back_extension: false
-    erector_family: true
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
     direct_erector: false
-    vbt_family: conventional_deadlift
-    loadable: true
-    time_based: false
 
-  close_grip_pulldown:
-    display: "Close Grip Pulldown"
-    # A grip variant of the lat pulldown, not the same lift: the narrower grip changes
-    # leverage and the load you can use, so it keeps its own history and selection slot.
-    log_names: ["Close Grip Pulldown"]
-    pattern: vertical_pull
-    session_roles: [accessory]
-    bodyweight_type: false
-    rep_semantics: reps
-    loadable: true
-    time_based: false
-    primary_muscles: [lats, biceps, upper_back]
-    e1rm_applicable: false
-
-  bench_press_w_bands:
-    display: "Bench Press (w/bands)"
-    log_names: ["Bench Press (w/bands)"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  dips:
-    display: "Dips"
-    log_names: ["Dips"]
-    pattern: horizontal_push_bw
+  seal_row:
+    display: "Seal Row"
+    log_names: ["Seal Row"]
+    pattern: horizontal_pull
     session_roles: [accessory]
     primary_compound: false
-    primary_muscles: [triceps]
-    bodyweight_type: true
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push_bw
-    erector_family: false
-
-  dumbbell_press_alternating:
-    display: "Dumbbell Press (alternating)"
-    log_names: ["Dumbbell Press (alternating)"]
-    pattern: vertical_push
-    session_roles: [accessory]
-    primary_compound: true
-    primary_muscles: [front_delts]
+    primary_muscles: [upper_back]
     bodyweight_type: false
     loadable: true
     time_based: false
-    vbt_family: vertical_push
+    vbt_family: horizontal_pull
     erector_family: false
-
-  dumbbell_pullover:
-    display: "Dumbbell Pullover"
-    log_names: ["Dumbbell Pullover"]
-    pattern: lat_isolation
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: lat_isolation
-    erector_family: false
-
-  front_raise:
-    display: "Front Raise"
-    log_names: ["Front Raise"]
-    pattern: shoulder_abduction
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [front_delts]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: shoulder_abduction
-    erector_family: false
-
-  front_squat:
-    display: "Front Squat"
-    log_names: ["Front Squat"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  incline_sit_ups:
-    display: "Incline Sit-ups"
-    log_names: ["Incline Sit-ups"]
-    pattern: core
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [abs]
-    bodyweight_type: true
-    loadable: true
-    time_based: false
-    vbt_family: core
-    erector_family: false
-
-  nordic_curl:
-    display: "Nordic Curl"
-    log_names: ["Nordic Curl"]
-    pattern: hamstring_eccentric
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [hamstrings]
-    bodyweight_type: true
-    loadable: true
-    time_based: false
-    vbt_family: hamstring_eccentric
-    erector_family: false
-
-  preacher_curl:
-    display: "Preacher Curl"
-    log_names: ["Preacher Curl"]
-    pattern: elbow_flexion
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [biceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: elbow_flexion
-    erector_family: false
+    e1rm_applicable: true
+    main_lift: false
+    high_fatigue_spinal: false
+    direct_erector: false
 
   seated_cable_row:
     display: "Seated Cable Row"
@@ -996,6 +1843,32 @@ entities:
     vbt_family: plantar_flexion
     erector_family: false
 
+  seated_dumbbell_external_rotation:
+    display: "Seated Dumbbell External Rotation"
+    log_names: ["Seated Dumbbell External Rotation"]
+    pattern: rotator_cuff
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [rotator_cuff]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: rotator_cuff
+    erector_family: false
+
+  shoulder_shrugs:
+    display: "Shoulder Shrugs"
+    log_names: ["Shoulder Shrugs"]
+    pattern: upper_trap
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [upper_trap]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: upper_trap
+    erector_family: false
+
   side_lunges:
     display: "Side Lunges"
     log_names: ["Side Lunges"]
@@ -1013,67 +1886,55 @@ entities:
     high_fatigue_spinal: false
     direct_erector: false
 
-  bench_dips:
-    display: "Bench Dips"
-    log_names: ["Bench Dips"]
-    pattern: horizontal_push_bw
+  single_arm_cable_triceps_kickback:
+    display: "Single Arm Cable Triceps Kickback"
+    log_names: ["Single Arm Cable Triceps Kickback"]
+    pattern: triceps_extension
     session_roles: [accessory]
     primary_compound: false
     primary_muscles: [triceps]
-    bodyweight_type: true
+    bodyweight_type: false
     loadable: true
     time_based: false
-    vbt_family: horizontal_push_bw
+    vbt_family: triceps_extension
     erector_family: false
 
-  bench_press_w_chains:
-    display: "Bench Press (w/chains)"
-    log_names: ["Bench Press (w/chains)"]
+  single_leg_db_rdl:
+    display: "Single Leg DB RDL"
+    log_names: ["Single Leg DB RDL"]
+    pattern: hinge_unilateral
+    session_roles: [accessory]
+    primary_compound: false
+    primary_muscles: [hamstrings]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: hinge_unilateral
+    erector_family: true
+    direct_erector: false
+    high_fatigue_spinal: false  # unilateral accessory; low axial spinal exposure
+    # Evidence: single-leg RDL changes trunk/hip activation versus bilateral work,
+    # but there is no direct lumbar-load comparison. Classified as non-counting, not zero load.
+    spinal_cost: 0
+    e1rm_applicable: true
+    main_lift: false
+
+  speed_bench_press:
+    display: "Speed Bench Press"
+    log_names: ["Speed Bench Press"]
     pattern: horizontal_push
     session_roles: [support]
     primary_compound: true
-    primary_muscles: [chest]
+    primary_muscles: [chest, triceps, front_delts]
     bodyweight_type: false
     loadable: true
     time_based: false
     vbt_family: horizontal_push
     erector_family: false
 
-  deadlift_w_bands:
-    display: "Deadlift (w/bands)"
-    log_names: ["Deadlift (w/bands)"]
-    pattern: hinge
-    session_roles: [primary]
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  dumbbell_chest_supported_row:
-    display: "Dumbbell Chest Supported Row"
-    log_names: ["Dumbbell Chest Supported Row"]
-    pattern: horizontal_pull
-    session_roles: [accessory]
-    primary_compound: false
-    # Upper back included so the row still covers the dumbbell row's declared stimulus; the
-    # fatigue-selection swap requires the candidate's muscles to be a superset (2026-11-22).
-    primary_muscles: [lats, upper_back]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_pull
-    erector_family: false
-
-  front_squat_to_box:
-    display: "Front Squat (to box)"
-    log_names: ["Front Squat (to box)"]
+  squat_2s_pause_halfway_down:
+    display: "Squat (2s pause halfway down)"
+    log_names: ["Squat (2s pause halfway down)"]
     pattern: squat
     session_roles: [primary, support]
     primary_compound: true
@@ -1084,17 +1945,147 @@ entities:
     vbt_family: squat
     erector_family: false
 
-  overhead_press_behind_the_neck:
-    display: "Overhead Press (behind the neck)"
-    log_names: ["Overhead Press (behind the neck)"]
-    pattern: vertical_push
-    session_roles: [accessory]
+  squat_2s_pause_halfway_up:
+    display: "Squat (2s pause halfway up)"
+    log_names: ["Squat (2s pause halfway up)"]
+    pattern: squat
+    session_roles: [primary, support]
     primary_compound: true
-    primary_muscles: [front_delts]
+    primary_muscles: [quadriceps]
     bodyweight_type: false
     loadable: true
     time_based: false
-    vbt_family: vertical_push
+    vbt_family: squat
+    erector_family: false
+
+  squat_2s_pause:
+    display: "Squat (2s pause)"
+    log_names: ["Squat (2s pause)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_down_slow_up_fast:
+    display: "Squat (down slow, up fast)"
+    log_names: ["Squat (down slow, up fast)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_from_pins:
+    display: "Squat (from pins)"
+    log_names: ["Squat (from pins)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_narrow_stance:
+    display: "Squat (narrow stance)"
+    log_names: ["Squat (narrow stance)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_negatives:
+    display: "Squat (negatives)"
+    log_names: ["Squat (negatives)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_partial_range_of_motion:
+    display: "Squat (partial range of motion)"
+    log_names: ["Squat (partial range of motion)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_slow_downwards_and_upwards:
+    display: "Squat (slow downwards & upwards)"
+    log_names: ["Squat (slow downwards & upwards)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_to_box:
+    display: "Squat (to box)"
+    log_names: ["Squat (to box)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_w_bands:
+    display: "Squat (w/bands)"
+    log_names: ["Squat (w/bands)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
+    erector_family: false
+
+  squat_w_chains:
+    display: "Squat (w/chains)"
+    log_names: ["Squat (w/chains)"]
+    pattern: squat
+    session_roles: [primary, support]
+    primary_compound: true
+    primary_muscles: [quadriceps]
+    bodyweight_type: false
+    loadable: true
+    time_based: false
+    vbt_family: squat
     erector_family: false
 
   standing_single_arm_cable_curls_shoulder_flexed:
@@ -1121,88 +2112,6 @@ entities:
     loadable: true
     time_based: false
     vbt_family: lat_isolation
-    erector_family: false
-
-  upright_row:
-    display: "Upright Row"
-    log_names: ["Upright Row"]
-    pattern: shoulder_abduction
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [upper_trap]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: shoulder_abduction
-    erector_family: false
-
-  bench_press_from_pins:
-    display: "Bench Press (from pins)"
-    log_names: ["Bench Press (from pins)"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  deadlift_w_chains:
-    display: "Deadlift (w/chains)"
-    log_names: ["Deadlift (w/chains)"]
-    pattern: hinge
-    session_roles: [primary]
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  flat_dumbbell_flyes:
-    display: "Flat Dumbbell Flyes"
-    log_names: ["Flat Dumbbell Flyes"]
-    pattern: horizontal_push_isolation
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push_isolation
-    erector_family: false
-
-  high_bar_squat:
-    display: "High Bar Squat"
-    log_names: ["High Bar Squat"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  shoulder_shrugs:
-    display: "Shoulder Shrugs"
-    log_names: ["Shoulder Shrugs"]
-    pattern: upper_trap
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [upper_trap]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: upper_trap
     erector_family: false
 
   straight_bar_cable_curl:
@@ -1235,366 +2144,19 @@ entities:
     high_fatigue_spinal: false
     direct_erector: false
 
-  1_arm_tricep_pushdown:
-    display: "1 Arm Tricep Pushdown"
-    log_names: ["1 Arm Tricep Pushdown"]
-    pattern: triceps_extension
+  tib_bar_calves:
+    display: "Tib Bar Calves"
+    log_names: ["Tib Bar Calves"]
+    # Tibialis anterior raises are ankle dorsiflexion, the opposite of a calf raise.
+    # There is deliberately no readiness category for dorsiflexion yet.
+    pattern: dorsiflexion
     session_roles: [accessory]
     primary_compound: false
-    primary_muscles: [triceps]
+    primary_muscles: [tibialis_anterior]
     bodyweight_type: false
     loadable: true
     time_based: false
-    vbt_family: triceps_extension
-    erector_family: false
-
-  bench_press_w_cambered_bar:
-    display: "Bench Press (w/cambered bar)"
-    log_names: ["Bench Press (w/cambered bar)"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  deadlift_w_chains_off_blocks:
-    display: "Deadlift (w/chains, off blocks)"
-    log_names: ["Deadlift (w/chains, off blocks)"]
-    pattern: hinge
-    session_roles: [primary]
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  hack_squat:
-    display: "Hack Squat"
-    log_names: ["Hack Squat"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  seal_row:
-    display: "Seal Row"
-    log_names: ["Seal Row"]
-    pattern: horizontal_pull
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [upper_back]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_pull
-    erector_family: false
-    e1rm_applicable: true
-    main_lift: false
-    high_fatigue_spinal: false
-    direct_erector: false
-  1_arm_row:
-    display: "1 Arm Row"
-    log_names: ["1 Arm Row"]
-    pattern: horizontal_pull
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [upper_back]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_pull
-    erector_family: false
-
-  belt_squat:
-    display: "Belt Squat"
-    log_names: ["Belt Squat"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  bench_press_elevated_legs:
-    display: "Bench Press (elevated legs)"
-    log_names: ["Bench Press (elevated legs)"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  cable_bent_over_triceps_extension:
-    display: "Cable Bent-over Triceps Extension"
-    log_names: ["Cable Bent-over Triceps Extension"]
-    pattern: triceps_extension
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [triceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: triceps_extension
-    erector_family: false
-
-  deficit_deadlift_w_chains:
-    display: "Deficit Deadlift (w/chains)"
-    log_names: ["Deficit Deadlift (w/chains)"]
-    pattern: hinge
-    session_roles: [primary]
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  bench_press_medium_grip:
-    display: "Bench Press (medium grip)"
-    log_names: ["Bench Press (medium grip)"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  deep_squat:
-    display: "Deep Squat"
-    log_names: ["Deep Squat"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  dumbbell_kickbacks:
-    display: "Dumbbell Kickbacks"
-    log_names: ["Dumbbell Kickbacks"]
-    pattern: triceps_extension
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [triceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: triceps_extension
-    erector_family: false
-
-  bench_press_reverse_grip:
-    display: "Bench Press (reverse grip)"
-    log_names: ["Bench Press (reverse grip)"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  dumbbell_tricep_extension:
-    display: "Dumbbell Tricep Extension"
-    log_names: ["Dumbbell Tricep Extension"]
-    pattern: triceps_extension
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [triceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: triceps_extension
-    erector_family: false
-
-  landmine_squat:
-    display: "Landmine Squat"
-    log_names: ["Landmine Squat"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  bench_press_negative:
-    display: "Bench Press (negative)"
-    log_names: ["Bench Press (negative)"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  french_press:
-    display: "French Press"
-    log_names: ["French Press"]
-    pattern: triceps_extension
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [triceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: triceps_extension
-    erector_family: false
-
-  squat_to_box:
-    display: "Squat (to box)"
-    log_names: ["Squat (to box)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  bench_press_explosive:
-    display: "Bench Press (explosive)"
-    log_names: ["Bench Press (explosive)"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  overhead_tricep_extension:
-    display: "Overhead Tricep Extension"
-    log_names: ["Overhead Tricep Extension"]
-    pattern: triceps_extension
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [triceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: triceps_extension
-    erector_family: false
-
-  squat_2s_pause:
-    display: "Squat (2s pause)"
-    log_names: ["Squat (2s pause)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  floor_press:
-    display: "Floor Press"
-    log_names: ["Floor Press"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  single_arm_cable_triceps_kickback:
-    display: "Single Arm Cable Triceps Kickback"
-    log_names: ["Single Arm Cable Triceps Kickback"]
-    pattern: triceps_extension
-    session_roles: [accessory]
-    primary_compound: false
-    primary_muscles: [triceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: triceps_extension
-    erector_family: false
-
-  squat_2s_pause_halfway_down:
-    display: "Squat (2s pause halfway down)"
-    log_names: ["Squat (2s pause halfway down)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  board_press:
-    display: "Board Press"
-    log_names: ["Board Press"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  squat_2s_pause_halfway_up:
-    display: "Squat (2s pause halfway up)"
-    log_names: ["Squat (2s pause halfway up)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
+    vbt_family: dorsiflexion
     erector_family: false
 
   tricep_pushdown:
@@ -1610,566 +2172,35 @@ entities:
     vbt_family: triceps_extension
     erector_family: false
 
-  incline_press:
-    display: "Incline Press"
-    log_names: ["Incline Press"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  squat_from_pins:
-    display: "Squat (from pins)"
-    log_names: ["Squat (from pins)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  decline_bench_press:
-    display: "Decline Bench Press"
-    log_names: ["Decline Bench Press"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  squat_narrow_stance:
-    display: "Squat (narrow stance)"
-    log_names: ["Squat (narrow stance)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  incline_db_bench_press:
-    display: "Incline DB Bench Press"
-    log_names: ["Incline DB Bench Press"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  squat_partial_range_of_motion:
-    display: "Squat (partial range of motion)"
-    log_names: ["Squat (partial range of motion)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  dumbbell_bench_press:
-    display: "Dumbbell Bench Press"
-    log_names: ["Dumbbell Bench Press"]
-    pattern: horizontal_push
-    session_roles: [support]
-    primary_compound: true
-    primary_muscles: [chest]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  squat_w_chains:
-    display: "Squat (w/chains)"
-    log_names: ["Squat (w/chains)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  squat_w_bands:
-    display: "Squat (w/bands)"
-    log_names: ["Squat (w/bands)"]
-    pattern: squat
-    session_roles: [primary, support]
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  good_morning:
-    display: "Good Morning"
-    log_names: ["Good Morning (seated)", "Good Morning (standing)", "Good Morning (from blocks)"]
-    pattern: hinge
-    e1rm_applicable: false         # technique/erector lift, never taken near a true max
-    # Its own VBT family: the long lever and seated/standing variants do not share a
-    # load-velocity curve with a deadlift or a squat variant. Own family avoids pooling.
-    vbt_family: good_morning
-    high_fatigue_spinal: true
-    spinal_cost: 3        # long lever arm = high lumbar moment
-    substitutable_for_back_extension: false
-    erector_family: true
-    direct_erector: false
-    loadable: true
-    time_based: false
-
-  rack_pull:
-    display: "Rack Pull"
-    log_names: ["Rack Pull"]
-    pattern: hinge
-    main_lift: false
-    primary_compound: true         # a heavy hinge, so the RIR effort window applies to it
-    primary_muscles: [erectors, glutes]
-    bodyweight_type: false
-    # Enabled from the local override on 2026-11-14. The caveat still stands: pulled from pins,
-    # the short ROM inflates any extrapolation, so treat a rack-pull estimate as partial-ROM.
-    e1rm_applicable: true
-    # Own VBT family: partial ROM changes the load-velocity curve; never pool with a full pull.
-    vbt_family: rack_pull
-    high_fatigue_spinal: true
-    spinal_cost: 3        # supramaximal loads are the point of the movement
-    substitutable_for_back_extension: false
-    erector_family: true
-    direct_erector: false
-    loadable: true
-    time_based: false
-
-  jefferson_curl:
-    display: "Jefferson Curl"
-    log_names: ["Jefferson Curl"]
-    pattern: hinge
-    high_fatigue_spinal: true
-    spinal_cost: 2
-    substitutable_for_back_extension: false
-    direct_erector: true
-    loadable: true
-    time_based: false
-
-  chinese_plank:
-    display: "Chinese Plank"
-    log_names: ["Chinese Plank"]
-    # A hip-extension hold, not a trunk plank (DEC-VARIANT-05).
-    pattern: hip_extension
-    bodyweight_type: true
-    rep_semantics: seconds
-    time_based: true
-    loadable: true
-    e1rm_applicable: false
-    primary_muscles: [glutes]
-
-  cable_glute_kickback:
-    display: "Cable Glute Kickback"
-    log_names: ["Cable Glute Kickback"]
-    pattern: hip_extension
+  upright_row:
+    display: "Upright Row"
+    log_names: ["Upright Row"]
+    pattern: shoulder_abduction
+    session_roles: [accessory]
     primary_compound: false
-    primary_muscles: [glutes]
+    primary_muscles: [upper_trap]
     bodyweight_type: false
     loadable: true
     time_based: false
-    vbt_family: hip_extension
+    vbt_family: shoulder_abduction
     erector_family: false
 
-  cable_pull_through:
-    display: "Cable Pull Through"
-    log_names: ["Cable Pull Through"]
-    pattern: hip_extension
+  seated_cable_leg_curl:
+    display: Seated Cable Leg Curl
+    log_names: [Seated Cable Leg Curl]
+    pattern: knee_flexion
+    session_roles: [accessory]
+    main_lift: false
     primary_compound: false
     primary_muscles: [hamstrings]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hip_extension
-    erector_family: false
     e1rm_applicable: true
-    main_lift: false
+    bodyweight_type: false
+    direct_erector: false
+    erector_family: false
     high_fatigue_spinal: false
-    direct_erector: false
-
-  deadlift_above_knees_off_blocks:
-    display: "Deadlift (above knees, off blocks)"
-    log_names: ["Deadlift (above knees, off blocks)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
+    vbt_family: knee_flexion
     loadable: true
     time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_below_knees_off_blocks:
-    display: "Deadlift (below knees, off blocks)"
-    log_names: ["Deadlift (below knees, off blocks)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_below_knees_off_blocks_pause_above:
-    display: "Deadlift (below knees, off blocks, pause above)"
-    log_names: ["Deadlift (below knees, off blocks, pause above)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_from_center_block:
-    display: "Deadlift (from center block)"
-    log_names: ["Deadlift (from center block)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [hamstrings]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_pause_above_knees:
-    display: "Deadlift (pause above knees)"
-    log_names: ["Deadlift (pause above knees)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_pause_below_knees:
-    display: "Deadlift (pause below knees)"
-    log_names: ["Deadlift (pause below knees)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_plus_deadlift_from_above_knees:
-    display: "Deadlift (plus deadlift from above knees)"
-    log_names: ["Deadlift (plus deadlift from above knees)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_plus_deadlift_from_below_knees:
-    display: "Deadlift (plus deadlift from below knees)"
-    log_names: ["Deadlift (plus deadlift from below knees)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_snatch_grip_slow_descent:
-    display: "Deadlift (snatch grip, slow descent)"
-    log_names: ["Deadlift (snatch grip, slow descent)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_to_knees:
-    display: "Deadlift (to knees)"
-    log_names: ["Deadlift (to knees)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deadlift_to_knees_plus_full_deadlift:
-    display: "Deadlift (to knees, plus full deadlift)"
-    log_names: ["Deadlift (to knees, plus full deadlift)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deficit_deadlift_conventional:
-    display: "Deficit Deadlift (conventional)"
-    log_names: ["Deficit Deadlift (conventional)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deficit_deadlift_pause_above_knees:
-    display: "Deficit Deadlift (pause above knees)"
-    log_names: ["Deficit Deadlift (pause above knees)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deficit_deadlift_pause_below_knees:
-    display: "Deficit Deadlift (pause below knees)"
-    log_names: ["Deficit Deadlift (pause below knees)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  deficit_deadlift_sumo:
-    display: "Deficit Deadlift (sumo)"
-    log_names: ["Deficit Deadlift (sumo)"]
-    pattern: hinge
-    primary_compound: true
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hinge
-    erector_family: true
-    direct_erector: false
-    high_fatigue_spinal: true
-    # Explicit cost: all missing variants default to the conservative conventional cost.
-    spinal_cost: 3
-
-  depth_jumps:
-    display: "Depth Jumps"
-    log_names: ["Depth Jumps"]
-    pattern: power_jump
-    primary_compound: false
-    primary_muscles: [quadriceps]
-    bodyweight_type: true
-    loadable: true
-    time_based: false
-    vbt_family: power_jump
-    erector_family: false
-    e1rm_applicable: false
-    main_lift: false
-    high_fatigue_spinal: false
-    direct_erector: false
-
-  half_kneeling_single_arm_cable_row:
-    display: "Half-Kneeling Single Arm Cable Row"
-    log_names: ["Half-Kneeling Single Arm Cable Row"]
-    pattern: horizontal_pull
-    primary_compound: false
-    primary_muscles: [lats, upper_back]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_pull
-    erector_family: false
-
-  jump_squats:
-    display: "Jump Squats"
-    log_names: ["Jump Squats"]
-    pattern: power_jump
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: power_jump
-    erector_family: false
-
-  push_press:
-    display: "Push Press"
-    log_names: ["Push Press"]
-    pattern: vertical_push
-    primary_compound: true
-    primary_muscles: [front_delts, triceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: vertical_push
-    erector_family: false
-
-  sl_glute_bridge:
-    display: "SL Glute Bridge"
-    log_names: ["SL Glute Bridge"]
-    pattern: hip_extension
-    primary_compound: false
-    primary_muscles: [glutes]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: hip_extension
-    erector_family: false
-    e1rm_applicable: true
-    main_lift: false
-    high_fatigue_spinal: false
-    direct_erector: false
-
-  speed_bench_press:
-    display: "Speed Bench Press"
-    log_names: ["Speed Bench Press"]
-    pattern: horizontal_push
-    primary_compound: true
-    primary_muscles: [chest, triceps, front_delts]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: horizontal_push
-    erector_family: false
-
-  squat_down_slow_up_fast:
-    display: "Squat (down slow, up fast)"
-    log_names: ["Squat (down slow, up fast)"]
-    pattern: squat
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  squat_negatives:
-    display: "Squat (negatives)"
-    log_names: ["Squat (negatives)"]
-    pattern: squat
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
-
-  squat_slow_downwards_and_upwards:
-    display: "Squat (slow downwards & upwards)"
-    log_names: ["Squat (slow downwards & upwards)"]
-    pattern: squat
-    primary_compound: true
-    primary_muscles: [quadriceps]
-    bodyweight_type: false
-    loadable: true
-    time_based: false
-    vbt_family: squat
-    erector_family: false
 
 
 alias_overrides:

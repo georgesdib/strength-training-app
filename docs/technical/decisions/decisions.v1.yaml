@@ -401,7 +401,11 @@ decisions:
   DEC-OUTCOME-01:
     status: archived
   DEC-PATTERN-01:
-    status: active
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-CATALOGUE-06
+      clause: "family and pool-membership clauses; collections replace pools and families are removed"
   DEC-PORT-01:
     status: archived
   DEC-POWER-01:

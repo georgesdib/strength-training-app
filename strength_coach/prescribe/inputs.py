@@ -153,7 +153,7 @@ class ConfigBundle:
     # parses; a gathered document always carries it, and a document build reads it through
     # `DocumentView` like the other selector documents.
     selection: Mapping[str, Any] | None = None
-    # Pattern registry (family + enablement). Optional so old saved documents parse;
+    # Pattern registry (enablement + power_patterns). Optional so old saved documents parse;
     # gathered documents always carry it and enablement reads it, never the file.
     patterns: Mapping[str, Any] | None = None
 

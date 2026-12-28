@@ -119,6 +119,6 @@ def test_resolver_pool_warnings_reach_prescription_warnings() -> None:
     assert "slot x: skipped; every permitted pattern is disabled" in result.warnings
 
 
-def test_registry_families_cover_reachability() -> None:
+def test_registry_patterns_cover_reachability() -> None:
     registry = pattern_registry.PatternRegistry.load()
     assert set(registry.entries) == set(pattern_admin.reachable_patterns())

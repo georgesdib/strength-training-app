@@ -24,7 +24,7 @@ automatic load-stack cap (issue #96 PR B), and
 the corpus harness + independent validity checker (P3, below). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-  plus `needs_load_basis`, never invented. Schema version is **16**
+  plus `needs_load_basis`, never invented. Schema version is **17**
   (top-set safety override via `top_set_lift_ineligible` and removal of
   the dead `top_set_safety_override`/`equipment` fields; v15
   accessory-only rescue + typed load facts for broader forced shapes;
@@ -398,7 +398,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 16 (`schema_version: 16`). Unknown versions are rejected with
+Schema version 17 (`schema_version: 17`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -411,7 +411,7 @@ core to re-derive meaning from raw config.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `16`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `17`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `slots` | array | Slots in template order. |
 | `choose_one_groups` | array (required, schema v10) | Alternative slot groups; exactly one per group emitted. |
@@ -443,7 +443,7 @@ core to re-derive meaning from raw config.
 | `scheme` | object | Template prescription for whoever fills the slot. Belongs to the slot alternative, not the exercise. Final reps may differ under DUP (`dup`, below); sets change via under-MEV addition and deload reduction. |
 | `dup` | object \| null | Resolved DUP facts for this slot (issue #96): `layer`, plan `scheme_name` + reps, `fallback_name` + reps, `excluded_exercise_ids`, `override_exercise_ids` (maximal-hinge allowlist from YAML, only when the override is on), `warning_exercise_ids` (maximal-hinge warning set), and per-final-scheme `top_rir` / `fallback_top_rir` (nullable: configured RIR above the ceiling withholds top-set structure). The core applies the fallback exactly when the chosen exercise is excluded and not override-allowed; a main-only scheme on a non-essential slot is pre-resolved to its fallback by the exporter. Power and forced slots carry `null`, and the core defensively ignores DUP on power slots. |
 | `permitted_patterns` | array of string | Patterns allowed to fill this slot. Hard eligibility (`pattern_not_permitted`). |
-| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `family`, `lift_group_family`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
+| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `lift_group_family`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
 | `candidates` | array | Finite explicit pool in catalogue order (final tie-break). **Raw:** ineligible candidates stay in with excluding facts, so core owns eligibility and diagnostics name every exclusion. Nothing outside may be chosen. |
 
 ### `slots[].scheme`
@@ -466,7 +466,6 @@ core to re-derive meaning from raw config.
 |---|---|---|
 | `exercise_id` | string | Canonical id; history keys off it. |
 | `pattern` | string \| null | Fine taxonomy pattern; `null` unclassified, eligibility decides. |
-| `family` | string \| null | Coarse pattern family from registry, if known. |
 | `lift_group_family` | string \| null | Lift-group family (`summary.LIFT_GROUPS` label) — the family specificity/complementarity/redundancy/coverage compare. |
 | `volume_target_key` | string \| null | Materialised volume-target key: weekly ledger group its sets count towards and required-pattern coverage key. `null` (no pattern) counts towards no group. |
 | `primary_muscles` | array of string | Feeds complementarity/redundancy. |
@@ -550,7 +549,7 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `16`. |
+| `schema_version` | Output version, currently `17`. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
@@ -632,7 +631,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[16]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[17]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -645,7 +644,9 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `16`.
+- One integer `schema_version` for input and output; currently `17`.
+  Schema v17: coarse candidate/previous-choice `family` removed; pattern
+  families were retired in favour of collections (Python-side config).
   Schema v16: candidate `top_set_safety_override` replaced by
   `top_set_lift_ineligible`, dead `equipment` field removed, and the
   injury-preference safety override derived after the final fit

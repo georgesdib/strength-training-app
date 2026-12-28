@@ -1,6 +1,6 @@
 # Known catalogue gaps, so tools/catalogue.py fails on new drift only. Every entry needs a
 # reason, and an entry that no longer describes a gap fails the check, so this file cannot rot.
-reviewed_on: "2026-12-18"
+reviewed_on: "2026-12-28"
 
 # Rated demand claims for ids the programme cannot select today.
 unreachable_rated:
@@ -11,4 +11,6 @@ missing_tax:
   box_jump: "power slot; no substitution suggestion is offered for it"
   broad_jump: "power slot; no substitution suggestion is offered for it"
   medicine_ball_chest_pass: "power slot; no substitution suggestion is offered for it"
+  depth_jumps: "power slot; no substitution suggestion is offered for it"
+  jump_squats: "power slot; no substitution suggestion is offered for it"
   nordic_curl: "knee-flexion candidate; absence blocks only a less-taxing claim"

@@ -153,7 +153,7 @@ This example is generated from a deterministic synthetic fixture, [`tests/fixtur
 The block below is rendered from the actual `build_prescription` output by [`tools/workout_generation_example.py`](../../../tools/workout_generation_example.py). Do not edit it by hand: after a template, threshold or engine change run `python tools/workout_generation_example.py --write`. [`tests/test_workout_generation_doc.py`](../../../tests/test_workout_generation_doc.py) fails when the committed block is stale.
 
 <!-- BEGIN GENERATED WORKOUT EXAMPLE -->
-<!-- source:sha256:9a7a7c4b7cd45618 -->
+<!-- source:sha256:6f79b4189cd1d762 -->
 
 ### 12.1 Inputs
 
@@ -176,7 +176,7 @@ The block below is rendered from the actual `build_prescription` output by [`too
 | Single Leg DB RDL | 20 kg | 8 | 2 | 2024-01-01 |
 | Dumbell Curl (alternating) | 12 kg | 10 | 2 | 2024-01-01 |
 
-The Lateral Raise row is part of the shared fixture but has no slot in the `hinge` template, so it does not enter this session. Its presence also shows that the engine selects by template rather than prescribing every recorded exercise.
+The fixture contains rows beyond the fixed template defaults (including Lateral Raise, chosen as the optional shoulder accessory). Its presence shows that the engine selects from slots/collections rather than prescribing every recorded exercise.
 
 ### 12.2 Solved loads
 
@@ -195,8 +195,8 @@ The Lateral Raise row is part of the shared fixture but has no slot in the `hing
 | 6 | Single Leg DB RDL | 3 | 8–10 | RIR 2 | 20 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/10 |
 | 7 | Hip Thrust | 4 | 8–12 | RIR 2 | 60 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/9, MOD-VOL-002 |
 | 8 | Split Squat | 4 | 8–10 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/4, MOD-VOL-002 |
-| 9 | Seated Cable Leg Curl | 4 | 8–12 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/8, MOD-VOL-002 |
-| 10 | Dumbell Curl (alternating) | 3 | 8–12 | RIR 2 | 12 kg | Double progression | 60 s | — | PRG-DP-001, set:2024-01-01/11 |
+| 9 | Lying Leg Curls | 4 | 8–12 | RIR 2 | 30 kg | Double progression | 90 s | — | PRG-DP-001, set:2024-01-01/7, MOD-VOL-002 |
+| 10 | Lateral Raise | 3 | 10–15 | RIR 2 | 12.5 kg | Double progression | 60 s | — | PRG-DP-001, set:2024-01-01/3 |
 
 Required target: **90 min** from Athlete → Profile. Engine estimate: **90.0 min**; already within target, so no time-fit trim. The target is a planning ceiling, not a measured duration.
 Spinal cost: **2.3** against a cap of **6.0** (week 2024-W02).
@@ -209,7 +209,7 @@ Engine warnings:
 - trap_bar_deadlift: e1RM source has one eligible set; confidence limited
 - bench_press_narrow: e1RM source has one eligible set; confidence limited
 - pull_up: bodyweight, progress by reps or sets, not load
-- MOD-VOL-002: under-MEV accessory progression: hinge:trap_bar_deadlift+1, hip_extension:hip_thrust+1, horizontal_pull:dumbbell_row+1, horizontal_push:bench_press_narrow+1, knee_flexion:seated_cable_leg_curl+1, squat:split_squat+1, vertical_pull:pull_up+1
+- MOD-VOL-002: under-MEV accessory progression: hinge:trap_bar_deadlift+1, hip_extension:hip_thrust+1, horizontal_pull:dumbbell_row+1, horizontal_push:bench_press_narrow+1, knee_flexion:lying_leg_curls+1, squat:split_squat+1, vertical_pull:pull_up+1
 - athlete state not recorded: constraints were not evaluated (they are unknown, not absent)
 - PRG-EREC-001 not assessable: missing symptom.flare, block.week_index
 <!-- END GENERATED WORKOUT EXAMPLE -->

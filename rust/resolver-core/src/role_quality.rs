@@ -632,7 +632,6 @@ mod tests {
         s.previous_choice = Some(PreviousChoice {
             exercise_id: "a".into(),
             pattern: Some("squat".into()),
-            family: None,
             lift_group_family: Some("squat".into()),
             volume_target_key: Some("squat".into()),
             primary_muscles: Vec::new(),
