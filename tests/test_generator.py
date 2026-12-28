@@ -6,7 +6,6 @@ import json
 
 import pandas as pd
 import pytest
-import yaml
 
 from strength_coach import settings_registry
 from strength_coach.features import dwell
@@ -15,7 +14,7 @@ from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext, loader
 from strength_coach.store import db, repositories
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import exercises
 
 
 def _view(conn, for_date):
@@ -59,7 +58,7 @@ def _rate_defaults(conn, session_type: str, *, skip: tuple[str, ...] = ()) -> No
     template = templates.SessionTemplate.load(session_type)
     seen: set[str] = set()
     for slot in template.slots:
-        exercise_id = slot.exercises[0]
+        exercise_id = slot.default_exercise
         if exercise_id in skip or exercise_id in seen:
             continue
         _rate(conn, exercise_id)
@@ -184,7 +183,7 @@ def test_generates_the_blueprint_defaults_when_defaults_are_rated() -> None:
         template = templates.SessionTemplate.load("squat")
         grouped = {alt for _g, alts in template.choose_one for alt in alts}
         assert session.exercise_ids[:6] == tuple(
-            slot.exercises[0] for slot in template.slots if slot.id not in grouped
+            slot.default_exercise for slot in template.slots if slot.id not in grouped
         )
         chosen = [slot.slot_id for slot in session.slots]
         for _group, alternatives in template.choose_one:
@@ -228,7 +227,7 @@ def test_unrated_power_slot_is_suggested_when_can_do_is_required() -> None:
         store.close()
 
 
-def test_power_slot_is_safety_checked() -> None:
+def test_power_slot_is_safety_checked_across_the_collection() -> None:
     store = db.Store(":memory:")
     try:
         _rate_defaults(store.connection, "squat")
@@ -239,10 +238,14 @@ def test_power_slot_is_safety_checked() -> None:
             severity="hard_exclude",
             forbidden_exercises=("box_jump",),
         )
-        with pytest.raises(generator.GenerationError, match="fixed power exercise"):
-            generator.generate(
-                store.connection, for_date="2026-11-01", session_type="squat"
-            )
+        session = generator.generate(
+            store.connection, for_date="2026-11-01", session_type="squat"
+        )
+        power = next(slot for slot in session.slots if slot.slot_id == "power")
+        assert power.exercise_id != "box_jump"
+        assert power.exercise_id in {
+            "broad_jump", "depth_jumps", "jump_squats",
+        }
     finally:
         store.close()
 
@@ -327,7 +330,7 @@ def test_candidate_pools_order_by_dwell_factor_and_demote_the_last_choice() -> N
             settings=_settings(**{"resolver.dwell.probability": 1.0}),
         )
         assert kept.pools["squat_main"][0] == "ssb_squat"
-        assert demoted.pools["squat_main"][0] == "competition_squat"
+        assert demoted.pools["squat_main"][0] != "ssb_squat"
         assert "ssb_squat" in demoted.pools["squat_main"]
         assert demoted.pools["squat_main"].count("ssb_squat") == 1
     finally:
@@ -444,12 +447,12 @@ def test_hinge_main_pool_can_choose_the_conventional_deadlift() -> None:
         store.close()
 
 
-def test_bench_hinge_support_pool_includes_the_trap_bar() -> None:
-    policy = resolver_policy.ResolverPolicy.load()
-    assert policy.slot_pools["bench_hinge"]["hinge_support"] == (
-        "sumo_deadlift",
+def test_bench_hinge_support_collection_includes_the_trap_bar() -> None:
+    collections = resolver_policy.load_collections()
+    assert set(collections.by_name["hinge_support"].members) == {
         "trap_bar_deadlift",
-    )
+        "sumo_deadlift",
+    }
 
 
 def test_bench_hinge_support_can_choose_the_trap_bar() -> None:
@@ -507,31 +510,53 @@ def test_pattern_flexibility_can_change_a_core_slot() -> None:
         store.close()
 
 
-def test_required_pattern_repair_uses_a_fallback_candidate() -> None:
-    raw = yaml.safe_load(paths.template_resolver_yaml().read_text(encoding="utf-8"))
-    raw["slot_pools"] = {
-        "hinge": {
-            "hinge_main": ["trap_bar_deadlift", "sumo_deadlift"],
-            "accessory_pull_up": ["dumbbell_row"],
-            "accessory_row": ["dumbbell_row", "pull_up"],
-        }
+def test_required_pattern_repair_uses_the_first_member_as_dwell_fallback() -> None:
+    """Repair fallback: the first canonical member is the only non-dwell candidate.
+
+    Membership is the permission now (issue #113), so the old slot_pools
+    scenario -- a row exercise permitted in the pull-up slot -- cannot be
+    expressed; the fallback rule itself is exercised directly against a
+    collection whose members span two patterns.
+    """
+    template = templates.SessionTemplate.load("hinge")
+    slot = next(s for s in template.slots if s.id == "accessory_arms")
+    taxonomy = exercises.taxonomy().entities
+    suitability = {
+        exercise_id: {"can_do": True, "will_do": True, "feels_bad": False}
+        for exercise_id in slot.members
     }
-    policy = resolver_policy.ResolverPolicy.from_text(
-        yaml.safe_dump(raw, sort_keys=False)
+    candidates = generator._repair_candidates(
+        slot,
+        slot.members,
+        {"elbow_flexion", "triceps_extension"},
+        set(),
+        set(),
+        suitability,
+        _strict(),
+        taxonomy,
+        # Every elbow-flexion member is at the dwell cap, so dwell
+            # exclusion leaves only triceps candidates; the first canonical
+            # member (an elbow-flexion member) is the documented fallback.
+        {exercise_id: 7 for exercise_id in slot.members
+         if taxonomy[exercise_id].get("pattern") == "elbow_flexion"},
+        {"elbow_flexion"},
     )
+    assert candidates == [slot.members[0]]
+
+
+def test_generated_hinge_session_covers_required_patterns_from_collections() -> None:
     store = db.Store(":memory:")
     try:
         _rate_defaults(store.connection, "hinge")
-        _history(store.connection, "hinge", "dumbbell_row", order_index=4)
         session = generator.generate(
             store.connection,
             for_date="2026-11-01",
             session_type="hinge",
-            policy=policy,
+            settings=_strict(),
         )
         by_slot = {slot.slot_id: slot.exercise_id for slot in session.slots}
-        assert by_slot["accessory_row"] == "pull_up"
-        assert by_slot["accessory_pull_up"] == "dumbbell_row"
+        assert by_slot["accessory_pull_up"] == "pull_up"
+        assert by_slot["accessory_row"] == "dumbbell_row"
     finally:
         store.close()
 
@@ -728,16 +753,21 @@ def test_multiple_prescriptions_on_one_date_are_deterministic() -> None:
         store.close()
 
 
-def test_catalogue_digest_tracks_validated_content() -> None:
-    first = {"squat": {"main": ("ssb_squat", "competition_squat")}}
-    second = {"squat": {"main": ("ssb_squat", "competition_squat")}}
-    changed = {"squat": {"main": ("ssb_squat",)}}
-    assert resolver_policy.candidate_catalogue_digest(first) == (
-        resolver_policy.candidate_catalogue_digest(second)
-    )
-    assert resolver_policy.candidate_catalogue_digest(first) != (
-        resolver_policy.candidate_catalogue_digest(changed)
-    )
+def test_collections_digest_tracks_validated_content() -> None:
+    from strength_coach.utils import exercise_collections
+
+    def digest(patterns):
+        document = {"schema_version": "2.0.0", "collections": {
+            "main": {"role": "primary", "patterns": list(patterns)},
+        }}
+        parsed = exercise_collections.parse_collections(
+            document, entities=exercises.taxonomy().entities,
+        )
+        return resolver_policy.collections_digest(parsed)
+
+    assert digest(("squat",)) == digest(("squat",))
+    # A different pattern set derives different membership, so the digest moves.
+    assert digest(("squat",)) != digest(("hinge",))
 
 
 def test_dwell_defaults_are_resolved_from_the_registry() -> None:

@@ -7,7 +7,7 @@ accessories. The canonical end-to-end production pipeline is
 `strength_coach/prescribe/generator.py` (eligibility and candidate pools),
 `strength_coach/prescribe/beam.py` (bounded search),
 `strength_coach/prescribe/evaluator.py` (prescription evaluation).
-**Policy:** `config/template-resolver.v1.yaml`, `config/variants.v1.yaml`,
+**Policy:** `config/template-resolver.v1.yaml`, `config/catalogue.v1.yaml` (collections),
 `config/templates/session-types.v1.yaml`.
 **Settings:** Settings → Resolver and Settings profile (group Resolver).
 **Companion:** [RESOLVER-ALGORITHM.md](RESOLVER-ALGORITHM.md) is the canonical pipeline. This
@@ -44,7 +44,7 @@ complete assignment plus provenance and diagnostics.
 | `for_date` | caller |
 | `session_type` | caller; one of `squat`, `hinge`, `bench_squat`, `bench_hinge` |
 | Session blueprint and slot requirements | `config/templates/session-types.v1.yaml` |
-| Structural policy and candidate pools | `config/template-resolver.v1.yaml`, `config/variants.v1.yaml` |
+| Structural policy and candidate collections | `config/template-resolver.v1.yaml`, `config/catalogue.v1.yaml` |
 | Scalar settings | effective-dated settings profile plus committed defaults in `config/settings-defaults.v1.yaml` |
 | Readiness, injury signal and recent stress | features layer |
 | Exercise suitability | `exercise_suitability`, latest row per exercise |
@@ -58,99 +58,75 @@ catalogue digests and an input fingerprint.
 ## 2. Session types and slot roles
 
 Each session type is loaded as a `SessionTemplate`. A template contains ordered slots. Each
-slot supplies its exercise or variants, sets, rep range, RIR range, rest, essential/power flags
-and load source. The resolver chooses *which* exercise fills a slot; it does not re-derive the
-slot's set or rep prescription.
+slot references a named **collection** in `config/catalogue.v1.yaml`, carries a `role` and an
+optional `default_exercise`, plus sets, rep range, RIR range, rest, essential/power flags and
+load source. The resolver chooses *which* collection member fills a slot; it does not
+re-derive the slot's set or rep prescription, and it ignores the default (the default is the
+fixed-template/display choice only).
 
-The template does not store a movement pattern. The pattern is looked up in the exercise
-taxonomy for the slot's default exercise or candidate exercises. The resolver derives three
-working roles from the template and taxonomy:
+Slot role is explicit configuration, validated to agree with the collection's role:
 
 | Role | Identification | Movement-pattern freedom |
 |---|---|---|
-| Primary main lift | The slot containing `template.primary_exercise` | Restricted to the main slot's pattern family |
-| Secondary/support lift | Any other essential, non-power slot | Restricted to its blueprint pattern family |
-| Accessory | Non-essential, non-power slot | Policy-authorised alternatives; otherwise its blueprint patterns |
-| Power | `power: true` | Fixed exercise; never substituted |
+| Primary main lift | The one slot with `role: primary` | Its collection's members only |
+| Secondary/support lift | Slot with `role: support` | Its collection's members only |
+| Accessory | Slot with `role: accessory` | Its collection's members only |
+| Power | Slot with `role: power` (`power: true`) | Its collection's members only; quality-limited (no RIR) |
 
-This distinction is functional, not a statement about how many sets a slot has. An accessory is
-not merely a less important main lift: it has a different, explicitly bounded degree of
-movement-pattern freedom.
+Main-slot detection is by role, never by comparing exercise ids with a session-level primary
+exercise (that field was removed in issue #113 stage 1). Taxonomy `session_roles`
+(`primary`/`support`/`accessory`/`power`) with pattern determine collection membership
+and are distinct from `main_lift`,
+`primary_compound` and `essential`.
 
-`_permitted_patterns()` implements the rule:
+Membership is the permission: `_permitted_patterns()` returns the patterns present among the
+slot collection's members, and no policy file can widen a slot beyond its members. The former
+`allowed_patterns`/`allowed_families`/`slot_pools` policy maps and the generated variants
+catalogue were removed; a collection defines role + patterns and membership is derived
+from taxonomy pattern + `session_roles`, never re-listed.
 
-- **Main:** the patterns of the template's primary-lift slot.
-- **Secondary/support:** the patterns of that slot's blueprint exercise or variants.
-- **Accessory:** `allowed_patterns[slot.id]` when the policy defines them; otherwise the slot's
-  blueprint patterns.
-- **Power:** fixed identity plus the same hard eligibility checks as every other slot.
+The four canonical session types and their primary collections are:
 
-The four canonical session types and their primary lifts are:
-
-| Session type | Primary lift | Role of the other strength work |
+| Session type | Primary collection (default) | Support collection (default) |
 |---|---|---|
-| `squat` | SSB squat | Bench support |
-| `hinge` | Trap-bar deadlift | Bench support |
-| `bench_squat` | Bench press | Competition-squat support |
-| `bench_hinge` | Bench press | Sumo or trap-bar hinge support |
+| `squat` | `squat_main` (SSB squat) | `bench_support` (narrow bench) |
+| `hinge` | `hinge_main` (trap-bar deadlift) | `bench_support` (narrow bench) |
+| `bench_squat` | `bench_main` (bench press) | `squat_support` (competition squat) |
+| `bench_hinge` | `bench_main` (bench press) | `hinge_support` (sumo deadlift) |
 
-A main lift cannot become a leg press or a shoulder press merely because that alternative scores
-better. The resolver may rotate within the lift family and may choose a configured variant, but
-it cannot change the session's structural identity.
-
-Accessories have the useful flexibility. The current policy allows:
-
-| Accessory slot | Permitted patterns |
-|---|---|
-| Accessory row | Horizontal pull, vertical pull, rear-delt pull |
-| Accessory pull-up | Vertical pull, horizontal pull, lat isolation |
-| Accessory vertical press | Vertical push, horizontal push |
-| Accessory knee flexion | Knee flexion, hamstring eccentric |
-| Erector | Erector extension |
-| Core anti-extension | Core anti-extension, core stability |
-| Core flexion | Core flexion, core stability |
-| Accessory split squat | Unilateral squat |
-
-For example, an accessory-row slot can supply horizontal or vertical pulling depending on what
-the rest of the session and the week need. The main lift cannot make that trade. Accessories are
-still limited to the patterns authorised for their slot; the freedom is explicit, not arbitrary.
+A main lift cannot become a leg press or a shoulder press merely because that alternative
+scores better. The resolver may rotate within the collection, but it cannot change the
+session's structural identity. Accessories have exactly the flexibility their collection
+members give them — for example the knee-flexion collection spans knee-flexion and
+hamstring-eccentric patterns, while the row collection is horizontal-pull only. Widening an
+accessory collection is a deliberate pattern/session-role edit (a later stage of
+issue #113).
 
 ## 3. Candidate pools
 
-A slot's raw pool comes from one of three sources, in precedence order:
-
-1. **Fixed power slot:** the slot's blueprint exercise, never substituted.
-2. **Explicit policy pool:** `slot_pools[session_type][slot.id]` replaces the ordinary pool.
-3. **Template plus catalogue:** the template's exercise or variants, followed by catalogue
-   additions for that session/slot, de-duplicated in order.
-
-The policy uses an explicit hinge-main pool because the catalogue has no hinge-main entry that
-covers the accepted main-lift variants:
+A slot's raw pool is derived from its collection's role + patterns — one source, no
+precedence rules and no default-derived permission or ordering. For example `hinge_main`
+is:
 
 ```yaml
-slot_pools:
-  hinge:
-    hinge_main:
-      - trap_bar_deadlift
-      - sumo_deadlift
-      - conventional_deadlift
-      - deadlift_w_bands
-      - deadlift_w_chains
-      - deadlift_w_chains_off_blocks
-      - deficit_deadlift_w_chains
+collections:
+  hinge_main:
+    role: primary
+    patterns: [hinge]
 ```
 
-Conventional deadlift was added to the pool and to the top-set list on 2026-12-12
-(`DEC-RESOLVER-39`). It remains a `primary_compound`, not a main lift; its higher spinal cost (3)
-stays in the weekly cap.
+which derives every hinge-pattern exercise tagged `primary` in `session_roles`.
 
-`bench_hinge/hinge_support` similarly has an explicit pool: sumo first, then trap bar. The pool
-is the entire search space. Nothing outside it can be prescribed by the resolver.
+Conventional deadlift was added to the hinge pool and to the top-set list on 2026-12-12
+(`DEC-RESOLVER-39`). It remains a `primary_compound`, not a main lift; its higher spinal cost
+(3) stays in the weekly cap. `hinge_support` derives sumo and trap bar. The derived
+member set is the entire search space: nothing outside it can be prescribed by the
+resolver for that slot.
 
-Candidate-pool order is deterministic. It is the template-plus-catalogue order, with any policy
-pool order taking precedence. In the production path that order is **not** an exercise-quality
-ranking; it is used only as a deterministic computational ordering and tie-break cost by the
-beam.
+Membership is stored in canonical order (pattern name, then exercise id). In the production
+path that order is **not** an exercise-quality ranking; it is used only as a deterministic
+computational ordering and tie-break cost by the beam. (Seeded ordering is issue #113 stage
+3 and is not implemented yet.)
 
 ## 4. Hard eligibility and suitability
 
@@ -184,9 +160,11 @@ Start is gated. Rated preference blocks stay suggestion-only and are not promote
 automatic pool. If a slot has no eligible candidate at all, generation fails field-level rather
 than falling back to the blueprint.
 
-A power slot is special only in being fixed. It is still checked against the same eligibility
-rules. If its fixed exercise is vetoed, injured or unsuitable, generation fails; power work is
-never silently substituted.
+A power slot is quality-limited: it carries no RIR target and is not load-progressed, so
+role-quality comparisons exclude it. Otherwise it is selected from its collection's members
+under the same eligibility and viability rules as every other slot. If no eligible candidate
+exists, generation fails field-level; power work is never supplied by a silent blueprint or
+default fallback.
 
 ## 5. Dwell filtering
 
@@ -483,8 +461,8 @@ records the resulting `top_set` note in its snapshot.
 
 | Dimension | Primary main lift | Secondary/support lift | Accessory |
 |---|---|---|---|
-| Candidate source | Template/catalogue or explicit policy pool | Template/catalogue or explicit policy pool | Template/catalogue or explicit policy pool |
-| Pattern flexibility | Restricted to the primary pattern family | Restricted to its support pattern family | Explicitly configurable by slot |
+| Candidate source | Primary collection members | Support collection members | Accessory collection members |
+| Pattern flexibility | Restricted to the primary collection | Restricted to the support collection | Restricted to the accessory collection |
 | Suitability filters | Yes | Yes | Yes |
 | Injury exclusions | Yes | Yes | Yes |
 | `can_do` requirement | Yes | Yes | Yes |

@@ -80,7 +80,7 @@ def test_the_source_digest_covers_several_documents_in_order(tmp_path) -> None:
 
 def test_a_repository_relative_path_cannot_escape_the_repository() -> None:
     """A document may name a file inside the repository and nothing else."""
-    resolved = config_io.resolve_repo_path("config/variants.v1.yaml")
+    resolved = config_io.resolve_repo_path("config/catalogue.v1.yaml")
     assert resolved.is_file()
     assert resolved.is_relative_to(config_io.repo_root().resolve())
     for escaping in ("/etc/passwd", "../outside.yaml"):

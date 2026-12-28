@@ -54,10 +54,10 @@ def test_group_validation() -> None:
 
 def test_evaluator_requires_exactly_one_alternative() -> None:
     template = templates.SessionTemplate.load("squat")
-    pools = {slot.id: slot.exercises for slot in template.slots}
+    pools = {slot.id: slot.members for slot in template.slots}
     grouped = {alt for _g, alts in template.choose_one for alt in alts}
     assignment = {
-        slot.id: slot.exercises[0]
+        slot.id: slot.default_exercise
         for slot in template.slots if slot.id not in grouped
     }
     assignment["core_anti_extension"] = "ab_wheel"
@@ -88,11 +88,11 @@ def test_assignment_pattern_sets_count_only_chosen_group_alternative() -> None:
     template = templates.SessionTemplate.load("squat")
     taxonomy = exercises.taxonomy().entities
     selected = {
-        slot.id: slot.exercises[0]
+        slot.id: slot.default_exercise
         for slot in template.slots if template.group_of(slot.id) is None
     }
     chosen = next(slot for slot in template.slots if slot.id == "core_isometric")
-    selected[chosen.id] = chosen.exercises[0]
+    selected[chosen.id] = chosen.default_exercise
     totals = generator._assignment_pattern_sets(template, selected, taxonomy)
     assert totals["core"] == chosen.sets
 
@@ -119,6 +119,6 @@ def test_resolver_pool_warnings_reach_prescription_warnings() -> None:
     assert "slot x: skipped; every permitted pattern is disabled" in result.warnings
 
 
-def test_registry_families_cover_reachability() -> None:
+def test_registry_patterns_cover_reachability() -> None:
     registry = pattern_registry.PatternRegistry.load()
     assert set(registry.entries) == set(pattern_admin.reachable_patterns())

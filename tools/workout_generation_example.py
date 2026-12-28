@@ -90,6 +90,8 @@ def source_digest(fixture: dict | None = None) -> str:
         paths.volume_yaml(),
         paths.config_dir("warmup.v1.yaml"),
         paths.config_dir("minimum-session.v1.yaml"),
+        paths.config_dir("catalogue.v1.yaml"),
+        paths.template_resolver_yaml(),
     )
     digest = hashlib.sha256()
     for path in sources:
@@ -210,9 +212,9 @@ def render(fixture: dict | None = None) -> str:
         )
     lines.extend([
         "",
-        "The Lateral Raise row is part of the shared fixture but has no slot in the `hinge` "
-        "template, so it does not enter this session. Its presence also shows that the engine "
-        "selects by template rather than prescribing every recorded exercise.",
+        "The fixture contains rows beyond the fixed template defaults (including Lateral "
+        "Raise, chosen as the optional shoulder accessory). Its presence shows that the "
+        "engine selects from slots/collections rather than prescribing every recorded exercise.",
     ])
 
     arithmetic = [

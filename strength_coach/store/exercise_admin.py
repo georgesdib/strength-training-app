@@ -15,7 +15,7 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import config_write, exercises, paths
+from strength_coach.utils import config_write, exercise_collections, exercises, paths
 
 # Ids are slug keys, not Python identifiers. A leading digit is fine (`1_arm_row` is a real
 # exercise); the only restriction is that the key is lower-case ASCII with digits/underscores.
@@ -26,7 +26,7 @@ _ENTITY_KEY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(?:#.*)?$")
 _FIELD_KEY = re.compile(r"^    ([A-Za-z_][A-Za-z0-9_]*):")
 _TOP_LEVEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
 _FIELD_ORDER = (
-    "display", "log_names", "pattern", "main_lift", "primary_compound",
+    "display", "log_names", "pattern", "session_roles", "main_lift", "primary_compound",
     "primary_muscles", "e1rm_applicable", "bodyweight_type", "direct_erector",
     "programme_slot_of", "erector_family", "high_fatigue_spinal", "spinal_cost",
     "vbt_family", "loadable", "time_based", "rep_semantics",
@@ -256,6 +256,23 @@ def _normalise(entity_id: str, props: Mapping[str, Any], current: Mapping[str, A
         )
     merged["pattern"] = pattern
 
+    # Session roles plus pattern determine collection membership. They are
+    # distinct from main_lift (tracked reference) and primary_compound
+    # (heavy compound classification); an exercise may hold several.
+    if "session_roles" in merged:
+        roles = [str(role).strip() for role in _as_list(merged.get("session_roles"), "session_roles")]
+        unknown_roles = sorted({role for role in roles if role not in exercise_collections.SESSION_ROLES})
+        if unknown_roles:
+            raise ValueError(
+                "session_roles may only contain primary/support/accessory/power: "
+                + ", ".join(unknown_roles)
+            )
+        ordered_roles = [role for role in exercise_collections.SESSION_ROLES if role in roles]
+        if ordered_roles:
+            merged["session_roles"] = ordered_roles
+        else:
+            merged.pop("session_roles", None)
+
     muscles = [str(m).strip() for m in _as_list(merged.get("primary_muscles"), "primary_muscles")]
     current_muscles = {str(m).strip() for m in (current.get("primary_muscles") or [])}
     known_muscles = set(exercises.canonical_muscles())
@@ -333,18 +350,24 @@ SESSION_ORDER = ("squat", "hinge", "bench_squat", "bench_hinge")
 
 
 def _derived_day_roles() -> dict[str, list[str]]:
-    """Session types where the templates actually place each exercise or variant."""
+    """Session types whose slots reference a collection containing the exercise."""
     path = paths.config_dir("templates/session-types.v1.yaml")
-    if not path.exists():
+    catalogue_path = paths.config_dir("catalogue.v1.yaml")
+    if not path.exists() or not catalogue_path.exists():
         return {}
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    catalogue = yaml.safe_load(catalogue_path.read_text(encoding="utf-8")) or {}
+    try:
+        collections = exercise_collections.parse_collections(catalogue)
+    except exercise_collections.CollectionError:
+        return {}
     out: dict[str, set[str]] = {}
     for session_type, body in (raw.get("session_types") or {}).items():
         for slot in ((body or {}).get("prescription") or {}).get("slots") or []:
-            ids = []
-            if slot.get("exercise"):
-                ids.append(str(slot["exercise"]))
-            ids.extend(str(x) for x in slot.get("exercise_variants") or [])
+            collection = collections.get(str(slot.get("collection") or ""))
+            ids = list(collection.members) if collection is not None else []
+            if slot.get("default_exercise"):
+                ids.append(str(slot["default_exercise"]))
             for exercise_id in ids:
                 out.setdefault(exercise_id, set()).add(str(session_type))
     return {

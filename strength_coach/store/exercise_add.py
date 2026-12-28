@@ -1,10 +1,11 @@
 """Edit the taxonomy and the selection-catalogue source safely.
 
 This is the deterministic path behind the CLI exercise commands, the Exercises-tab add/edit
-dialog and the catalogue slot-mapping and comparability editors. It writes the taxonomy with
-the existing comment-preserving editor, updates `config/catalogue.v1.yaml` only for the
+dialog and the catalogue comparability editor. It writes the taxonomy
+with the existing comment-preserving editor, updates `config/catalogue.v1.yaml` only for the
 explicitly supplied judgmental fields, and can refresh the generated catalogue files. It
-never invents a tax ordinal, pool position or pool name.
+never invents a tax ordinal or collection name. Collection membership is derived from the
+exercise's pattern and session_roles; it is never edited directly.
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from typing import Any
 import yaml
 
 from strength_coach.store import exercise_admin
-from strength_coach.utils import catalogue_pools, config_write, exercises, paths, pattern_registry
+from strength_coach.utils import config_io, config_write, exercise_collections, exercises, paths
 
 TAX_AXES = ("axial", "systemic", "skill", "rom")
 _UNSET = object()
@@ -26,9 +27,7 @@ _TOP_LEVEL = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*:")
 _SECTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(?:#.*)?$")
 _EXCEPTION_ENTITY = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s")
 _LIST_ITEM = re.compile(r"^(\s*)-(\s+)(\S.*)$")
-_SLOT_SESSION = re.compile(r"^  ([a-z0-9][a-z0-9_]*):(?:\s*\{\})?\s*(?:#.*)?$")
-_SLOT_ENTRY = re.compile(r"^    ([a-z0-9][a-z0-9_]*):")
-_POOL_HEADER = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(\[\])?\s*(?:#.*)?$")
+_COLLECTION_HEADER = re.compile(r"^  ([a-z0-9][a-z0-9_]*):\s*(\[\])?\s*(?:#.*)?$")
 _COMPARABILITY_CLASS = re.compile(
     r"^  ([A-Za-z0-9_]+):\s*(\[\])?\s*(?:#.*)?$"
 )
@@ -47,68 +46,53 @@ def _read_document() -> dict[str, Any]:
     return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
 
 
+def _template_usage() -> dict[str, list[str]]:
+    """Collection name -> session/slot references from the session templates."""
+    path = paths.config_dir("templates/session-types.v1.yaml")
+    usage: dict[str, list[str]] = {}
+    if not path.exists():
+        return usage
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    for session_type, body in (raw.get("session_types") or {}).items():
+        for slot in ((body or {}).get("prescription") or {}).get("slots") or []:
+            collection = slot.get("collection")
+            if collection:
+                usage.setdefault(str(collection), []).append(
+                    f"{session_type}/{slot.get('id')}"
+                )
+    return usage
+
+
 def choices() -> dict[str, Any]:
     """The names and current values the catalogue editors may choose from."""
     doc = _read_document()
-    pools = doc.get("pools") or {}
-    parsed_pools = catalogue_pools.parse_pools({"pools": pools})
-    slots = doc.get("slots") or {}
-    usage: dict[str, list[str]] = {}
-    for session_type, slot_map in slots.items():
-        for slot, pool in (slot_map or {}).items():
-            usage.setdefault(str(pool), []).append(f"{session_type}/{slot}")
+    parsed = exercise_collections.parse_collections(doc)
+    usage = _template_usage()
     return {
-        "pools": sorted(str(name) for name in pools),
-        "pool_members": {
-            str(name): list(pool.exercises) for name, pool in parsed_pools.items()
+        "collections": sorted(parsed.by_name),
+        "collection_members": {
+            name: list(collection.members)
+            for name, collection in parsed.by_name.items()
         },
-        "pool_expanded": _pool_expanded(parsed_pools),
-        "pool_families": {
-            str(name): list(pool.families) for name, pool in parsed_pools.items()
+        "collection_roles": {
+            name: collection.role for name, collection in parsed.by_name.items()
         },
-        "pool_usage": {name: sorted(values) for name, values in usage.items()},
+        "collection_patterns": {
+            name: list(collection.patterns)
+            for name, collection in parsed.by_name.items()
+        },
+        "collection_usage": {
+            name: sorted(values) for name, values in usage.items()
+        },
         "load_basis": sorted(str(name) for name in (doc.get("load_basis") or {})),
         "inference": sorted(
             str(name) for name, values in (doc.get("inference") or {}).items()
             if isinstance(values, list)
         ),
-        "slot_sessions": [
-            str(name) for name in (doc.get("slots") or {}) if isinstance(name, str)
-        ],
-        "slots": slot_mappings(doc),
         "comparability_classes": ["A", "B", "C"],
         "comparability_pairs": comparability_pairs(doc),
         "tax_axes": list(TAX_AXES),
     }
-
-
-def _pool_expanded(
-    pools: Mapping[str, catalogue_pools.CataloguePool],
-) -> dict[str, list[str]]:
-    """Resolve each pool's effective candidate order, including family members.
-
-    The candidate-pool order editor shows family-derived rows read-only, so the UI needs
-    the same expansion the resolver uses. A broken or absent pattern registry must not take
-    down the catalogue page: fall back to the explicit members, which are already validated;
-    the build and catalogue checks report the configuration error separately.
-    """
-    explicit = {str(name): list(pool.exercises) for name, pool in pools.items()}
-    if not any(pool.families for pool in pools.values()):
-        return explicit
-    try:
-        entities = exercises.taxonomy().entities
-        registry = pattern_registry.PatternRegistry.load(entities=entities)
-    except Exception:  # the editor must render; checking is elsewhere
-        return explicit
-    expanded: dict[str, list[str]] = {}
-    for name, pool in pools.items():
-        try:
-            expanded[str(name)] = list(
-                catalogue_pools.expand_pool(pool, entities=entities, registry=registry)
-            )
-        except Exception:  # an invalid pool keeps its explicit members
-            expanded[str(name)] = list(pool.exercises)
-    return expanded
 
 
 def catalogue_rows() -> dict[str, dict[str, Any]]:
@@ -119,11 +103,11 @@ def catalogue_rows() -> dict[str, dict[str, Any]]:
         rows.setdefault(str(exercise_id), {})["tax"] = {
             axis: tax.get(axis) for axis in TAX_AXES if isinstance(tax, dict)
         }
-    for pool, raw_pool in (doc.get("pools") or {}).items():
-        ids = catalogue_pools.parse_pool(str(pool), raw_pool).exercises
-        for position, exercise_id in enumerate(ids, start=1):
-            rows.setdefault(str(exercise_id), {}).setdefault("pools", []).append({
-                "pool": str(pool), "position": position,
+    parsed = exercise_collections.parse_collections(doc)
+    for name, collection in parsed.by_name.items():
+        for position, exercise_id in enumerate(collection.members, start=1):
+            rows.setdefault(str(exercise_id), {}).setdefault("collections", []).append({
+                "collection": name, "position": position,
             })
     for group, ids in (doc.get("load_basis") or {}).items():
         for exercise_id in ids or ():
@@ -133,18 +117,6 @@ def catalogue_rows() -> dict[str, dict[str, Any]]:
             for exercise_id in ids:
                 rows.setdefault(str(exercise_id), {}).setdefault("inference", []).append(str(name))
     return rows
-
-
-def slot_mappings(doc: Mapping[str, Any] | None = None) -> list[dict[str, str]]:
-    """Current session/slot-to-pool mappings from the catalogue source, in file order."""
-    data = doc if doc is not None else _read_document()
-    out: list[dict[str, str]] = []
-    for session, slots in (data.get("slots") or {}).items():
-        if not isinstance(slots, Mapping):
-            continue
-        for slot, pool in slots.items():
-            out.append({"session": str(session), "slot": str(slot), "pool": str(pool)})
-    return out
 
 
 def comparability_pairs(doc: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -177,113 +149,6 @@ def _section_bounds(lines: list[str], section: str) -> tuple[int, int]:
     return start, end
 
 
-_POOL_SUBKEY = re.compile(
-    r"^(?P<indent>\s*)(?P<key>exercises|families):(?P<rest>.*)$"
-)
-
-
-def _pool_block_end(lines: list[str], header: int, section_end: int) -> int:
-    """Return the index one past the last line of one pool's mapping."""
-    return next(
-        (
-            index for index in range(header + 1, section_end)
-            if _POOL_HEADER.match(lines[index])
-        ),
-        section_end,
-    )
-
-
-def _pool_key_line(
-    line: str, key: str,
-) -> tuple[str, str | None, str] | None:
-    """Parse a pool's `exercises`/`families` line.
-
-    Returns `(indent, inline_list, comment)`; `inline_list` includes the brackets for
-    an inline flow sequence and is None for a block-style or bare key.
-    """
-    match = _POOL_SUBKEY.match(line)
-    if match is None or match.group("key") != key:
-        return None
-    indent = match.group("indent")
-    rest = match.group("rest")
-    stripped = rest.strip()
-    if stripped.startswith("["):
-        closing = stripped.find("]")
-        if closing == -1:
-            raise ValueError(f"unterminated inline {key} list on {line.strip()!r}")
-        inline = stripped[: closing + 1]
-        tail = stripped[closing + 1 :].strip()
-        comment = tail if tail.startswith("#") else ""
-        return indent, inline, comment
-    comment = rest[rest.index("#") :].strip() if "#" in rest else ""
-    return indent, None, comment
-
-
-def _inline_pool_items(inline: str, where: str) -> list[str]:
-    """Parse one inline flow list of pool member names."""
-    try:
-        value = yaml.safe_load(inline)
-    except yaml.YAMLError as exc:
-        raise ValueError(f"{where}: inline list is not valid YAML: {exc}") from exc
-    if not isinstance(value, list):
-        raise ValueError(f"{where}: inline list must be a list")
-    items: list[str] = []
-    for raw in value:
-        if not isinstance(raw, str) or not raw.strip():
-            raise ValueError(f"{where}: entries must be non-empty strings")
-        items.append(raw.strip())
-    return items
-
-
-def _pool_exercises_index(
-    lines: list[str], header: int, block_end: int,
-) -> int | None:
-    """Return the pool's `exercises:` line index, if it has one."""
-    return next(
-        (
-            index for index in range(header + 1, block_end)
-            if _pool_key_line(lines[index], "exercises") is not None
-        ),
-        None,
-    )
-
-
-def _normalize_pool_exercises(
-    lines: list[str], header: int, block_end: int, pool: str,
-) -> tuple[int, int]:
-    """Give one pool a block-style exercises list; return its line and new block end.
-
-    Inline flow lists are rewritten to block form at the key's indentation, keeping
-    the header's trailing comment. This lets the text editors treat every explicit
-    member uniformly without changing the families list.
-    """
-    index = _pool_exercises_index(lines, header, block_end)
-    if index is None:
-        lines.insert(header + 1, "    exercises:")
-        return header + 1, block_end + 1
-    parsed = _pool_key_line(lines[index], "exercises")
-    assert parsed is not None
-    indent, inline, comment = parsed
-    if inline is None:
-        return index, block_end
-    items = _inline_pool_items(inline, f"pools.{pool}.exercises")
-    header_text = f"{indent}exercises:" + (f" {comment}" if comment else "")
-    replacement = [header_text] + [f"{indent}- {item}" for item in items]
-    lines[index : index + 1] = replacement
-    return index, block_end + len(items)
-
-
-def _pool_exercises_stop(
-    lines: list[str], exercises_at: int, block_end: int,
-) -> int:
-    """Return where a pool's explicit exercises block ends."""
-    return next(
-        (
-            index for index in range(exercises_at + 1, block_end)
-            if _pool_key_line(lines[index], "families") is not None
-        ),
-        block_end,
-    )
 
 
 def _insert_list_item(
@@ -305,14 +170,6 @@ def _insert_list_item(
             comment = lines[header][lines[header].index(" #"):]
         lines[header] = f"  {group}:{comment}"
     scan_end = end
-    if section == "pools":
-        # Structured pool: descend into its own exercises: sub-list, bounded by the
-        # next pool so an absent list can never be borrowed from a later pool.
-        block_end = _pool_block_end(lines, header, end)
-        header, block_end = _normalize_pool_exercises(
-            lines, header, block_end, group
-        )
-        scan_end = block_end
     items: list[tuple[int, str, str]] = []
     index = header + 1
     while index < scan_end:
@@ -328,16 +185,16 @@ def _insert_list_item(
         raise ValueError(f"{item!r} is already in {section}.{group}")
     if position is not None:
         if isinstance(position, bool) or not isinstance(position, int):
-            raise ValueError("pool position must be an integer or null")
+            raise ValueError("position must be an integer or null")
         if not 1 <= position <= len(items) + 1:
             raise ValueError(
-                f"position must be between 1 and {len(items) + 1} for pool {group!r}"
+                f"position must be between 1 and {len(items) + 1} for {section}.{group}"
             )
     if position is None or position == len(items) + 1:
         insert_at = items[-1][0] + 1 if items else header + 1
     else:
         insert_at = items[position - 1][0]
-    prefix = items[0][1] if items else ("    - " if section == "pools" else "  - ")
+    prefix = items[0][1] if items else "  - "
     lines.insert(insert_at, f"{prefix}{item}")
     return "\n".join(lines) + "\n"
 
@@ -394,69 +251,8 @@ def _replace_tax_entry(text: str, entity_id: str, tax: Mapping[str, int] | None)
     return "\n".join(updated) + "\n"
 
 
-def _remove_pool_exercises(text: str, item: str) -> tuple[str, bool]:
-    """Remove one exercise from every pool's explicit exercises list.
-
-    Both block and inline exercises lists are handled; a families list is never
-    treated as explicit members. Inline lists are rewritten as block lists when an
-    item is actually removed.
-    """
-    lines = text.splitlines()
-    start, end = _section_bounds(lines, "pools")
-    removed = False
-    index = start + 1
-    while index < end:
-        header_match = _POOL_HEADER.match(lines[index])
-        if header_match is None:
-            index += 1
-            continue
-        pool = header_match.group(1)
-        block_end = _pool_block_end(lines, index, end)
-        exercises_at = _pool_exercises_index(lines, index, block_end)
-        if exercises_at is None:
-            index = block_end
-            continue
-        parsed = _pool_key_line(lines[exercises_at], "exercises")
-        assert parsed is not None
-        indent, inline, comment = parsed
-        if inline is not None:
-            items = _inline_pool_items(inline, f"pools.{pool}.exercises")
-            if item not in items:
-                index = block_end
-                continue
-            remaining = [value for value in items if value != item]
-            header_text = f"{indent}exercises:" + (f" {comment}" if comment else "")
-            replacement = [header_text] + [
-                f"{indent}- {value}" for value in remaining
-            ]
-            lines[exercises_at : exercises_at + 1] = replacement
-            delta = len(replacement) - 1
-            end += delta
-            index = block_end + delta
-            removed = True
-            continue
-        stop = _pool_exercises_stop(lines, exercises_at, block_end)
-        drop = [
-            i for i in range(exercises_at + 1, stop)
-            if (match := _LIST_ITEM.match(lines[i]))
-            and match.group(3).strip() == item
-        ]
-        if drop:
-            for i in reversed(drop):
-                del lines[i]
-            delta = len(drop)
-            end -= delta
-            index = block_end - delta
-            removed = True
-            continue
-        index = block_end
-    return "\n".join(lines) + "\n", removed
-
-
 def _remove_from_section_lists(text: str, section: str, item: str) -> tuple[str, bool]:
     """Remove one item from every list group of a top-level section."""
-    if section == "pools":
-        return _remove_pool_exercises(text, item)
     lines = text.splitlines()
     start, end = _section_bounds(lines, section)
     kept: list[str] = []
@@ -510,6 +306,12 @@ def _remove_exception(text: str, section: str, item: str) -> tuple[str, bool]:
             removed = True
             continue
         kept.append(line)
+    if removed and not any(
+        _EXCEPTION_ENTITY.match(line) for line in kept[start + 1 : end - 1]
+    ):
+        # Removing the last entry must leave an empty mapping, not a bare
+        # `section:` header, which YAML parses as None.
+        kept[start] = f"{section}: {{}}"
     return "\n".join(kept) + "\n", removed
 
 
@@ -590,18 +392,29 @@ def _trailing_comment(line: str) -> str:
     return f" #{tail}" if separator else ""
 
 
-def _validate_catalogue_text(text: str) -> None:
-    """Reject edits whose YAML or structured pools would be invalid."""
+def _validate_catalogue_text(
+    text: str, *, entities: Mapping[str, Any] | None = None,
+) -> None:
+    """Reject edits whose YAML or collections would be invalid.
+
+    Collections must still derive non-empty membership against the
+    (prospective) taxonomy.
+    """
     try:
         document = yaml.safe_load(text)
     except yaml.YAMLError as exc:
         raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
     if isinstance(document, Mapping):
+        patterns, _source = config_io.load_yaml("patterns")
         try:
-            catalogue_pools.parse_pools(document)
-        except catalogue_pools.CataloguePoolError as exc:
+            exercise_collections.parse_collections(
+                document,
+                entities=entities if entities is not None else exercises.taxonomy().entities,
+                patterns_document=patterns or {},
+            )
+        except exercise_collections.CollectionError as exc:
             raise ValueError(
-                f"the catalogue edit would leave invalid pools: {exc}"
+                f"the catalogue edit would leave invalid collections: {exc}"
             ) from exc
 
 
@@ -648,209 +461,6 @@ def _edit_catalogue_source(mutate: Callable[[str], str], *, regenerate: bool) ->
         for note in notes:
             exc.add_note(note)
         raise
-
-
-def _slot_section(lines: list[str]) -> tuple[int, int]:
-    return _section_bounds(lines, "slots")
-
-
-def _slot_block(
-    lines: list[str], session: str, start: int, end: int,
-) -> tuple[int, int] | None:
-    header = next(
-        (
-            index for index in range(start + 1, end)
-            if (match := _SLOT_SESSION.match(lines[index])) and match.group(1) == session
-        ),
-        None,
-    )
-    if header is None:
-        return None
-    block_end = next(
-        (
-            index for index in range(header + 1, end)
-            if _SLOT_SESSION.match(lines[index])
-        ),
-        end,
-    )
-    return header, block_end
-
-
-def _set_slot_pool_text(text: str, session: str, slot: str, pool: str | None) -> str:
-    """Set or remove one `slots:` mapping without rewriting unrelated fields."""
-    lines = text.splitlines()
-    start, end = _slot_section(lines)
-    block = _slot_block(lines, session, start, end)
-    if block is None:
-        raise ValueError(f"catalogue source has no {session!r} slot block")
-    header, block_end = block
-    existing = next(
-        (
-            index for index in range(header + 1, block_end)
-            if (match := _SLOT_ENTRY.match(lines[index])) and match.group(1) == slot
-        ),
-        None,
-    )
-    if pool is None:
-        if existing is None:
-            return text
-        del lines[existing]
-    elif existing is not None:
-        lines[existing] = f"    {slot}: {pool}" + _trailing_comment(lines[existing])
-    else:
-        if "{}" in lines[header]:
-            lines[header] = f"  {session}:" + _trailing_comment(lines[header])
-        start, end = _slot_section(lines)
-        block = _slot_block(lines, session, start, end)
-        if block is None:
-            raise ValueError(f"catalogue source has no {session!r} slot block")
-        header, block_end = block
-        insert_at = block_end
-        while insert_at > header + 1 and (
-            not lines[insert_at - 1].strip()
-            or lines[insert_at - 1].lstrip().startswith("#")
-        ):
-            insert_at -= 1
-        lines.insert(insert_at, f"    {slot}: {pool}")
-
-    start, end = _slot_section(lines)
-    block = _slot_block(lines, session, start, end)
-    if block is None:
-        return "\n".join(lines) + "\n"
-    header, block_end = block
-    if (
-        not any(_SLOT_ENTRY.match(lines[index]) for index in range(header + 1, block_end))
-        and "{}" not in lines[header]
-    ):
-        lines[header] = f"  {session}: {{}}" + _trailing_comment(lines[header])
-    return "\n".join(lines) + "\n"
-
-
-def set_slot_pool(
-    session: str, slot: str, pool: str | None, *, regenerate: bool = False,
-) -> None:
-    """Set or remove one session/slot candidate-pool mapping in the source."""
-    with config_write.CONFIG_WRITE_LOCK:
-        _set_slot_pool_locked(session, slot, pool, regenerate=regenerate)
-
-
-def _set_slot_pool_locked(
-    session: str, slot: str, pool: str | None, *, regenerate: bool,
-) -> None:
-    """Apply one slot mapping with the config-write lock already held."""
-    session_name = str(session).strip()
-    slot_name = str(slot).strip()
-    doc = _read_document()
-    slots = doc.get("slots") or {}
-    if not isinstance(slots, Mapping) or session_name not in slots:
-        known = ", ".join(sorted(str(name) for name in slots)) if isinstance(slots, Mapping) else ""
-        raise ValueError(f"unknown session type {session_name!r}; known: {known}")
-    if not exercise_admin.ID_RE.match(slot_name):
-        raise ValueError("slot must be lower snake case and start with a letter or digit")
-    pool_name = None if pool in (None, "") else str(pool).strip()
-    if pool_name is not None and pool_name not in (doc.get("pools") or {}):
-        known = ", ".join(sorted(str(key) for key in (doc.get("pools") or {})))
-        raise ValueError(f"unknown candidate pool {pool_name!r}; known: {known}")
-    current_slots = slots.get(session_name) or {}
-    current = current_slots.get(slot_name) if isinstance(current_slots, Mapping) else None
-    if current == pool_name:
-        return
-    if pool_name is None and current is None:
-        return
-    _edit_catalogue_source(
-        lambda text: _set_slot_pool_text(text, session_name, slot_name, pool_name),
-        regenerate=regenerate,
-    )
-
-
-def _set_pool_order_text(text: str, pool: str, members: Sequence[str]) -> str:
-    """Replace one pool's ordered explicit members while preserving the rest."""
-    lines = text.splitlines()
-    start, end = _section_bounds(lines, "pools")
-    header = next(
-        (
-            index for index in range(start + 1, end)
-            if (match := _POOL_HEADER.match(lines[index])) and match.group(1) == pool
-        ),
-        None,
-    )
-    if header is None:
-        raise ValueError(f"catalogue source has no {pool!r} candidate pool")
-    block_end = _pool_block_end(lines, header, end)
-    exercises_at, block_end = _normalize_pool_exercises(
-        lines, header, block_end, pool
-    )
-    # Family entries are not explicit members; only exercises: items reorder.
-    stop = _pool_exercises_stop(lines, exercises_at, block_end)
-    item_indices = [
-        index for index in range(exercises_at + 1, stop)
-        if _LIST_ITEM.match(lines[index])
-    ]
-    if item_indices:
-        first = _LIST_ITEM.match(lines[item_indices[0]])
-        assert first is not None
-        prefix = f"{first.group(1)}-{first.group(2)}"
-        insert_at = item_indices[0]
-        for index in reversed(item_indices):
-            del lines[index]
-        lines[insert_at:insert_at] = [f"{prefix}{member}" for member in members]
-    else:
-        parsed = _pool_key_line(lines[exercises_at], "exercises")
-        assert parsed is not None
-        indent = parsed[0]
-        insert_at = exercises_at + 1
-        lines[insert_at:insert_at] = [f"{indent}- {member}" for member in members]
-    return "\n".join(lines) + "\n"
-
-
-def set_pool_order(
-    pool: str, members: Sequence[str], *, regenerate: bool = False,
-) -> None:
-    """Reorder the existing members of one candidate pool.
-
-    The set of members is unchanged; add or remove membership through the exercise
-    dialog. A no-op when the order already matches.
-    """
-    with config_write.CONFIG_WRITE_LOCK:
-        _set_pool_order_locked(pool, members, regenerate=regenerate)
-
-
-def _set_pool_order_locked(
-    pool: str, members: Sequence[str], *, regenerate: bool,
-) -> None:
-    """Apply one candidate-pool order with the config-write lock already held."""
-    pool_name = str(pool).strip()
-    if isinstance(members, (str, bytes)) or not isinstance(members, Sequence):
-        raise ValueError("members must be a list of exercise ids")
-    doc = _read_document()
-    pools = doc.get("pools") or {}
-    if pool_name not in pools:
-        known = ", ".join(sorted(str(key) for key in pools))
-        raise ValueError(f"unknown candidate pool {pool_name!r}; known: {known}")
-    current = list(
-        catalogue_pools.parse_pool(pool_name, pools.get(pool_name)).exercises
-    )
-    desired = [str(item).strip() for item in members]
-    if any(not item for item in desired):
-        raise ValueError("pool order cannot contain a blank exercise id")
-    if len(desired) != len(set(desired)):
-        raise ValueError("pool order must not repeat an exercise")
-    current_ids = [str(item) for item in current]
-    if set(desired) != set(current_ids):
-        raise ValueError(
-            "pool order must contain exactly the same exercises; use the exercise dialog "
-            "to add or remove membership"
-        )
-    entities = exercises.taxonomy().entities
-    for exercise_id in desired:
-        if exercise_id not in entities:
-            raise ValueError(f"unknown exercise id {exercise_id!r}")
-    if desired == current_ids:
-        return
-    _edit_catalogue_source(
-        lambda text: _set_pool_order_text(text, pool_name, desired),
-        regenerate=regenerate,
-    )
 
 
 def _comparability_classes(
@@ -991,22 +601,54 @@ def _set_comparability_pair_locked(
     _edit_catalogue_source(mutate, regenerate=regenerate)
 
 
+def _prospective_entities(
+    entity_id: str, props: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Taxonomy entities as they will stand after this add/update is saved."""
+    entities = {
+        str(key): dict(value) if isinstance(value, Mapping) else value
+        for key, value in exercises.taxonomy().entities.items()
+    }
+    current = dict(entities.get(entity_id) or {})
+    for key in ("pattern", "session_roles"):
+        if key in props:
+            if props[key] in (None, "", []):
+                current.pop(key, None)
+            else:
+                current[key] = props[key]
+    entities[entity_id] = current
+    return entities
+
+def _derived_memberships(
+    entity_id: str, props: Mapping[str, Any], doc: Mapping[str, Any],
+) -> list[str]:
+    """Collections the exercise will belong to, from pattern + session_roles."""
+    patterns, _source = config_io.load_yaml("patterns")
+    parsed = exercise_collections.parse_collections(
+        doc,
+        entities=_prospective_entities(entity_id, props),
+        patterns_document=patterns or {},
+    )
+    return [
+        name for name, collection in parsed.by_name.items()
+        if entity_id in collection.members
+    ]
+
+
 def add(
     entity_id: str,
     props: Mapping[str, Any],
     *,
     tax: Mapping[str, Any] | None = None,
-    pools: Mapping[str, int | None] | None = None,
     load_basis: str | None = None,
     inference: Sequence[str] = (),
     regenerate: bool = False,
 ) -> dict[str, Any]:
     """Create a new exercise and its explicitly supplied selection-catalogue entries.
 
-    `pools` maps a candidate-pool name to a 1-based insert position (or None to append).
-    `tax` is required when a pool is supplied because that makes the id reachable and the
-    catalogue check requires the four ordinals. Tax values, pool names/positions, load-basis
-    names and inference keys are validated before either file is written.
+    Collection membership is derived from the exercise's pattern and
+    session_roles. `tax` is required when that derivation makes the id
+    reachable, because the catalogue check requires the four ordinals.
 
     The whole validate-snapshot-write-regenerate sequence (and any rollback) runs under
     the shared config-write lock, so a concurrent exercise/template edit or generated-doc
@@ -1014,7 +656,7 @@ def add(
     """
     with config_write.CONFIG_WRITE_LOCK:
         return _add_locked(
-            entity_id, props, tax=tax, pools=pools, load_basis=load_basis,
+            entity_id, props, tax=tax, load_basis=load_basis,
             inference=inference, regenerate=regenerate,
         )
 
@@ -1024,7 +666,6 @@ def _add_locked(
     props: Mapping[str, Any],
     *,
     tax: Mapping[str, Any] | None,
-    pools: Mapping[str, int | None] | None,
     load_basis: str | None,
     inference: Sequence[str],
     regenerate: bool,
@@ -1034,11 +675,14 @@ def _add_locked(
         raise ValueError("id must be lower snake case and start with a letter or digit")
     if entity_id in exercises.taxonomy().entities:
         raise ValueError(f"exercise id {entity_id!r} already exists")
-    placements = dict(pools or {})
     tax_values = _validate_tax(tax) if tax is not None else None
-    if placements and tax_values is None:
-        raise ValueError("tax ordinals are required when adding to a candidate pool")
     doc = _read_document()
+    memberships = _derived_memberships(entity_id, props, doc)
+    if memberships and tax_values is None:
+        raise ValueError(
+            "tax ordinals are required: pattern/session_roles place the "
+            f"exercise in {', '.join(memberships)}"
+        )
     if load_basis is not None and load_basis not in (doc.get("load_basis") or {}):
         raise ValueError(
             "unknown load_basis " + repr(load_basis) + "; known: "
@@ -1056,15 +700,6 @@ def _add_locked(
             raise ValueError(f"inference.{name} is not a list")
         if entity_id in values:
             raise ValueError(f"{entity_id!r} is already in inference.{name}")
-    for pool, position in placements.items():
-        if pool not in (doc.get("pools") or {}):
-            known = ", ".join(sorted(str(key) for key in (doc.get("pools") or {})))
-            raise ValueError(f"unknown candidate pool {pool!r}; known: {known}")
-        if position is not None and (
-            isinstance(position, bool) or not isinstance(position, int)
-        ):
-            raise ValueError("pool position must be an integer or null")
-
     catalogue_path = _catalogue_path()
     catalogue_before = catalogue_path.read_text(encoding="utf-8") if catalogue_path.exists() else ""
     taxonomy_path = paths.taxonomy_yaml()
@@ -1072,14 +707,14 @@ def _add_locked(
     text = catalogue_before
     if tax_values is not None:
         text = _insert_tax(text, entity_id, tax_values)
-    for pool, position in placements.items():
-        text = _insert_list_item(text, "pools", pool, entity_id, position)
     if load_basis is not None:
         text = _insert_list_item(text, "load_basis", load_basis, entity_id, None)
     for name in inference:
         text = _insert_list_item(text, "inference", name, entity_id, None)
     if text != catalogue_before:
-        _validate_catalogue_text(text)
+        _validate_catalogue_text(
+            text, entities=_prospective_entities(entity_id, props),
+        )
 
     catalogue_changed = text != catalogue_before
     taxonomy_written: list[str] = []
@@ -1140,7 +775,6 @@ def update(
     props: Mapping[str, Any],
     *,
     tax: Any = _UNSET,
-    pools: Any = _UNSET,
     load_basis: Any = _UNSET,
     inference: Any = _UNSET,
     regenerate: bool = False,
@@ -1148,15 +782,15 @@ def update(
     """Edit one existing exercise and any explicitly changed catalogue fields.
 
     Omitted keyword arguments leave the catalogue untouched. `tax=None`/`tax={}` removes the
-    tax entry; `pools` with `None` or `{}` removes pool membership (otherwise it is the complete
-    desired membership mapping); `load_basis=None` removes the load-basis group; `inference`
+    tax entry; collection membership is derived from pattern/session_roles and
+    changes only through those props; `load_basis=None` removes the load-basis group; `inference`
     with `None` or `[]` removes all list memberships (otherwise it is the complete desired
     set of inference lists). Adding a complete tax entry also removes that id's stale
     `missing_tax` exception, which would otherwise make the catalogue check reject the edit.
     """
     with config_write.CONFIG_WRITE_LOCK:
         return _update_locked(
-            entity_id, props, tax=tax, pools=pools, load_basis=load_basis,
+            entity_id, props, tax=tax, load_basis=load_basis,
             inference=inference, regenerate=regenerate,
         )
 
@@ -1166,7 +800,6 @@ def _update_locked(
     props: Mapping[str, Any],
     *,
     tax: Any,
-    pools: Any,
     load_basis: Any,
     inference: Any,
     regenerate: bool,
@@ -1183,23 +816,6 @@ def _update_locked(
             tax_values = _validate_tax(tax)
         else:
             raise ValueError("tax must be an object with axial/systemic/skill/rom")
-    placements: Any = _UNSET
-    if pools is not _UNSET:
-        if pools is None:
-            placements = {}
-        elif isinstance(pools, Mapping):
-            placements = {}
-            for pool, position in pools.items():
-                if pool not in (doc.get("pools") or {}):
-                    known = ", ".join(sorted(str(key) for key in (doc.get("pools") or {})))
-                    raise ValueError(f"unknown candidate pool {pool!r}; known: {known}")
-                if position is not None and (
-                    isinstance(position, bool) or not isinstance(position, int)
-                ):
-                    raise ValueError("pool position must be an integer or null")
-                placements[str(pool)] = position
-        else:
-            raise ValueError("pools must be an object")
     load_group: Any = _UNSET
     if load_basis is not _UNSET:
         if not load_basis:
@@ -1232,6 +848,17 @@ def _update_locked(
         else:
             raise ValueError("inference must be a list of inference list names")
 
+    memberships = _derived_memberships(entity_id, props, doc)
+    has_tax = (
+        tax_values not in (_UNSET, None)
+        or (tax_values is _UNSET and entity_id in (doc.get("tax") or {}))
+    )
+    if memberships and not has_tax:
+        raise ValueError(
+            "tax ordinals are required: pattern/session_roles place the "
+            f"exercise in {', '.join(memberships)}"
+        )
+
     catalogue_path = _catalogue_path()
     catalogue_before = catalogue_path.read_text(encoding="utf-8") if catalogue_path.exists() else ""
     exceptions_path = paths.config_dir("catalogue-exceptions.yaml")
@@ -1243,10 +870,6 @@ def _update_locked(
     text = catalogue_before
     if tax_values is not _UNSET:
         text = _replace_tax_entry(text, entity_id, tax_values)
-    if placements is not _UNSET:
-        text, _ = _remove_from_section_lists(text, "pools", entity_id)
-        for pool, position in placements.items():
-            text = _insert_list_item(text, "pools", pool, entity_id, position)
     if load_group is not _UNSET:
         text, _ = _remove_from_section_lists(text, "load_basis", entity_id)
         if load_group is not None:
@@ -1256,7 +879,9 @@ def _update_locked(
         for name in inference_names:
             text = _insert_list_item(text, "inference", name, entity_id, None)
     if text != catalogue_before:
-        _validate_catalogue_text(text)
+        _validate_catalogue_text(
+            text, entities=_prospective_entities(entity_id, props),
+        )
 
     exceptions_text = exceptions_before
     if tax_values not in (_UNSET, None):
@@ -1276,7 +901,7 @@ def _update_locked(
         if exceptions_changed:
             config_write.atomic_write_text(exceptions_path, exceptions_text)
             exceptions_written = exceptions_text
-        if regenerate and (catalogue_changed or exceptions_changed):
+        if regenerate and (catalogue_changed or exceptions_changed or memberships):
             refresh_attempted = True
             problems = _refresh_outputs()
             if problems:

@@ -1912,8 +1912,7 @@ def test_exercise_views_are_grouped_and_add_edit_share_one_dialog() -> None:
     assert 'id="exercise-history-all"' in page and 'id="exercise-history-more"' in page
     assert 'id="exercise-detail-records"' in page
     assert 'id="exercise-catalogue-fields"' in page
-    assert 'id="exercise-pool-memberships"' in page
-    assert 'id="exercise-add-pool-row"' in page
+    assert 'id="exercise-collection-memberships"' in page
     assert 'id="exercise-add-tax-axial"' in page
     assert 'populateExerciseAddCatalogue' in exercises
     assert page.count('id="exercise-detail-e1rm"') == 1
@@ -2607,118 +2606,100 @@ def test_exercise_save_reports_why_it_did_not_send() -> None:
     assert "loadExerciseCatalog().then" in exercises
 
 
-def test_pattern_family_is_read_only_in_the_patterns_panel() -> None:
+def test_pattern_power_policy_is_read_only_in_the_patterns_panel() -> None:
     page = INDEX.read_text(encoding="utf-8")
     exercises = (STATIC / "exercises.js").read_text(encoding="utf-8")
-    assert "Family <span class='muted'>read-only</span>" in exercises
+    assert "Power <span class='muted'>policy</span>" in exercises
     assert "data-pattern-family" not in exercises
-    assert "family: row.family" in exercises
-    assert "read-only here: change it together with" in page
+    assert "family: row.family" not in exercises
+    assert "list patterns directly" in page
 
 
 def test_exercise_selection_catalogue_editors_are_exposed() -> None:
     page = INDEX.read_text(encoding="utf-8")
     exercises = (STATIC / "exercises.js").read_text(encoding="utf-8")
-    assert 'id="catalogue-slot-list"' in page
-    assert 'id="catalogue-slot-session"' in page
+    assert 'id="catalogue-collection-list"' in page
     assert 'id="catalogue-pair-list"' in page
     assert 'id="catalogue-pair-class"' in page
-    assert 'id="catalogue-pool-select"' in page
-    assert 'id="catalogue-pool-order"' in page
-    assert 'id="catalogue-pool-save-order"' in page
+    assert 'id="catalogue-collection-select"' in page
+    assert 'id="catalogue-collection-members"' in page
+    assert 'id="catalogue-collection-save-order"' not in page
     assert 'id="exercise-add-inference"' in page
-    assert 'id="exercise-pool-memberships"' in page
-    assert 'id="exercise-add-pool-row"' in page
+    assert 'id="exercise-collection-memberships"' in page
+    # Session-role editing sits beside main_lift / primary_compound.
+    assert 'id="exercise-detail-session-primary"' in page
+    assert 'id="exercise-detail-session-support"' in page
+    assert 'id="exercise-detail-session-accessory"' in page
+    assert 'id="exercise-detail-session-power"' in page
+    assert 'id="exercise-detail-main-lift"' in page or "main_lift" in exercises
+    assert "session_roles" in exercises
     assert "populateCatalogueEditors" in exercises
-    assert "renderCatalogueSlots" in exercises
+    assert "renderCatalogueCollections" in exercises
     assert "renderCataloguePairs" in exercises
-    assert "cataloguePoolRows" in exercises
-    assert "pool_expanded" in exercises
-    assert "Family-derived candidates" in exercises
-    assert "data-catalogue-slot-edit" in exercises
+    assert "collection_members" in exercises
+    assert "collection_usage" in exercises
+    assert "pool_expanded" not in exercises
     assert "data-catalogue-pair-edit" in exercises
-    assert "/api/catalogue/slots" in exercises
+    assert "/api/catalogue/slots" not in exercises
     assert "/api/catalogue/comparability" in exercises
-    assert "/api/catalogue/pools/order" in exercises
+    assert "/api/catalogue/collections/order" not in exercises
     assert "inferenceChoicesHtml" in exercises
     assert "sameStringSet" in exercises
     assert "catalogue.inference = inference" in exercises
-    assert "renderExercisePoolRows" in exercises
-    assert "readExercisePoolMemberships" in exercises
-    assert "samePoolMemberships" in exercises
-    assert "data-pool-row" in exercises
-    assert "data-pool-name" in exercises
-    assert "data-pool-position" in exercises
-    assert "data-catalogue-pool-move" in exercises
-    assert "multiple pools — leave unchanged" not in exercises
+    assert "renderExerciseCollectionRows" in exercises
+    assert "derivedCollectionMemberships" in exercises
+    assert "collection_patterns" in exercises
+    assert "data-collection-row" not in exercises
+    assert "data-catalogue-collection-move" not in exercises
 
 
-def test_exercise_pool_membership_payload_is_built_from_rows() -> None:
+def test_template_and_pattern_help_describe_collections() -> None:
+    page = INDEX.read_text(encoding="utf-8")
+    assert "default_exercise" in page
+    assert "resolver ignores" in page.lower() or "ignored by the resolver" in page.lower()
+    assert "collection" in page.lower()
+    assert "allowed_families" not in page
+    assert "allowed_patterns" not in page
+
+
+def test_exercise_collection_membership_is_derived_from_pattern_and_roles() -> None:
     node = shutil.which("node")
     if node is None:
         import pytest
         pytest.skip("node is not installed")
     source = (STATIC / "exercises.js").read_text(encoding="utf-8")
-    names = ["readExercisePoolMemberships", "samePoolMemberships"]
-    chunks = []
-    for name in names:
-        match = re.search(
-            r"(?:async )?function " + name + r"\([\s\S]*?^}", source, re.MULTILINE
-        )
-        assert match, f"{name}() not found"
-        chunks.append(match.group(0))
+    match = re.search(
+        r"function derivedCollectionMemberships\([\s\S]*?^}", source, re.MULTILINE
+    )
+    assert match, "derivedCollectionMemberships() not found"
     script = r"""
-function row(pool, position) {
-  return { querySelector: function (selector) {
-    if (selector === "[data-pool-name]") return { value: pool };
-    if (selector === "[data-pool-position]") return { value: position };
-    return null;
-  } };
-}
-global.document = { querySelectorAll: function () {
-  return [row("squat_main", "1"), row("bench_support", ""),
-    row("squat_main", "2"), row("", "3")];
-} };
+global.window = { __exerciseCatalog: { catalogue: {
+  collections: ["squat_main", "squat_support", "accessory_row"],
+  collection_patterns: { squat_main: ["squat"], squat_support: ["squat"],
+    accessory_row: ["horizontal_pull"] },
+  collection_roles: { squat_main: "primary", squat_support: "support",
+    accessory_row: "accessory" },
+} } };
 eval(CHUNKS);
-const built = readExercisePoolMemberships();
-if (JSON.stringify(built.memberships) !== JSON.stringify({ squat_main: 1, bench_support: null }))
-  throw new Error("row membership map was not built correctly: " + JSON.stringify(built));
-if (built.duplicates.join(",") !== "squat_main")
-  throw new Error("duplicate pool was not reported");
-if (!samePoolMemberships({ a: 1, b: null }, { a: 1, b: null })) throw new Error("equal maps differ");
-if (samePoolMemberships({ a: 1 }, { a: 2 })) throw new Error("position change was missed");
-if (samePoolMemberships({ a: 1 }, { a: 1, b: null })) throw new Error("membership count change was missed");
-""".replace("CHUNKS", json.dumps("\n".join(chunks)))
+const both = derivedCollectionMemberships("squat", ["primary", "support"]);
+if (JSON.stringify(both) !== JSON.stringify(["squat_main", "squat_support"]))
+  throw new Error("pattern+role derivation wrong: " + JSON.stringify(both));
+const none = derivedCollectionMemberships("horizontal_pull", []);
+if (none.length) throw new Error("untagged exercise derived a collection");
+""".replace("CHUNKS", json.dumps(match.group(0)))
     result = _run_node(script)
     assert result.returncode == 0, result.stderr
 
 
-def test_candidate_pool_rows_keep_family_members_visible_but_fixed() -> None:
-    node = shutil.which("node")
-    if node is None:
-        import pytest
-        pytest.skip("node is not installed")
-    source = (STATIC / "exercises.js").read_text(encoding="utf-8")
-    match = re.search(r"function cataloguePoolRows\([\s\S]*?^}", source, re.MULTILINE)
-    assert match, "cataloguePoolRows() not found"
-    script = (
-        "const rows = cataloguePoolRows(['b', 'a'], ['b', 'a', 'c', 'd']);\n"
-        "if (rows.length !== 4) throw new Error('expanded rows missing');\n"
-        "if (rows[0].movable !== true || rows[0].explicitIndex !== 0) "
-        "throw new Error('explicit row is not movable');\n"
-        "if (rows[1].movable !== true || rows[1].explicitIndex !== 1) "
-        "throw new Error('explicit row index lost');\n"
-        "if (rows[2].movable !== false || rows[2].explicitIndex !== -1) "
-        "throw new Error('family row became movable');\n"
-        "if (rows[3].position !== 4) throw new Error('family row position wrong');\n"
-        "const familyOnly = cataloguePoolRows([], ['barbell_curl', 'tricep_pushdown']);\n"
-        "if (familyOnly.length !== 2 || familyOnly.some((row) => row.movable)) "
-        "throw new Error('family-only pool rows must stay read-only');\n"
-        "if (cataloguePoolRows(['b'], []).length !== 1) "
-        "throw new Error('explicit fallback failed');\n"
-    ).replace("const rows", match.group(0) + "\nconst rows", 1)
-    result = _run_node(script)
-    assert result.returncode == 0, result.stderr
+def test_collection_members_view_is_derived_and_read_only() -> None:
+    """Members are derived from pattern + session roles and shown read-only
+    (issue #113 stage 1); there is no order editor."""
+    exercises = (STATIC / "exercises.js").read_text(encoding="utf-8")
+    assert "cataloguePoolRows" not in exercises
+    assert "collection_members" in exercises
+    assert "renderCatalogueCollectionMembers" in exercises
+    assert "data-catalogue-collection-move" not in exercises
+
 
 def test_a_started_preview_never_carries_its_build_time() -> None:
     """build_ms is view-only: it must not be frozen into the plan a workout is started from."""

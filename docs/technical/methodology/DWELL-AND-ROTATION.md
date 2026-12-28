@@ -59,10 +59,11 @@ not sessions of a slot.
 
   where c is the counter and tau is the exposure scale. f(0) = 0; f rises quickly and
   saturates below 1. With the shipped tau = 0.5: f(1) = 0.86, f(2) = 0.98, f(6) = 0.99999.
-* **Pool ordering (production).** The factor orders candidates only within the slot's structural
-  pattern class; it never moves a candidate across a pattern, never overrides eligibility or the
-  cap, and is followed by the draw and catalogue order. It changes the beam's rank cost, not the
-  evaluator's winner.
+* **Pool ordering (production).** Structural classes with at least one performance-history
+  candidate come first; within a class the factor orders candidates only inside that pattern
+  class, never moving a candidate across a pattern, never overriding eligibility or the cap.
+  Ties prefer candidates with performance history and then canonical exercise id; the draw
+  follows. It changes the beam's rank cost, not the evaluator's winner.
 
 * **Legacy generator score (tests only).** The generator's independent score still contains a
   weighted dwell term:
@@ -204,7 +205,7 @@ Rollback: revert the resolver code and drop exercise_dwell_state.
 ## Related
 
 - **Algorithm:** [RESOLVER-ALGORITHM.md](RESOLVER-ALGORITHM.md) — every selection step, with the score formulas.
-- **Session templates:** [SESSION-TEMPLATES.md](../../guides/SESSION-TEMPLATES.md) — where slots and candidate pools live.
+- **Session templates:** [SESSION-TEMPLATES.md](../../guides/SESSION-TEMPLATES.md) — where slots and their collections live.
 - **Workout generation:** [WORKOUT-GENERATION.md](WORKOUT-GENERATION.md) — the pipeline that calls the resolver.
 - **Exercise variants:** [EXERCISE-VARIANTS.md](../features/EXERCISE-VARIANTS.md) — how the catalogue feeds the pools.
 - **Decisions:** [DECISIONS.md](../decisions/DECISIONS.md) — DEC-RESOLVER-15 and the superseded DEC-RESOLVER-02.

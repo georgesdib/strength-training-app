@@ -606,10 +606,10 @@ def test_a_substituted_session_ranks_equally_from_the_document() -> None:
         base = templates.SessionTemplate.from_document(
             "squat", document.config.session_types,
         )
-        pools = {slot.id: [slot.exercises[0]] for slot in base.slots}
+        pools = {slot.id: [slot.default_exercise] for slot in base.slots}
         skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
         assignment = {
-            slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip
+            slot.id: slot.default_exercise for slot in base.slots if slot.id not in skip
         }
 
         adapter = evaluator.evaluate_assignment(
@@ -747,8 +747,8 @@ def test_the_shaped_template_remaps_the_carried_performed_slot() -> None:
             slot_ids=shaped_ids,
         ) == {0: "belt_squat"}
 
-        pools = {slot.id: [slot.exercises[0]] for slot in shaped.slots}
-        assignment = {slot.id: slot.exercises[0] for slot in shaped.slots}
+        pools = {slot.id: [slot.default_exercise] for slot in shaped.slots}
+        assignment = {slot.id: slot.default_exercise for slot in shaped.slots}
         adapter = evaluator.evaluate_assignment(
             view,
             for_date="2024-01-15",
@@ -1258,8 +1258,25 @@ def _document_with_pattern(store, exercise_id: str, pattern: str):
     }
     taxonomy_overrides["entities"] = override_entities
     overrides["taxonomy"] = taxonomy_overrides
+    # Membership is derived from pattern + session_roles, so add the mutated
+    # pattern to the collections this exercise derived into; membership itself
+    # is unchanged (no other exercise carries that pattern with those roles).
+    original = entities.get(exercise_id) or {}
+    collections = {}
+    for name, spec in (source.config.collections.get("collections") or {}).items():
+        spec = dict(spec)
+        if spec.get("role") in (original.get("session_roles") or []):
+            patterns = list(spec.get("patterns") or [])
+            if pattern not in patterns:
+                spec["patterns"] = [*patterns, pattern]
+        collections[name] = spec
+    config = replace(
+        source.config,
+        collections={**dict(source.config.collections), "collections": collections},
+    )
     return replace(
         source,
+        config=config,
         catalogue=replace(source.catalogue, taxonomy=raw, overrides=overrides),
     )
 
@@ -1377,13 +1394,13 @@ def test_the_accessory_fallback_replays_in_a_cold_process(store, tmp_path) -> No
     is built from the document's taxonomy. A fall-through to the process taxonomy would try
     to load `config/` in the fresh interpreter and fail the child.
     """
-    source = _document_with_pattern(store, "ssb_squat", "hinge")
+    source = _document_with_pattern(store, "ssb_squat", "core_flexion")
     from strength_coach.utils.exercises import Taxonomy
 
     injected = Taxonomy.from_document(
         source.catalogue.taxonomy, source.catalogue.overrides.get("taxonomy") or {}
     )
-    assert injected.entities["ssb_squat"]["pattern"] == "hinge"
+    assert injected.entities["ssb_squat"]["pattern"] == "core_flexion"
     saved = tmp_path / "accessory-document.json"
     document.write(saved, source)
     repository = Path(__file__).resolve().parents[1]
@@ -1398,7 +1415,7 @@ def test_the_accessory_fallback_replays_in_a_cold_process(store, tmp_path) -> No
     payload = json.loads(completed.stdout)
     note = payload["notes"]["injury_modified"]
     assert note["fallback"] == "accessory_only"
-    assert note["omitted_required_patterns"] == ["hinge"]
+    assert note["omitted_required_patterns"] == ["core_flexion"]
     assert "touched config" not in completed.stderr
 
 

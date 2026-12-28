@@ -1073,8 +1073,11 @@ def test_exercise_catalog_endpoint(server):
     assert "patterns" in data
     assert any(row["id"] == "ssb_squat" for row in data["entities"])
     catalogue = data["catalogue"]
-    assert catalogue["pool_members"]["accessory_arms"] == []
-    assert "barbell_curl" in catalogue["pool_expanded"]["accessory_arms"]
+    # Explicit ordered members: no family-expanded side list (issue #113).
+    assert "barbell_curl" in catalogue["collection_members"]["accessory_arms"]
+    assert catalogue["collection_usage"]["squat_main"] == ["squat/squat_main"]
+    assert catalogue["collection_roles"]["squat_main"] == "primary"
+    assert "pool_members" not in catalogue and "slots" not in catalogue
     assert data["demand_catalogue"]["in_scope"] == [
         "axial_spinal", "trunk_stability", "technical", "local_muscular"
     ]
@@ -4304,6 +4307,12 @@ def test_web_add_exercise_can_write_the_catalogue_source(server, monkeypatch, tm
     (tmp_path / "config/exercises").mkdir(parents=True)
     shutil.copy(taxonomy, tmp_path / "config/exercises/taxonomy.v1.yaml")
     shutil.copy(catalogue, tmp_path / "config/catalogue.v1.yaml")
+    shutil.copy(paths.config_dir("patterns.v1.yaml"), tmp_path / "config/patterns.v1.yaml")
+    (tmp_path / "config/templates").mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        paths.config_dir("templates/session-types.v1.yaml"),
+        tmp_path / "config/templates/session-types.v1.yaml",
+    )
     calls: list[str] = []
     with monkeypatch.context() as scoped:
         scoped.setattr(paths, "repo_root", lambda: tmp_path)
@@ -4316,12 +4325,12 @@ def test_web_add_exercise_can_write_the_catalogue_source(server, monkeypatch, tm
             "id": "web_added_row",
             "props": {
                 "display": "Web Added Row", "log_names": ["Web Added Row"],
-                "pattern": "horizontal_pull", "primary_muscles": ["lats"],
+                "pattern": "horizontal_pull", "session_roles": ["accessory"],
+                "primary_muscles": ["lats"],
                 "loadable": True,
             },
             "catalogue": {
                 "tax": {"axial": 1, "systemic": 2, "skill": 2, "rom": 2},
-                "pools": {"accessory_row": None},
                 "load_basis": "dumbbell",
             },
         })
@@ -4329,7 +4338,9 @@ def test_web_add_exercise_can_write_the_catalogue_source(server, monkeypatch, tm
         source = yaml.safe_load(
             (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
         )
-        assert source["pools"]["accessory_row"]["exercises"][-1] == "web_added_row"
+        assert "web_added_row" in web_server.exercise_add.choices()[
+            "collection_members"
+        ]["accessory_row"]
         assert source["tax"]["web_added_row"] == {
             "axial": 1, "systemic": 2, "skill": 2, "rom": 2,
         }
@@ -4344,17 +4355,22 @@ def test_web_exercise_edit_can_update_catalogue_fields(server, monkeypatch, tmp_
     (tmp_path / "config/exercises").mkdir(parents=True)
     shutil.copy(taxonomy, tmp_path / "config/exercises/taxonomy.v1.yaml")
     shutil.copy(catalogue, tmp_path / "config/catalogue.v1.yaml")
+    shutil.copy(paths.config_dir("patterns.v1.yaml"), tmp_path / "config/patterns.v1.yaml")
+    (tmp_path / "config/templates").mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        paths.config_dir("templates/session-types.v1.yaml"),
+        tmp_path / "config/templates/session-types.v1.yaml",
+    )
     with monkeypatch.context() as scoped:
         scoped.setattr(paths, "repo_root", lambda: tmp_path)
         scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
         exercises.reload_taxonomy()
         result = post(server, "/api/exercises", {
-            "id": "ssb_squat", "props": {},
+            "id": "ssb_squat",
+            "props": {"pattern": "horizontal_pull",
+                      "session_roles": ["accessory"]},
             "catalogue": {
                 "tax": {"axial": 3, "systemic": 3, "skill": 3, "rom": 3},
-                "pools": {
-                    "accessory_row": 1, "accessory_vertical_press": None,
-                },
                 "load_basis": "dumbbell",
             },
         })
@@ -4363,9 +4379,9 @@ def test_web_exercise_edit_can_update_catalogue_fields(server, monkeypatch, tmp_
             (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
         )
         assert source["tax"]["ssb_squat"]["axial"] == 3
-        assert source["pools"]["accessory_row"]["exercises"][0] == "ssb_squat"
-        assert "ssb_squat" in source["pools"]["accessory_vertical_press"]["exercises"]
-        assert "ssb_squat" not in source["pools"]["squat_main"]["exercises"]
+        members = web_server.exercise_add.choices()["collection_members"]
+        assert "ssb_squat" in members["accessory_row"]
+        assert "ssb_squat" not in members["squat_main"]
         assert source["load_basis"]["dumbbell"][-1] == "ssb_squat"
     exercises.reload_taxonomy()
 
@@ -4377,47 +4393,54 @@ def test_catalog_payload_reports_catalogue_memberships(server):
     row = next(item for item in data["entities"] if item["id"] == "ssb_squat")
     assert row["catalogue"]["tax"]["axial"] == 2
     assert row["catalogue"]["load_basis"] == "safety_bar"
-    assert any(entry["pool"] == "squat_main" for entry in row["catalogue"]["pools"])
     assert any(
-        entry["session"] == "squat" and entry["slot"] == "squat_main"
-        for entry in data["catalogue"]["slots"]
+        entry["collection"] == "squat_main" for entry in row["catalogue"]["collections"]
     )
+    assert data["catalogue"]["collection_usage"]["squat_main"] == ["squat/squat_main"]
+    assert row["props"]["session_roles"] == ["primary", "support"]
     assert any(entry["class"] == "B" for entry in data["catalogue"]["comparability_pairs"])
 
 
-def test_web_catalogue_slot_mapping_edit_writes_the_source(server, monkeypatch, tmp_path):
-    (tmp_path / "config/exercises").mkdir(parents=True)
-    shutil.copy(paths.taxonomy_yaml(), tmp_path / "config/exercises/taxonomy.v1.yaml")
-    shutil.copy(paths.config_dir("catalogue.v1.yaml"), tmp_path / "config/catalogue.v1.yaml")
-    calls: list[str] = []
-    with monkeypatch.context() as scoped:
-        scoped.setattr(paths, "repo_root", lambda: tmp_path)
-        scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
-        scoped.setattr(
-            web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
-        )
-        exercises.reload_taxonomy()
-        result = post(server, "/api/catalogue/slots", {
-            "session": "squat", "slot": "squat_main", "pool": "bench_main",
-        })
-        assert result["ok"] is True
-        assert any(
-            entry["session"] == "squat" and entry["slot"] == "squat_main"
-            and entry["pool"] == "bench_main"
-            for entry in result["catalogue"]["slots"]
-        )
-        source = yaml.safe_load(
-            (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
-        )
-        assert source["slots"]["squat"]["squat_main"] == "bench_main"
-        assert calls == ["refresh"]
-    exercises.reload_taxonomy()
+def test_web_template_save_validates_collections_defaults_and_roles(server, monkeypatch):
+    """Raw-YAML template save rejects unknown collection, non-member default
+    and role mismatch; slot-to-collection refs live in the template, so the
+    old catalogue slot-mapping endpoint is gone."""
+    monkeypatch.setattr(web_server, "_write_template", lambda text: None)
+    monkeypatch.setattr(web_server, "_schedule_generated_doc_refresh", lambda: None)
+    good = paths.session_types_yaml().read_text(encoding="utf-8")
+    assert post(server, "/api/templates", {"yaml": good})["ok"] is True
+    for broken in (
+        good.replace("collection: squat_main", "collection: no_such_collection", 1),
+        good.replace("default_exercise: ssb_squat", "default_exercise: bench_press", 1),
+        good.replace("role: primary", "role: support", 1),
+    ):
+        status, _ = post_status(server, "/api/templates", {"yaml": broken})
+        assert status == 400
+    status, _ = post_status(server, "/api/catalogue/slots", {
+        "session": "squat", "slot": "squat_main", "collection": "bench_main",
+    })
+    assert status == 404
+
+
+def test_web_pattern_reachability_reflects_collections(server):
+    status, body = get(server, "/api/patterns")
+    assert status == 200
+    data = json.loads(body)
+    rows = {row["pattern"]: row for row in data["patterns"]}
+    assert rows["squat"]["reachable"] is True
+    assert rows["horizontal_push"]["reachable"] is True
 
 
 def test_web_comparability_pair_edit_writes_the_source(server, monkeypatch, tmp_path):
     (tmp_path / "config/exercises").mkdir(parents=True)
     shutil.copy(paths.taxonomy_yaml(), tmp_path / "config/exercises/taxonomy.v1.yaml")
     shutil.copy(paths.config_dir("catalogue.v1.yaml"), tmp_path / "config/catalogue.v1.yaml")
+    shutil.copy(paths.config_dir("patterns.v1.yaml"), tmp_path / "config/patterns.v1.yaml")
+    (tmp_path / "config/templates").mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        paths.config_dir("templates/session-types.v1.yaml"),
+        tmp_path / "config/templates/session-types.v1.yaml",
+    )
     calls: list[str] = []
     with monkeypatch.context() as scoped:
         scoped.setattr(paths, "repo_root", lambda: tmp_path)
@@ -4451,43 +4474,16 @@ def test_web_comparability_pair_edit_writes_the_source(server, monkeypatch, tmp_
     exercises.reload_taxonomy()
 
 
-def test_web_pool_order_edit_writes_the_source(server, monkeypatch, tmp_path):
-    (tmp_path / "config/exercises").mkdir(parents=True)
-    shutil.copy(paths.taxonomy_yaml(), tmp_path / "config/exercises/taxonomy.v1.yaml")
-    shutil.copy(paths.config_dir("catalogue.v1.yaml"), tmp_path / "config/catalogue.v1.yaml")
-    calls: list[str] = []
-    with monkeypatch.context() as scoped:
-        scoped.setattr(paths, "repo_root", lambda: tmp_path)
-        scoped.setattr(web_server.exercise_add, "_refresh_outputs", lambda: [])
-        scoped.setattr(
-            web_server, "_schedule_generated_doc_refresh", lambda: calls.append("refresh")
-        )
-        exercises.reload_taxonomy()
-        current = list(
-            web_server.exercise_add.choices()["pool_members"]["squat_main"]
-        )
-        reordered = list(reversed(current))
-        result = post(server, "/api/catalogue/pools/order", {
-            "pool": "squat_main", "members": reordered,
-        })
-        assert result["ok"] is True
-        assert result["catalogue"]["pool_members"]["squat_main"] == reordered
-        source = yaml.safe_load(
-            (tmp_path / "config/catalogue.v1.yaml").read_text(encoding="utf-8")
-        )
-        assert source["pools"]["squat_main"]["exercises"] == reordered
-        status, _ = post_status(server, "/api/catalogue/pools/order", {
-            "pool": "squat_main", "members": reordered[:-1],
-        })
-        assert status == 400
-        assert calls == ["refresh"]
-    exercises.reload_taxonomy()
-
-
 def test_web_exercise_edit_replaces_inference_membership(server, monkeypatch, tmp_path):
     (tmp_path / "config/exercises").mkdir(parents=True)
     shutil.copy(paths.taxonomy_yaml(), tmp_path / "config/exercises/taxonomy.v1.yaml")
     shutil.copy(paths.config_dir("catalogue.v1.yaml"), tmp_path / "config/catalogue.v1.yaml")
+    shutil.copy(paths.config_dir("patterns.v1.yaml"), tmp_path / "config/patterns.v1.yaml")
+    (tmp_path / "config/templates").mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        paths.config_dir("templates/session-types.v1.yaml"),
+        tmp_path / "config/templates/session-types.v1.yaml",
+    )
     calls: list[str] = []
     with monkeypatch.context() as scoped:
         scoped.setattr(paths, "repo_root", lambda: tmp_path)

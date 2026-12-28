@@ -37,6 +37,7 @@ class UnknownDocumentError(KeyError):
 #: entry here; no caller learns anything else about the layout. Each entry looks the location up
 #: when it is asked, so a test that redirects a `paths` helper redirects this map too.
 _DOCUMENTS: Mapping[str, Callable[[], Path]] = MappingProxyType({
+    "catalogue": lambda: paths.config_dir("catalogue.v1.yaml"),
     "catalogue_exceptions": lambda: paths.config_dir("catalogue-exceptions.yaml"),
     "continuity_calibration": lambda: paths.continuity_calibration_yaml(),
     "deload": lambda: paths.config_dir("deload.v1.yaml"),
@@ -70,7 +71,6 @@ _DOCUMENTS: Mapping[str, Callable[[], Path]] = MappingProxyType({
     "template_resolver": lambda: paths.template_resolver_yaml(),
     "thresholds": lambda: paths.thresholds_yaml(),
     "undulation": lambda: paths.undulation_yaml(),
-    "variants": lambda: paths.config_dir("variants.v1.yaml"),
     "volume": lambda: paths.volume_yaml(),
     "volume_indirect": lambda: paths.config_dir("volume-indirect.v1.yaml"),
     "volume_local": lambda: paths.volume_yaml().with_name("volume.local.yaml"),

@@ -180,7 +180,6 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
     Candidate {
         exercise_id: exercise_id.to_string(),
         pattern: Some(pattern.to_string()),
-        family: Some(pattern.to_string()),
         lift_group_family: Some(pattern.to_string()),
         volume_target_key: Some(pattern.to_string()),
         primary_muscles: vec![format!("{pattern}_muscle")],

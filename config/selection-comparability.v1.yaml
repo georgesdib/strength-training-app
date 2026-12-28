@@ -4,7 +4,7 @@
 # A = same load basis, safe to apply automatically.
 # B = same pattern but a changed grip/bar/ROM/stability; confirmation required.
 # C = different implement/load basis; never automatic.
-# Default is B: a configured candidate is a real variant unless its load basis differs.
+# Default is B: a collection member is a real variant unless its load basis differs.
 # Explicit pairs win over the load-basis check.
 
 schema_version: "1.0.0"

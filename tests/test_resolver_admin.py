@@ -32,7 +32,7 @@ def test_invalid_policy_is_not_written_or_backed_up(tmp_path) -> None:
     backups = tmp_path / "backups"
     original = _body()
     source.write_text(original, encoding="utf-8")
-    bad = original.replace('schema_version: "1.0.0"', 'schema_version: "9.9.9"')
+    bad = original.replace('schema_version: "2.0.0"', 'schema_version: "9.9.9"')
     with pytest.raises(resolver_policy.ResolverPolicyError):
         resolver_admin.save_policy(bad, path=source, backups=backups)
     assert source.read_text(encoding="utf-8") == original
@@ -102,5 +102,5 @@ def test_policy_state_includes_digest_and_backup_metadata(tmp_path) -> None:
     source.write_text(_body(), encoding="utf-8")
     state = resolver_admin.policy_state(source, backups)
     assert state["digest"]
-    assert state["schema_version"] == "1.0.0"
+    assert state["schema_version"] == "2.0.0"
     assert state["path"] == str(source)

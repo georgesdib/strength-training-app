@@ -1,223 +1,104 @@
-# Single reviewable source for the generated exercise-catalogue lists.
+# Single reviewable source for exercise collections and generated catalogue lists.
 # tools/build_catalogue.py --write emits config/selection-tax.v1.yaml,
-# config/variants.v1.yaml, config/templates/inference.v1.yaml and the load_basis/pairs
-# half of config/selection-comparability.v1.yaml from this file. Edit here, not there.
-schema_version: 1.0.0
-# Structured pools: explicit ordered exercises plus optional families (expanded
-# at generation: explicit first, then family members by (pattern, exercise_id)).
-pools:
+# config/templates/inference.v1.yaml and the load_basis/pairs half of
+# config/selection-comparability.v1.yaml from this file. Edit here, not there.
+#
+# Collections define candidate membership by pattern and role (issue #113
+# Stage 1): an exercise belongs to a collection when its taxonomy `pattern`
+# is listed here and its taxonomy `session_roles` contains the collection
+# `role`. Exercises are never re-listed under a collection. Template slots
+# reference a collection and carry one optional default exercise; the
+# resolver derives membership and ignores the default.
+schema_version: "2.0.0"
+collections:
+  power_jump:
+    role: power
+    patterns: [power_jump]
+  power_throw:
+    role: power
+    patterns: [power_throw]
   squat_main:
-    exercises:
-    - ssb_squat
-    - competition_squat
-    - front_squat
-    - front_squat_to_box
-    - high_bar_squat
-    - hack_squat
-    - belt_squat
-    - deep_squat
-    - landmine_squat
-    - squat_to_box
-    - squat_2s_pause
-    - squat_2s_pause_halfway_down
-    - squat_2s_pause_halfway_up
-    - squat_from_pins
-    - squat_narrow_stance
-    - squat_partial_range_of_motion
-    - squat_w_chains
-    - squat_w_bands
-  bench_support:
-    exercises:
-    - bench_press_w_bands
-    - bench_press_w_chains
-    - bench_press_narrow
-    - bench_press_pause
-    - bench_press_from_pins
-    - bench_press_w_cambered_bar
-    - bench_press_elevated_legs
-    - bench_press_medium_grip
-    - bench_press_reverse_grip
-    - bench_press_negative
-    - bench_press_explosive
-    - floor_press
-    - board_press
-    - incline_press
-    - decline_bench_press
-    - incline_db_bench_press
-    - dumbbell_bench_press
-  accessory_row:
-    exercises:
-    - dumbbell_row
-    - bent_over_row
-    - seated_cable_row
-    - dumbbell_chest_supported_row
-    - t_bar_row
-    - seal_row
-    - 1_arm_row
-  accessory_pull_up:
-    exercises:
-    - lat_pulldown
-    - pull_up
-    - close_grip_pulldown
-  erector:
-    exercises:
-    - back_extension
-    - hyperextension
-    - reverse_hyperextension
-  accessory_vertical_press:
-    exercises:
-    - overhead_press_seated
-    - landmine_press
-    - dumbbell_press_alternating
-    - overhead_press_behind_the_neck
-  accessory_split_squat:
-    exercises:
-    - bulgarian_split_squat
-    - split_squat
-    - side_lunges
-  accessory_knee_flexion:
-    exercises:
-    - seated_cable_leg_curl
-    - lying_leg_curls
-    - nordic_curl
-  core_anti_extension:
-    exercises:
-    - ab_wheel
-  core_flexion:
-    exercises:
-    - hanging_leg_raise
+    role: primary
+    patterns: [squat]
+  squat_support:
+    role: support
+    patterns: [squat]
   bench_main:
-    exercises:
-    - bench_press
-    - bench_press_pause
-  # Mirrors the resolver slot_pools hinge pools so the variants/load catalogue
-  # shipped to the phone offers hinge substitutes offline. Rank order matches
-  # template-resolver.v1.yaml; keep the two in step.
+    role: primary
+    patterns: [horizontal_push]
+  bench_support:
+    role: support
+    patterns: [horizontal_push]
   hinge_main:
-    exercises:
-    - trap_bar_deadlift
-    - sumo_deadlift
-    - conventional_deadlift
-    - deadlift_w_bands
-    - deadlift_w_chains
-    - deadlift_w_chains_off_blocks
-    - deficit_deadlift_w_chains
+    role: primary
+    patterns: [hinge]
   hinge_support:
-    exercises:
-    - sumo_deadlift
-    - trap_bar_deadlift
-  accessory_hinge:
-    exercises:
-    - rdl
-    - single_leg_db_rdl
+    role: support
+    patterns: [hinge]
+  erector:
+    role: accessory
+    patterns: [erector_extension]
+  accessory_row:
+    role: accessory
+    patterns: [horizontal_pull]
+  accessory_pull_up:
+    role: accessory
+    patterns: [vertical_pull]
+  accessory_vertical_press:
+    role: accessory
+    patterns: [vertical_push]
+  accessory_split_squat:
+    role: accessory
+    patterns: [squat_unilateral]
+  accessory_knee_flexion:
+    role: accessory
+    patterns: [knee_flexion, hamstring_eccentric]
+  core_anti_extension:
+    role: accessory
+    patterns: [core_anti_extension]
   core_isometric:
-    exercises:
-    - side_plank
-    - plank
+    role: accessory
+    patterns: [core_isometric]
+  core_flexion:
+    role: accessory
+    patterns: [core_flexion]
   core_stability:
-    exercises: [bird_dog, pallof_press]
+    role: accessory
+    patterns: [core_stability]
   core_dynamic:
-    exercises: [flat_bench_sit_ups, high_to_low_cable_chop, incline_sit_ups]
+    role: accessory
+    patterns: [core]
   core_carry:
-    exercises: [carry]
+    role: accessory
+    patterns: [carry]
   accessory_arms:
-    families: [arms]
+    role: accessory
+    patterns: [elbow_flexion, triceps_extension]
   accessory_shoulder:
-    families: [shoulder]
+    role: accessory
+    patterns: [shoulder_abduction, rotator_cuff, shoulder_isolation, upper_trap]
   accessory_lower_leg:
-    families: [lower_leg]
+    role: accessory
+    patterns: [dorsiflexion, plantar_flexion]
   accessory_pull_isolation:
-    exercises: [face_pull, rear_lateral_raise, dumbbell_pullover, straight_arm_pulldown]
+    role: accessory
+    patterns: [rear_delt_pull, lat_isolation]
   accessory_knee_extension:
-    exercises: [leg_extension, reverse_nordic_curl]
+    role: accessory
+    patterns: [knee_extension]
   accessory_push_isolation:
-    exercises: [pushups_chest_emphasis, pushups_tricep_emphasis, dips, bench_dips, flat_dumbbell_flyes]
+    role: accessory
+    patterns: [horizontal_push_bw, horizontal_push_isolation]
   accessory_hinge_ballistic:
-    exercises: [kettlebell_swing]
-slots:
-  squat:
-    squat_main: squat_main
-    bench_support: bench_support
-    accessory_row: accessory_row
-    accessory_pull_up: accessory_pull_up
-    erector: erector
-    accessory_vertical_press: accessory_vertical_press
-    accessory_split_squat: accessory_split_squat
-    accessory_knee_flexion: accessory_knee_flexion
-    core_anti_extension: core_anti_extension
-    core_flexion: core_flexion
-    core_isometric: core_isometric
-    core_stability: core_stability
-    core_dynamic: core_dynamic
-    core_carry: core_carry
-    accessory_arms: accessory_arms
-    accessory_shoulder: accessory_shoulder
-    accessory_lower_leg: accessory_lower_leg
-    accessory_pull_isolation: accessory_pull_isolation
-    accessory_knee_extension: accessory_knee_extension
-    accessory_push_isolation: accessory_push_isolation
-    accessory_hinge_ballistic: accessory_hinge_ballistic
-  hinge:
-    hinge_main: hinge_main
-    accessory_hinge_unilateral: accessory_hinge
-    bench_support: bench_support
-    accessory_pull_up: accessory_pull_up
-    accessory_row: accessory_row
-    erector: erector
-    accessory_vertical_press: accessory_vertical_press
-    accessory_split_squat: accessory_split_squat
-    accessory_knee_flexion: accessory_knee_flexion
-    core_anti_extension: core_anti_extension
-    core_flexion: core_flexion
-    accessory_arms: accessory_arms
-    accessory_shoulder: accessory_shoulder
-    accessory_lower_leg: accessory_lower_leg
-    accessory_pull_isolation: accessory_pull_isolation
-    accessory_knee_extension: accessory_knee_extension
-    accessory_push_isolation: accessory_push_isolation
-    accessory_hinge_ballistic: accessory_hinge_ballistic
-  bench_squat:
-    bench_main: bench_main
-    squat_support: squat_main
-    accessory_row: accessory_row
-    accessory_pull_up: accessory_pull_up
-    erector: erector
-    accessory_vertical_press: accessory_vertical_press
-    accessory_split_squat: accessory_split_squat
-    core_anti_extension: core_anti_extension
-    core_flexion: core_flexion
-    core_isometric: core_isometric
-    core_stability: core_stability
-    core_dynamic: core_dynamic
-    core_carry: core_carry
-    accessory_arms: accessory_arms
-    accessory_shoulder: accessory_shoulder
-    accessory_lower_leg: accessory_lower_leg
-    accessory_pull_isolation: accessory_pull_isolation
-    accessory_knee_extension: accessory_knee_extension
-    accessory_push_isolation: accessory_push_isolation
-    accessory_hinge_ballistic: accessory_hinge_ballistic
-  bench_hinge:
-    bench_main: bench_main
-    hinge_support: hinge_support
-    accessory_row: accessory_row
-    accessory_pull_up: accessory_pull_up
-    erector: erector
-    accessory_vertical_press: accessory_vertical_press
-    accessory_split_squat: accessory_split_squat
-    core_anti_extension: core_anti_extension
-    core_flexion: core_flexion
-    core_isometric: core_isometric
-    core_stability: core_stability
-    core_dynamic: core_dynamic
-    core_carry: core_carry
-    accessory_arms: accessory_arms
-    accessory_shoulder: accessory_shoulder
-    accessory_lower_leg: accessory_lower_leg
-    accessory_pull_isolation: accessory_pull_isolation
-    accessory_knee_extension: accessory_knee_extension
-    accessory_push_isolation: accessory_push_isolation
-    accessory_hinge_ballistic: accessory_hinge_ballistic
+    role: accessory
+    patterns: [hinge_ballistic]
+  accessory_hinge_unilateral:
+    role: accessory
+    patterns: [hinge_unilateral, hinge]
+  accessory_hip_extension:
+    role: accessory
+    patterns: [hip_extension]
+
 tax:
   1_arm_row:
     axial: 1
@@ -309,6 +190,16 @@ tax:
     systemic: 1
     skill: 2
     rom: 2
+  box_jump:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 1
+  broad_jump:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 1
   close_grip_pulldown:
     axial: 1
     systemic: 1
@@ -354,6 +245,11 @@ tax:
     systemic: 2
     skill: 2
     rom: 3
+  depth_jumps:
+    axial: 2
+    systemic: 2
+    skill: 3
+    rom: 1
   dumbbell_bench_press:
     axial: 1
     systemic: 1
@@ -419,6 +315,11 @@ tax:
     systemic: 1
     skill: 2
     rom: 2
+  jump_squats:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 1
   landmine_press:
     axial: 1
     systemic: 1
@@ -439,6 +340,11 @@ tax:
     systemic: 1
     skill: 1
     rom: 2
+  medicine_ball_chest_pass:
+    axial: 1
+    systemic: 1
+    skill: 2
+    rom: 1
   overhead_press_behind_the_neck:
     axial: 1
     systemic: 1
@@ -772,6 +678,146 @@ tax:
   upright_row:
     axial: 1
     systemic: 1
+    skill: 2
+    rom: 2
+  cable_glute_kickback:
+    axial: 1
+    systemic: 2
+    skill: 1
+    rom: 2
+  cable_pull_through:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 2
+  chinese_plank:
+    axial: 1
+    systemic: 1
+    skill: 1
+    rom: 1
+  sl_glute_bridge:
+    axial: 1
+    systemic: 2
+    skill: 1
+    rom: 2
+  half_kneeling_single_arm_cable_row:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 2
+  push_press:
+    axial: 1
+    systemic: 2
+    skill: 2
+    rom: 2
+  speed_bench_press:
+    axial: 1
+    systemic: 1
+    skill: 2
+    rom: 2
+  good_morning:
+    axial: 2
+    systemic: 2
+    skill: 2
+    rom: 2
+  jefferson_curl:
+    axial: 2
+    systemic: 2
+    skill: 2
+    rom: 2
+  rack_pull:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_above_knees_off_blocks:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_below_knees_off_blocks:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_below_knees_off_blocks_pause_above:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_from_center_block:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_pause_above_knees:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_pause_below_knees:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_plus_deadlift_from_above_knees:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_plus_deadlift_from_below_knees:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_snatch_grip_slow_descent:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_to_knees:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deadlift_to_knees_plus_full_deadlift:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deficit_deadlift_conventional:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deficit_deadlift_pause_above_knees:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deficit_deadlift_pause_below_knees:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  deficit_deadlift_sumo:
+    axial: 3
+    systemic: 3
+    skill: 3
+    rom: 3
+  squat_down_slow_up_fast:
+    axial: 2
+    systemic: 2
+    skill: 2
+    rom: 2
+  squat_negatives:
+    axial: 2
+    systemic: 2
+    skill: 2
+    rom: 2
+  squat_slow_downwards_and_upwards:
+    axial: 2
+    systemic: 2
     skill: 2
     rom: 2
 load_basis:

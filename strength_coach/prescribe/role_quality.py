@@ -212,9 +212,8 @@ def _slot_role(slot: templates.Slot, main_slot: templates.Slot | None) -> str:
 
 
 def _main_slot(base: templates.SessionTemplate) -> templates.Slot | None:
-    for slot in base.slots:
-        if base.primary_exercise is not None and base.primary_exercise in slot.exercises:
-            return slot
+    if base.main_slot is not None:
+        return base.main_slot
     for slot in base.slots:
         if slot.essential and not slot.power:
             return slot

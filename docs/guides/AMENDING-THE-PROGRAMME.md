@@ -31,7 +31,7 @@ plus the volume policy. The four session identities are fixed:
 Within a session you can change:
 
 - the slot order;
-- the exercise, or the `exercise_variants` list for a slot;
+- the collection a slot draws from, its `default_exercise` and its `role`;
 - `sets`;
 - the `reps` range;
 - the `rir` window;
@@ -42,8 +42,8 @@ Within a session you can change:
 
 Outside the template, `Settings → Volume budget` controls weekly targets, session caps, floors,
 landmarks, drop and compensation. The resolver policy is in `Settings → Resolver`; its candidate
-pool memberships, slot mappings, candidate order and comparability classes are edited on the
-**Exercises** tab (§2.5).
+derived collection membership and comparability classes are edited on the
+**Exercises** tab (§2.5); which collection a slot uses is edited in the session template.
 
 **Accessory** here means a slot with `essential: false`. Power slots are also
 `essential: false` but are not accessories; leave them alone unless you mean to change the power
@@ -62,10 +62,16 @@ rules, the four session types, or loads, RIR and velocity targets calculated by 
 3. Make a small edit:
    - **less volume:** change an accessory `sets: 3` to `sets: 2`;
    - **fewer exercises:** delete the whole `- id: accessory_* ...` block;
-   - **different exercise:** change `exercise:` or `exercise_variants:`.
+   - **different fixed exercise:** change `default_exercise:` (must be a member of the
+     slot's collection; this does not change resolver candidates);
+   - **different candidates:** point `collection:` at another collection whose role agrees
+     with the slot `role`, or edit collection membership (§2.5).
 4. Save. The whole document is validated first. Validation checks the schema, all four session
    types, exercise ids, unique slot ids, the RIR/power rules, at least one essential slot per
-   session and a positive time cap. An unknown exercise id or a malformed slot is rejected.
+   session, exactly one `primary`-role slot per session, a positive time cap, and every
+   collection reference (the collection exists, its role agrees with the slot, and
+   `default_exercise` is a member). An unknown exercise or collection, or a malformed slot,
+   is rejected.
 5. A rejected save leaves the current file untouched. A successful save writes atomically and
    keeps the last 20 timestamped backups in `data/template-backups/`.
 6. A successful save starts the automatic background refresh of
@@ -147,52 +153,44 @@ fill a slot, their selection metadata, and the hints used to recognise imported 
 does not edit sets, reps, RIR or rest — those are in **Exercises → Session templates** — and it
 does not change any training rule.
 
-Open a lift from **Exercises → Exercise catalogue**. The **Selection catalogue** fieldset in the
-add/edit dialog contains:
+Open a lift from **Exercises → Exercise catalogue**. The dialog contains:
 
-- **Candidate pools** — one row per membership, with a 1-based position inside that pool. Add a
-  row for each existing pool the lift should be eligible for; remove the row to remove that
-  membership. A lift in any pool must have all four tax ordinals. Membership makes the lift
-  available to the resolver for the slots mapped to that pool; it does not program the lift in a
-  session by itself.
+- **Session roles** — `primary`/`support`/`accessory`/`power` checkboxes. Together with
+  the pattern they determine collection membership: a collection defines a role and
+  patterns, and the lift belongs when its pattern is listed and its session roles contain
+  the collection role. Session roles are distinct from **main lift** (tracked reference
+  lift) and **primary compound** (heavy compound classification), which remain separate
+  checkboxes.
+- **Collections (derived)** — read-only list of the collections the pattern and session
+  roles currently derive. A lift in any collection must have all four tax ordinals.
+  Membership makes the lift available to the resolver for slots referencing that collection;
+  it does not program the lift in a session by itself.
 - **Load basis** — the implement/load family used by selection comparability.
 - **Inference lists** — hints used only when importing or reconstructing history to infer the
   session type. They do not affect prescriptions or exercise selection. The singular `hinge_lift`
   remains hand-authored.
 
-Use candidate-pool rows when a lift should be a candidate in one or more existing pools. Use
-inference lists when an existing or new lift must be recognised by the import's session-type
-inference.
-
-The **Exercises → Selection catalogue** sub-page has three editors:
-
-- **Slot mappings** — maps a session type and slot to an existing candidate pool. Use **Edit** to
-  load a row, then choose the session, enter the slot name and choose the pool, then **Save
-  mapping**; **Remove mapping** deletes it. Slot definitions (sets, reps, RIR, rest) stay in
-  Session templates. Use this when a slot should draw candidates from a different pool.
-- **Candidate pool order** — choose an existing pool, move its explicit members up or down, then
-  **Save order**. Only the explicit `exercises:` members are movable; family-derived candidates
-  appear below them marked **family · auto**, ordered by pattern then exercise id, and are not
-  reorderable here. Add or remove membership in the exercise dialog, or edit the pool's
-  `exercises:`/`families:` in `config/catalogue.v1.yaml`. Order affects the resolver's
-  deterministic candidate preference and tie-breaking, not the lift's quality, volume or load.
-  Use it when two otherwise similar candidates should be tried in a different order, or to
-  restore a known order.
+The **Exercises → Selection catalogue** sub-page lists every collection with its role,
+patterns, derived member count and the template slots that use it, shows the derived
+members read-only, and has one editor:
 - **Comparability pairs** — classify two exercises as A (load-comparable, applied automatically),
   B (near-comparable, confirmation required) or C (different lift, never automatic). **Save pair**
   sets the pair; if the pair is already in another class it moves; **Remove pair** deletes it.
   The selected lift's own history still solves the load. Use this only when the default
   comparison between two lifts is wrong for your programme.
 
-Saving any of these validates the names, rejects duplicate pools or an order that drops or
-repeats a member, regenerates the derived catalogue files, and refreshes generated docs. A
+Which collection a slot draws from is **not** edited here: change the slot's `collection:`
+(and `role:`/`default_exercise:` as needed) in **Exercises → Session templates**.
+
+Saving any of these validates the names, regenerates the derived catalogue files, and
+refreshes generated docs. A
 rejected save leaves the source unchanged. The changes apply to new prescriptions and forecasts;
 existing prescriptions and started workouts keep their frozen plans. Preview the affected
 session in **Workflow → Preview** before relying on a change.
 
-Two parts remain hand-authored in `config/catalogue.v1.yaml` and
-`config/catalogue-exceptions.yaml`: creating, renaming or deleting a candidate pool, and recording
-or editing deliberate catalogue exceptions. Use Route B below for those, then regenerate the
+Creating, renaming or deleting a collection, changing a collection's role or patterns, and
+recording catalogue exceptions remain hand-authored in `config/catalogue.v1.yaml` and
+`config/catalogue-exceptions.yaml`. Use Route B below for those, then regenerate the
 catalogue files.
 
 ## 3. Route B — repository config
@@ -208,19 +206,20 @@ Use this when you are changing the checked-in defaults rather than one athlete's
 3. If you changed the weekly dose, update `weekly_target` and `weekly_target_effective` in
    `config/volume.v1.yaml` (see [Volume budget guide](VOLUME-BUDGET.md)). The effective accounting
    is direct 1 plus configured indirect 0.25.
-4. If you changed an exercise **candidate pool**, edit `config/catalogue.v1.yaml` (see
-   [Exercise variants](../technical/features/EXERCISE-VARIANTS.md)) and rebuild it; do not edit the generated
-   `selection-tax.v1.yaml` or `variants.v1.yaml` by hand. The **Exercises → Selection catalogue**
-   sub-page edits slot-to-pool mappings, comparability pairs and explicit member order within
-   existing pools through the same shared service, and the exercise dialog covers tax, multiple
-   existing pools, load basis and inference lists. Candidate-pool definitions remain
+4. If you changed an exercise **collection**, edit `config/catalogue.v1.yaml` (see
+   [Exercise collections](../technical/features/EXERCISE-VARIANTS.md)) and rebuild the derived
+   files; collections themselves are consumed directly and are not generated. Do not edit the
+   generated `selection-tax.v1.yaml` by hand. The **Exercises → Selection catalogue** sub-page
+   edits comparability pairs through the same
+   shared service, and the exercise dialog covers tax, session roles (which derive
+   collection membership), load basis and inference lists. Collection definitions remain
    hand-authored.
 5. Regenerate the checked-in documentation:
 
    ```bash
    .venv/bin/python tools/programme_summary.py --write
    .venv/bin/python tools/workout_generation_example.py --write
-   .venv/bin/python tools/build_catalogue.py --write   # only if catalogue pools changed
+   .venv/bin/python tools/build_catalogue.py --write   # only if catalogue collections changed
    ```
 
 6. Update the tests that pin the programme:
@@ -264,9 +263,10 @@ vertical press. A deleted required pattern is a deliberate coverage change, not 
 
 ### Add an exercise
 
-Add a slot with a canonical id, `sets`, a rep range, an RIR window and a `load_source`. If it
-is accessory work, set `essential: false`. Save and validate. If the lift has no load history,
-the preview will say so; do not invent a load.
+Add a slot with a canonical id, a `collection:` whose role agrees with the slot `role:`, an
+optional `default_exercise:` from that collection, `sets`, a rep range, an RIR window and a
+`load_source`. If it is accessory work, set `essential: false`. Save and validate. If the lift
+has no load history, the preview will say so; do not invent a load.
 
 ## 5. Troubleshooting
 
@@ -289,19 +289,20 @@ profile or turn the budget off.
 **I need to undo the template change.** Use **Restore last backup** in the Session templates panel,
 or restore the committed file and save again. Do not edit the database.
 
-**I changed the exercise catalogue.** Candidate pools are separate from the session template.
-Edits made in the Exercises sub-pages regenerate the catalogue files automatically. If you edited
-`config/catalogue.v1.yaml` by hand, rebuild the generated files with
-`tools/build_catalogue.py --write`; otherwise the resolver keeps using the old pool.
+**I changed the exercise catalogue.** Collections are separate from the session template:
+templates reference them by name. Edits made in the Exercises sub-pages regenerate the derived
+catalogue files automatically, and collection membership itself takes effect for new
+prescriptions without a rebuild. If you edited `config/catalogue.v1.yaml` by hand, still run
+`tools/build_catalogue.py --write` so the generated tax/comparability files stay current.
 
 ## 6. Related documents
 
 - [Session templates — field guide](SESSION-TEMPLATES.md) — every slot field and the validation
   rules.
 - [Volume budget guide](VOLUME-BUDGET.md) — targets, caps, floors and profile precedence.
-- [Resolver algorithm](../technical/methodology/RESOLVER-ALGORITHM.md) — pools, required patterns and the beam.
+- [Resolver algorithm](../technical/methodology/RESOLVER-ALGORITHM.md) — collections, required patterns and the beam.
 - [Dwell and rotation](../technical/methodology/DWELL-AND-ROTATION.md) — why the resolver repeats a lift.
-- [Exercise variants](../technical/features/EXERCISE-VARIANTS.md) — catalogue pools and generated files.
+- [Exercise collections](../technical/features/EXERCISE-VARIANTS.md) — collections and generated files.
 - [How workout generation works](../technical/methodology/WORKOUT-GENERATION.md) — the pipeline from template to
   prescription.
 - [User Guide](../../USER-GUIDE.md) — day-to-day use.

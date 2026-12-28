@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 16
+    assert document["schema_version"] == 17
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -80,15 +80,15 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert main["permitted_patterns"] == ["squat"]
     assert main["scheme"]["sets"] >= 1
     candidate_ids = [c["exercise_id"] for c in main["candidates"]]
-    assert candidate_ids[0] == "ssb_squat"
+    # Collection membership is canonical (pattern, then exercise id).
+    assert candidate_ids == sorted(candidate_ids)
     # Raw pool: the cannot-do candidate stays, with the facts that exclude it.
     assert "front_squat" in candidate_ids
     front = next(c for c in main["candidates"] if c["exercise_id"] == "front_squat")
     assert front["suitability"]["can_do"] is False
 
-    ssb = main["candidates"][0]
+    ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
     assert ssb["pattern"] == "squat"
-    assert ssb["family"] == "squat"
     assert ssb["volume_target_key"] == "squat"
     assert ssb["lift_group_family"] == "squat (SSB main + competition support)"
     assert ssb["primary_muscles"]
@@ -351,24 +351,18 @@ def test_previous_choice_carries_specificity_facts() -> None:
         }
     }
 
-    class _Registry:
-        @staticmethod
-        def family_of(pattern: str) -> str:
-            return "squat"
-
     previous = exporter._previous_choice(
-        "ssb_squat", taxonomy=taxonomy, registry=_Registry()
+        "ssb_squat", taxonomy=taxonomy, registry=None
     )
     assert previous == {
         "exercise_id": "ssb_squat",
         "pattern": "squat",
-        "family": "squat",
         "lift_group_family": "squat (SSB main + competition support)",
         "volume_target_key": "squat",
         "primary_muscles": ["quadriceps", "glutes"],
     }
     assert (
-        exporter._previous_choice(None, taxonomy=taxonomy, registry=_Registry())
+        exporter._previous_choice(None, taxonomy=taxonomy, registry=None)
         is None
     )
 
@@ -506,7 +500,7 @@ def test_repeated_builds_identical_and_see_new_rows() -> None:
             c for c in main["candidates"] if c["exercise_id"] == "front_squat"
         )
         assert front["suitability"]["can_do"] is True
-        ssb = main["candidates"][0]
+        ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
         assert ssb["e1rm_basis"]["selector"] == "override"
         assert ssb["e1rm_basis"]["kg"] > 0
 
@@ -520,7 +514,9 @@ def test_repeated_builds_identical_and_see_new_rows() -> None:
         fourth = exporter.build_document(
             store.connection, for_date=FOR_DATE, session_type="squat", seed=42
         )
-        assert _slot(fourth, "squat_main")["candidates"][0]["e1rm_basis"] is None
+        ssb = next(c for c in _slot(fourth, "squat_main")["candidates"]
+                   if c["exercise_id"] == "ssb_squat")
+        assert ssb["e1rm_basis"] is None
     finally:
         store.close()
 
@@ -570,7 +566,8 @@ def test_e1rm_basis_uses_window_not_whole_history() -> None:
         )
     finally:
         store.close()
-    basis = _slot(document, "squat_main")["candidates"][0]["e1rm_basis"]
+    basis = next(c for c in _slot(document, "squat_main")["candidates"]
+                 if c["exercise_id"] == "ssb_squat")["e1rm_basis"]
     assert basis is not None
     assert basis["age_days"] == 7
     # 100 kg x 5 @ RIR 2 is ~123 kg e1RM before decay; the old 200 kg
@@ -857,10 +854,10 @@ def test_yaml_owned_constants_mutation() -> None:
 
 
 def test_forced_slot_power_policy_is_yaml_mutable() -> None:
-    """Power family + quality-stop wording come from patterns YAML.
+    """Power_patterns + quality-stop wording come from patterns YAML.
 
-    Mutating the gathered patterns document (wording, then moving
-    power_jump out of the power family) must move the exported forced
+    Mutating the gathered patterns document (wording, then removing
+    power_jump from power_patterns) must move the exported forced
     slot exactly; no compiled pattern set or wording may intervene.
     """
     import copy
@@ -918,10 +915,10 @@ def test_forced_slot_power_policy_is_yaml_mutable() -> None:
     assert reworded["scheme"]["power"] is True
     assert reworded["scheme"]["quality_stop"] == "Mutated stop wording"
 
-    def move_family(doc: dict) -> None:
-        doc["patterns"]["power_jump"]["family"] = "jump"
+    def move_power(doc: dict) -> None:
+        doc["power_patterns"] = ["power_throw"]
 
-    moved = exported(move_family)
+    moved = exported(move_power)
     assert moved["scheme"]["power"] is False
     assert moved["scheme"]["quality_stop"] is None
     assert moved["scheme"]["rir_low"] == 2

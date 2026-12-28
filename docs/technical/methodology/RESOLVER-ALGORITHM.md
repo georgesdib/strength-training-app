@@ -22,7 +22,7 @@ an exercise, changes the session type, or writes to the store.
 Invariants:
 
 - Python is authoritative. No LLM computes selection, load, RIR, volume or fatigue.
-- Candidate pools are finite and explicit. Nothing outside the pool can be prescribed.
+- Candidate pools are finite: a slot pool is its collection's derived members. Nothing outside the collection can be prescribed, and the slot default grants no permission or ordering.
 - Hard feasibility precedes every soft comparison. There is no composite score.
 - The pre-build dwell layer owns repetition/variation; role quality does not re-score dwell.
 - The evaluator owns specificity, exposure, suitability, complementarity, coverage and
@@ -48,8 +48,10 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
 3. generator.candidate_pools builds each slot's raw pool and applies hard eligibility.
 4. The dwell cap removes candidates at or above the target; if all are at the cap, the pool is
    kept with a warning.
-5. The dwell order applies the bounded factor and the deterministic draw within each structural
-   pattern; catalogue order is the remaining tie-break.
+5. The dwell order puts structural classes with a performance-history candidate first and
+   applies the bounded factor within each pattern; ties prefer candidates with performance
+   history and then canonical exercise id, and the deterministic draw demotes the last choice
+   within its class.
 6. beam.search explores complete assignments. It keeps at most width = 4 partials, at most 6
    candidates per slot, and fully evaluates at most 4 finalists.
 7. evaluator.evaluate_assignment builds each finalist through the normal prescription pipeline
@@ -63,12 +65,19 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
 
 ## 3. Candidate pools and hard eligibility
 
-A slot pool is the template's own list, followed by catalogue additions, de-duplicated in order.
-A policy slot_pool replaces the catalogue for that slot. Power slots use their fixed exercise.
+A slot pool is derived from the collection the template slot references in
+`config/catalogue.v1.yaml`: the collection defines a role and patterns, and an exercise
+belongs when its taxonomy pattern is listed and its `session_roles` contains the role.
+Exercises are never listed under a collection. No template/catalogue/policy precedence
+and no default-derived permission. Membership is stored in canonical order (pattern
+name, then exercise id); candidate ordering belongs to the resolver. Slot role
+(`primary`/`support`/`accessory`/`power`) agrees with the collection role; the main slot
+is the `primary`-role slot. `power_jump` derives box jump, broad jump, depth jumps and
+jump squats; `power_throw` derives the medicine-ball chest pass.
 
 Hard exclusions happen before ranking:
 
-- pattern not permitted for the slot;
+- pattern not present among the slot collection's members (membership is the permission);
 - constraint veto or an active injury exclusion: direct links for a level-1 (mild) flare,
   every linked lift for level 2-3 (`DEC-INJURY-09`);
 - can_do = 0;
@@ -100,7 +109,7 @@ class. It is retained as a fallback, not removed. The last choice is the most re
 for an exercise in clean_set, so a shaped template that renumbers slots keeps the same key.
 
 Precedence in the pool is: structural pattern, factor within pattern, draw demotion within the
-class, catalogue order. Required-pattern coverage is not a pool sort key; it is enforced by the
+class, derived collection order. Required-pattern coverage is not a pool sort key; it is enforced by the
 beam's structural reserve before truncation.
 
 ## 5. Beam search

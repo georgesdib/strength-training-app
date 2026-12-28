@@ -15,7 +15,7 @@ def _view(conn, for_date):
 def test_every_session_has_an_upper_body_push_and_a_row():
     for session_type in templates.SESSION_TYPES:
         template = templates.SessionTemplate.load(session_type)
-        ids = {exercise for slot in template.slots for exercise in slot.exercises}
+        ids = {exercise for slot in template.slots for exercise in slot.members}
         assert "dumbbell_row" in ids
         assert ({"bench_press", "bench_press_narrow", "bench_press_pause"}
                 & ids) or "overhead_press_seated" in ids
@@ -24,7 +24,7 @@ def test_every_session_has_an_upper_body_push_and_a_row():
 def test_hinge_sessions_do_not_carry_direct_erector_work():
     for session_type in ("hinge", "bench_hinge"):
         template = templates.SessionTemplate.load(session_type)
-        ids = {slot.exercises[0] for slot in template.slots}
+        ids = {slot.default_exercise for slot in template.slots}
         assert "back_extension" not in ids
 
 
@@ -84,11 +84,11 @@ def test_bench_squat_does_not_repeat_the_squat_sessions_main_lift():
     # so the same movement landed on two sessions two days apart and the emphasis alternation
     # was invisible in the actual lifts.
     squat_main = next(
-        slot.exercise for slot in templates.SessionTemplate.load("squat").slots
+        slot.default_exercise for slot in templates.SessionTemplate.load("squat").slots
         if slot.id == "squat_main"
     )
     support = next(
-        slot.exercise for slot in templates.SessionTemplate.load("bench_squat").slots
+        slot.default_exercise for slot in templates.SessionTemplate.load("bench_squat").slots
         if slot.id == "squat_support"
     )
     assert squat_main == "ssb_squat"
@@ -102,7 +102,7 @@ def test_validate_text_accepts_the_shipped_document_and_rejects_bad_schema():
     text = paths.session_types_yaml().read_text(encoding="utf-8")
     parsed = templates.validate_text(text)
     assert set(parsed["session_types"]) == set(templates.SESSION_TYPES)
-    bad = text.replace('schema_version: "1.0.0"', 'schema_version: "9.9.9"')
+    bad = text.replace('schema_version: "2.0.0"', 'schema_version: "9.9.9"')
     try:
         templates.validate_text(bad)
     except templates.TemplateError:
@@ -111,21 +111,21 @@ def test_validate_text_accepts_the_shipped_document_and_rejects_bad_schema():
         raise AssertionError("bad schema was accepted")
 
 
-def test_validate_text_rejects_ambiguous_slots_and_missing_essential_work():
+def test_validate_text_rejects_retired_slots_and_missing_essential_work():
     from strength_coach.utils import paths
 
     text = paths.session_types_yaml().read_text(encoding="utf-8")
-    ambiguous = text.replace(
-        "        - id: power\n          exercise: box_jump",
-        "        - id: power\n          exercise: box_jump\n          exercise_variants: [box_jump]",
+    retired = text.replace(
+        "          collection: power_jump",
+        "          exercise: box_jump",
         1,
     )
     try:
-        templates.validate_text(ambiguous)
+        templates.validate_text(retired)
     except templates.TemplateError as exc:
-        assert "exactly one of exercise or exercise_variants" in str(exc)
+        assert "exercise/exercise_variants are retired" in str(exc)
     else:
-        raise AssertionError("ambiguous slot was accepted")
+        raise AssertionError("retired slot form was accepted")
 
     no_essential = text.replace("          essential: true", "          essential: false")
     try:
@@ -134,6 +134,63 @@ def test_validate_text_rejects_ambiguous_slots_and_missing_essential_work():
         pass
     else:
         raise AssertionError("session with no essential slot was accepted")
+
+
+def test_validate_text_with_catalogue_rejects_bad_collection_refs():
+    """With the catalogue supplied (as the web editor does), unknown
+    collections, non-member defaults, role mismatches, a second primary
+    slot and dangling choose_one references all fail before writing."""
+    import pytest
+    import yaml
+
+    from strength_coach.utils import config_io, exercises, paths
+
+    text = paths.session_types_yaml().read_text(encoding="utf-8")
+    catalogue, _ = config_io.load_yaml("catalogue")
+    patterns, _ = config_io.load_yaml("patterns")
+    entities = exercises.taxonomy().entities
+
+    def check(body: str) -> None:
+        templates.validate_text(
+            body, collections_document=catalogue, entities=entities,
+            patterns_document=patterns,
+        )
+
+    check(text)  # shipped document is valid against its collections
+    with pytest.raises(templates.TemplateError, match="unknown collection"):
+        check(text.replace("collection: squat_main", "collection: nope", 1))
+    with pytest.raises(templates.TemplateError, match="not a member"):
+        check(text.replace(
+            "default_exercise: ssb_squat", "default_exercise: bench_press", 1,
+        ))
+    with pytest.raises(templates.TemplateError, match="role"):
+        check(text.replace("collection: squat_main", "collection: accessory_row", 1)
+              .replace("default_exercise: ssb_squat",
+                       "default_exercise: dumbbell_row", 1))
+    # Exactly one primary-role slot per session.
+    raw = yaml.safe_load(text)
+    slots = raw["session_types"]["squat"]["prescription"]["slots"]
+    support = next(s for s in slots if s.get("role") == "support")
+    support["role"] = "primary"
+    with pytest.raises(templates.TemplateError, match="primary"):
+        check(yaml.safe_dump(raw, sort_keys=False))
+    # choose_one must reference real slot ids.
+    raw = yaml.safe_load(text)
+    raw["session_types"]["squat"]["prescription"]["choose_one"] = [
+        {"group": "x", "slots": ["no_such_slot"]},
+    ]
+    with pytest.raises(templates.TemplateError):
+        check(yaml.safe_dump(raw, sort_keys=False))
+
+
+def test_main_slot_is_found_by_role_not_default():
+    template = templates.SessionTemplate.load("bench_squat")
+    assert template.main_slot is not None
+    assert template.main_slot.role == "primary"
+    assert template.main_slot.collection == "bench_main"
+    support = next(s for s in template.slots if s.role == "support")
+    assert support.collection == "squat_support"
+    assert support.default_exercise == "competition_squat"
 
 
 def test_enabled_resolver_makes_scheduler_availability_pool_aware():

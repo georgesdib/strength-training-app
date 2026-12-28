@@ -38,7 +38,7 @@ def store():
 def pools(template):
     skip = {alt for _g, alts in template.choose_one for alt in alts[1:]}
     return {
-        slot.id: ([] if slot.id in skip else [slot.exercises[0]])
+        slot.id: ([] if slot.id in skip else [slot.default_exercise])
         for slot in template.slots
     }
 

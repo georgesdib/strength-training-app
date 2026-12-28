@@ -59,13 +59,8 @@ def test_shipped_registry_covers_all_34_patterns_enabled() -> None:
     registry = pattern_registry.PatternRegistry.load()
     assert len(registry.entries) == 34
     assert registry.disabled_patterns() == ()
-    assert registry.family_of("core_anti_extension") == "core"
-    assert registry.family_of("core") == "core"
-    assert set(registry.patterns_in_family("core")) == {
-        "core", "core_anti_extension", "core_flexion", "core_isometric",
-        "core_stability", "carry",
-    }
-    # Power policy is the YAML family + wording, nothing compiled in.
+    assert registry.power_patterns == ("power_jump", "power_throw")
+    # Power policy is the YAML list + wording, nothing compiled in.
     assert registry.is_power_pattern("power_jump")
     assert registry.is_power_pattern("power_throw")
     assert not registry.is_power_pattern("squat")
@@ -83,17 +78,17 @@ def test_registry_rejects_missing_unknown_and_bad_entries() -> None:
         pattern_registry.PatternRegistry.from_document(doc)
 
     doc = _document()
-    doc["patterns"]["nope"] = {"family": "x", "enabled": True}
+    doc["patterns"]["nope"] = {"enabled": True}
     with pytest.raises(pattern_registry.PatternRegistryError, match="unknown"):
         pattern_registry.PatternRegistry.from_document(doc)
 
     doc = _document()
-    doc["patterns"]["squat"] = {"family": "  ", "enabled": True}
-    with pytest.raises(pattern_registry.PatternRegistryError, match="family"):
+    doc["patterns"]["squat"] = {"family": "squat", "enabled": True}
+    with pytest.raises(pattern_registry.PatternRegistryError, match="unknown keys"):
         pattern_registry.PatternRegistry.from_document(doc)
 
     doc = _document()
-    doc["patterns"]["squat"] = {"family": "squat", "enabled": "yes"}
+    doc["patterns"]["squat"] = {"enabled": "yes"}
     with pytest.raises(pattern_registry.PatternRegistryError, match="boolean"):
         pattern_registry.PatternRegistry.from_document(doc)
 
@@ -111,11 +106,10 @@ def test_registry_rejects_missing_unknown_and_bad_entries() -> None:
             pattern_registry.PatternRegistry.from_document(doc)
 
 
-def test_power_family_and_wording_are_yaml_mutable() -> None:
+def test_power_patterns_and_wording_are_yaml_mutable() -> None:
     doc = _document()
     doc["quality_stop_default"] = "Stop when the mutated wording says so"
-    doc["patterns"]["power_jump"]["family"] = "jump"
-    doc["patterns"]["squat"]["family"] = "power"
+    doc["power_patterns"] = ["power_throw", "squat"]
     registry = pattern_registry.PatternRegistry.from_document(doc)
     assert registry.quality_stop_default == "Stop when the mutated wording says so"
     assert not registry.is_power_pattern("power_jump")
@@ -167,19 +161,19 @@ def test_pattern_admin_save_validates_and_writes(tmp_path) -> None:
     target = tmp_path / "patterns.v1.yaml"
     target.write_text(yaml.safe_dump(_document()), encoding="utf-8")
     result = pattern_admin.save(
-        {"core_anti_extension": {"family": "core", "enabled": False}},
+        {"core_anti_extension": {"enabled": False}},
         path=target, backups=tmp_path / "backups",
     )
     row = next(r for r in result["patterns"] if r["pattern"] == "core_anti_extension")
     assert row["enabled"] is False
     with pytest.raises(pattern_registry.PatternRegistryError):
         pattern_admin.save(
-            {"squat": {"family": "", "enabled": True}}, path=target,
+            {"squat": {"enabled": "yes"}}, path=target,
             backups=tmp_path / "backups",
         )
     # Invalid save leaves the file untouched.
     saved = yaml.safe_load(target.read_text(encoding="utf-8"))
-    assert saved["patterns"]["squat"]["family"] == "squat"
+    assert saved["patterns"]["squat"]["enabled"] is True
 
 
 def test_candidate_pools_validate_against_build_registry_snapshot() -> None:

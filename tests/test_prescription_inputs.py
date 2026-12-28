@@ -47,7 +47,7 @@ def _config(**overrides) -> ConfigBundle:
         "selection_tax": {},
         "technique_throttle": {},
         "undulation": {},
-        "variants": {},
+        "collections": {},
         "programme_rules": {},
         "deload": {},
         "decay": {},

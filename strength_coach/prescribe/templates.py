@@ -1,7 +1,11 @@
 """Day templates: which slots a generated session contains.
 
 `ingest.sessions` answers "which session type was this?"; this module answers "what should
-the session contain?". The schema version is checked so a stale template fails loudly.
+the session contain?". A slot references a named exercise collection (the single
+source of candidate membership in ``config/catalogue.v1.yaml``), carries its
+session role, and keeps one optional default exercise for the fixed-template
+path and display; the resolver reads collection membership and ignores the
+default. The schema version is checked so a stale template fails loudly.
 """
 
 from __future__ import annotations
@@ -15,9 +19,10 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import config_io
+from strength_coach.utils import config_io, exercise_collections
 
-SUPPORTED_SCHEMA_VERSIONS = ("1.0.0",)
+SUPPORTED_SCHEMA_VERSIONS = ("2.0.0",)
+SLOT_ROLES = exercise_collections.COLLECTION_ROLES
 LOAD_SOURCES = ("e1rm", "double_progression", "bodyweight")
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 #: Session types that are hinge days for PRG-SCHED-001 (direct
@@ -36,7 +41,14 @@ class TemplateError(ValueError):
 
 @dataclass(frozen=True)
 class Slot:
-    """Exercise slot requirements and prescription targets from a session template."""
+    """One session slot: scheme, collection reference, role and default.
+
+    ``members`` is the collection's ordered membership, resolved when the
+    template is loaded with the catalogue document. A slot built by hand
+    (a forced/catalogue carrier) may carry a singleton ``members`` tuple and
+    no collection name. ``default_exercise`` is the fixed-template/display
+    choice only; it grants no resolver permission.
+    """
 
     id: str
     sets: int
@@ -47,8 +59,10 @@ class Slot:
     rest_s: int | None
     essential: bool
     load_source: str
-    exercise: str | None = None
-    variants: tuple[str, ...] = field(default_factory=tuple)
+    collection: str | None = None
+    default_exercise: str | None = None
+    role: str = "accessory"
+    members: tuple[str, ...] = field(default_factory=tuple)
     # Power work is prescribed by intent and quality, not by a load target: it is excluded
     # from weekly rep-scheme undulation and carries no double-progression citation.
     power: bool = False
@@ -60,11 +74,9 @@ class Slot:
     quality_stop: str | None = None
 
     @property
-    def exercises(self) -> tuple[str, ...]:
-        """Return the single fixed exercise or all configured variants for this slot."""
-        if self.exercise:
-            return (self.exercise,)
-        return self.variants
+    def is_main(self) -> bool:
+        """The session's primary slot, by role — never by default exercise."""
+        return self.role == "primary"
 
 
 @dataclass(frozen=True)
@@ -75,13 +87,27 @@ class SessionTemplate:
     label: str
     slots: tuple[Slot, ...]
     schema_version: str
-    primary_exercise: str | None = None
     # choose_one groups: (group_id, alternative slot ids in config order).
     # Exactly one alternative is emitted; alternatives are adjacent slots.
     choose_one: tuple[tuple[str, tuple[str, ...]], ...] = ()
     # SHA-256 of the shipped YAML body; provenance can identify the blueprint without a
     # database copy of the file.
     digest: str = ""
+
+    @property
+    def main_slot(self) -> Slot | None:
+        """The primary-role slot, or None for a shaped/accessory template."""
+        return next((slot for slot in self.slots if slot.is_main), None)
+
+    @property
+    def primary_exercise(self) -> str | None:
+        """The main slot's default (the selected lift on a generated template).
+
+        Read-only convenience for callers that need the chosen/default main
+        lift id; main-slot *detection* is by role via :attr:`main_slot`.
+        """
+        main = self.main_slot
+        return main.default_exercise if main is not None else None
 
     def group_of(self, slot_id: str) -> str | None:
         """Return the choose_one group containing `slot_id`, or None."""
@@ -109,13 +135,16 @@ class SessionTemplate:
         """Map every exercise in the template to its slot's inclusive rep range."""
         ranges: dict[str, tuple[int, int]] = {}
         for slot in self.slots:
-            for exercise_id in slot.exercises:
+            for exercise_id in slot.members:
                 ranges[exercise_id] = (slot.reps_low, slot.reps_high)
         return ranges
 
     @classmethod
     def from_document(
         cls, session_type: str, body: str, *, source_name: str | None = None,
+        collections_document: Mapping[str, Any] | None = None,
+        entities: Mapping[str, Any] | None = None,
+        patterns_document: Mapping[str, Any] | None = None,
     ) -> SessionTemplate:
         """Build one session type from the document body already in memory.
 
@@ -126,14 +155,88 @@ class SessionTemplate:
         """
         source = source_name or "<document>"
         digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
-        return _parse_session_template(str(session_type), source, digest, body)
+        template = _parse_session_template(str(session_type), source, digest, body)
+        if collections_document is not None:
+            template = resolve_collections(
+                template,
+                collections_document,
+                entities=entities,
+                patterns_document=patterns_document,
+            )
+        return template
 
     @classmethod
     def load(cls, session_type: str,
              path: str | Path | None = None) -> SessionTemplate:
-        """Load and validate one session type from the versioned template file."""
+        """Load one session type, resolving collections from the shipped catalogue."""
+        from strength_coach.utils import exercises
+
         body, source = config_io.read_text("session_types", path)
-        return cls.from_document(session_type, body, source_name=str(source))
+        catalogue, _catalogue_source = config_io.load_yaml("catalogue")
+        patterns, _patterns_source = config_io.load_yaml("patterns")
+        return cls.from_document(
+            session_type,
+            body,
+            source_name=str(source),
+            collections_document=catalogue or {},
+            entities=exercises.taxonomy().entities,
+            patterns_document=patterns or {},
+        )
+
+
+
+def resolve_collections(
+    template: SessionTemplate,
+    collections_document: Mapping[str, Any],
+    *,
+    entities: Mapping[str, Any] | None = None,
+    patterns_document: Mapping[str, Any] | None = None,
+) -> SessionTemplate:
+    """Attach collection membership to every slot, validating references.
+
+    Collection existence, role agreement and default membership are checked
+    here, so a template edit that names a missing collection or a default
+    outside it fails before any prescription reads it. A missing default is
+    filled with the collection's first canonical member for the fixed-template
+    path and display only; the resolver still derives its candidate pool from
+    collection membership.
+    """
+    from dataclasses import replace as _replace
+
+    collections = exercise_collections.parse_collections(
+        collections_document,
+        entities=entities,
+        patterns_document=patterns_document,
+    )
+    slots = []
+    for slot in template.slots:
+        if slot.collection is None:
+            slots.append(slot)
+            continue
+        collection = collections.get(slot.collection)
+        if collection is None:
+            raise TemplateError(
+                f"{template.session_type}/{slot.id}: unknown collection "
+                f"{slot.collection!r}"
+            )
+        if collection.role != slot.role:
+            raise TemplateError(
+                f"{template.session_type}/{slot.id}: slot role {slot.role!r} does "
+                f"not match collection {slot.collection!r} role {collection.role!r}"
+            )
+        default_exercise = slot.default_exercise
+        if default_exercise is None:
+            default_exercise = collection.members[0]
+        if default_exercise not in collection.members:
+            raise TemplateError(
+                f"{template.session_type}/{slot.id}: default_exercise "
+                f"{default_exercise!r} is not a member of collection "
+                f"{slot.collection!r}"
+            )
+        slots.append(_replace(
+            slot, default_exercise=default_exercise, members=collection.members,
+        ))
+    return _replace(template, slots=tuple(slots))
 
 
 @lru_cache(maxsize=8)
@@ -157,24 +260,25 @@ def _parse_session_template(session_type: str, source_name: str, digest: str,
                   for entry in (block.get("slots") or []))
     if not slots:
         raise TemplateError(f"session type {session_type!r} has an empty prescription block")
-    _check_ids(slots)
+    _check_slots(slots, session_type)
     choose_one = _parse_choose_one(block.get("choose_one"), slots, session_type)
     return SessionTemplate(
         session_type=session_type,
         label=str(types[session_type].get("label", session_type)),
         slots=slots,
         schema_version=schema_version,
-        primary_exercise=(
-            str(types[session_type].get("primary_exercise"))
-            if types[session_type].get("primary_exercise")
-            else next((s.exercise for s in slots if s.essential and s.exercise), None)
-        ),
         digest=digest,
         choose_one=choose_one,
     )
 
 
-def all_rep_ranges(*, body: str | None = None) -> dict[str, tuple[int, int]]:
+def all_rep_ranges(
+    *,
+    body: str | None = None,
+    collections_document: Mapping[str, Any] | None = None,
+    entities: Mapping[str, Any] | None = None,
+    patterns_document: Mapping[str, Any] | None = None,
+) -> dict[str, tuple[int, int]]:
     """Rep range per exercise across every day.
 
     The rule that needs these (`PRG-DP-001`) scopes the whole accessory collection, not just
@@ -186,7 +290,13 @@ def all_rep_ranges(*, body: str | None = None) -> dict[str, tuple[int, int]]:
     ranges: dict[str, tuple[int, int]] = {}
     for session_type in SESSION_TYPES:
         template = (
-            SessionTemplate.from_document(session_type, body)
+            SessionTemplate.from_document(
+                session_type,
+                body,
+                collections_document=collections_document,
+                entities=entities,
+                patterns_document=patterns_document,
+            )
             if body is not None else SessionTemplate.load(session_type)
         )
         ranges.update(template.rep_ranges())
@@ -195,8 +305,19 @@ def all_rep_ranges(*, body: str | None = None) -> dict[str, tuple[int, int]]:
 
 
 
-def validate_text(body: str) -> dict[str, Any]:
-    """Parse every session type from an edited document before it is written."""
+def validate_text(
+    body: str,
+    *,
+    collections_document: Mapping[str, Any] | None = None,
+    entities: Mapping[str, Any] | None = None,
+    patterns_document: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Parse every session type from an edited document before it is written.
+
+    When the catalogue document is supplied, collection references, role
+    agreement, default membership and choose_one references are validated
+    against it; the web editor always supplies it.
+    """
     raw = yaml.safe_load(body) or {}
     schema_version = str(raw.get("schema_version", "unversioned"))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
@@ -219,24 +340,48 @@ def validate_text(body: str) -> dict[str, Any]:
         if not any(bool(slot.get("essential")) for slot in slots):
             raise TemplateError(f"{session_type}: at least one slot must be essential")
         for slot in slots:
-            has_exercise = bool(slot.get("exercise"))
-            has_variants = bool(slot.get("exercise_variants"))
-            if has_exercise == has_variants:
+            if slot.get("exercise") or slot.get("exercise_variants"):
                 raise TemplateError(
-                    f"{session_type}/{slot.get('id', '<unnamed>')}: use exactly one of "
-                    "exercise or exercise_variants"
+                    f"{session_type}/{slot.get('id', '<unnamed>')}: exercise/"
+                    "exercise_variants are retired; use collection, "
+                    "default_exercise and role"
                 )
-        _parse_session_template(session_type, f"<edited {session_type}>", "edited", body)
+            if not slot.get("collection"):
+                raise TemplateError(
+                    f"{session_type}/{slot.get('id', '<unnamed>')}: collection is required"
+                )
+        template = _parse_session_template(
+            session_type, f"<edited {session_type}>", "edited", body
+        )
+        if collections_document is not None:
+            resolve_collections(
+                template,
+                collections_document,
+                entities=entities,
+                patterns_document=patterns_document,
+            )
     return raw
 
 
 def _parse_slot(entry: Mapping[str, Any], day: str) -> Slot:
     """Parse one slot entry, validating its load source, flare policy and rep range."""
     where = f"{day}: slot {entry.get('id', '<unnamed>')}"
-    exercise = entry.get("exercise")
-    variants = tuple(str(v) for v in (entry.get("exercise_variants") or ()))
-    if not exercise and not variants:
-        raise TemplateError(f"{where}: needs exercise or exercise_variants")
+    if entry.get("exercise") or entry.get("exercise_variants"):
+        raise TemplateError(
+            f"{where}: exercise/exercise_variants are retired; use collection, "
+            "default_exercise and role"
+        )
+    collection = entry.get("collection")
+    if not isinstance(collection, str) or not collection.strip():
+        raise TemplateError(f"{where}: collection is required")
+    default_exercise = entry.get("default_exercise")
+    if default_exercise is not None and (
+        not isinstance(default_exercise, str) or not default_exercise.strip()
+    ):
+        raise TemplateError(f"{where}: default_exercise must be a non-empty string")
+    role = entry.get("role")
+    if role not in SLOT_ROLES:
+        raise TemplateError(f"{where}: role must be one of {SLOT_ROLES}")
 
     load_source = str(entry.get("load_source", "e1rm"))
     if load_source not in LOAD_SOURCES:
@@ -280,8 +425,11 @@ def _parse_slot(entry: Mapping[str, Any], day: str) -> Slot:
             rest_s=int(entry["rest_s"]) if entry.get("rest_s") is not None else None,
             essential=bool(entry.get("essential", True)),
             load_source=load_source,
-            exercise=str(exercise) if exercise else None,
-            variants=variants,
+            collection=collection.strip(),
+            default_exercise=(
+                default_exercise.strip() if isinstance(default_exercise, str) else None
+            ),
+            role=str(role),
             power=power,
             flare=str(flare) if flare is not None else None,
             quality_stop=str(quality_stop) if power else None,
@@ -302,12 +450,25 @@ def _parse_slot(entry: Mapping[str, Any], day: str) -> Slot:
     return slot
 
 
-def _check_ids(slots: tuple[Slot, ...]) -> None:
+def _check_slots(slots: tuple[Slot, ...], session_type: str) -> None:
     seen: set[str] = set()
     for slot in slots:
         if slot.id in seen:
             raise TemplateError(f"duplicate slot id {slot.id!r}")
         seen.add(slot.id)
+        if (slot.role == "power") != slot.power:
+            raise TemplateError(
+                f"{session_type}/{slot.id}: role 'power' and power: true must agree"
+            )
+        if slot.role in ("primary", "support") and not slot.essential:
+            raise TemplateError(
+                f"{session_type}/{slot.id}: {slot.role} slots must be essential"
+            )
+    primaries = [slot.id for slot in slots if slot.is_main]
+    if len(primaries) != 1:
+        raise TemplateError(
+            f"{session_type}: exactly one primary-role slot is required; got {primaries}"
+        )
 
 
 def _parse_choose_one(raw, slots, session_type):

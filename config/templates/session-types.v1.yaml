@@ -6,16 +6,17 @@
 # session and the bench+hinge session must not; the bench+squat session also omits it.
 # DEC-SPINE-05: the cap is 6 and the competition squat counts 1; a normal week is
 # squat 1 + trap-bar hinge 2 + bench+hinge sumo 2.5 = 5.5, or 4 with bench+squat.
-schema_version: "1.0.0"
+schema_version: "2.0.0"
 
 session_types:
   squat:
     label: "Squat emphasis"
-    primary_exercise: ssb_squat
     prescription:
       slots:
         - id: power
-          exercise: box_jump
+          collection: power_jump
+          default_exercise: box_jump
+          role: power
           sets: 3
           reps: {low: 3, high: 5}
           rest_s: 120
@@ -27,7 +28,9 @@ session_types:
           # Quality/height, never an external load; no e1RM or double progression.
           load_source: bodyweight
         - id: squat_main
-          exercise: ssb_squat
+          collection: squat_main
+          default_exercise: ssb_squat
+          role: primary
           sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -35,7 +38,9 @@ session_types:
           essential: true
           load_source: e1rm
         - id: bench_support
-          exercise_variants: [bench_press_narrow, bench_press_pause]
+          collection: bench_support
+          default_exercise: bench_press_narrow
+          role: support
           sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -43,7 +48,9 @@ session_types:
           essential: true
           load_source: e1rm
         - id: erector
-          exercise: back_extension
+          collection: erector
+          default_exercise: back_extension
+          role: accessory
           sets: 3
           reps: {low: 10, high: 12}
           rir: {low: 2, high: 3}
@@ -51,7 +58,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_row
-          exercise: dumbbell_row
+          collection: accessory_row
+          default_exercise: dumbbell_row
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -61,7 +70,9 @@ session_types:
         # DEC-KNEEFLEX-01: a hip-dominant hinge does not train knee-flexion hamstrings, so
         # without this slot the hamstrings get no direct work at all.
         - id: accessory_knee_flexion
-          exercise_variants: [seated_cable_leg_curl, lying_leg_curls, nordic_curl]
+          collection: accessory_knee_flexion
+          default_exercise: seated_cable_leg_curl
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -69,7 +80,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_anti_extension
-          exercise: ab_wheel
+          collection: core_anti_extension
+          default_exercise: ab_wheel
+          role: accessory
           sets: 3
           reps: {low: 6, high: 10}
           rir: {low: 2, high: 3}
@@ -77,7 +90,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_isometric
-          exercise: plank
+          collection: core_isometric
+          default_exercise: plank
+          role: accessory
           sets: 3
           reps: {low: 30, high: 60}
           rir: {low: 2, high: 3}
@@ -85,7 +100,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_flexion
-          exercise: hanging_leg_raise
+          collection: core_flexion
+          default_exercise: hanging_leg_raise
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -93,7 +110,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_stability
-          exercise: bird_dog
+          collection: core_stability
+          default_exercise: bird_dog
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -101,7 +120,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_dynamic
-          exercise: flat_bench_sit_ups
+          collection: core_dynamic
+          default_exercise: flat_bench_sit_ups
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -109,7 +130,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_carry
-          exercise: carry
+          collection: core_carry
+          default_exercise: carry
+          role: accessory
           sets: 3
           reps: {low: 30, high: 45}
           rir: {low: 2, high: 3}
@@ -117,7 +140,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_arms
-          exercise: dumbell_curl_alternating
+          collection: accessory_arms
+          default_exercise: dumbell_curl_alternating
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -125,7 +150,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_shoulder
-          exercise: lateral_raise
+          collection: accessory_shoulder
+          default_exercise: lateral_raise
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -133,7 +160,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_lower_leg
-          exercise: barbell_calf_raises
+          collection: accessory_lower_leg
+          default_exercise: barbell_calf_raises
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -141,7 +170,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_pull_isolation
-          exercise: face_pull
+          collection: accessory_pull_isolation
+          default_exercise: face_pull
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -149,7 +180,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_knee_extension
-          exercise: leg_extension
+          collection: accessory_knee_extension
+          default_exercise: leg_extension
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -157,7 +190,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_push_isolation
-          exercise: pushups_chest_emphasis
+          collection: accessory_push_isolation
+          default_exercise: pushups_chest_emphasis
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -165,7 +200,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_hinge_ballistic
-          exercise: kettlebell_swing
+          collection: accessory_hinge_ballistic
+          default_exercise: kettlebell_swing
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -177,11 +214,12 @@ session_types:
         accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   hinge:
     label: "Hinge emphasis"
-    primary_exercise: trap_bar_deadlift
     prescription:
       slots:
         - id: power
-          exercise: broad_jump
+          collection: power_jump
+          default_exercise: broad_jump
+          role: power
           sets: 3
           reps: {low: 3, high: 5}
           rest_s: 120
@@ -191,7 +229,9 @@ session_types:
           quality_stop: "Maximal intent; full recovery; stop when distance or landing quality drops"
           load_source: bodyweight
         - id: hinge_main
-          exercise: trap_bar_deadlift
+          collection: hinge_main
+          default_exercise: trap_bar_deadlift
+          role: primary
           sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -199,7 +239,9 @@ session_types:
           essential: true
           load_source: e1rm
         - id: bench_support
-          exercise_variants: [bench_press_narrow, bench_press_pause]
+          collection: bench_support
+          default_exercise: bench_press_narrow
+          role: support
           sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -207,7 +249,9 @@ session_types:
           essential: true
           load_source: e1rm
         - id: accessory_pull_up
-          exercise_variants: [pull_up, lat_pulldown]
+          collection: accessory_pull_up
+          default_exercise: pull_up
+          role: accessory
           sets: 3
           reps: {low: 6, high: 10}
           rir: {low: 2, high: 3}
@@ -215,7 +259,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_row
-          exercise: dumbbell_row
+          collection: accessory_row
+          default_exercise: dumbbell_row
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -229,7 +275,9 @@ session_types:
           # RDL is a bilateral accessory alternative here (not hinge_main): same
           # accessory scheme, resolver may choose it, fixed template keeps the
           # single-leg default first. Spinal cost 2 still counts when chosen.
-          exercise_variants: [single_leg_db_rdl, rdl]
+          collection: accessory_hinge_unilateral
+          default_exercise: single_leg_db_rdl
+          role: accessory
           sets: 3
           reps: {low: 8, high: 10}
           rir: {low: 2, high: 3}
@@ -237,7 +285,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_hip_extension
-          exercise: hip_thrust
+          collection: accessory_hip_extension
+          default_exercise: hip_thrust
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -247,7 +297,9 @@ session_types:
         - id: accessory_split_squat
           # DEC-VARIANT-06: rear-foot-down and rear-foot-elevated are separate lifts, so the slot
           # offers both and the dwell layer keeps whichever it last programmed.
-          exercise_variants: [split_squat, bulgarian_split_squat]
+          collection: accessory_split_squat
+          default_exercise: split_squat
+          role: accessory
           sets: 3
           reps: {low: 8, high: 10}
           rir: {low: 2, high: 3}
@@ -258,7 +310,9 @@ session_types:
         # knee_flexion weekly target. It is not a spinal lift and cannot spend the hinge
         # session's axial budget.
         - id: accessory_knee_flexion
-          exercise_variants: [seated_cable_leg_curl, lying_leg_curls, nordic_curl]
+          collection: accessory_knee_flexion
+          default_exercise: seated_cable_leg_curl
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -266,7 +320,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_arms
-          exercise: dumbell_curl_alternating
+          collection: accessory_arms
+          default_exercise: dumbell_curl_alternating
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -274,7 +330,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_shoulder
-          exercise: lateral_raise
+          collection: accessory_shoulder
+          default_exercise: lateral_raise
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -282,7 +340,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_lower_leg
-          exercise: barbell_calf_raises
+          collection: accessory_lower_leg
+          default_exercise: barbell_calf_raises
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -290,7 +350,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_pull_isolation
-          exercise: face_pull
+          collection: accessory_pull_isolation
+          default_exercise: face_pull
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -298,7 +360,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_knee_extension
-          exercise: leg_extension
+          collection: accessory_knee_extension
+          default_exercise: leg_extension
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -306,7 +370,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_push_isolation
-          exercise: pushups_chest_emphasis
+          collection: accessory_push_isolation
+          default_exercise: pushups_chest_emphasis
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -314,7 +380,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_hinge_ballistic
-          exercise: kettlebell_swing
+          collection: accessory_hinge_ballistic
+          default_exercise: kettlebell_swing
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -325,11 +393,12 @@ session_types:
         accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   bench_squat:
     label: "Bench + squat support"
-    primary_exercise: bench_press
     prescription:
       slots:
         - id: power
-          exercise: medicine_ball_chest_pass
+          collection: power_throw
+          default_exercise: medicine_ball_chest_pass
+          role: power
           sets: 3
           reps: {low: 3, high: 5}
           rest_s: 120
@@ -339,7 +408,9 @@ session_types:
           quality_stop: "Maximal intent; full recovery; stop when pass speed or quality drops"
           load_source: bodyweight
         - id: bench_main
-          exercise: bench_press
+          collection: bench_main
+          default_exercise: bench_press
+          role: primary
           sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -351,7 +422,9 @@ session_types:
           # squat session's main lift two days apart. The competition squat keeps the squat
           # pattern and a 3-set support volume while changing the bar, and it is the squat
           # the athlete actually trains, so the load comes from real recent sets.
-          exercise: competition_squat
+          collection: squat_support
+          default_exercise: competition_squat
+          role: support
           sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -359,7 +432,9 @@ session_types:
           essential: true
           load_source: e1rm
         - id: accessory_row
-          exercise: dumbbell_row
+          collection: accessory_row
+          default_exercise: dumbbell_row
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -367,7 +442,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_vertical_press
-          exercise: overhead_press_seated
+          collection: accessory_vertical_press
+          default_exercise: overhead_press_seated
+          role: accessory
           sets: 3
           reps: {low: 6, high: 10}
           rir: {low: 2, high: 3}
@@ -375,7 +452,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_anti_extension
-          exercise: ab_wheel
+          collection: core_anti_extension
+          default_exercise: ab_wheel
+          role: accessory
           sets: 3
           reps: {low: 6, high: 10}
           rir: {low: 2, high: 3}
@@ -383,7 +462,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_isometric
-          exercise: plank
+          collection: core_isometric
+          default_exercise: plank
+          role: accessory
           sets: 3
           reps: {low: 30, high: 60}
           rir: {low: 2, high: 3}
@@ -391,7 +472,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_flexion
-          exercise: hanging_leg_raise
+          collection: core_flexion
+          default_exercise: hanging_leg_raise
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -399,7 +482,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_stability
-          exercise: bird_dog
+          collection: core_stability
+          default_exercise: bird_dog
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -407,7 +492,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_dynamic
-          exercise: flat_bench_sit_ups
+          collection: core_dynamic
+          default_exercise: flat_bench_sit_ups
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -415,7 +502,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_carry
-          exercise: carry
+          collection: core_carry
+          default_exercise: carry
+          role: accessory
           sets: 3
           reps: {low: 30, high: 45}
           rir: {low: 2, high: 3}
@@ -423,7 +512,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_arms
-          exercise: dumbell_curl_alternating
+          collection: accessory_arms
+          default_exercise: dumbell_curl_alternating
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -431,7 +522,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_shoulder
-          exercise: lateral_raise
+          collection: accessory_shoulder
+          default_exercise: lateral_raise
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -439,7 +532,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_lower_leg
-          exercise: barbell_calf_raises
+          collection: accessory_lower_leg
+          default_exercise: barbell_calf_raises
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -447,7 +542,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_pull_isolation
-          exercise: face_pull
+          collection: accessory_pull_isolation
+          default_exercise: face_pull
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -455,7 +552,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_knee_extension
-          exercise: leg_extension
+          collection: accessory_knee_extension
+          default_exercise: leg_extension
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -463,7 +562,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_push_isolation
-          exercise: pushups_chest_emphasis
+          collection: accessory_push_isolation
+          default_exercise: pushups_chest_emphasis
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -471,7 +572,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_hinge_ballistic
-          exercise: kettlebell_swing
+          collection: accessory_hinge_ballistic
+          default_exercise: kettlebell_swing
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -483,11 +586,12 @@ session_types:
         accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   bench_hinge:
     label: "Bench + hinge support"
-    primary_exercise: bench_press
     prescription:
       slots:
         - id: power
-          exercise: medicine_ball_chest_pass
+          collection: power_throw
+          default_exercise: medicine_ball_chest_pass
+          role: power
           sets: 3
           reps: {low: 3, high: 5}
           rest_s: 120
@@ -497,7 +601,9 @@ session_types:
           quality_stop: "Maximal intent; full recovery; stop when pass speed or quality drops"
           load_source: bodyweight
         - id: bench_main
-          exercise: bench_press
+          collection: bench_main
+          default_exercise: bench_press
+          role: primary
           sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -510,7 +616,9 @@ session_types:
           # high-fatigue hinge (cost 2.5) and stays off the maximal scheme.
           # DEC-SPINE-09: the resolver may choose the trap-bar deadlift for this slot (cost 2);
           # this fixed template keeps sumo as the default.
-          exercise: sumo_deadlift
+          collection: hinge_support
+          default_exercise: sumo_deadlift
+          role: support
           sets: 3
           reps: {low: 3, high: 5}
           rir: {low: 2, high: 3}
@@ -518,7 +626,9 @@ session_types:
           essential: true
           load_source: e1rm
         - id: accessory_pull_up
-          exercise_variants: [pull_up, lat_pulldown]
+          collection: accessory_pull_up
+          default_exercise: pull_up
+          role: accessory
           sets: 3
           reps: {low: 6, high: 10}
           rir: {low: 2, high: 3}
@@ -526,7 +636,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_row
-          exercise: dumbbell_row
+          collection: accessory_row
+          default_exercise: dumbbell_row
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -534,7 +646,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_vertical_press
-          exercise: overhead_press_seated
+          collection: accessory_vertical_press
+          default_exercise: overhead_press_seated
+          role: accessory
           sets: 3
           reps: {low: 6, high: 10}
           rir: {low: 2, high: 3}
@@ -542,7 +656,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_anti_extension
-          exercise: ab_wheel
+          collection: core_anti_extension
+          default_exercise: ab_wheel
+          role: accessory
           sets: 3
           reps: {low: 6, high: 10}
           rir: {low: 2, high: 3}
@@ -550,7 +666,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_isometric
-          exercise: plank
+          collection: core_isometric
+          default_exercise: plank
+          role: accessory
           sets: 3
           reps: {low: 30, high: 60}
           rir: {low: 2, high: 3}
@@ -558,7 +676,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_flexion
-          exercise: hanging_leg_raise
+          collection: core_flexion
+          default_exercise: hanging_leg_raise
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -566,7 +686,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_stability
-          exercise: bird_dog
+          collection: core_stability
+          default_exercise: bird_dog
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -574,7 +696,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_dynamic
-          exercise: flat_bench_sit_ups
+          collection: core_dynamic
+          default_exercise: flat_bench_sit_ups
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -582,7 +706,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: core_carry
-          exercise: carry
+          collection: core_carry
+          default_exercise: carry
+          role: accessory
           sets: 3
           reps: {low: 30, high: 45}
           rir: {low: 2, high: 3}
@@ -590,7 +716,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_arms
-          exercise: dumbell_curl_alternating
+          collection: accessory_arms
+          default_exercise: dumbell_curl_alternating
+          role: accessory
           sets: 3
           reps: {low: 8, high: 12}
           rir: {low: 2, high: 3}
@@ -598,7 +726,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_shoulder
-          exercise: lateral_raise
+          collection: accessory_shoulder
+          default_exercise: lateral_raise
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -606,7 +736,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_lower_leg
-          exercise: barbell_calf_raises
+          collection: accessory_lower_leg
+          default_exercise: barbell_calf_raises
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -614,7 +746,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_pull_isolation
-          exercise: face_pull
+          collection: accessory_pull_isolation
+          default_exercise: face_pull
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -622,7 +756,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_knee_extension
-          exercise: leg_extension
+          collection: accessory_knee_extension
+          default_exercise: leg_extension
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -630,7 +766,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_push_isolation
-          exercise: pushups_chest_emphasis
+          collection: accessory_push_isolation
+          default_exercise: pushups_chest_emphasis
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}
@@ -638,7 +776,9 @@ session_types:
           essential: false
           load_source: double_progression
         - id: accessory_hinge_ballistic
-          exercise: kettlebell_swing
+          collection: accessory_hinge_ballistic
+          default_exercise: kettlebell_swing
+          role: accessory
           sets: 3
           reps: {low: 10, high: 15}
           rir: {low: 2, high: 3}

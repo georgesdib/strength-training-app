@@ -12,7 +12,7 @@ schema v10), and the typed-RIR follow-up: absolute RIR
 targets/floors/caps typed as working RIR 0..=5, warm-ups stated
 as `"warm_up"`, schema v11, and continuity calibration in the
 for broader forced shapes, schema v15, issue #105 item 3c, and the
-top-set safety override plus dead input-stub removal, schema v16). It is the "what actually runs"
+top-set safety override plus dead input-stub removal, schema v17). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -33,7 +33,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v16)
+export (adapter) → input document (JSON, schema v17)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -104,7 +104,7 @@ flag-off path. This covers, among others:
 | Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
 | Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` (profile-overridable, Load adjustment settings group) | `settings.load_adjustment` (§6); missing key fails fast |
 | Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded) | resolved into per-candidate `load_adjustment.injury_ceiling` |
-| Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`family: power`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; adapter rebuilds read the registry directly |
+| Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`power_patterns`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; adapter rebuilds read the registry directly |
 | Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
 | Injury-preference level values incl. neutral `unknown` | `config/injury-preference.v1.yaml` `levels:` | `settings.injury_preference.level_values` |
 | Specificity neutral + exposure ordinal classes | `config/resolver-role-quality.v1.yaml` (`specificity.missing`, `exposure.classes`) | `settings.role_quality.specificity/exposure` |
@@ -115,8 +115,8 @@ flag-off path. This covers, among others:
 | Technique multiplier/RIR floor/cap | `config/technique-throttle.v1.yaml` | `session_fit.technique` (§6); missing key fails fast both paths, requested or not flag-on |
 | Minimum targets/default/floors/set+warm-up seconds/history/accessory max | `config/minimum-session.v1.yaml` | `session_fit.config` (§6); missing key fails fast both paths; `settings.time.warmup_set_seconds` reads the same YAML value |
 
-Power membership is the registry family, not a compiled pattern set:
-moving a pattern into or out of `family: power` in
+Power membership is the explicit registry `power_patterns` list, not a compiled pattern set:
+moving a pattern into or out of `power_patterns` in
 `config/patterns.v1.yaml` is the whole policy change, for the forced
 slot, the prescriber's defensive item builder and the engine's
 generic-slot rebuild alike. Template power slots keep their own
@@ -134,7 +134,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 16) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 17) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
@@ -202,7 +202,7 @@ cover their key.
 ## 4. Dwell
 
 One seeded weighted draw, **within pattern class**
-(classes keep catalogue order; dwell never overrides structure):
+(classes keep the input candidate order; dwell never overrides structure):
 
 1. **Cap.** Candidates at/above `dwell.target` rotate out
    (`dwell_cap` exclusion). If every eligible candidate is at cap, the
@@ -505,7 +505,7 @@ pick:
    is bodyweight for bodyweight-type work, e1RM for any other loadable
    exercise (essential or not — a requested substitution gets main-lift
    load solving), double-progression only for non-loadable
-   non-bodyweight work. Power-family patterns (family from
+   non-bodyweight work. Power patterns (listed in `power_patterns` in
    `config/patterns.v1.yaml` via the registry — currently
    `power_jump`/`power_throw`) carry no RIR in the scheme whatever
    shape was carried across (DEC-POWER-02/05), and the scheme's

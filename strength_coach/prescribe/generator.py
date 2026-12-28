@@ -166,6 +166,27 @@ class _GenerationState:
     dwell_counts: Any
 
 
+
+def _template_for_store(store, session_type, templates_body=None):
+    """Template with collection membership resolved from the build documents."""
+    return templates.SessionTemplate.from_document(
+        session_type,
+        templates_body if templates_body is not None else store.config.session_types,
+        collections_document=store.config.collections,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        patterns_document=store.config.patterns,
+    )
+
+
+def _collections_for(store):
+    """Validated collections from the build's documents, not from disk."""
+    return resolver_policy.load_collections(
+        store.config.collections,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        patterns_document=store.config.patterns,
+    )
+
+
 def _prepare_generation(
     store: StoreView | DocumentView,
     *,
@@ -194,21 +215,19 @@ def _prepare_generation(
         context = RuleContext.from_view(
             store,
             end=for_date,
-            rep_ranges=templates.all_rep_ranges(body=store.config.session_types),
+            rep_ranges=templates.all_rep_ranges(
+                body=store.config.session_types,
+                collections_document=store.config.collections,
+                entities=store.taxonomy.entities if store.taxonomy is not None else None,
+                patterns_document=store.config.patterns,
+            ),
             spinal_cap=runtime.spinal_cap,
             spinal_costs=runtime.spinal_costs,
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
             decay=e1rm_decay.DecayConfig.from_document(store.config.decay),
         )
-    template = (
-        templates.SessionTemplate.from_document(session_type, templates_body)
-        if templates_body is not None
-        else templates.SessionTemplate.from_document(
-            session_type, store.config.session_types
-        )
-    )
-    catalogue = _candidate_catalogue_for(store, policy)
-    catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
+    template = _template_for_store(store, session_type, templates_body)
+    catalogue_digest = _collections_for(store).digest()
     taxonomy = (
         store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
     )
@@ -239,7 +258,7 @@ def _prepare_generation(
     pools: dict[str, tuple[str, ...]] = {}
     all_candidates: set[str] = set()
     for slot in template.slots:
-        candidates = _candidate_ids(session_type, slot, policy, catalogue)
+        candidates = _candidate_ids(slot)
         pools[slot.id] = candidates
         all_candidates.update(candidates)
     veto_report = store.constraints(sorted(all_candidates))
@@ -323,7 +342,6 @@ def _select_slots(
         role = _slot_role(slot, main_slot)
         pool = pools[slot.id]
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
-        default_id = _default_id(slot)
         last_id, _sessions_since_change = _last_choice(history, index)
         auto, slot_suggestions, _exclusions = _classify_candidates(
             pool, permitted, vetoed, active_linked, suitability, settings, taxonomy,
@@ -339,16 +357,6 @@ def _select_slots(
         for candidate in slot_suggestions:
             if candidate not in suggestions:
                 suggestions.append(candidate)
-        if default_id is None:
-            raise GenerationError(
-                f"{session_type}/{slot.id}: no blueprint default exercise",
-                session_type=session_type,
-                slot_id=slot.id,
-            )
-        default_state, _default_reason = _candidate_class(
-            default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy,
-            state.registry,
-        )
         if group is not None and group not in chosen_alternatives:
             # Exactly one alternative: the usable one whose best candidate ranks
             # best (score, then config order). Others are skipped below.
@@ -374,7 +382,7 @@ def _select_slots(
                     spinal_cap, None, week_start, week_end,
                 )
                 score_alt = ranked_alt[0].score if ranked_alt else float("inf")
-                if best_score is None or score_alt < best_score:
+                if best_score is None or score_alt > best_score:
                     best_alt, best_score = alt_id, score_alt
             if best_alt is None:
                 warnings.append(
@@ -413,20 +421,7 @@ def _select_slots(
         )
         rotate = bool(last_id is not None and rotation_draw < settings.dwell_probability)
 
-        if slot.power:
-            if default_state != AUTO and not (
-                default_state == SUGGESTION and default_id not in suitability
-            ):
-                raise GenerationError(
-                    f"{session_type}/{slot.id}: fixed power exercise {default_id!r} "
-                    f"is {_state_reason(default_state)}",
-                    session_type=session_type,
-                    slot_id=slot.id,
-                )
-            chosen = default_id
-            reasons = ("fixed power slot",)
-            score = 1.0
-        elif auto:
+        if auto:
             candidates = [c for c in auto if not (rotate and c == last_id)]
             if not candidates:
                 candidates = list(auto)
@@ -452,7 +447,7 @@ def _select_slots(
             )
             raise GenerationError(
                 f"{session_type}/{slot.id}: no automatically eligible candidate"
-                f" (default {default_id!r} is {_state_reason(default_state)}){hint}",
+                f"{hint}",
                 session_type=session_type,
                 slot_id=slot.id,
             )
@@ -531,13 +526,10 @@ def _assemble_generated_session(
     generated_template = replace(
         template,
         slots=tuple(
-            replace(slot, exercise=selected[slot.id], variants=())
+            replace(slot, default_exercise=selected[slot.id], members=(selected[slot.id],))
             for slot in template.slots if slot.id in selected
         ),
         choose_one=(),
-        primary_exercise=(
-            selected.get(main_slot.id, template.primary_exercise) if main_slot is not None else template.primary_exercise
-        ),
     )
     pending_unique = tuple(
         dict.fromkeys(slot.exercise_id for slot in generated_slots if slot.pending_rating)
@@ -609,10 +601,11 @@ def _dwell_ordered_pool(
 ) -> list[str]:
     """Order one eligible pool by the bounded dwell rule.
 
-    Precedence is structural class, factor, draw, catalogue. The factor only reorders
-    candidates that share a pattern, so it cannot move a lift across a structural class or
-    override coverage; the draw demotes the slot's last choice to the end of its class instead
-    of removing it, keeping the fallback available.
+    Precedence is structural class (classes with a known-history candidate first), factor,
+    known-history-first tie, canonical exercise id and finally the draw. The factor only
+    reorders candidates that share a pattern, so it cannot move a lift across a structural
+    class or override coverage; the draw demotes the slot's last choice to the end of its
+    class instead of removing it, keeping the fallback available.
     """
     if variant not in {"cap", "cap_draw", "full", "pure_factor"}:
         raise ValueError(f"unknown dwell variant {variant!r}")
@@ -638,15 +631,28 @@ def _dwell_ordered_pool(
             class_order.append(key)
         classes[key].append(exercise_id)
     if variant == "full":
+        history_order = {
+            exercise_id: (0 if exercise_id in last_used else 1, exercise_id)
+            for exercise_id in candidates
+        }
         for key in class_order:
             classes[key].sort(
                 key=lambda exercise_id: (
                     -dwell_feature.factor(
                         int(counts.get(exercise_id, 0)), settings.dwell_tau
                     ),
-                    catalogue_order[exercise_id],
+                    history_order[exercise_id],
                 )
             )
+        # Prefer structural classes that contain a lift with usable history, so
+        # beam truncation does not crowd out every executable option with
+        # zero-history alternatives from another class.
+        class_order.sort(
+            key=lambda key: (
+                0 if any(ex in last_used for ex in classes[key]) else 1,
+                key,
+            )
+        )
     last_choice = None
     if last_used:
         available = [c for c in candidates if c in last_used]
@@ -755,7 +761,7 @@ def candidate_pools(
     settings: ResolverSettings | None = None,
     context: RuleContext | None = None,
     ramp_week: int | None = None,
-    catalogue: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+    collections: Any | None = None,
     injury: injury_signal.InjurySignal | None = None,
     suitability: Mapping[str, dict] | None = None,
     dwell_counts: Mapping[str, int] | None = None,
@@ -778,7 +784,7 @@ def candidate_pools(
         settings=settings,
         context=context,
         ramp_week=ramp_week,
-        catalogue=catalogue,
+        collections=collections,
         injury=injury,
         suitability=suitability,
         dwell_counts=dwell_counts,
@@ -798,7 +804,7 @@ def _policy_for_store(store, policy=None):
             store.config.resolver_policy,
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
             templates_body=store.config.session_types,
-            catalogue_document=store.config.variants,
+            collections_document=store.config.collections,
             patterns_document=store.config.patterns,
         )
     return resolver_policy.ResolverPolicy.load()
@@ -817,16 +823,6 @@ def _injury_preference_for(store):
     )
 
 
-def _candidate_catalogue_for(store, policy):
-    """Load the candidate catalogue from the build's documents, not from disk."""
-    return resolver_policy.load_candidate_catalogue(
-        policy,
-        entities=store.taxonomy.entities if store.taxonomy is not None else None,
-        templates_body=store.config.session_types,
-        catalogue_document=store.config.variants,
-    )
-
-
 def candidate_pools_from_store(
     store: StoreView | DocumentView,
     *,
@@ -836,7 +832,7 @@ def candidate_pools_from_store(
     settings: ResolverSettings | None = None,
     context: RuleContext | None = None,
     ramp_week: int | None = None,
-    catalogue: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+    collections: Any | None = None,
     injury: injury_signal.InjurySignal | None = None,
     suitability: Mapping[str, dict] | None = None,
     dwell_counts: Mapping[str, int] | None = None,
@@ -848,7 +844,7 @@ def candidate_pools_from_store(
     """Return eligible candidate pools for the joint beam.
 
     Only candidates that pass the same hard eligibility, injury, suitability, can_do and dwell
-    rules as generate() are returned. The pool order is the template + catalogue order; the
+    rules as generate() are returned. The pool order is derived collection order; the
     dwell factor is a score, not a reordering, and a slot whose candidates are all at or above
     the dwell target keeps them (the generator then picks the best remainder).
 
@@ -860,7 +856,7 @@ def candidate_pools_from_store(
     that has no context pays only for that field (dated_state), never for the whole-history
     RuleContext -- five of those builds were the production availability check's dominant
     cost. The ramp_week and the precomputed eligibility inputs let a loop share one read
-    across identities instead of re-reading the catalogue, the injury signal, the ratings and
+    across identities instead of re-reading the collections, the injury signal, the ratings and
     the dwell counters four times.
     """
     if session_type not in templates.SESSION_TYPES and template is None:
@@ -875,16 +871,19 @@ def candidate_pools_from_store(
             if context is not None
             else store.dated_state().block_week_index
         )
-    template = template or (
-        templates.SessionTemplate.from_document(session_type, templates_body)
-        if templates_body is not None
-        else templates.SessionTemplate.from_document(
-            session_type, store.config.session_types
+    template = template or _template_for_store(store, session_type, templates_body)
+    if template.slots and any(
+        slot.collection is not None and not slot.members for slot in template.slots
+    ):
+        template = templates.resolve_collections(
+            template,
+            store.config.collections,
+            entities=store.taxonomy.entities if store.taxonomy is not None else None,
+            patterns_document=store.config.patterns,
         )
+    catalogue_digest = (
+        collections.digest() if collections is not None else _collections_for(store).digest()
     )
-    if catalogue is None:
-        catalogue = _candidate_catalogue_for(store, policy)
-    catalogue_digest = resolver_policy.candidate_catalogue_digest(catalogue)
     taxonomy = (
         store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
     )
@@ -904,7 +903,7 @@ def candidate_pools_from_store(
     raw_pools: dict[str, tuple[str, ...]] = {}
     all_candidates: set[str] = set()
     for slot in template.slots:
-        candidates = _candidate_ids(session_type, slot, policy, catalogue)
+        candidates = _candidate_ids(slot)
         raw_pools[slot.id] = candidates
         all_candidates.update(candidates)
     vetoed = {
@@ -1197,7 +1196,6 @@ def session_availability(
     """
     store = store if store is not None else StoreView.from_connection(conn, for_date)
     policy = _policy_for_store(store, policy)
-    catalogue = _candidate_catalogue_for(store, policy)
     taxonomy = (
         store.taxonomy.entities if store.taxonomy is not None else exercises.taxonomy().entities
     )
@@ -1211,17 +1209,12 @@ def session_availability(
     dwell_counts = store.dwell_counts()
     out: dict[str, tuple[bool, str]] = {}
     for session_type in templates.SESSION_TYPES:
-        template = templates.SessionTemplate.from_document(
-            session_type, store.config.session_types
-        )
+        template = _template_for_store(store, session_type)
         main_slot = _main_slot(template, taxonomy)
         if main_slot is None:
             out[session_type] = (False, "no main slot is defined")
             continue
-        pools = {
-            slot.id: _candidate_ids(session_type, slot, policy, catalogue)
-            for slot in template.slots
-        }
+        pools = {slot.id: _candidate_ids(slot) for slot in template.slots}
         all_candidates = sorted({item for ids in pools.values() for item in ids})
         report = store.constraints(all_candidates)
         vetoed = {exercise_id for exercise_id, _reason in report.vetoes}
@@ -1246,9 +1239,9 @@ def main_lift_availability(
     policy = _policy_for_store(store, policy)
     settings = store.resolver_settings
     # One ramp-week read and one eligibility snapshot shared by all four identities;
-    # eligibility needs no set history, and the catalogue/ratings do not change per identity.
+    # eligibility needs no set history, and the collections/ratings do not change per identity.
     ramp_week = store.dated_state().block_week_index
-    catalogue = _candidate_catalogue_for(store, policy)
+    collections = _collections_for(store)
     injury = store.injury_signal(ramp_week=ramp_week)
     suitability = store.exercise_suitability(as_of=for_date)
     dwell_counts = store.dwell_counts()
@@ -1262,7 +1255,7 @@ def main_lift_availability(
                 policy=policy,
                 settings=settings,
                 ramp_week=ramp_week,
-                catalogue=catalogue,
+                collections=collections,
                 injury=injury,
                 suitability=suitability,
                 dwell_counts=dwell_counts,
@@ -1297,29 +1290,31 @@ def available_session_types(
 
 def _main_slot(
     template: templates.SessionTemplate,
-    taxonomy: Mapping[str, Mapping[str, Any]],
+    taxonomy: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> templates.Slot | None:
-    if template.primary_exercise:
-        for slot in template.slots:
-            if template.primary_exercise in slot.exercises:
-                return slot
-    return next((slot for slot in template.slots if slot.essential and not slot.power), None)
+    """The primary-role slot; detection never reads the default exercise."""
+    return template.main_slot
 
 
-def _slot_role(slot: templates.Slot, main_slot: templates.Slot | None) -> str:
-    if slot.power:
+def _slot_role(slot: templates.Slot, main_slot: templates.Slot | None = None) -> str:
+    """Resolver role vocabulary derived from the slot's collection role."""
+    if slot.role == "power":
         return "power"
-    if main_slot is not None and slot.id == main_slot.id:
+    if slot.role == "primary":
         return "main"
-    if slot.essential:
+    if slot.role == "support":
         return "secondary"
     return "accessory"
 
 
 def _default_id(slot: templates.Slot) -> str | None:
-    if slot.exercise:
-        return slot.exercise
-    return slot.variants[0] if slot.variants else None
+    """Canonical first collection member for resolver scoring baselines.
+
+    The fixed-template ``default_exercise`` grants no permission and does not
+    influence resolver scoring; the collection's canonical first member is the
+    stable baseline for unselected slots.
+    """
+    return slot.members[0] if slot.members else None
 
 
 def _pattern(exercise_id: str, taxonomy: Mapping[str, Mapping[str, Any]]) -> str | None:
@@ -1332,37 +1327,25 @@ def _pattern_key(exercise_id: str, taxonomy: Mapping[str, Mapping[str, Any]]) ->
     return volume.volume_target_key(pattern) if pattern else None
 
 
-def _default_patterns(
+def _collection_patterns(
     slot: templates.Slot, taxonomy: Mapping[str, Mapping[str, Any]]
 ) -> set[str]:
     return {
         pattern
-        for exercise_id in slot.exercises
+        for exercise_id in slot.members
         if (pattern := _pattern(exercise_id, taxonomy)) is not None
     }
 
 
-def _primary_patterns(
-    main_slot: templates.Slot | None,
-    taxonomy: Mapping[str, Mapping[str, Any]],
-) -> set[str]:
-    return _default_patterns(main_slot, taxonomy) if main_slot is not None else set()
-
-
 def _permitted_patterns(
     slot: templates.Slot,
-    role: str,
-    policy: resolver_policy.ResolverPolicy,
-    main_slot: templates.Slot | None,
-    taxonomy: Mapping[str, Mapping[str, Any]],
+    role: str | None = None,
+    policy: resolver_policy.ResolverPolicy | None = None,
+    main_slot: templates.Slot | None = None,
+    taxonomy: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> set[str]:
-    if role == "main":
-        return _primary_patterns(main_slot, taxonomy) or _default_patterns(slot, taxonomy)
-    if role == "secondary":
-        return _default_patterns(slot, taxonomy)
-    if slot.id in policy.allowed_patterns:
-        return set(policy.allowed_patterns[slot.id])
-    return _default_patterns(slot, taxonomy)
+    """Patterns present in the slot's collection; membership is the permission."""
+    return _collection_patterns(slot, taxonomy or {})
 
 
 def _pattern_allowed(
@@ -1374,20 +1357,9 @@ def _pattern_allowed(
     return pattern is not None and pattern in permitted
 
 
-def _candidate_ids(
-    session_type: str,
-    slot: templates.Slot,
-    policy: resolver_policy.ResolverPolicy,
-    catalogue: Mapping[str, Mapping[str, tuple[str, ...]]],
-) -> tuple[str, ...]:
-    if slot.power:
-        return slot.exercises
-    explicit = policy.slot_pools.get(session_type, {}).get(slot.id)
-    if explicit:
-        return tuple(explicit)
-    ids = list(slot.exercises)
-    ids.extend(catalogue.get(session_type, {}).get(slot.id, ()))
-    return tuple(dict.fromkeys(ids))
+def _candidate_ids(slot: templates.Slot) -> tuple[str, ...]:
+    """Ordered collection membership; the slot default grants no permission."""
+    return slot.members
 
 
 def _week_bounds(on_date: str) -> tuple[str, str]:
@@ -2070,8 +2042,8 @@ def _repair_candidates(
     """Return eligible candidates whose pattern covers one of the missing requirements.
 
     The dwell rule is applied first so the repair respects the same rotation as generation;
-    the slot's blueprint default is the only non-dwell fallback, and only when it is still
-    automatically eligible.
+    the slot's first canonical collection member is the only non-dwell fallback, and only
+    when it is still automatically eligible.
     """
     auto, _slot_suggestions, _exclusions = _classify_candidates(
         pool, permitted, vetoed, active_linked, suitability, settings, taxonomy, registry,

@@ -38,7 +38,7 @@ DEEP_TYPING_PYRIGHT_CONFIG = "pyright.typing-deep.json"
 AREA_TESTS: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (
         ("config/exercises/", "config/selection-tax", "config/resolver-role-quality",
-         "config/variants.", "config/template-resolver"),
+         "config/catalogue.", "config/template-resolver"),
         ("tests/test_exercises.py", "tests/test_demands.py", "tests/test_selection.py",
          "tests/test_role_quality.py", "tests/test_resolver_role_quality_config.py",
          "tests/test_fatigue_selection.py", "tests/test_exercise_catalogue.py"),

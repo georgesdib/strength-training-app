@@ -1,46 +1,53 @@
-# Pattern registry: coarse family + global enablement per fine taxonomy pattern.
-# Fine patterns remain the history/analytics/injury labels; families are the
-# eligibility/coverage/grouping layer (issue #72). A disabled pattern is not
-# eligible anywhere; enablement is a runtime filter and never requires
-# regenerating variants.v1.yaml. Every taxonomy pattern must appear exactly once.
-schema_version: "1.0.0"
-# Stop rule for power-family work rebuilt outside a template slot (which
+# Pattern registry: global enablement and power-work policy per fine pattern.
+# Fine patterns remain the history/analytics/injury labels. A disabled pattern is
+# not eligible anywhere; enablement is a runtime filter over collection members
+# and never requires regenerating a variants file. Every taxonomy pattern must
+# appear exactly once. Candidate membership comes from collections in
+# config/catalogue.v1.yaml, not from this file.
+#
+# `power_patterns` is the explicit power-work classification (the former family==power
+# rule): power work is quality-limited and carries no RIR wherever it is rebuilt.
+# The stop-rule wording for power work rebuilt outside a template slot is owned here;
+# YAML is the only source; code compiles in no wording (DEC-POWER-02).
+schema_version: "2.0.0"
+# Stop rule for power work rebuilt outside a template slot (which
 # carries its own per-slot quality_stop wording): maximal intent, full
 # recovery, stop on quality drop instead of chasing an RIR target
 # (DEC-POWER-02). YAML is the only source; code compiles in no wording.
 quality_stop_default: "Maximal intent; full recovery; stop when jump height or quality drops"
+power_patterns: [power_jump, power_throw]
 patterns:
-  carry: {family: core, enabled: true}
-  core: {family: core, enabled: true}
-  core_anti_extension: {family: core, enabled: true}
-  core_flexion: {family: core, enabled: true}
-  core_isometric: {family: core, enabled: true}
-  core_stability: {family: core, enabled: true}
-  dorsiflexion: {family: lower_leg, enabled: true}
-  elbow_flexion: {family: arms, enabled: true}
-  erector_extension: {family: erector, enabled: true}
-  hamstring_eccentric: {family: knee, enabled: true}
-  hinge: {family: hinge, enabled: true}
-  hinge_ballistic: {family: hinge, enabled: true}
-  hinge_unilateral: {family: hinge, enabled: true}
-  hip_extension: {family: hip, enabled: true}
-  horizontal_pull: {family: pull, enabled: true}
-  horizontal_push: {family: horizontal_push, enabled: true}
-  horizontal_push_bw: {family: horizontal_push, enabled: true}
-  horizontal_push_isolation: {family: horizontal_push, enabled: true}
-  knee_extension: {family: knee, enabled: true}
-  knee_flexion: {family: knee, enabled: true}
-  lat_isolation: {family: pull, enabled: true}
-  plantar_flexion: {family: lower_leg, enabled: true}
-  power_jump: {family: power, enabled: true}
-  power_throw: {family: power, enabled: true}
-  rear_delt_pull: {family: pull, enabled: true}
-  rotator_cuff: {family: shoulder, enabled: true}
-  shoulder_abduction: {family: shoulder, enabled: true}
-  shoulder_isolation: {family: shoulder, enabled: true}
-  squat: {family: squat, enabled: true}
-  squat_unilateral: {family: squat, enabled: true}
-  triceps_extension: {family: arms, enabled: true}
-  upper_trap: {family: shoulder, enabled: true}
-  vertical_pull: {family: pull, enabled: true}
-  vertical_push: {family: vertical_push, enabled: true}
+  carry: {enabled: true}
+  core: {enabled: true}
+  core_anti_extension: {enabled: true}
+  core_flexion: {enabled: true}
+  core_isometric: {enabled: true}
+  core_stability: {enabled: true}
+  dorsiflexion: {enabled: true}
+  elbow_flexion: {enabled: true}
+  erector_extension: {enabled: true}
+  hamstring_eccentric: {enabled: true}
+  hinge: {enabled: true}
+  hinge_ballistic: {enabled: true}
+  hinge_unilateral: {enabled: true}
+  hip_extension: {enabled: true}
+  horizontal_pull: {enabled: true}
+  horizontal_push: {enabled: true}
+  horizontal_push_bw: {enabled: true}
+  horizontal_push_isolation: {enabled: true}
+  knee_extension: {enabled: true}
+  knee_flexion: {enabled: true}
+  lat_isolation: {enabled: true}
+  plantar_flexion: {enabled: true}
+  power_jump: {enabled: true}
+  power_throw: {enabled: true}
+  rear_delt_pull: {enabled: true}
+  rotator_cuff: {enabled: true}
+  shoulder_abduction: {enabled: true}
+  shoulder_isolation: {enabled: true}
+  squat: {enabled: true}
+  squat_unilateral: {enabled: true}
+  triceps_extension: {enabled: true}
+  upper_trap: {enabled: true}
+  vertical_pull: {enabled: true}
+  vertical_push: {enabled: true}

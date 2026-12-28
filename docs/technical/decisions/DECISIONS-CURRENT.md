@@ -4,7 +4,7 @@
 
 This is the current invariant-decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every recorded decision whose status is `active` or `partial`; archived legacy records, fully superseded decisions and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log. Config values quoted in an old row are historical context: the owning config, rules document and tests are authoritative, and changing them does not require a new decision.
 
-**34 current decisions** — 30 active, 4 partially superseded or withdrawn; **343 archived records** and **22 historical** (superseded or withdrawn) remain in the log only.
+**35 current decisions** — 30 active, 5 partially superseded or withdrawn; **343 archived records** and **22 historical** (superseded or withdrawn) remain in the log only.
 
 ## DEC-ACWR
 
@@ -15,7 +15,9 @@ This is the current invariant-decision registry, generated from [decisions.v1.ya
 
 - **`DEC-CATALOGUE-02`** (2026-11-22) — **Supersedes the generated-artifact scope of `DEC-CATALOGUE-01`: the list layer is emitted from one source.** `config/catalogue.v1.yaml` holds the tax ordinals, candidate pools with their order, load-basis groups, explicit comparability pairs and inference membership. `tools/build_catalogue.py --write` emits `config/selection-tax.v1.yaml`, `config/variants.v1.yaml`, `config/templates/inference.v1.yaml`, the `load_basis`/`pairs` half of `config/selection-comparability.v1.yaml`, the `stimulus.ratings` block and the coverage block; `--check` fails when any generated file is stale. Generated files keep a header naming the source and no inline rationale. The session templates, the taxonomy, the demand claims and the rule collections remain hand-authored
   - Superseded in part: generated `stimulus.ratings` artifact clause only → `DEC-RESOLVER-49`
+  - Superseded in part: generated `variants.v1.yaml` candidate-pool clause only → `DEC-CATALOGUE-06`
 - **`DEC-CATALOGUE-03`** (2026-12-25) — **The Exercises tab edits `config/exercises/taxonomy.v1.yaml` directly, and the UI override file is removed.** There is one canonical taxonomy; ids are immutable.
+- **`DEC-CATALOGUE-06`** (2026-12-28) — **Collections are the single candidate-membership source; membership is the permission.** Template slots reference a named collection in `config/catalogue.v1.yaml` defining only a role and patterns, a slot `role` agreeing with the collection role, and an optional `default_exercise` used only by the fixed-template path and display (the resolver ignores it; if omitted, the collection's first canonical member is the fallback). Membership is derived: an exercise belongs when its taxonomy pattern is listed and its `session_roles` contains the collection role; the roles are global slot eligibility (`primary`/`support`/`accessory`/`power`) and an exercise with no matching role belongs to no collection. Exercises are never re-listed under a collection; membership is stored in canonical order (pattern name, then exercise id), while candidate ordering belongs to the resolver. Main-slot detection is by `role: primary`, and `session_roles` is distinct from `main_lift`, `primary_compound` and `essential`. The duplicate slot-keyed maps (`allowed_patterns`, `allowed_families`, `slot_pools`, catalogue `pools:`/`slots:`, generated `variants.v1.yaml`) are removed and re-adding one fails validation. The coarse pattern-family layer is removed; `patterns.v1.yaml` keeps per-pattern enablement and explicit `power_patterns`. Supersedes the generated-variants clause of `DEC-CATALOGUE-02` and the family/pool-membership clauses of `DEC-PATTERN-01`.
 
 ## DEC-DUP
 
@@ -61,6 +63,7 @@ This is the current invariant-decision registry, generated from [decisions.v1.ya
 ## DEC-PATTERN
 
 - **`DEC-PATTERN-01`** (2026-12-25) — **Fine patterns stay the history/analytics labels; coarse families, per-pattern enablement and choose_one slot groups are the selection layer.** `config/patterns.v1.yaml` maps every taxonomy pattern to one family with an enabled flag; a disabled pattern is eligible nowhere and its required coverage is ignored with a warning. Pools are structured `{exercises, families}` with deterministic expansion; `allowed_families` unions into permitted patterns. `choose_one` groups emit exactly one adjacent alternative with its own scheme; prescriptions stay on slots, never on patterns/families. Every pattern must be reachable through some slot
+  - Superseded in part: family and pool-membership clauses; collections replace pools and families are removed → `DEC-CATALOGUE-06`
 
 ## DEC-PRIVACY
 

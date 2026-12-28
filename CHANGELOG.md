@@ -4,6 +4,28 @@
 
 ### Changed
 
+- **Resolver collections replace slot-keyed candidate maps (issue #113 stage 1).** Template
+  slots reference a named collection in `config/catalogue.v1.yaml`. A collection defines
+  only a role and patterns; membership is derived from taxonomy pattern + `session_roles`
+  (now `primary`/`support`/`accessory`/`power`) — exercises are not re-listed under
+  collections, and membership is stored in canonical order (pattern name, then exercise
+  id) while the resolver owns selection ordering. Every exercise now carries a session
+  role, including the former exclusions; `bench_press_narrow` also carries `primary`. The
+  slot default is fixed-template/display only (an omitted default falls back to the first
+  canonical member) and the resolver ignores it. The former
+  `allowed_patterns`/`allowed_families`/`slot_pools`, catalogue `pools:`/`slots:` and
+  generated `variants.v1.yaml` are removed. Every exercise now carries a session role, so
+  collections intentionally widen beyond the former explicit pool lists; `bench_press_narrow`
+  gains `primary`, and the power jump slots now share one `power_jump` collection (box jump,
+  broad jump, depth jumps and jump squats) instead of singletons. The coarse pattern-family
+  layer is removed; `config/patterns.v1.yaml` keeps enablement plus explicit
+  `power_patterns`. Session-template, catalogue, resolver-policy and pattern-registry
+  schemas move to `2.0.0`; the Rust input schema moves to `17`, removing the retired
+  candidate/previous-choice `family` field; prescription inputs to `prescription-inputs-v10`. The Exercises
+  UI edits session roles and shows derived membership read-only; slot-to-collection
+  references are template YAML validated on save. `LIFT_GROUPS` removal, accessory
+  widening and seeded ordering are later stages and are not included.
+
 - **App-owned background jobs replace the systemd timers.** `strength-coach-web` now starts an
   in-process scheduler thread backed by `scheduled_job` (migration `0100`). Analytics
   maintenance and cardio linking are triggered by their existing source/revision events, each

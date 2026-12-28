@@ -196,9 +196,28 @@ def test_a_digit_leading_id_can_be_edited_and_created(tmp_path, monkeypatch):
 
 def test_catalogue_day_roles_are_derived_from_templates():
     rows = {row["id"]: row["props"].get("day_roles") for row in exercise_admin.catalog()["entities"]}
-    assert rows["bench_press_narrow"] == ["squat", "hinge"]
-    assert rows["bench_press_pause"] == ["squat", "hinge"]
-    assert rows["1_arm_row"] == []
+    assert rows["bench_press_narrow"] == [
+        "squat", "hinge", "bench_squat", "bench_hinge",
+    ]
+    assert rows["bench_press_pause"] == ["squat", "hinge", "bench_squat", "bench_hinge"]
+    assert rows["1_arm_row"] == ["squat", "hinge", "bench_squat", "bench_hinge"]  # accessory_row member
+
+
+def test_session_roles_are_editable_and_validated(tmp_path, monkeypatch):
+    _root(tmp_path, monkeypatch)
+    result = exercise_admin.save("base_lift", {"session_roles": ["support", "primary"]})
+    row = next(r for r in result["entities"] if r["id"] == "base_lift")
+    assert row["props"]["session_roles"] == ["primary", "support"]
+    # main_lift / primary_compound remain separate editable facts.
+    result = exercise_admin.save(
+        "base_lift", {"main_lift": True, "primary_compound": True},
+    )
+    row = next(r for r in result["entities"] if r["id"] == "base_lift")
+    assert row["props"]["main_lift"] is True
+    assert row["props"]["primary_compound"] is True
+    assert row["props"]["session_roles"] == ["primary", "support"]
+    with pytest.raises(ValueError, match="session_roles may only contain"):
+        exercise_admin.save("base_lift", {"session_roles": ["main"]})
 
 
 def test_a_typo_property_is_refused_and_nothing_is_written(tmp_path, monkeypatch):

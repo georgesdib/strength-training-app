@@ -79,12 +79,17 @@ decisions:
     - kind: superseded
       by: DEC-RESOLVER-49
       clause: "generated `stimulus.ratings` artifact clause only"
+    - kind: superseded
+      by: DEC-CATALOGUE-06
+      clause: "generated `variants.v1.yaml` candidate-pool clause only"
   DEC-CATALOGUE-03:
     status: active
   DEC-CATALOGUE-04:
     status: archived
   DEC-CATALOGUE-05:
     status: archived
+  DEC-CATALOGUE-06:
+    status: active
   DEC-CONTINUITY-01:
     status: archived
   DEC-CONTINUITY-02:
@@ -396,7 +401,11 @@ decisions:
   DEC-OUTCOME-01:
     status: archived
   DEC-PATTERN-01:
-    status: active
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-CATALOGUE-06
+      clause: "family and pool-membership clauses; collections replace pools and families are removed"
   DEC-PORT-01:
     status: archived
   DEC-POWER-01:

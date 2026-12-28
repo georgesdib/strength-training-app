@@ -16,7 +16,6 @@ from strength_coach.prescribe import (
     build_prescription,
     generator,
     minimum_session,
-    resolver_policy,
     schedule,
 )
 from strength_coach.rules import RuleContext
@@ -221,18 +220,18 @@ def test_main_lift_availability_reads_shared_inputs_once(monkeypatch):
             region="shoulder", level=3,
         )
         calls = {"catalogue": 0, "injury": 0}
-        original_catalogue = resolver_policy.load_candidate_catalogue
+        original_catalogue = generator._collections_for
         original_compute = injury_signal.compute
 
-        def _catalogue(policy, entities=None, **kwargs):
+        def _catalogue(store):
             calls["catalogue"] += 1
-            return original_catalogue(policy, entities, **kwargs)
+            return original_catalogue(store)
 
         def _compute(*args, **kwargs):
             calls["injury"] += 1
             return original_compute(*args, **kwargs)
 
-        monkeypatch.setattr(resolver_policy, "load_candidate_catalogue", _catalogue)
+        monkeypatch.setattr(generator, "_collections_for", _catalogue)
         monkeypatch.setattr(injury_signal, "compute", _compute)
         generator.main_lift_availability(store.connection, DAY)
     finally:
@@ -262,7 +261,11 @@ def test_minimum_session_omits_the_blocked_support_slot(conn_with_knee_history):
         for item in modification["omitted_slots"]
     )
     exercised = {item.exercise_id for item in prescription.items}
-    assert "ssb_squat" in exercised
+    taxonomy = exercises.taxonomy().entities
+    assert any(
+        (taxonomy.get(exercise_id) or {}).get("pattern") == "squat"
+        for exercise_id in exercised
+    )
     assert not exercised & {
         "bench_press_narrow", "bench_press_pause", "dumbbell_row",
     }

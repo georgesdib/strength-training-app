@@ -933,9 +933,13 @@ def test_flag_on_addition_accessory_also_solves_e1rm(synthetic):
     """An added loadable accessory solves from e1RM, not double progression."""
     conn = synthetic.connection
     _enable(conn, RUST_CLI)
+    # bent_over_row, not dumbbell_row: derived collection membership is
+    # alphabetical (issue #113), so dumbbell_row is the fourth accessory_row
+    # candidate and the synthetic history only performs the first three per
+    # slot, leaving it with no e1RM basis to solve from.
     item, _warnings, _vbt = _replacement(
         conn,
-        "dumbbell_row",
+        "bent_over_row",
         sets=2,
         reps_low=8,
         reps_high=12,

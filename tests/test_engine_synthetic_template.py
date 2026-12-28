@@ -14,16 +14,16 @@ from strength_coach.store import db
 from strength_coach.utils import paths
 
 SYNTHETIC = {
-    "schema_version": "1.0.0",
+    "schema_version": "2.0.0",
     "session_types": {
         "squat": {
             "label": "Squat",
             "prescription": {
                 "slots": [
-                    {"id": "main", "exercise": "ssb_squat", "sets": 3,
+                    {"id": "main", "collection": "squat_main", "default_exercise": "ssb_squat", "role": "primary", "sets": 3,
                      "reps": {"low": 5, "high": 5}, "rir": {"low": 2, "high": 2},
                      "rest_s": 180, "essential": True, "load_source": "e1rm"},
-                    {"id": "accessory", "exercise": "dumbbell_row", "sets": 2,
+                    {"id": "accessory", "collection": "accessory_row", "default_exercise": "dumbbell_row", "role": "accessory", "sets": 2,
                      "reps": {"low": 8, "high": 10}, "rir": {"low": 2, "high": 3},
                      "essential": False, "load_source": "e1rm"},
                 ],
@@ -33,7 +33,7 @@ SYNTHETIC = {
             "label": "Hinge",
             "prescription": {
                 "slots": [
-                    {"id": "main", "exercise": "trap_bar_deadlift", "sets": 3,
+                    {"id": "main", "collection": "hinge_main", "default_exercise": "trap_bar_deadlift", "role": "primary", "sets": 3,
                      "reps": {"low": 3, "high": 5}, "rir": {"low": 2, "high": 3},
                      "essential": True, "load_source": "e1rm"},
                 ],
@@ -43,7 +43,7 @@ SYNTHETIC = {
             "label": "Bench squat",
             "prescription": {
                 "slots": [
-                    {"id": "main", "exercise": "ssb_squat", "sets": 3,
+                    {"id": "main", "collection": "squat_main", "default_exercise": "ssb_squat", "role": "primary", "sets": 3,
                      "reps": {"low": 3, "high": 5}, "rir": {"low": 2, "high": 3},
                      "essential": True, "load_source": "e1rm"},
                 ],
@@ -53,7 +53,7 @@ SYNTHETIC = {
             "label": "Bench hinge",
             "prescription": {
                 "slots": [
-                    {"id": "main", "exercise": "trap_bar_deadlift", "sets": 3,
+                    {"id": "main", "collection": "hinge_main", "default_exercise": "trap_bar_deadlift", "role": "primary", "sets": 3,
                      "reps": {"low": 3, "high": 5}, "rir": {"low": 2, "high": 3},
                      "essential": True, "load_source": "e1rm"},
                 ],

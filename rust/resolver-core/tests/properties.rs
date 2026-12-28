@@ -374,7 +374,6 @@ fn candidate(
     Candidate {
         exercise_id,
         pattern: Some(pattern.to_string()),
-        family: Some(pattern.to_string()),
         lift_group_family: Some(pattern.to_string()),
         volume_target_key: Some(pattern.to_string()),
         primary_muscles: vec![format!("{pattern}_muscle")],

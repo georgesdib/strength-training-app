@@ -4,8 +4,9 @@
     python tools/build_catalogue.py            # check: every generated file must be current
     python tools/build_catalogue.py --write    # regenerate the generated files
 
-Source: config/catalogue.v1.yaml. Generated: config/selection-tax.v1.yaml,
-config/variants.v1.yaml, config/templates/inference.v1.yaml, the load_basis/pairs half of
+Source: config/catalogue.v1.yaml (collections are consumed directly, not generated).
+Generated: config/selection-tax.v1.yaml, config/templates/inference.v1.yaml,
+the load_basis/pairs half of
 config/selection-comparability.v1.yaml and the coverage block in
 docs/technical/features/EXERCISE-DEMANDS.md. The role-quality stimulus rating is derived at
 runtime from the demand catalogue and taxonomy, not generated here.
@@ -28,11 +29,10 @@ sys.path.insert(0, str(ROOT))
 
 from strength_coach.features import demands as demands_feature  # noqa: E402
 from strength_coach.prescribe.demand_scope import reachable_ids  # noqa: E402
-from strength_coach.utils import catalogue_pools, config_write, exercises, pattern_registry  # noqa: E402
+from strength_coach.utils import config_write  # noqa: E402
 
 SOURCE = "config/catalogue.v1.yaml"
 TAX = "config/selection-tax.v1.yaml"
-VARIANTS = "config/variants.v1.yaml"
 INFERENCE = "config/templates/inference.v1.yaml"
 COMPARABILITY = "config/selection-comparability.v1.yaml"
 DEMANDS_DOC = "docs/technical/features/EXERCISE-DEMANDS.md"
@@ -51,14 +51,6 @@ TAX_HEADER = "\n".join([
     "# spinal_cost remains the safety input.",
 ])
 
-VARIANTS_HEADER = "\n".join([
-    f"# {GENERATED_NOTE}",
-    f"# {EDIT_NOTE}",
-    "#",
-    "# Additional selection candidates per slot (explicit apply; the template decides the default).",
-    "# Order is rank order: new candidates are appended unless the order is deliberately re-decided.",
-])
-
 INFERENCE_HEADER = "\n".join([
     f"# {GENERATED_NOTE}",
     f"# {EDIT_NOTE}",
@@ -74,7 +66,7 @@ COMPARABILITY_HEADER = "\n".join([
     "# A = same load basis, safe to apply automatically.",
     "# B = same pattern but a changed grip/bar/ROM/stability; confirmation required.",
     "# C = different implement/load basis; never automatic.",
-    "# Default is B: a configured candidate is a real variant unless its load basis differs.",
+    "# Default is B: a collection member is a real variant unless its load basis differs.",
     "# Explicit pairs win over the load-basis check.",
 ])
 
@@ -89,29 +81,6 @@ def _emit_tax(data: dict) -> str:
         lines.append(f"  {exercise_id}:")
         for axis in ("axial", "systemic", "skill", "rom"):
             lines.append(f"    {axis}: {axes[axis]}")
-    return "\n".join(lines) + "\n"
-
-
-def _expanded_pools(data: dict) -> dict:
-    """Structured pools expanded: explicit, then family members (pattern, id)."""
-    entities = exercises.taxonomy().entities
-    registry = pattern_registry.PatternRegistry.load(entities=entities)
-    return catalogue_pools.expanded_pools(data, entities=entities, registry=registry)
-
-
-def _emit_variants(data: dict) -> str:
-    lines = [VARIANTS_HEADER, "", "slots:"]
-    defined: set[str] = set()
-    for session, slot_map in (data.get("slots") or {}).items():
-        lines.append(f"  {session}:")
-        for slot, pool in slot_map.items():
-            if pool in defined:
-                lines.append(f"    {slot}: *{pool}")
-                continue
-            defined.add(pool)
-            lines.append(f"    {slot}: &{pool}")
-            for exercise_id in _expanded_pools(data).get(pool, ()):
-                lines.append(f"    - {exercise_id}")
     return "\n".join(lines) + "\n"
 
 
@@ -182,7 +151,6 @@ def generated() -> dict[str, str]:
     doc_text = (ROOT / DEMANDS_DOC).read_text(encoding="utf-8")
     return {
         TAX: _emit_tax(data),
-        VARIANTS: _emit_variants(data),
         INFERENCE: _emit_inference(data),
         COMPARABILITY: _emit_comparability(data),
         DEMANDS_DOC: _restore_block(doc_text, coverage_block()),
@@ -206,8 +174,8 @@ def write() -> None:
     writing passes, rather than leaving stale generated files looking refreshed.
     """
     with config_write.CONFIG_WRITE_LOCK:
-        # The demand coverage block computes reachable ids from the on-disk variants file, so a
-        # source change that changes reachability needs a second pass after variants is written.
+        # The demand coverage block computes reachable ids from the on-disk
+        # templates/collections, so a second pass settles any reachability change.
         for attempt in range(3):
             changed = False
             for relative, text in generated().items():

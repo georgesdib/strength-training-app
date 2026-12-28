@@ -7,11 +7,11 @@ Production home of the exporter: the flagged Rust prescriber
 The Rust experiment consumes a single resolved document: session, slots with
 their finite candidate pools and per-candidate facts, constraints and
 settings. This script is the adapter that resolves those facts from the real
-database and config, reusing the production gather/template/catalogue code
+database and config, reusing the production gather/template/collections code
 paths so the document cannot quietly disagree with what the Python resolver
 would see:
 
-* template, policy, candidate catalogue, pattern registry, slot roles,
+* template, policy, collections, pattern registry, slot roles,
   permitted patterns and raw pools come from `prescribe.generator` (the same
   private helpers `candidate_pools` uses; a tool reusing them is preferable to
   a second copy of the pool rules drifting apart);
@@ -29,7 +29,7 @@ would see:
   (`role_quality.stimulus_rating`), main-candidate exposure inputs and
   top-set supplied fact, and active injury regions each candidate loads.
 
-Pools are the *raw* pools (template + catalogue, catalogue order), including
+Pools are the *raw* pools (derived collection members, canonical order), including
 candidates the Python eligibility layer would exclude: the facts that exclude
 them travel with each candidate so the Rust core owns eligibility and can
 report every exclusion in its diagnostics. Suggestion-only filtering is
@@ -167,7 +167,7 @@ Known stubs (also in rust/README.md):
   transform, not the bounded exporter frame: returns older than
   the e1RM window are exactly the evidence calibration needs.
 * Power policy: a forced slot is power work exactly when its pattern's
-  family in `config/patterns.v1.yaml` is `power`, and its quality-stop
+  `power_patterns` list in `config/patterns.v1.yaml`, and its quality-stop
   wording is that document's `quality_stop_default`. No pattern set or
   wording is compiled in here.
 
@@ -245,7 +245,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -388,7 +388,6 @@ def _previous_choice(
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
-        "family": registry.family_of(pattern) if pattern else None,
         "lift_group_family": _lift_group_family(exercise_id),
         "volume_target_key": volume.volume_target_key(pattern) if pattern else None,
         "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
@@ -608,7 +607,6 @@ def _candidate(
     e1rm_basis: Mapping[str, Any] | None,
     role: str,
     slot: Any,
-    primary_exercise: str | None,
     settings: Any,
     eligible_lifts: Any,
     stimulus_rating: int | None,
@@ -623,6 +621,7 @@ def _candidate(
     rir_window: Mapping[str, Any] | None,
     dup: Mapping[str, Any] | None = None,
     forced_hold: bool = False,
+    allow_top_set: bool = True,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     entity = taxonomy.get(exercise_id, {})
@@ -630,7 +629,7 @@ def _candidate(
     pattern = str(pattern) if pattern else None
     rating = suitability.get(exercise_id)
     tax = tax_config.for_exercise(exercise_id)
-    is_main = role == "main"
+    is_main = role == "main" and allow_top_set
     top_set_would_apply = None
     if is_main:
         # Supplied fact on exported facts only (see module docstring):
@@ -638,10 +637,6 @@ def _candidate(
         # least two sets and a usable e1RM basis.
         top_set_would_apply = bool(
             exercise_id in eligible_lifts
-            and (
-                settings.top_set_eligible != "session_main"
-                or exercise_id == primary_exercise
-            )
             and slot.essential
             and slot.rir_low is not None
             and int(slot.sets) >= 2
@@ -654,10 +649,6 @@ def _candidate(
     top_set_lift_ineligible = bool(
         is_main
         and exercise_id not in eligible_lifts
-        and (
-            settings.top_set_eligible != "session_main"
-            or exercise_id == primary_exercise
-        )
         and slot.essential
         and slot.rir_low is not None
     )
@@ -675,7 +666,6 @@ def _candidate(
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
-        "family": registry.family_of(pattern) if pattern else None,
         "lift_group_family": _lift_group_family(exercise_id),
         "volume_target_key": volume.volume_target_key(pattern) if pattern else None,
         "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
@@ -933,7 +923,6 @@ def _forced_slot_document(
     dwell_counts: Mapping[str, int],
     last_used: Mapping[str, str],
     e1rm_basis: Mapping[str, Any] | None,
-    primary_exercise: str | None,
     settings: Any,
     eligible_lifts: Any,
     stimulus_rating: int | None,
@@ -962,8 +951,8 @@ def _forced_slot_document(
     exercise is e1RM-sourced, essential or not — a substitution the
     athlete asked for gets the same load solving a main lift gets; a
     non-loadable, non-bodyweight exercise keeps double-progression.
-    Power-family patterns (family from `config/patterns.v1.yaml`, via
-    the registry) carry no RIR in the scheme, whatever shape was
+    Power patterns (listed in `power_patterns` in `config/patterns.v1.yaml`,
+    via the registry) carry no RIR in the scheme, whatever shape was
     carried across (DEC-POWER-02), and the scheme's quality-stop
     wording is the registry document's `quality_stop_default`.
     The candidate carries the typed load fact for its shape
@@ -996,7 +985,7 @@ def _forced_slot_document(
         rest_s=forced.rest_s,
         essential=bool(forced.essential),
         load_source=load_source,
-        exercise=forced.exercise_id,
+        default_exercise=forced.exercise_id, members=(forced.exercise_id,), role="power" if power else ("support" if forced.essential else "accessory"),
         power=power,
         quality_stop=registry.quality_stop_default if power else None,
     )
@@ -1038,7 +1027,6 @@ def _forced_slot_document(
                 e1rm_basis=e1rm_basis,
                 role=role,
                 slot=carrier,
-                primary_exercise=primary_exercise,
                 settings=settings,
                 eligible_lifts=eligible_lifts,
                 stimulus_rating=stimulus_rating,
@@ -1058,6 +1046,7 @@ def _forced_slot_document(
                 load_evidence=load_evidence,
                 rir_window=rir_window,
                 forced_hold=True,
+                allow_top_set=False,
             )
         ],
     }
@@ -1408,7 +1397,12 @@ def _load_evidence(
     if window_sessions <= 0:
         raise ValueError("PRG-DP-001 window_sessions must be positive")
     scoped = set(document.scope_exercises(rule.scope) or ())
-    rep_ranges = templates.all_rep_ranges(body=view.config.session_types)
+    rep_ranges = templates.all_rep_ranges(
+        body=view.config.session_types,
+        collections_document=view.config.collections,
+        entities=taxonomy,
+        patterns_document=view.config.patterns,
+    )
 
     equivalents_of: dict[str, list[str]] = {}
     for candidate, props in taxonomy.items():
@@ -1706,10 +1700,12 @@ def build_document(
     view = store if store is not None else StoreView.from_connection(conn, for_date)
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     template = templates.SessionTemplate.from_document(
-        session_type, view.config.session_types
+        session_type, view.config.session_types,
+        collections_document=view.config.collections,
+        entities=taxonomy,
+        patterns_document=view.config.patterns,
     )
     policy = generator._policy_for_store(view)
-    catalogue = generator._candidate_catalogue_for(view, policy)
     registry = generator._registry_for(view, taxonomy)
     main_slot = generator._main_slot(template, taxonomy)
     settings = view.resolver_settings
@@ -1724,7 +1720,7 @@ def build_document(
     demand_catalogue = demands_feature.DemandCatalogue.from_document(view.demands)
 
     raw_pools = {
-        slot.id: generator._candidate_ids(session_type, slot, policy, catalogue)
+        slot.id: generator._candidate_ids(slot)
         for slot in template.slots
     }
     all_candidates = sorted(
@@ -1783,7 +1779,12 @@ def build_document(
         view,
         start=min(week_start, window_start),
         end=for_date,
-        rep_ranges=templates.all_rep_ranges(body=view.config.session_types),
+        rep_ranges=templates.all_rep_ranges(
+            body=view.config.session_types,
+            collections_document=view.config.collections,
+            entities=taxonomy,
+            patterns_document=view.config.patterns,
+        ),
         spinal_cap=view.features.spinal_cap,
         spinal_costs=view.features.spinal_costs,
         entities=taxonomy,
@@ -1960,7 +1961,6 @@ def build_document(
                         e1rm_basis=e1rm_bases.get(exercise_id),
                         role=role,
                         slot=slot,
-                        primary_exercise=template.primary_exercise,
                         settings=settings,
                         eligible_lifts=eligible_lifts,
                         stimulus_rating=stimulus_ratings.get(exercise_id),
@@ -2007,7 +2007,6 @@ def build_document(
                 dwell_counts=dwell_counts,
                 last_used=last_used,
                 e1rm_basis=e1rm_bases.get(forced_slot.exercise_id),
-                primary_exercise=template.primary_exercise,
                 settings=settings,
                 eligible_lifts=eligible_lifts,
                 stimulus_rating=stimulus_ratings.get(forced_slot.exercise_id),

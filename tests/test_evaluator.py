@@ -42,7 +42,7 @@ def store():
 
 
 def pools(template):
-    return {slot.id: [slot.exercises[0]] for slot in template.slots}
+    return {slot.id: [slot.default_exercise] for slot in template.slots}
 
 
 def defaults(pool_map):
@@ -152,7 +152,7 @@ def _parity(
 
 def _default_assignment(base):
     skip = {alt for _g, alts in base.choose_one for alt in alts[1:]}
-    return {slot.id: slot.exercises[0] for slot in base.slots if slot.id not in skip}
+    return {slot.id: slot.default_exercise for slot in base.slots if slot.id not in skip}
 
 
 def test_required_patterns_are_checked_on_the_complete_assignment() -> None:
@@ -170,7 +170,7 @@ def test_required_patterns_are_checked_on_the_complete_assignment() -> None:
     violating = None
     for slot in base.slots:
         for candidate in ("box_jump", "bench_press", "back_extension", "dumbbell_row"):
-            if candidate in slot.exercises:
+            if candidate in slot.members:
                 continue
             changed = {**assignment, slot.id: candidate}
             if generator.required_pattern_violations(base, changed, policy, taxonomy):

@@ -77,6 +77,7 @@ BASE_HISTORY = [
     {"Date": "2024-01-01", "Exercise": "Dumbbell Row", "Weight_Used": "30", "RIR": "2", "Reps_Done": "10"},
     # DEC-KNEEFLEX-01: the knee-flexion accessory needs history or the session is not executable.
     {"Date": "2024-01-01", "Exercise": "Lying Leg Curls", "Weight_Used": "30", "RIR": "2", "Reps_Done": "10"},
+    {"Date": "2024-01-01", "Exercise": "Seated Cable Leg Curl", "Weight_Used": "30", "RIR": "2", "Reps_Done": "10"},
     # DEC-PROGRAMME-12: hinge-day accessories need a starting load in the fixture.
     {"Date": "2024-01-01", "Exercise": "Hip Thrust", "Weight_Used": "60", "RIR": "2", "Reps_Done": "8"},
     {"Date": "2024-01-01", "Exercise": "Single Leg DB RDL", "Weight_Used": "20", "RIR": "2", "Reps_Done": "8"},
@@ -127,13 +128,14 @@ def test_unsupported_rounding_mode_is_rejected(tmp_path):
 
 def test_day_b_template_has_no_erector_work():
     template = SessionTemplate.load("hinge")
-    exercises = [e for slot in template.slots for e in slot.exercises]
-    assert "back_extension" not in exercises          # PRG-SCHED-001
-    assert set(exercises) == {
-        "broad_jump", "trap_bar_deadlift", "bench_press_narrow", "bench_press_pause",
-        "split_squat", "bulgarian_split_squat", "pull_up", "lat_pulldown",
-        "dumbbell_row", "lying_leg_curls", "nordic_curl", "seated_cable_leg_curl",
-        "single_leg_db_rdl", "rdl", "hip_thrust",
+    defaults = {slot.default_exercise for slot in template.slots}
+    assert "back_extension" not in defaults          # PRG-SCHED-001
+    # No slot references the erector collection either.
+    assert all(slot.collection != "erector" for slot in template.slots)
+    assert defaults == {
+        "broad_jump", "trap_bar_deadlift", "bench_press_narrow", "pull_up",
+        "dumbbell_row", "single_leg_db_rdl", "hip_thrust", "split_squat",
+        "seated_cable_leg_curl",
         # Issue #72 accessory_optional alternatives (hinge has no core group).
         "dumbell_curl_alternating", "lateral_raise", "barbell_calf_raises",
         "face_pull", "leg_extension", "pushups_chest_emphasis", "kettlebell_swing",
@@ -144,7 +146,7 @@ def test_day_b_template_has_no_erector_work():
 def test_template_without_prescription_block_is_rejected(tmp_path):
     path = tmp_path / "session-types.yaml"
     path.write_text(
-        yaml.safe_dump({"schema_version": "1.0.0",
+        yaml.safe_dump({"schema_version": "2.0.0",
                         "session_types": {"hinge": {"required_lifts": []}}}),
         encoding="utf-8",
     )
@@ -156,9 +158,11 @@ def test_template_with_a_typo_in_reps_is_rejected(tmp_path):
     path = tmp_path / "session-types.yaml"
     path.write_text(
         yaml.safe_dump({
-            "schema_version": "1.0.0",
+            "schema_version": "2.0.0",
             "session_types": {"hinge": {"prescription": {"slots": [
-                {"id": "x", "exercise": "trap_bar_deadlift", "sets": 3,
+                {"id": "x", "collection": "hinge_main",
+                 "default_exercise": "trap_bar_deadlift", "role": "primary",
+                 "essential": True, "sets": 3,
                  "reps": {"low": 5, "high": 3}, "rir": {"low": 2, "high": 3}}
             ]}}},
         }),
@@ -288,7 +292,7 @@ def test_stale_e1rm_falls_back_to_the_last_working_load():
          "RIR": "2", "Reps_Done": "10"},
         {"Date": "2024-01-07", "Exercise": "Dumbbell Row", "Weight_Used": "30",
          "RIR": "2", "Reps_Done": "10"},
-        {"Date": "2024-01-07", "Exercise": "Lying Leg Curls", "Weight_Used": "30",
+        {"Date": "2024-01-07", "Exercise": "Seated Cable Leg Curl", "Weight_Used": "30",
          "RIR": "2", "Reps_Done": "10"},
         # A recent session for a lift the test does not inspect, so the gap is not the variable
         # under test (continuity is covered in test_continuity.py).
@@ -392,7 +396,10 @@ def test_a_hinge_in_a_previous_week_does_not_consume_this_weeks_cap():
     assert not any(issue.startswith("SPINAL_CAP:") for issue in prescription.issues)
 
 
-def test_variant_choice_prefers_the_most_recently_trained():
+def test_fixed_path_prescribes_the_slot_default_not_the_most_recent_member():
+    """Issue #113: the default is the fixed-template choice; recent history
+    for another collection member does not rotate the fixed path (the
+    resolver owns rotation when enabled)."""
     rows = BASE_HISTORY + [
         {"Date": "2024-01-05", "Exercise": "Bench Press (2s pause)",
          "Weight_Used": "80", "RIR": "2", "Reps_Done": "5"},
@@ -400,7 +407,7 @@ def test_variant_choice_prefers_the_most_recently_trained():
     with store_with(rows) as store:
         prescription = build_prescription(store.connection, for_date="2024-01-08")
     bench = next(i for i in prescription.items if i.exercise_id.startswith("bench_press"))
-    assert bench.exercise_id == "bench_press_pause"
+    assert bench.exercise_id == "bench_press_narrow"
 
 
 def test_accessories_progress_by_double_progression():
@@ -466,9 +473,10 @@ def test_every_rationale_reference_resolves():
         assert validate_references(prescription, context, store.connection) == []
 
 
-def test_vertical_pull_slot_accepts_pull_up_or_lat_pulldown():
-    # DEC-PULL-02: the slot is a variant; the most recently trained option wins and the
-    # loads are never compared between them.
+def test_vertical_pull_slot_default_is_pull_up_on_the_fixed_path():
+    # DEC-PULL-02 loads are never compared between pull-up and lat pulldown;
+    # issue #113 makes the slot default (pull_up) the fixed-path choice even
+    # when lat pulldown was trained more recently.
     rows = BASE_HISTORY + [
         {"Date": "2024-01-03", "Exercise": "Lat Pulldown", "Weight_Used": "60",
          "RIR": "2", "Reps_Done": "10"},
@@ -479,9 +487,7 @@ def test_vertical_pull_slot_accepts_pull_up_or_lat_pulldown():
         item for item in prescription.items
         if item.exercise_id in {"pull_up", "lat_pulldown"}
     )
-    assert pull.exercise_id == "lat_pulldown"
-    # 10 reps at RIR 2 is the top of the range, so the double-progression rule adds 0.5 kg.
-    assert pull.load_kg == 60.5
+    assert pull.exercise_id == "pull_up"
 
 
 def test_day_a_opens_with_power_work_and_no_load_progression_citation():
@@ -581,8 +587,8 @@ def test_selection_c_is_never_automatic():
     def fake_select(store, context, day, **kwargs):
         return [selection_mod.SlotSelection(
             slot_id="accessory_pull_up",
-            current="lat_pulldown",
-            suggested="pull_up",
+            current="pull_up",
+            suggested="lat_pulldown",
             changed=True,
             source="python",
             reason="test substitution",
@@ -602,8 +608,8 @@ def test_selection_c_is_never_automatic():
                 store.connection, for_date="2024-01-15", session_type="hinge",
                 apply_selection=True, selection_confirmed=True,
             )
-        assert "pull_up" not in {item.exercise_id for item in prescription.items}
-        assert "lat_pulldown" in {item.exercise_id for item in prescription.items}
+        assert "lat_pulldown" not in {item.exercise_id for item in prescription.items}
+        assert "pull_up" in {item.exercise_id for item in prescription.items}
         assert any("different lift/load basis" in warning for warning in prescription.warnings)
         assert prescription.notes["selection"]["slots"][0]["blocked_reason"]
         assert prescription.notes["selection"]["applied"] is False
@@ -832,7 +838,7 @@ def test_weighted_spinal_cost_keeps_a_fitting_nonessential_exposure():
          "RIR": "2", "Reps_Done": "5"},
         {"Date": "2024-01-01", "Exercise": "Dumbbell Row", "Weight_Used": "30",
          "RIR": "2", "Reps_Done": "10"},
-        {"Date": "2024-01-01", "Exercise": "Lying Leg Curls", "Weight_Used": "30",
+        {"Date": "2024-01-01", "Exercise": "Seated Cable Leg Curl", "Weight_Used": "30",
          "RIR": "2", "Reps_Done": "10"},
         {"Date": "2024-01-01", "Exercise": "Dumbell Curl (alternating)", "Weight_Used": "12",
          "RIR": "2", "Reps_Done": "10"},

@@ -639,6 +639,20 @@ def _correction_values(body: dict, *, velocity_key: str) -> dict:
     return values
 
 
+def _validate_template_text(text: str) -> dict:
+    """Validate edited session templates against collections/taxonomy/patterns."""
+    from strength_coach.utils import config_io
+
+    catalogue, _source = config_io.load_yaml("catalogue")
+    patterns, _patterns_source = config_io.load_yaml("patterns")
+    return templates.validate_text(
+        text,
+        collections_document=catalogue or {},
+        entities=exercises.taxonomy().entities,
+        patterns_document=patterns or {},
+    )
+
+
 def _exercise_fields(message: str) -> dict[str, str]:
     """Map the exercise writer's messages to the editor's form fields."""
     text = message.lower()
@@ -657,7 +671,7 @@ def _exercise_fields(message: str) -> dict[str, str]:
     elif "spinal_cost" in text:
         field = "spinal_cost"
     elif any(token in text for token in (
-        "catalogue", "tax", "pool", "load_basis", "inference",
+        "catalogue", "tax", "collection", "load_basis", "inference",
     )):
         field = "catalogue"
     elif "note" in text:
@@ -5656,7 +5670,7 @@ class Handler(BaseHTTPRequestHandler):
             for row in payload["entities"]:
                 row["note"] = notes.get(row["id"], "")
                 row["catalogue"] = catalogue_rows.get(row["id"], {
-                    "tax": None, "pools": [], "load_basis": None, "inference": [],
+                    "tax": None, "collections": [], "load_basis": None, "inference": [],
                 })
                 row["demands"] = {
                     "rated": catalogue.in_scope_rated(row["id"]),
@@ -5996,7 +6010,7 @@ class Handler(BaseHTTPRequestHandler):
             if not backups:
                 raise ValueError("no template backup is available")
             text = backups[-1].read_text(encoding="utf-8")
-            templates.validate_text(text)
+            _validate_template_text(text)
             _write_template(text)
             templates._parse_session_template.cache_clear()
             _schedule_generated_doc_refresh()
@@ -6013,18 +6027,18 @@ class Handler(BaseHTTPRequestHandler):
             text = str(body.get("yaml") or "")
             if not text.strip():
                 raise ValueError("template YAML is empty")
-            raw = templates.validate_text(text)
+            raw = _validate_template_text(text)
             taxonomy = exercises.taxonomy()
             known = set(taxonomy.entities)
             unknown = sorted({
-                exercise_id
+                str(slot.get("default_exercise"))
                 for block in (raw.get("session_types") or {}).values()
                 for slot in ((block or {}).get("prescription") or {}).get("slots") or []
-                for exercise_id in ([slot.get("exercise")] + list(slot.get("exercise_variants") or []))
-                if exercise_id and str(exercise_id) not in known
+                if slot.get("default_exercise")
+                and str(slot.get("default_exercise")) not in known
             })
             if unknown:
-                raise ValueError("unknown exercise ids: " + ", ".join(map(str, unknown)))
+                raise ValueError("unknown default exercise ids: " + ", ".join(unknown))
             _write_template(text)
             templates._parse_session_template.cache_clear()
             _schedule_generated_doc_refresh()
@@ -6052,20 +6066,6 @@ class Handler(BaseHTTPRequestHandler):
                 raise FieldError("token is required", {"token": "required"})
             self._json(200, database_transfer.cancel_restore(self.db_path, token))
             return True
-        if path == "/api/catalogue/slots":
-            raw_pool = body.get("pool")
-            pool = None if raw_pool in (None, "") else str(raw_pool).strip()
-            try:
-                exercise_add.set_slot_pool(
-                    str(body.get("session") or ""),
-                    str(body.get("slot") or ""),
-                    pool, regenerate=True,
-                )
-            except ValueError as exc:
-                raise FieldError(str(exc), {"slot": str(exc)}) from exc
-            _schedule_generated_doc_refresh()
-            self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
-            return True
         if path == "/api/catalogue/comparability":
             raw_pair = body.get("pair")
             if not isinstance(raw_pair, list) or len(raw_pair) != 2:
@@ -6080,23 +6080,6 @@ class Handler(BaseHTTPRequestHandler):
                 )
             except ValueError as exc:
                 raise FieldError(str(exc), {"pair": str(exc)}) from exc
-            _schedule_generated_doc_refresh()
-            self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
-            return True
-        if path == "/api/catalogue/pools/order":
-            raw_members = body.get("members")
-            if not isinstance(raw_members, list):
-                raise FieldError(
-                    "members must be a list of exercise ids", {"members": "must be a list"}
-                )
-            try:
-                exercise_add.set_pool_order(
-                    str(body.get("pool") or ""),
-                    [str(item) for item in raw_members],
-                    regenerate=True,
-                )
-            except ValueError as exc:
-                raise FieldError(str(exc), {"members": str(exc)}) from exc
             _schedule_generated_doc_refresh()
             self._json(200, {"ok": True, "catalogue": exercise_add.choices()})
             return True
@@ -6128,17 +6111,18 @@ class Handler(BaseHTTPRequestHandler):
                 if catalogue is not None:
                     if not isinstance(catalogue, dict):
                         raise ValueError("catalogue must be an object")
-                    pools = catalogue.get("pools") or {}
+                    if "collections" in catalogue:
+                        raise ValueError(
+                            "collection membership is derived from pattern and "
+                            "session_roles; catalogue.collections is not editable"
+                        )
                     inference = catalogue.get("inference") or []
-                    if not isinstance(pools, dict):
-                        raise ValueError("catalogue.pools must be an object")
                     if not isinstance(inference, list):
                         raise ValueError("catalogue.inference must be a list")
                     if is_new:
                         payload = exercise_add.add(
                             entity_id, props,
                             tax=catalogue.get("tax") or None,
-                            pools=pools,
                             load_basis=catalogue.get("load_basis") or None,
                             inference=[str(item) for item in inference],
                             regenerate=True,
@@ -6147,8 +6131,6 @@ class Handler(BaseHTTPRequestHandler):
                         kwargs: dict[str, Any] = {}
                         if "tax" in catalogue:
                             kwargs["tax"] = catalogue.get("tax") or None
-                        if "pools" in catalogue:
-                            kwargs["pools"] = pools
                         if "load_basis" in catalogue:
                             kwargs["load_basis"] = catalogue.get("load_basis") or None
                         if "inference" in catalogue:
