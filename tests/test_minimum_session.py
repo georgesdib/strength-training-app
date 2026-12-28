@@ -8,6 +8,7 @@ from strength_coach.prescribe.minimum_session import (
     MinimumSessionConfig,
     apply,
     estimate_minutes,
+    fallback_target_minutes,
 )
 from strength_coach.prescribe.models import PrescriptionItem
 
@@ -24,6 +25,15 @@ def test_the_estimate_reads_the_persisted_plan_form():
     # The ended-workout view recomputes the estimate from plan_json, so dict items must work:
     # 4 sets x (30 s set + 120 s rest) + 2 warm-up sets x 30 s = 660 s.
     assert estimate_minutes([{"sets": 4, "rest_s": 120, "warmup": [1, 2]}]) == 11.0
+
+
+def test_fallback_target_uses_smallest_target_and_profile_cap():
+    cfg = MinimumSessionConfig.load()
+    assert fallback_target_minutes(cfg) == min(cfg.targets_minutes)
+    assert fallback_target_minutes(cfg, required_minutes=20) == 20
+    assert fallback_target_minutes(
+        cfg, requested=60, required_minutes=45
+    ) == 45
 
 
 def _items():

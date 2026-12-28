@@ -1990,3 +1990,27 @@ def test_invalid_load_fact_amendment_fails_409(synthetic, monkeypatch):
     assert excinfo.value.status == 409
     assert excinfo.value.code == "rust_substitution_failed"
     assert "invalid load fact" in excinfo.value.message
+
+
+def test_load_fact_error_allows_bodyweight_fact_in_e1rm_slot() -> None:
+    from strength_coach.prescribe import rust_validity
+
+    slot = {
+        "scheme": {"power": False, "load_source": "e1rm", "quality_stop": None}
+    }
+    candidate = {
+        "exercise_id": "bodyweight_accessory",
+        "bodyweight": True,
+        "loadable": False,
+        "time_based": False,
+        "e1rm_basis": None,
+        "load_fact": {
+            "kind": "bodyweight",
+            "base_load_kg": 0.0,
+            "prior_load_kg": None,
+            "decision": None,
+            "evidence_ref": None,
+            "unknown_reason": None,
+        },
+    }
+    assert rust_validity.load_fact_error(slot, candidate) is None

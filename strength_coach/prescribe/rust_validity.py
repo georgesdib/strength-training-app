@@ -284,8 +284,8 @@ def load_fact_error(
         if base is not None or prior is not None:
             return "e1rm fact carries no base/prior load; the core solves it"
     elif kind == "bodyweight":
-        if power or time_based or source != "bodyweight":
-            return "bodyweight fact requires a non-power, non-time bodyweight scheme"
+        if power or time_based:
+            return "bodyweight fact requires a non-power, non-time exercise"
         if not bodyweight:
             return "bodyweight fact requires a bodyweight exercise"
     elif kind == "power_quality":

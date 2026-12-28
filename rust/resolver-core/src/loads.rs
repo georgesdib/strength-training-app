@@ -217,9 +217,9 @@ pub fn validate_load_fact(slot: &SlotInput, candidate: &Candidate) -> Result<(),
             }
         }
         LoadFactKind::Bodyweight => {
-            if power || candidate.time_based || scheme.load_source != LoadSource::Bodyweight {
+            if power || candidate.time_based {
                 return Err(err(
-                    "bodyweight fact requires a non-power, non-time bodyweight scheme",
+                    "bodyweight fact requires a non-power, non-time exercise",
                 ));
             }
             if !candidate.bodyweight {
@@ -516,6 +516,12 @@ mod tests {
         c.load_fact = fact(LoadFactKind::Bodyweight, Some(0.0), None, None, None);
         validate_load_fact(&s, &c).unwrap();
         assert_eq!(solve(&s, &c, None, Some(rir(2)), 0.9).load_kg, Some(0.0));
+        // A bodyweight exercise in an e1rm/default slot keeps the zero
+        // bodyweight fact; the slot source is not the fact authority.
+        s.scheme.load_source = LoadSource::E1rm;
+        validate_load_fact(&s, &c).unwrap();
+        assert_eq!(solve(&s, &c, None, Some(rir(2)), 0.9).load_kg, Some(0.0));
+        s.scheme.load_source = LoadSource::Bodyweight;
 
         // Power implement work: explicit unknown, no RIR target.
         s.scheme.power = true;

@@ -30,7 +30,7 @@ from strength_coach.prescribe import build_prescription, catalogue
 from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schedule as schedule_mod
-from strength_coach.prescribe.time_fit import SessionTargetRequired
+from strength_coach.prescribe.time_fit import SessionTargetRequired, required_target
 from strength_coach.store import db, ios_workflow
 
 LOGGER = logging.getLogger(__name__)
@@ -153,7 +153,10 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     mark("deload")
 
     target_minutes = (
-        min(resolved.minimum_session.targets_minutes)
+        minimum_session_mod.fallback_target_minutes(
+            resolved.minimum_session,
+            required_minutes=required_target(conn, for_date),
+        )
         if accessory_fallback else settings.get("minimum_target_minutes")
     )
     # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete
