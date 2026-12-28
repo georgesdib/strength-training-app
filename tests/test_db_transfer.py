@@ -370,6 +370,7 @@ def test_upgrade_fill_skips_an_excluded_table_with_a_different_shape(tmp_path):
     assert filled == 0
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_upgrade_fill_rejects_source_only_rows(tmp_path):
     source = tmp_path / "source.db"
     target = tmp_path / "target.db"
@@ -383,6 +384,7 @@ def test_upgrade_fill_rejects_source_only_rows(tmp_path):
     assert _probe_rows(target) == [("a", "1")]
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_upgrade_fill_rejects_row_conflicts(tmp_path):
     source = tmp_path / "source.db"
     target = tmp_path / "target.db"

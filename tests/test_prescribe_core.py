@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -83,10 +84,10 @@ sys.stdout.write(
 '''
 
 
-@pytest.fixture()
-def store(tmp_path):
-    """A file-backed store, because the command opens one by path."""
-    path = tmp_path / "coach.db"
+@pytest.fixture(scope="session")
+def _store_template(tmp_path_factory):
+    """Seeded template DB, copied per test: seeding cost ~2s, copy is milliseconds."""
+    path = tmp_path_factory.mktemp("prescribe-core") / "coach.db"
     instance = db.Store(str(path))
     training = make_training(ROWS)
     importer.import_export(
@@ -132,6 +133,16 @@ def store(tmp_path):
         ends_on="2023-12-27",
         reason="holiday",
     )
+    instance.connection.commit()
+    instance.close()
+    return path
+
+
+@pytest.fixture()
+def store(tmp_path, _store_template):
+    path = tmp_path / "coach.db"
+    shutil.copy(_store_template, path)
+    instance = db.Store(str(path))
     try:
         yield instance, path
     finally:
@@ -978,6 +989,7 @@ def test_a_selecting_document_reads_its_own_suitability(store) -> None:
     }
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_a_selecting_document_build_reads_no_config_in_a_cold_process(
     store, tmp_path,
 ) -> None:
@@ -1095,6 +1107,7 @@ def _set_schema_version(encoded: dict, version: str) -> None:
     raise AssertionError("document has no schema_version")
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_the_command_saves_and_replays_the_same_document(store, tmp_path) -> None:
     """`--save-document` then `--replay` reproduces the gathered build byte for byte."""
     _instance, path = store
@@ -1173,6 +1186,7 @@ def test_mutating_an_injected_document_changes_the_prescription(store) -> None:
     assert core.prescription_payload(build_from_inputs(template)) != baseline
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_a_saved_document_replays_in_a_cold_process_without_config(store, tmp_path) -> None:
     """The acceptance test: a saved document, a fresh interpreter, no config reads.
 
@@ -1302,6 +1316,7 @@ def test_a_resolver_document_parses_the_policy_once(store, monkeypatch) -> None:
     assert len(calls) == 1
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_a_resolver_document_build_reads_no_config_in_a_cold_process(
     store, tmp_path
 ) -> None:
@@ -1459,6 +1474,7 @@ def test_a_resolver_document_round_trips_a_feasible_assignment(store, monkeypatc
 
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_a_partial_document_never_falls_back_to_config_files(store, monkeypatch) -> None:
     """An empty field in a document must fail loudly or use the document, never read disk.
 
@@ -1542,6 +1558,7 @@ def _document_loader_classes() -> list[type]:
     return classes
 
 
+@pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_a_full_document_build_calls_no_config_file_loader(store, monkeypatch) -> None:
     """Slice B: with every field present, no site on the build path may read config.
 

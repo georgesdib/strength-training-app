@@ -90,6 +90,7 @@ def fast_test_migrations():
             source.backup(conn)
             conn.execute("PRAGMA foreign_keys = ON")
             conn.execute("PRAGMA busy_timeout = 5000")
+            conn.execute("PRAGMA synchronous = OFF")  # disposable test DB; durability pinned via real migrator
             return versions
         return original(conn, migrations_dir)
 
