@@ -386,6 +386,9 @@
               "type": "null"
             }
           ]
+        },
+        "continuity": {
+          "$ref": "#/$defs/continuityOutcome"
         }
       },
       "required": [
@@ -405,7 +408,8 @@
         "trims",
         "technique",
         "minimum",
-        "time_fit"
+        "time_fit",
+        "continuity"
       ],
       "type": "object"
     },
@@ -943,7 +947,10 @@
         "supplied_load_ratio",
         "rationale_refs",
         "technique_ratio",
-        "technique_factor"
+        "technique_factor",
+        "continuity_band",
+        "continuity_factor",
+        "continuity_calibrated"
       ],
       "properties": {
         "injury_ceiling": {
@@ -985,6 +992,24 @@
             "number",
             "null"
           ]
+        },
+        "continuity_band": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "short",
+            "medium",
+            "long",
+            null
+          ]
+        },
+        "continuity_factor": {
+          "type": "number"
+        },
+        "continuity_calibrated": {
+          "type": "boolean"
         }
       }
     },
@@ -1240,6 +1265,180 @@
         "capped"
       ],
       "type": "object"
+    },
+    "continuityBandOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One band's calibration outcome (schema v14), documented note row shape: factor is effective (calibrated when applied, else fixed).",
+      "properties": {
+        "band": {
+          "type": "string",
+          "enum": [
+            "short",
+            "medium",
+            "long"
+          ]
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "median": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ci_low": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ci_high": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fixed": {
+          "type": "number"
+        },
+        "factor": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "applied",
+            "insufficient",
+            "uncertain",
+            "disabled",
+            "report_only",
+            "equals_fixed",
+            "relax_blocked"
+          ]
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "band",
+        "n",
+        "median",
+        "ci_low",
+        "ci_high",
+        "fixed",
+        "factor",
+        "status",
+        "applied",
+        "reason"
+      ]
+    },
+    "continuityItemOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "slot_id": {
+          "type": "string"
+        },
+        "exercise_id": {
+          "type": "string"
+        },
+        "band": {
+          "type": "string",
+          "enum": [
+            "short",
+            "medium",
+            "long"
+          ]
+        },
+        "gap_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "factor": {
+          "type": "number"
+        },
+        "calibrated": {
+          "type": "boolean"
+        },
+        "rir_add": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bodyweight_set_loss": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "slot_id",
+        "exercise_id",
+        "band",
+        "gap_days",
+        "factor",
+        "calibrated",
+        "rir_add",
+        "bodyweight_set_loss"
+      ]
+    },
+    "continuityOutcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Continuity outcome (schema v14): calibration band rows plus amended items, judged before trims.",
+      "properties": {
+        "n_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string"
+        },
+        "bands": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "short": {
+              "$ref": "#/$defs/continuityBandOutcome"
+            },
+            "medium": {
+              "$ref": "#/$defs/continuityBandOutcome"
+            },
+            "long": {
+              "$ref": "#/$defs/continuityBandOutcome"
+            }
+          },
+          "required": [
+            "short",
+            "medium",
+            "long"
+          ]
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/continuityItemOutcome"
+          }
+        }
+      },
+      "required": [
+        "n_total",
+        "applied",
+        "confidence",
+        "note",
+        "bands",
+        "items"
+      ]
     },
     "exposureGroupFact": {
       "additionalProperties": false,
@@ -1723,7 +1922,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 13
+          "const": 14
         },
         "status": {
           "const": "resolved"
@@ -1795,7 +1994,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 13
+          "const": 14
         },
         "status": {
           "const": "infeasible"
@@ -1817,5 +2016,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 12)"
+  "title": "Rust resolver output document (issue #80, schema_version 14)"
 }

@@ -153,6 +153,20 @@ Known stubs (also in rust/README.md):
   reject. Warm-ups state their kind in the output document
   (`"warm_up"`); the stored RIR 6 sentinel (DEC-RIR-01/05) is
   stamped downstream at the storage boundary only.
+* Continuity calibration (schema v14, issues #104/#105): the
+  calibrated return factor per gap band is judged here from the
+  full clean-set history (first return e1RM / pre-gap e1RM per
+  lift, bootstrap interval, YAML gates from the profile-resolved
+  `continuity-calibration.v1.yaml`, fail-fast on a missing key)
+  and stamped as a typed fact in `modifiers.continuity_calibration`
+  with its evidence (n, median, interval, status/reason) and the
+  gates it was judged against. The core applies calibrated-else-
+  fixed per candidate gap (short band included), the RIR bump on
+  every load path, and the bodyweight set loss; no separate
+  continuity reducer runs flag-on. The history read is a minimal
+  working-set frame through the production `derived.add_e1rm`
+  transform, not the bounded exporter frame: returns older than
+  the e1RM window are exactly the evidence calibration needs.
 * Power policy: a forced slot is power work exactly when its pattern's
   family in `config/patterns.v1.yaml` is `power`, and its quality-stop
   wording is that document's `quality_stop_default`. No pattern set or
@@ -178,16 +192,21 @@ from typing import Any
 
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.domain.e1rm import epley_denominator
+from strength_coach.domain.rir import classify as classify_rir
 from strength_coach.domain.rir import require_working_rir
 from strength_coach.domain.symptoms import flare_severity
-from strength_coach.features import demands as demands_feature
 from strength_coach.features import (
+    continuity_calibration,
     e1rm_decay,
     e1rm_source,
     injury_signal,
     lift_adjustment,
     vbt_calibration,
     volume,
+)
+from strength_coach.features import demands as demands_feature
+from strength_coach.features import (
+    derived as derived_feature,
 )
 from strength_coach.features import (
     exposure as exposure_feature,
@@ -226,7 +245,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -457,6 +476,119 @@ def _continuity(
         "gap_days": max(gap, 0),
         "anchor_load_kg": None,
         "anchor_e1rm_kg": float(e1rm_basis["kg"]) if e1rm_basis else None,
+    }
+
+
+def _continuity_band_fact(
+    estimate: continuity_calibration.BandEstimate,
+    config: continuity_calibration.CalibrationConfig,
+) -> dict[str, Any]:
+    """One band estimate as the typed schema-v14 fact.
+
+    The calibration estimate's `ok` splits into the three outcomes the
+    core/checker distinguish: applied (factor replaces fixed),
+    relax-blocked (model above fixed, relaxation off) and
+    equals-fixed. Every other status keeps fixed and carries no
+    factor, so the core can never apply an under-powered band.
+    Median/interval travel at full precision: the checker
+    re-derives the factor from them and the supplied gates.
+    """
+    if estimate.applied:
+        status = "applied"
+    elif estimate.status != "ok":
+        status = estimate.status
+    elif (
+        not config.allow_relax_fixed
+        and estimate.median is not None
+        and estimate.median > estimate.fixed
+    ):
+        status = "relax_blocked"
+    else:
+        status = "equals_fixed"
+    return {
+        "status": status,
+        "factor": float(estimate.factor) if estimate.applied else None,
+        "n": int(estimate.n),
+        "median": None if estimate.median is None else float(estimate.median),
+        "ci_low": None if estimate.low is None else float(estimate.low),
+        "ci_high": None if estimate.high is None else float(estimate.high),
+        "reason": str(estimate.reason),
+    }
+
+
+def _continuity_calibration_fact(
+    conn: sqlite3.Connection,
+    view: StoreView,
+    thresholds: Thresholds,
+    taxonomy: Mapping[str, Any],
+    for_date: str,
+) -> dict[str, Any]:
+    """Calibrated return factors judged from completed returns.
+
+    Same compute the flag-off continuity stage runs
+    (`features.continuity_calibration.compute` over the full
+    history, profile-resolved YAML config), so flag-on and
+    flag-off calibrate identically; only the application moves
+    into the core. The frame is the minimal working-set history
+    through the production e1RM transform — the exporter's
+    bounded frame would truncate exactly the older returns the
+    long band is estimated from.
+    """
+    import pandas as pd
+
+    config = view.features.continuity
+    rows = conn.execute(
+        "SELECT s.exercise_id, s.occurred_on, s.load_kg, s.load_basis,"
+        " s.reps, s.rir, s.is_working_set"
+        " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
+        " JOIN session sess ON sess.session_id = s.session_id"
+        " WHERE s.voided = 0 AND sess.voided = 0"
+        " AND NOT EXISTS (SELECT 1 FROM clean_set child"
+        " WHERE child.supersedes_id = s.set_id)"
+        " AND s.is_working_set = 1 AND s.occurred_on <= ?"
+        " ORDER BY s.occurred_on, s.set_id",
+        (for_date,),
+    ).fetchall()
+    if rows:
+        frame = pd.DataFrame(
+            [dict(row) for row in rows]
+        ).rename(columns={"occurred_on": "date"})
+        frame["date"] = pd.to_datetime(frame["date"])
+        frame["is_working_set"] = frame["is_working_set"].astype(bool)
+        frame["total_load_kg"] = frame["load_kg"]
+        frame["rir_class"] = frame["rir"].map(
+            lambda value: classify_rir(
+                None if pd.isna(value) else float(value)
+            ).klass
+        )
+        frame = derived_feature.add_e1rm(frame, taxonomy)
+    else:
+        frame = pd.DataFrame(
+            columns=["date", "exercise_id", "e1rm_kg", "is_working_set"]
+        )
+    calibration = continuity_calibration.compute(
+        frame,
+        short_days=thresholds.continuity_short_days,
+        medium_days=thresholds.continuity_medium_days,
+        long_days=thresholds.continuity_long_days,
+        medium_multiplier=thresholds.continuity_medium_multiplier,
+        long_multiplier=thresholds.continuity_long_multiplier,
+        config=config,
+    )
+    return {
+        "bands": {
+            band: _continuity_band_fact(calibration.bands[band], config)
+            for band in ("short", "medium", "long")
+        },
+        "n_total": int(calibration.n_total),
+        "confidence": float(config.confidence),
+        "enabled": bool(config.enabled),
+        "apply": bool(config.apply),
+        "min_returns_per_band": int(config.min_returns_per_band),
+        "min_total_returns": int(config.min_total_returns),
+        "max_ci_width": float(config.max_ci_width),
+        "factor_floor": float(config.factor_floor),
+        "allow_relax_fixed": bool(config.allow_relax_fixed),
     }
 
 
@@ -1796,6 +1928,12 @@ def build_document(
                     "severity": flare_severity(flare_level),
                 }
             ),
+            # Calibrated return factors (schema v14): judged from
+            # completed returns over the full history; the core
+            # applies calibrated-else-fixed per candidate gap.
+            "continuity_calibration": _continuity_calibration_fact(
+                conn, view, thresholds, taxonomy, for_date
+            ),
         },
         "undulation": undulation_doc,
         "under_mev": under_mev_doc,
@@ -1902,6 +2040,7 @@ def build_document(
                 "mild_flare_rir_floor": _working_rir(
                     thresholds.back_flare_mild_main_rir, "mild_flare_rir_floor"
                 ),
+                "continuity_short_gap_days": int(thresholds.continuity_short_days),
                 "continuity_medium_gap_days": int(thresholds.continuity_medium_days),
                 "continuity_long_gap_days": int(thresholds.continuity_long_days),
                 "continuity_medium_multiplier": float(thresholds.continuity_medium_multiplier),

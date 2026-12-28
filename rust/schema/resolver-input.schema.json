@@ -1304,10 +1304,14 @@
               "type": "null"
             }
           ]
+        },
+        "continuity_calibration": {
+          "$ref": "#/$defs/continuityCalibration"
         }
       },
       "required": [
-        "flare"
+        "flare",
+        "continuity_calibration"
       ]
     },
     "continuityAnchor": {
@@ -1337,6 +1341,134 @@
         "gap_days",
         "anchor_load_kg",
         "anchor_e1rm_kg"
+      ]
+    },
+    "continuityBandEstimate": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "One band's calibration estimate (schema v14): factor present exactly when status is applied; median/interval at full precision so the checker re-derives the factor from the supplied gates.",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "applied",
+            "insufficient",
+            "uncertain",
+            "disabled",
+            "report_only",
+            "equals_fixed",
+            "relax_blocked"
+          ]
+        },
+        "factor": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "median": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ci_low": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ci_high": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "factor",
+        "n",
+        "median",
+        "ci_low",
+        "ci_high",
+        "reason"
+      ]
+    },
+    "continuityCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Calibrated return factors judged adapter-side from completed returns (schema v14), with the YAML gates they were judged against. Always present; the core applies calibrated-else-fixed and never re-fits.",
+      "properties": {
+        "bands": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "short": {
+              "$ref": "#/$defs/continuityBandEstimate"
+            },
+            "medium": {
+              "$ref": "#/$defs/continuityBandEstimate"
+            },
+            "long": {
+              "$ref": "#/$defs/continuityBandEstimate"
+            }
+          },
+          "required": [
+            "short",
+            "medium",
+            "long"
+          ]
+        },
+        "n_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "confidence": {
+          "type": "number"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "apply": {
+          "type": "boolean"
+        },
+        "min_returns_per_band": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_total_returns": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_ci_width": {
+          "type": "number"
+        },
+        "factor_floor": {
+          "type": "number"
+        },
+        "allow_relax_fixed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bands",
+        "n_total",
+        "confidence",
+        "enabled",
+        "apply",
+        "min_returns_per_band",
+        "min_total_returns",
+        "max_ci_width",
+        "factor_floor",
+        "allow_relax_fixed"
       ]
     },
     "topSetBlockers": {
@@ -1380,6 +1512,10 @@
         "mild_flare_rir_floor": {
           "$ref": "#/$defs/workingRir"
         },
+        "continuity_short_gap_days": {
+          "type": "integer",
+          "description": "Short-gap cut-point (schema v14): RIR bump, fixed factor identity; a calibrated short factor may reduce."
+        },
         "continuity_medium_gap_days": {
           "type": "integer"
         },
@@ -1402,6 +1538,7 @@
         "max_factor",
         "flare_rir_floor",
         "mild_flare_rir_floor",
+        "continuity_short_gap_days",
         "continuity_medium_gap_days",
         "continuity_long_gap_days",
         "continuity_rir_bump",
@@ -2367,7 +2504,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 13
+      "const": 14
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2432,6 +2569,6 @@
     "trims",
     "session_fit"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 13)",
+  "title": "Rust resolver input document (issue #80, schema_version 14)",
   "type": "object"
 }

@@ -54,21 +54,33 @@ class CalibrationConfig:
         The core-boundary path uses this: the document is part of the input, so the engine never
         reads a file. `load` delegates here so the two paths cannot validate differently.
         """
+        # YAML is authoritative and fail-fast (schema v14): a
+        # missing key is malformed configuration, never a code
+        # default the athlete did not choose — the same rule the
+        # thresholds/session-fit documents already follow. The
+        # dataclass defaults exist for direct construction in
+        # tests, not as a fallback for a partial document.
         raw = raw or {}
+        def req(key: str) -> Any:
+            if key not in raw or raw[key] is None:
+                raise ValueError(
+                    f"continuity-calibration config missing required key: {key}"
+                )
+            return raw[key]
         return cls(
-            enabled=bool(raw.get("enabled", True)),
-            apply=bool(raw.get("apply", True)),
-            min_returns_per_band=int(raw.get("min_returns_per_band", 5)),
-            min_total_returns=int(raw.get("min_total_returns", 12)),
-            max_gap_days=int(raw.get("max_gap_days", 365)),
-            min_ratio=float(raw.get("min_ratio", 0.50)),
-            max_ratio=float(raw.get("max_ratio", 1.50)),
-            bootstrap_samples=int(raw.get("bootstrap_samples", 1000)),
-            confidence=float(raw.get("confidence", 0.95)),
-            max_ci_width=float(raw.get("max_ci_width", 0.15)),
-            factor_floor=float(raw.get("factor_floor", 0.85)),
-            allow_relax_fixed=bool(raw.get("allow_relax_fixed", False)),
-            seed=int(raw.get("seed", 20261020)),
+            enabled=bool(req("enabled")),
+            apply=bool(req("apply")),
+            min_returns_per_band=int(req("min_returns_per_band")),
+            min_total_returns=int(req("min_total_returns")),
+            max_gap_days=int(req("max_gap_days")),
+            min_ratio=float(req("min_ratio")),
+            max_ratio=float(req("max_ratio")),
+            bootstrap_samples=int(req("bootstrap_samples")),
+            confidence=float(req("confidence")),
+            max_ci_width=float(req("max_ci_width")),
+            factor_floor=float(req("factor_floor")),
+            allow_relax_fixed=bool(req("allow_relax_fixed")),
+            seed=int(req("seed")),
             source_path=source or Path(),
         )
 

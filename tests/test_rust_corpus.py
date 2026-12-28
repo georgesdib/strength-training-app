@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 13,
+        "schema_version": 14,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -383,6 +383,34 @@ def test_validity_fixture_is_valid() -> None:
     assert validity.validate_output(document, output) == []
 
 
+def test_validity_continuity_tampering_caught() -> None:
+    # Schema v14: the calibration fact is re-derived from its own
+    # gates and the diagnostics outcome from the fact; tampering
+    # with either side is caught.
+    document, output = _fixture()
+    assert output["diagnostics"]["continuity"]["bands"]["medium"]["applied"]
+
+    tampered_doc = copy.deepcopy(document)
+    tampered_doc["modifiers"]["continuity_calibration"]["bands"]["medium"]["factor"] = 0.90
+    codes = [v.code for v in validity.validate_output(tampered_doc, output)]
+    assert "continuity_mismatch" in codes, codes
+
+    tampered_doc = copy.deepcopy(document)
+    tampered_doc["modifiers"]["continuity_calibration"]["bands"]["short"]["factor"] = 0.99
+    codes = [v.code for v in validity.validate_output(tampered_doc, output)]
+    assert "continuity_mismatch" in codes, codes
+
+    tampered_out = copy.deepcopy(output)
+    tampered_out["diagnostics"]["continuity"]["bands"]["medium"]["factor"] = 0.95
+    codes = [v.code for v in validity.validate_output(document, tampered_out)]
+    assert "continuity_mismatch" in codes, codes
+
+    tampered_out = copy.deepcopy(output)
+    tampered_out["assignment"][0]["load_reduction"]["continuity_factor"] = 0.9
+    codes = [v.code for v in validity.validate_output(document, tampered_out)]
+    assert "load_reduction_mismatch" in codes, codes
+
+
 def test_validity_missing_absorbed_bump_limit_is_malformed() -> None:
     # DEC-RESOLVER-14 limit is supplied YAML policy: a document
     # without it is malformed, never judged against a compiled 1.
@@ -393,16 +421,20 @@ def test_validity_missing_absorbed_bump_limit_is_malformed() -> None:
 
 
 def test_validity_infeasible_well_formed_and_error_invalid() -> None:
-    document, _output = _fixture()
+    document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 13,
+        "schema_version": 14,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
             "detail": "synthetic",
         },
-        "diagnostics": {"search": {"nodes_visited": 5, "node_budget": 100}},
+        "diagnostics": {
+            "search": {"nodes_visited": 5, "node_budget": 100},
+            # Schema v14: calibration bands echo, no amended items.
+            "continuity": output["diagnostics"]["continuity"],
+        },
         "warnings": [],
     }
     assert validity.validate_output(document, infeasible) == []

@@ -12,8 +12,14 @@
 //! * **Flare** reduces main/spinal-loading lifts and floors RIR; a mild
 //!   flare only floors RIR on the main lift.
 //! * **Continuity** anchors return-after-gap loads to last performance:
-//!   medium/long gaps scale down, add RIR, and may not exceed the anchor
-//!   e1RM by more than the supplied excess.
+//!   a short gap adds RIR only (fixed factor is the identity; a
+//!   calibrated short factor may still reduce), medium/long gaps
+//!   scale down, add RIR, and may not exceed the anchor e1RM by more
+//!   than the supplied excess. The factor is the calibrated band
+//!   factor when the supplied calibration applied one (schema v14,
+//!   judged adapter-side from completed returns), else the fixed
+//!   YAML multiplier — calibration replaces or relaxes the fixed
+//!   reduction only on the evidence the fact states, never silently.
 //! * Whatever stacks, the combined factor is clamped to supplied bounds,
 //!   so no combination of signals can produce an absurd load.
 //!
@@ -22,7 +28,8 @@
 
 use crate::evaluator::EPSILON;
 use crate::input::{
-    Candidate, FlareReading, FlareSeverity, ModifierInputs, ModifierSettings, Role, SlotInput,
+    Candidate, ContinuityBand, ContinuityBandStatus, FlareReading, FlareSeverity, ModifierInputs,
+    ModifierSettings, Role, SlotInput,
 };
 use crate::rir::WorkingRir;
 
@@ -43,24 +50,121 @@ pub struct Adjusted {
     pub limitations: Vec<String>,
 }
 
-/// Continuity gap band, judged from the supplied day cut-points.
-/// Typed so the band is matched, never string-compared; the label
-/// exists only for the reason string.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GapBand {
-    Short,
-    Medium,
-    Long,
+/// One candidate's return-after-gap decision: band, factor and RIR
+/// headroom, judged from the candidate's gap fact, the supplied
+/// cut-points/fixed multipliers and the calibrated band fact.
+/// Computed once per winner and shared by the e1RM adjustment here
+/// and the set/RIR/supplied-load arithmetic in
+/// `programme::reduce_slot`, so a bodyweight or adapter-supplied
+/// item gets exactly the continuity its e1RM-solved twin would.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContinuityDecision {
+    /// Gap band the candidate's gap falls in.
+    pub band: ContinuityBand,
+    /// Days since this exercise was last performed.
+    pub gap_days: u32,
+    /// Load factor applied: calibrated when the band estimate
+    /// applied one, else the fixed multiplier (identity short).
+    pub factor: f64,
+    /// Fixed multiplier the calibrated factor replaced, or stands.
+    pub fixed_factor: f64,
+    /// The factor came from calibration, not the fixed rule.
+    pub calibrated: bool,
+    /// Returns the calibrated factor rests on (0 when fixed).
+    pub calibrated_n: u32,
+    /// RIR headroom the return adds (all bands, short included).
+    pub rir_add: u32,
+    /// Anchor e1RM cap, medium/long only: a short return is
+    /// RIR-only by definition, so its load is not anchor-capped.
+    pub anchor_cap_kg: Option<f64>,
 }
 
-impl GapBand {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Short => "short",
-            Self::Medium => "medium",
-            Self::Long => "long",
-        }
+impl ContinuityDecision {
+    /// Reason string in the modifier-reasons vocabulary.
+    #[must_use]
+    pub fn reason(&self) -> String {
+        let calibrated = if self.calibrated {
+            format!(":calibrated_n{}", self.calibrated_n)
+        } else {
+            String::new()
+        };
+        format!(
+            "continuity_{}_gap_{}d:x{:.3}:rir+{}{}",
+            self.band.as_str(),
+            self.gap_days,
+            self.factor,
+            self.rir_add,
+            calibrated
+        )
     }
+}
+
+/// Fixed multiplier for a band. Short is the identity by
+/// definition (RIR-only band, DEC-CONTINUITY-01): 1.0 is not a
+/// tunable reduction, it is the absence of one, so no YAML key
+/// carries it. Medium/long are supplied YAML policy.
+#[must_use]
+pub fn fixed_factor(band: ContinuityBand, settings: &ModifierSettings) -> f64 {
+    match band {
+        ContinuityBand::Short => 1.0,
+        ContinuityBand::Medium => settings.continuity_medium_multiplier,
+        ContinuityBand::Long => settings.continuity_long_multiplier,
+    }
+}
+
+/// Band for a gap under the supplied cut-points, or `None` below
+/// the short cut-point (no continuity at all).
+#[must_use]
+pub fn gap_band(gap_days: u32, settings: &ModifierSettings) -> Option<ContinuityBand> {
+    if gap_days >= settings.continuity_long_gap_days {
+        Some(ContinuityBand::Long)
+    } else if gap_days >= settings.continuity_medium_gap_days {
+        Some(ContinuityBand::Medium)
+    } else if gap_days >= settings.continuity_short_gap_days {
+        Some(ContinuityBand::Short)
+    } else {
+        None
+    }
+}
+
+/// The continuity decision for one candidate, or `None` when the
+/// gap is unknown or below the short cut-point. Unknown is
+/// neutral, never a fresh-start guess.
+#[must_use]
+pub fn continuity_decision(
+    candidate: &Candidate,
+    inputs: &ModifierInputs,
+    settings: &ModifierSettings,
+) -> Option<ContinuityDecision> {
+    let anchor = candidate.continuity.as_ref()?;
+    let gap_days = anchor.gap_days?;
+    let band = gap_band(gap_days, settings)?;
+    let fixed = fixed_factor(band, settings);
+    let estimate = inputs.continuity_calibration.bands.get(band);
+    let (factor, calibrated, calibrated_n) = match (estimate.status, estimate.factor) {
+        (ContinuityBandStatus::Applied, Some(calibrated_factor)) => {
+            (calibrated_factor, true, estimate.n)
+        }
+        // Validation rejects Applied-without-factor and
+        // factor-without-Applied; anything else keeps fixed.
+        _ => (fixed, false, 0),
+    };
+    let anchor_cap_kg = match band {
+        ContinuityBand::Short => None,
+        ContinuityBand::Medium | ContinuityBand::Long => anchor
+            .anchor_e1rm_kg
+            .map(|anchor_e1rm| anchor_e1rm * (1.0 + settings.continuity_anchor_max_excess)),
+    };
+    Some(ContinuityDecision {
+        band,
+        gap_days,
+        factor,
+        fixed_factor: fixed,
+        calibrated,
+        calibrated_n,
+        rir_add: settings.continuity_rir_bump,
+        anchor_cap_kg,
+    })
 }
 
 /// Adjust `raw_e1rm_kg` for the winning candidate of `slot`.
@@ -68,7 +172,6 @@ impl GapBand {
 /// Computed once for the winning assignment only — never inside search
 /// evaluation (benchmark constraint, issue #80).
 #[must_use]
-#[allow(clippy::too_many_lines)]
 pub fn adjust(
     raw_e1rm_kg: f64,
     slot: &SlotInput,
@@ -118,29 +221,14 @@ pub fn adjust(
     }
 
     // Continuity: anchor return-after-gap to last performance.
-    let mut anchor_cap: Option<f64> = None;
-    if let Some(anchor) = &candidate.continuity {
-        if let Some(gap) = anchor.gap_days {
-            let (mult, label) = if gap >= settings.continuity_long_gap_days {
-                (settings.continuity_long_multiplier, GapBand::Long)
-            } else if gap >= settings.continuity_medium_gap_days {
-                (settings.continuity_medium_multiplier, GapBand::Medium)
-            } else {
-                (1.0, GapBand::Short)
-            };
-            if label != GapBand::Short {
-                let label = label.as_str();
-                factor *= mult;
-                rir_add += settings.continuity_rir_bump;
-                reasons.push(format!(
-                    "continuity_{label}_gap_{gap}d:x{mult:.3}:rir+{}",
-                    settings.continuity_rir_bump
-                ));
-                if let Some(anchor_e1rm) = anchor.anchor_e1rm_kg {
-                    anchor_cap = Some(anchor_e1rm * (1.0 + settings.continuity_anchor_max_excess));
-                }
-            }
-        }
+    // Short gaps add RIR only unless calibration applied a factor;
+    // the reason is stated either way, so a short return is never
+    // a silent RIR change.
+    let decision = continuity_decision(candidate, inputs, settings);
+    if let Some(decision) = decision {
+        factor *= decision.factor;
+        rir_add += decision.rir_add;
+        reasons.push(decision.reason());
     }
 
     // Combined bound: stacking can never produce an absurd load.
@@ -151,7 +239,7 @@ pub fn adjust(
     }
 
     let mut e1rm_kg = raw_e1rm_kg * factor;
-    if let Some(cap) = anchor_cap {
+    if let Some(cap) = decision.and_then(|d| d.anchor_cap_kg) {
         if e1rm_kg > cap {
             reasons.push(format!("continuity_anchor_cap:{cap:.1}kg"));
             e1rm_kg = cap;
@@ -197,6 +285,14 @@ mod tests {
         (doc, slot, cand)
     }
 
+    fn with_gap(cand: &mut Candidate, gap_days: u32, anchor_e1rm_kg: f64) {
+        cand.continuity = Some(ContinuityAnchor {
+            gap_days: Some(gap_days),
+            anchor_load_kg: Some(140.0),
+            anchor_e1rm_kg: Some(anchor_e1rm_kg),
+        });
+    }
+
     #[test]
     fn neutral_inputs_leave_basis_unchanged() {
         let (doc, slot, cand) = setup();
@@ -209,11 +305,7 @@ mod tests {
     fn flare_and_continuity_stack_but_clamp() {
         let (mut doc, slot, mut cand) = setup();
         cand.spinal_cost = Some(2.0);
-        cand.continuity = Some(ContinuityAnchor {
-            gap_days: Some(70),
-            anchor_load_kg: Some(140.0),
-            anchor_e1rm_kg: Some(400.0),
-        });
+        with_gap(&mut cand, 70, 400.0);
         doc.modifiers.flare = Some(FlareReading {
             level: 3,
             severity: FlareSeverity::Full,
@@ -247,14 +339,84 @@ mod tests {
     #[test]
     fn continuity_anchors_return_after_gap() {
         let (doc, slot, mut cand) = setup();
-        cand.continuity = Some(ContinuityAnchor {
-            gap_days: Some(70),
-            anchor_load_kg: Some(140.0),
-            anchor_e1rm_kg: Some(170.0),
-        });
+        with_gap(&mut cand, 70, 170.0);
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
         assert_eq!(adj.e1rm_kg, 170.0); // anchor cap binds below 200*0.90
         assert_eq!(adj.rir_add, 1);
+    }
+
+    #[test]
+    fn short_gap_is_rir_only_and_stated() {
+        // 14-27 days: fixed factor is the identity, the RIR bump
+        // still applies, and no anchor cap binds a short return.
+        let (doc, slot, mut cand) = setup();
+        with_gap(&mut cand, 14, 150.0);
+        let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
+        assert_eq!(adj.e1rm_kg, 200.0);
+        assert_eq!(adj.factor, 1.0);
+        assert_eq!(adj.rir_add, 1);
+        assert_eq!(
+            adj.reasons,
+            vec!["continuity_short_gap_14d:x1.000:rir+1".to_string()]
+        );
+        // Below the short cut-point there is no continuity at all.
+        with_gap(&mut cand, 13, 150.0);
+        let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
+        assert_eq!(adj.rir_add, 0);
+        assert!(adj.reasons.is_empty());
+    }
+
+    #[test]
+    fn calibrated_factor_replaces_or_relaxes_fixed() {
+        // Applied medium estimate x0.98 relaxes the fixed x0.95;
+        // the reason names the evidence count.
+        let (mut doc, slot, mut cand) = setup();
+        with_gap(&mut cand, 40, 400.0);
+        let estimate = &mut doc.modifiers.continuity_calibration.bands.medium;
+        estimate.status = ContinuityBandStatus::Applied;
+        estimate.factor = Some(0.98);
+        estimate.n = 12;
+        estimate.median = Some(0.98);
+        estimate.ci_low = Some(0.94);
+        estimate.ci_high = Some(1.0);
+        let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
+        assert!((adj.e1rm_kg - 196.0).abs() < 1e-9);
+        assert_eq!(adj.rir_add, 1);
+        assert_eq!(
+            adj.reasons,
+            vec!["continuity_medium_gap_40d:x0.980:rir+1:calibrated_n12".to_string()]
+        );
+    }
+
+    #[test]
+    fn calibrated_short_factor_may_reduce() {
+        // Short fixed is RIR-only, but a well-observed short band
+        // whose returns retained 0.97 applies that factor.
+        let (mut doc, slot, mut cand) = setup();
+        with_gap(&mut cand, 20, 400.0);
+        let estimate = &mut doc.modifiers.continuity_calibration.bands.short;
+        estimate.status = ContinuityBandStatus::Applied;
+        estimate.factor = Some(0.97);
+        estimate.n = 9;
+        let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
+        assert!((adj.e1rm_kg - 194.0).abs() < 1e-9);
+        assert_eq!(adj.rir_add, 1);
+    }
+
+    #[test]
+    fn under_powered_band_keeps_fixed() {
+        // Insufficient/uncertain/report-only estimates carry no
+        // factor; the fixed multiplier stands, unstated as calibrated.
+        let (mut doc, slot, mut cand) = setup();
+        with_gap(&mut cand, 40, 400.0);
+        doc.modifiers.continuity_calibration.bands.medium.status = ContinuityBandStatus::Uncertain;
+        doc.modifiers.continuity_calibration.bands.medium.n = 6;
+        let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
+        assert!((adj.e1rm_kg - 190.0).abs() < 1e-9);
+        assert_eq!(
+            adj.reasons,
+            vec!["continuity_medium_gap_40d:x0.950:rir+1".to_string()]
+        );
     }
 
     #[test]
@@ -262,11 +424,7 @@ mod tests {
         // Continuity headroom on an already-easy scheme stays a
         // working target at RIR 5; it never becomes a warm-up.
         let (doc, slot, mut cand) = setup();
-        cand.continuity = Some(ContinuityAnchor {
-            gap_days: Some(70),
-            anchor_load_kg: Some(140.0),
-            anchor_e1rm_kg: Some(400.0),
-        });
+        with_gap(&mut cand, 70, 400.0);
         let adj = adjust(200.0, &slot, &cand, &doc.modifiers, &doc.settings.modifiers);
         assert_eq!(adj.rir_add, 1);
         assert_eq!(effective_rir(Some(rir(5)), &adj), Some(WorkingRir::MAX));

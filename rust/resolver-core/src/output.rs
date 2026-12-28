@@ -13,8 +13,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::input::{
-    DeloadScope, DeloadScopeSource, DoseCeiling, ExposureGroupFact, ExposureSignal, Role,
-    UndulationLayer,
+    ContinuityBand, ContinuityBandStatus, DeloadScope, DeloadScopeSource, DoseCeiling,
+    ExposureGroupFact, ExposureSignal, Role, UndulationLayer,
 };
 use crate::rir::{Rir, WorkingRir};
 
@@ -380,9 +380,20 @@ pub struct LoadReduction {
     /// conversion stamps it as the item factor, exactly as the
     /// throttle recorded the target factor.
     pub technique_factor: Option<f64>,
+    /// Continuity band this item fell in (schema v14), or `None`
+    /// below the short cut-point / unknown gap.
+    pub continuity_band: Option<ContinuityBand>,
+    /// Continuity factor applied to this item (calibrated else
+    /// fixed; 1.0 when no band). Core-solved loads already carry
+    /// it in `adjusted_e1rm_kg`; adapter-supplied loads carry it
+    /// in `supplied_load_ratio`, and conversion records it in the
+    /// item load factor.
+    pub continuity_factor: f64,
+    /// The continuity factor came from calibration, not fixed.
+    pub continuity_calibrated: bool,
     /// Rationale refs conversion stamps on the item, in apply order
     /// (`injury_ceiling:0.60`, `per_lift_adjustment:-0.200`,
-    /// `MOD-DELOAD-001`).
+    /// `MOD-DELOAD-001`, `MOD-GAP-001`).
     pub rationale_refs: Vec<String>,
 }
 
@@ -399,6 +410,9 @@ impl Default for LoadReduction {
             supplied_load_ratio: 1.0,
             technique_ratio: 1.0,
             technique_factor: None,
+            continuity_band: None,
+            continuity_factor: 1.0,
+            continuity_calibrated: false,
             rationale_refs: Vec::new(),
         }
     }
@@ -639,6 +653,104 @@ pub struct TimeFitOutcome {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+/// One band's calibration outcome (schema v14): the documented
+/// `continuity_calibration` note row shape, so conversion renders
+/// the note without a second derivation. `factor` is the effective
+/// factor the core applied for the band (calibrated when applied,
+/// else fixed); `fixed` states what calibration replaced or kept.
+pub struct ContinuityBandOutcome {
+    pub band: ContinuityBand,
+    pub n: u32,
+    pub median: Option<f64>,
+    pub ci_low: Option<f64>,
+    pub ci_high: Option<f64>,
+    pub fixed: f64,
+    pub factor: f64,
+    pub status: ContinuityBandStatus,
+    pub applied: bool,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// The three band outcomes, named fields mirroring the input fact.
+pub struct ContinuityBandOutcomes {
+    pub short: ContinuityBandOutcome,
+    pub medium: ContinuityBandOutcome,
+    pub long: ContinuityBandOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One winning item continuity touched, template order, judged
+/// before the trims (an item a trim later removes was still
+/// amended). `bodyweight_set_loss` states the set the item lost
+/// because its load cannot shed (factor below 1, no reducible
+/// load); the final `sets` already include it.
+pub struct ContinuityItemOutcome {
+    pub slot_id: String,
+    pub exercise_id: String,
+    pub band: ContinuityBand,
+    pub gap_days: u32,
+    pub factor: f64,
+    pub calibrated: bool,
+    pub rir_add: u32,
+    pub bodyweight_set_loss: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Continuity outcome (schema v14): calibration band rows in the
+/// documented note shape plus the items continuity amended, so
+/// the note and MOD-GAP-001 warning are reconstructible from
+/// output alone. Always present: an unobserved calibration states
+/// its insufficient bands rather than disappearing.
+pub struct ContinuityOutcome {
+    pub n_total: u32,
+    /// At least one band's calibrated factor replaced fixed.
+    pub applied: bool,
+    pub confidence: f64,
+    pub note: String,
+    pub bands: ContinuityBandOutcomes,
+    pub items: Vec<ContinuityItemOutcome>,
+}
+
+impl Default for ContinuityOutcome {
+    /// Placeholder for `Diagnostics::empty` (test helper): no
+    /// calibration observed, no items. Production outcomes are
+    /// built from the input fact, never from this default.
+    fn default() -> Self {
+        fn band(band: ContinuityBand, fixed: f64) -> ContinuityBandOutcome {
+            ContinuityBandOutcome {
+                band,
+                n: 0,
+                median: None,
+                ci_low: None,
+                ci_high: None,
+                fixed,
+                factor: fixed,
+                status: ContinuityBandStatus::Insufficient,
+                applied: false,
+                reason: String::new(),
+            }
+        }
+        Self {
+            n_total: 0,
+            applied: false,
+            confidence: 0.0,
+            note: String::new(),
+            bands: ContinuityBandOutcomes {
+                short: band(ContinuityBand::Short, 1.0),
+                medium: band(ContinuityBand::Medium, 1.0),
+                long: band(ContinuityBand::Long, 1.0),
+            },
+            items: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 /// First-class diagnostics: exclusions, dwell ordering, search
 /// statistics and quality-key breakdown.
 pub struct Diagnostics {
@@ -697,6 +809,8 @@ pub struct Diagnostics {
     /// document, whose shape is already fixed; `None` when
     /// infeasible.
     pub time_fit: Option<TimeFitOutcome>,
+    /// Continuity calibration + amended items (schema v14).
+    pub continuity: ContinuityOutcome,
     /// Missing-data limitations that applied to the winning assignment
     /// (or, when infeasible, to the search as a whole), as
     /// `code:slot_id` strings. Missing data is neutral, and each
@@ -733,6 +847,7 @@ impl Diagnostics {
             technique: None,
             minimum: None,
             time_fit: None,
+            continuity: ContinuityOutcome::default(),
             limitations: Vec::new(),
         }
     }

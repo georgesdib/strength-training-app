@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 13,
+  "schema_version": 14,
   "assignment": [
     {
       "slot_id": "power",
@@ -29,6 +29,9 @@
         "supplied_load_ratio": 1.0,
         "technique_ratio": 1.0,
         "technique_factor": null,
+        "continuity_band": null,
+        "continuity_factor": 1.0,
+        "continuity_calibrated": false,
         "rationale_refs": []
       },
       "flare_state": "none",
@@ -64,6 +67,9 @@
         "supplied_load_ratio": 0.873529411764706,
         "technique_ratio": 1.0,
         "technique_factor": null,
+        "continuity_band": null,
+        "continuity_factor": 1.0,
+        "continuity_calibrated": false,
         "rationale_refs": [
           "injury_ceiling:0.60",
           "per_lift_adjustment:-0.400"
@@ -142,6 +148,9 @@
         "supplied_load_ratio": 1.0,
         "technique_ratio": 1.0,
         "technique_factor": null,
+        "continuity_band": null,
+        "continuity_factor": 1.0,
+        "continuity_calibrated": false,
         "rationale_refs": []
       },
       "flare_state": "none",
@@ -198,6 +207,9 @@
         "supplied_load_ratio": 0.8780487804878049,
         "technique_ratio": 1.0,
         "technique_factor": null,
+        "continuity_band": null,
+        "continuity_factor": 1.0,
+        "continuity_calibrated": false,
         "rationale_refs": [
           "injury_ceiling:0.50"
         ]
@@ -235,6 +247,9 @@
         "supplied_load_ratio": 1.0,
         "technique_ratio": 1.0,
         "technique_factor": null,
+        "continuity_band": null,
+        "continuity_factor": 1.0,
+        "continuity_calibrated": false,
         "rationale_refs": []
       },
       "flare_state": "none",
@@ -736,6 +751,51 @@
       "removed_slots": [],
       "main_lifts_preserved": true,
       "main_lift_sets_reduced": false
+    },
+    "continuity": {
+      "n_total": 12,
+      "applied": true,
+      "confidence": 0.95,
+      "note": "Fixed continuity remains the fallback; a calibrated factor is used only when the band has enough returns and a tight bootstrap interval.",
+      "bands": {
+        "short": {
+          "band": "short",
+          "n": 0,
+          "median": null,
+          "ci_low": null,
+          "ci_high": null,
+          "fixed": 1.0,
+          "factor": 1.0,
+          "status": "insufficient",
+          "applied": false,
+          "reason": "0 return(s) in this band, 12 total; need 5/12; fixed rule kept"
+        },
+        "medium": {
+          "band": "medium",
+          "n": 12,
+          "median": 0.98,
+          "ci_low": 0.94,
+          "ci_high": 1.0,
+          "fixed": 0.95,
+          "factor": 0.98,
+          "status": "applied",
+          "applied": true,
+          "reason": "calibrated from 12 return(s); CI 0.940-1.000"
+        },
+        "long": {
+          "band": "long",
+          "n": 0,
+          "median": null,
+          "ci_low": null,
+          "ci_high": null,
+          "fixed": 0.9,
+          "factor": 0.9,
+          "status": "insufficient",
+          "applied": false,
+          "reason": "0 return(s) in this band, 12 total; need 5/12; fixed rule kept"
+        }
+      },
+      "items": []
     },
     "limitations": [
       "stimulus_to_fatigue_missing_rating:core_anti_extension"

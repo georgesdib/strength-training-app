@@ -284,11 +284,38 @@ fn session_fit_facts() -> SessionFitFacts {
 }
 
 fn modifier_inputs() -> ModifierInputs {
+    fn band() -> ContinuityBandEstimate {
+        ContinuityBandEstimate {
+            status: ContinuityBandStatus::Insufficient,
+            factor: None,
+            n: 0,
+            median: None,
+            ci_low: None,
+            ci_high: None,
+            reason: "insufficient; fixed rule kept".to_string(),
+        }
+    }
     ModifierInputs {
         flare: Some(resolver_core::input::FlareReading {
             level: 0,
             severity: resolver_core::input::FlareSeverity::None,
         }),
+        continuity_calibration: ContinuityCalibration {
+            bands: ContinuityBands {
+                short: band(),
+                medium: band(),
+                long: band(),
+            },
+            n_total: 0,
+            confidence: 0.95,
+            enabled: true,
+            apply: true,
+            min_returns_per_band: 5,
+            min_total_returns: 12,
+            max_ci_width: 0.15,
+            factor_floor: 0.85,
+            allow_relax_fixed: true,
+        },
     }
 }
 fn modifier_settings() -> ModifierSettings {
@@ -296,6 +323,7 @@ fn modifier_settings() -> ModifierSettings {
         flare_load_multiplier: 0.90,
         flare_rir_floor: rir(3),
         mild_flare_rir_floor: rir(2),
+        continuity_short_gap_days: 14,
         continuity_medium_gap_days: 28,
         continuity_long_gap_days: 56,
         continuity_medium_multiplier: 0.95,

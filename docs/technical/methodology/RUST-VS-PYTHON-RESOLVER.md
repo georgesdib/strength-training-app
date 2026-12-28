@@ -129,11 +129,27 @@ let search evade the programme.
   #98). Suggestion-only until confirmed, as in Python.
 - **Competition/taper:** blocker-only plus peak RIR in core; there is
   no taper load multiplier in either resolver.
-- **Continuity:** core applies gap multipliers/RIR bump/anchor cap
-  from exported facts. Python's calibrated retention factor (learned
-  from completed return sessions), short-gap band and bodyweight set
-  loss are not ported; `continuity_calibration` is `not_applied`
-  (issue #105).
+- **Continuity:** ported (schema v14, issues #104/#105). The
+  exporter judges the calibrated retention factor from completed
+  return sessions (full history, same compute as flag-off) and
+  stamps it as a typed fact with its YAML gates; the core applies
+  calibrated-else-fixed per band, the short-gap RIR-only band,
+  bodyweight set loss and supplied-load scaling, and emits the
+  `continuity_calibration` note (band rows + amended items) and
+  `MOD-GAP-001` warning. Remaining differences: the trigger is the
+  per-exercise gap in Rust vs global days since the last session
+  in Python; the anchor cap is Rust-only (medium/long); effective
+  RIR saturates at 5 in Rust vs Python's continuity cap of 4; and
+  calibration is computed on every export (per-exercise winners
+  are unknown before selection), where flag-off computes it only
+  after a global gap. Python therefore leaves the
+  `continuity_calibration` note null without a global gap, while
+  flag-on Rust always emits the band rows plus per-item entries.
+  The core also solves a core-solved load at the final effective
+  RIR, so a continuity RIR bump lowers that load; Python's
+  continuity stage raises RIR and scales the load factor without
+  re-solving the load at the higher RIR (its short-gap test keeps
+  the load).
 - **Injury/flare:** typed severity facts judged adapter-side
   (`none|mild|full`), ceilings and dose in core. No magic level
   literals or float sentinels in the core.

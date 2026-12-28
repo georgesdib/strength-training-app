@@ -65,7 +65,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 13
+    assert document["schema_version"] == 14
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -162,9 +162,25 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # DEC-RESOLVER-14 absorbed-bump limit: YAML policy supplied in
     # the document, required by the core (no compiled default).
     assert constraints["top_set"]["max_absorbed_rir_bump"] == 1
-    # Core-owned modifier input only; unknown flare stays null, never
-    # assumed favourable.
-    assert document["modifiers"] == {"flare": None}
+    # Core-owned modifier inputs only; unknown flare stays null,
+    # never assumed favourable. The calibration fact (schema v14)
+    # is always present: no synthetic returns, so every band is
+    # insufficient and carries no factor (fixed rule kept), with
+    # the YAML gates stamped for core/checker re-derivation.
+    assert document["modifiers"]["flare"] is None
+    calibration = document["modifiers"]["continuity_calibration"]
+    assert calibration["n_total"] == 0
+    assert calibration["confidence"] == 0.95
+    assert calibration["min_returns_per_band"] == 5
+    assert calibration["min_total_returns"] == 12
+    assert calibration["allow_relax_fixed"] is True
+    for band in ("short", "medium", "long"):
+        estimate = calibration["bands"][band]
+        assert estimate["status"] == "insufficient"
+        assert estimate["factor"] is None
+        assert estimate["n"] == 0
+        assert estimate["reason"]
+    assert document["settings"]["modifiers"]["continuity_short_gap_days"] == 14
     volume_groups = {row["group"]: row for row in constraints["volume"]["groups"]}
     assert volume_groups["squat"]["done_sets"] == 0.0
     assert volume_groups["squat"]["target_sets"] > 0

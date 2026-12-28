@@ -652,15 +652,6 @@ def _build_with_rust(
     # undulation or under-MEV reducer runs in this path.
     undulation_plan = converted.undulation_note or None
     undulation_week = converted.undulation_week
-    if (
-        context.gap_days is not None
-        and context.gap_days >= resolved_thresholds.continuity_medium_days
-    ):
-        warnings.append(
-            f"MOD-GAP-001: {context.gap_days}-day gap; return-after-gap "
-            "continuity is owned by the rust core modifier (python "
-            "calibration relaxation not applied)"
-        )
 
     # Adapter-supplied loads the core reduction scaled in conversion
     # lost their builder ramp (it was for the unscaled load); rebuild
@@ -709,6 +700,16 @@ def _build_with_rust(
     flare_note = converted.back_flare_note or {}
     if converted.back_flare_warning:
         warnings.append(converted.back_flare_warning)
+    # Continuity is core-owned (schema v14): calibrated-else-fixed
+    # factor per candidate gap, short-gap RIR, bodyweight set
+    # loss, all from the exported calibration fact. Warning at
+    # the Python stage's pipeline position (after back-flare,
+    # before the load-stack cap); a reducing factor marks the
+    # session fatigue-reduced, as the Python stage did.
+    if converted.continuity_warning:
+        warnings.append(converted.continuity_warning)
+    if converted.continuity_reduced:
+        fallback_level = "fatigue_reduced"
     if converted.load_stack_warning:
         warnings.append(converted.load_stack_warning)
 
@@ -854,13 +855,7 @@ def _build_with_rust(
         "volume_management": volume_note,
         "spinal_trim": spine_note,
         "back_flare_review": flare_note,
-        "continuity_calibration": {
-            "status": "not_applied",
-            "reason": (
-                "rust core continuity owns return-after-gap scaling; the "
-                "python calibration relaxation is not applied"
-            ),
-        },
+        "continuity_calibration": converted.continuity_note or {},
         "undulation": dict(undulation_plan) if undulation_plan else {},
         "undulation_week": undulation_week,
         "recovery_guard": guard_status.as_dict(),

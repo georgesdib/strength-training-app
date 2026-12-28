@@ -31,11 +31,13 @@ SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 # Regenerated 2026-12-19 to drop the inert time_cap_s metadata key from prescription rows.
 # Regenerated 2026-12-20 for the owner's 3-set main/support lift reduction (DEC-PROGRAMME-22).
 # Regenerated 2026-12-25 for issue #72 choose_one core/accessory_optional groups.
+# Regenerated 2026-12-27 for PR #107: the shared main-lift top-up is on by
+# default, so under-MEV now adds the main-lift set where it has no accessory.
 GOLDEN_ROWS_SHA256 = {
-    "squat": "d2880ff0615b78472857cf041b7fa4ddfaea3fd4dfe7f5f0e8c8641d090ea7a9",
-    "hinge": "20b5aee6e6e9da24f31cf455f93440beca97ce810bcb4dbe1172ac6224a53ae4",
-    "bench_squat": "03680e29f37133c06ff356ef6a301cd917cc9da9211c6a1fa6eafee2b01919ac",
-    "bench_hinge": "b53223d8269d21a1f84953943bbade76423cae1cc942206a87ded6d9c578fec7",
+    "squat": "38eea7aa5558d8de8b87ddf09d90d42ffff8413d9fbe9ddbfe307d617da5d07a",
+    "hinge": "a2b0e82e0ef71c9a28c885ea264c35036734efd5caa29968ec0287960cb32e7b",
+    "bench_squat": "a67eb96e6226a56f6ae1f2fd873a90280364092e4d113f200f0785f80b88d3e9",
+    "bench_hinge": "fda2c0a2169f3bcf1cbcad9eaa596da49b5fe046a04d6ca956be75d09fed13c8",
 }
 
 

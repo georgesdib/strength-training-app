@@ -19,7 +19,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 13;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 14;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -1165,7 +1165,7 @@ pub struct TopSetBlockers {
     pub taper: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Session-level modifier inputs the core owns. Unknown (`None`) is
 /// neutral. Deload and per-lift adjustment have their own fact blocks
@@ -1176,6 +1176,151 @@ pub struct ModifierInputs {
     /// one exists: recorded level plus judged severity (schema
     /// v10). `None` is unknown, never assumed settled.
     pub flare: Option<FlareReading>,
+    /// Return-to-training calibration judged adapter-side from
+    /// completed return sessions (schema v14, issues #104/#105):
+    /// per gap band, the calibrated load factor when the band is
+    /// sufficiently observed, else the typed reason the fixed
+    /// multiplier stands. Always present, applied or not, so a
+    /// missing calibration YAML key fails the export instead of
+    /// hiding behind an unrequested stage. The core owns applying
+    /// the factor (calibrated else fixed); it never re-fits the
+    /// bootstrap, which needs history the document does not carry.
+    pub continuity_calibration: ContinuityCalibration,
+}
+
+/// Continuity gap band. Typed so the band is matched, never
+/// string-compared; the label exists only for reason/note strings.
+/// The cut-points are supplied policy (`settings.modifiers`
+/// `continuity_*_gap_days`, thresholds YAML); which band a gap falls
+/// in is core arithmetic over those supplied numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContinuityBand {
+    Short,
+    Medium,
+    Long,
+}
+
+impl ContinuityBand {
+    /// Wire/note label for this band.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Short => "short",
+            Self::Medium => "medium",
+            Self::Long => "long",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Why a band's calibrated factor does or does not replace the
+/// fixed multiplier, judged adapter-side (schema v14). `Applied`
+/// is the only status carrying a factor; every other status keeps
+/// the fixed rule and names why, so an under-powered band is a
+/// stated limitation, never a silent fixed fallback.
+pub enum ContinuityBandStatus {
+    /// Enough returns and a tight interval: `factor` replaces fixed.
+    Applied,
+    /// Too few returns in the band or overall; fixed kept.
+    Insufficient,
+    /// Bootstrap interval wider than the supplied maximum; fixed kept.
+    Uncertain,
+    /// Calibration disabled in YAML; fixed kept.
+    Disabled,
+    /// Calibration report-only (`apply: false`); fixed kept.
+    ReportOnly,
+    /// Calibrated factor equals the fixed rule; nothing to replace.
+    EqualsFixed,
+    /// The model suggests less reduction than fixed and
+    /// `allow_relax_fixed` is off; fixed kept.
+    RelaxBlocked,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One band's calibration estimate and its uncertainty. `factor`
+/// is `Some` exactly when `status` is `Applied` (validated);
+/// `median`/CI are the retention estimate the factor was derived
+/// from, carried so the checker can re-derive the factor from the
+/// supplied gates instead of trusting it.
+pub struct ContinuityBandEstimate {
+    pub status: ContinuityBandStatus,
+    /// Calibrated load factor replacing the fixed multiplier.
+    pub factor: Option<f64>,
+    /// Completed returns observed in this band.
+    pub n: u32,
+    /// Median first-return/pre-gap e1RM ratio, when observed.
+    pub median: Option<f64>,
+    /// Bootstrap interval low end at the supplied confidence.
+    pub ci_low: Option<f64>,
+    /// Bootstrap interval high end at the supplied confidence.
+    pub ci_high: Option<f64>,
+    /// Adapter-judged reason, for the note; never parsed by the core.
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// The three band estimates, named fields rather than a map so a
+/// missing band is malformed, never a default.
+pub struct ContinuityBands {
+    pub short: ContinuityBandEstimate,
+    pub medium: ContinuityBandEstimate,
+    pub long: ContinuityBandEstimate,
+}
+
+impl ContinuityBands {
+    /// The estimate for one band.
+    #[must_use]
+    pub fn get(&self, band: ContinuityBand) -> &ContinuityBandEstimate {
+        match band {
+            ContinuityBand::Short => &self.short,
+            ContinuityBand::Medium => &self.medium,
+            ContinuityBand::Long => &self.long,
+        }
+    }
+
+    /// All three estimates in band order.
+    #[must_use]
+    pub fn bands(&self) -> [(ContinuityBand, &ContinuityBandEstimate); 3] {
+        [
+            (ContinuityBand::Short, &self.short),
+            (ContinuityBand::Medium, &self.medium),
+            (ContinuityBand::Long, &self.long),
+        ]
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Calibration fact block (schema v14): band estimates plus the
+/// YAML gates they were judged against, supplied so the core and
+/// the checker can validate status/factor consistency from the
+/// document alone. Fit inputs that cannot move the outcome once
+/// the estimates exist (ratio plausibility bounds, bootstrap
+/// draws, seed) stay adapter-side with the history.
+pub struct ContinuityCalibration {
+    pub bands: ContinuityBands,
+    /// Returns across all bands (the sum of the band counts).
+    pub n_total: u32,
+    /// Bootstrap confidence level the intervals state (YAML).
+    pub confidence: f64,
+    /// YAML master switch, as resolved for this build.
+    pub enabled: bool,
+    /// YAML apply switch: false is report-only.
+    pub apply: bool,
+    /// YAML minimum returns per band for a calibrated factor.
+    pub min_returns_per_band: u32,
+    /// YAML minimum returns overall for a calibrated factor.
+    pub min_total_returns: u32,
+    /// YAML widest usable bootstrap interval.
+    pub max_ci_width: f64,
+    /// YAML floor under a calibrated factor.
+    pub factor_floor: f64,
+    /// YAML: may calibration relax the fixed reduction?
+    pub allow_relax_fixed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1229,6 +1374,11 @@ pub struct ModifierSettings {
     pub flare_rir_floor: WorkingRir,
     /// Mild-flare main-lift RIR floor (YAML threshold).
     pub mild_flare_rir_floor: WorkingRir,
+    /// Short-gap cut-point (schema v14): at/above it the RIR bump
+    /// applies with no fixed load reduction (the fixed short
+    /// factor is the identity, by definition of the band); a
+    /// calibrated short factor may still reduce.
+    pub continuity_short_gap_days: u32,
     pub continuity_medium_gap_days: u32,
     pub continuity_long_gap_days: u32,
     pub continuity_medium_multiplier: f64,

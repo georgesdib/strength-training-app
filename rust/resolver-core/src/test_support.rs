@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use crate::input::{
     BackFlarePolicy, BandFactor, Candidate, CandidateLoadAdjustment, ClassScale, Constraints,
+    ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands, ContinuityCalibration,
     DeloadConfigFacts, DeloadInput, DemandLevel, DwellSettings, EligibilitySettings,
     ExposureSettings, ExposureTrimFacts, FactorBand, InjuryPreferenceSettings,
     LoadAdjustmentSettings, LoadSource, MinimumFacts, ModifierInputs, ModifierSettings,
@@ -24,6 +25,41 @@ use crate::ResolverInput;
 #[must_use]
 pub fn rir(value: u32) -> WorkingRir {
     WorkingRir::new(value).expect("test RIR literal must be a working RIR (0..=5)")
+}
+
+/// Calibration fact with no observed returns: every band
+/// insufficient, fixed multipliers stand. Gate values restate
+/// `continuity-calibration.v1.yaml` as the exporter supplies them;
+/// tests that judge calibration mutate the band they exercise.
+#[must_use]
+pub fn continuity_calibration() -> ContinuityCalibration {
+    fn band() -> ContinuityBandEstimate {
+        ContinuityBandEstimate {
+            status: ContinuityBandStatus::Insufficient,
+            factor: None,
+            n: 0,
+            median: None,
+            ci_low: None,
+            ci_high: None,
+            reason: "0 return(s) in this band, 0 total; need 5/12; fixed rule kept".to_string(),
+        }
+    }
+    ContinuityCalibration {
+        bands: ContinuityBands {
+            short: band(),
+            medium: band(),
+            long: band(),
+        },
+        n_total: 0,
+        confidence: 0.95,
+        enabled: true,
+        apply: true,
+        min_returns_per_band: 5,
+        min_total_returns: 12,
+        max_ci_width: 0.15,
+        factor_floor: 0.85,
+        allow_relax_fixed: true,
+    }
 }
 
 /// Role-quality settings with the values of `resolver-role-quality.v1.yaml`
@@ -435,6 +471,7 @@ pub fn input() -> ResolverInput {
                 level: 0,
                 severity: crate::input::FlareSeverity::None,
             }),
+            continuity_calibration: continuity_calibration(),
         },
         undulation: None,
         under_mev: UnderMevInput {
@@ -486,6 +523,7 @@ pub fn input() -> ResolverInput {
                 flare_load_multiplier: 0.90,
                 flare_rir_floor: rir(3),
                 mild_flare_rir_floor: rir(2),
+                continuity_short_gap_days: 14,
                 continuity_medium_gap_days: 28,
                 continuity_long_gap_days: 56,
                 continuity_medium_multiplier: 0.95,

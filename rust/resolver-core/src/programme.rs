@@ -37,12 +37,14 @@
 
 use crate::evaluator::EPSILON;
 use crate::input::{
-    BackFlarePolicy, Candidate, DeloadScope, DeloadScopeSource, DoseCeiling, ExposureSignal,
-    FlareSeverity, LandmarkStatus, ResolverInput, SlotInput,
+    BackFlarePolicy, Candidate, ContinuityBand, ContinuityBandStatus, DeloadScope,
+    DeloadScopeSource, DoseCeiling, ExposureSignal, FlareSeverity, LandmarkStatus, ResolverInput,
+    SlotInput, SuppliedLoad,
 };
 use crate::loads::{epley_denominator, epley_fraction};
 use crate::output::{
-    BackFlareOutcome, DupApplied, ExposureTrimOutcome, FlareState, LoadStackOutcome, MrvReduction,
+    BackFlareOutcome, ContinuityBandOutcome, ContinuityBandOutcomes, ContinuityItemOutcome,
+    ContinuityOutcome, DupApplied, ExposureTrimOutcome, FlareState, LoadStackOutcome, MrvReduction,
     MrvTrimOutcome, RemovedSlot, SpinalTrimOutcome, TrimOutcome, UnderMevBlock,
     UnderMevInjuryBlock, UnderMevOutcome, UndulationOutcome, Warning,
 };
@@ -614,6 +616,16 @@ pub struct ReducedSlot {
     /// throttle compares its multiplier against this, never
     /// multiplying on top of an already-stricter reduction.
     pub cumulative_factor: f64,
+    /// Continuity decision for this item (schema v14), when its
+    /// gap reached the short cut-point.
+    pub continuity: Option<crate::modifiers::ContinuityDecision>,
+    /// Continuity took a set because the load cannot shed
+    /// (bodyweight work, factor below 1).
+    pub bodyweight_set_loss: bool,
+}
+
+fn round4(value: f64) -> f64 {
+    format!("{value:.4}").parse().unwrap_or(value)
 }
 
 fn round3(value: f64) -> f64 {
@@ -750,10 +762,26 @@ pub fn reduce_slot(
         }
     }
 
-    // Base RIR: scheme plus flare/continuity only on the e1RM-solved
-    // path (the path whose load those modifiers actually scaled);
-    // adapter-supplied loads keep the scheme RIR as their base, as
-    // the item carried before reductions ran.
+    // Continuity decision (schema v14): judged once from the gap
+    // fact + calibration fact, shared with the e1RM modifier so
+    // every load path gets the same band/factor/RIR headroom.
+    let continuity = crate::modifiers::continuity_decision(
+        candidate,
+        &input.modifiers,
+        &input.settings.modifiers,
+    );
+    let continuity_factor = continuity.map_or(1.0, |d| d.factor);
+    if continuity.is_some() {
+        rationale_refs.push("MOD-GAP-001".to_string());
+    }
+
+    // Base RIR: scheme plus flare/continuity on the e1RM-solved
+    // path (the path whose load those modifiers scaled). An
+    // adapter-supplied item still takes the continuity RIR
+    // headroom — a return is easier whatever supplies the load —
+    // but not the flare floor, which the back-flare hold stage
+    // below owns for exactly the items the core modifier did not
+    // cover. Power/quality work has no RIR to raise.
     let core_solved = slot.scheme.load_source == crate::input::LoadSource::E1rm
         && candidate.e1rm_basis.is_some()
         && candidate.loadable
@@ -767,9 +795,17 @@ pub fn reduce_slot(
             .and_then(|adj| crate::modifiers::effective_rir(slot.scheme.rir_low, adj))
             .or(slot.scheme.rir_low)
     } else {
-        slot.scheme.rir_low
+        slot.scheme
+            .rir_low
+            .map(|rir| rir.saturating_add(continuity.map_or(0, |d| d.rir_add)))
     };
     let bumped_rir = base_rir.map(|rir| rir.saturating_add(rir_bump).min(settings.rir_cap));
+    // Supplied loads start at the scheme RIR; continuity's RIR bump is
+    // a target change, not part of the injury/per-lift re-solve ratio.
+    // Effective RIR still carries continuity below.
+    let injury_base_rir = slot.scheme.rir_low;
+    let injury_bumped_rir =
+        injury_base_rir.map(|rir| rir.saturating_add(rir_bump).min(settings.rir_cap));
 
     // Deload: scope + essential gate first; a local decision leaves
     // every item it does not name byte-identical.
@@ -779,7 +815,24 @@ pub fn reduce_slot(
         d.applies_to(&candidate.exercise_id) && (deload_cfg.include_essential || !slot.essential)
     });
     let pre_sets = slot.scheme.sets;
-    let mut sets = pre_sets;
+    // Bodyweight set loss (DEC-CONTINUITY-01): work that cannot
+    // shed load loses a set instead when continuity reduces.
+    // "Cannot shed" is judged from the supplied facts: taxonomy
+    // bodyweight, no positive adapter-supplied load to scale, and
+    // not core-solved (a solved added load scales by the factor
+    // itself). One set, floor one — a 1-set item stays at 1, the
+    // RIR headroom still applies. Runs before deload/dose so
+    // their floors and caps compose on the amended shape.
+    let bodyweight_set_loss = continuity_factor < 1.0 - EPSILON
+        && candidate.bodyweight
+        && candidate.supplied_load != SuppliedLoad::Positive
+        && !core_solved;
+    let mut sets = if bodyweight_set_loss {
+        pre_sets.saturating_sub(1).max(1)
+    } else {
+        pre_sets
+    };
+    let continuity_sets = sets;
     let mut deload_ratio = 1.0;
     let mut deload_changed_sets = false;
     let mut deload_changed_load = false;
@@ -788,25 +841,25 @@ pub fn reduce_slot(
     if in_scope {
         // One-way floor: a 1-set item stays at 1 even when the
         // configured floor is 2; the reduction never raises sets.
-        sets = pre_sets.min(
+        sets = continuity_sets.min(
             deload_cfg
                 .minimum_sets
-                .max(pre_sets.saturating_sub(deload_cfg.set_reduction)),
+                .max(continuity_sets.saturating_sub(deload_cfg.set_reduction)),
         );
-        deload_changed_sets = sets != pre_sets;
+        deload_changed_sets = sets != continuity_sets;
         // Most restrictive single factor: compare the deload
         // multiplier with the cumulative factor already applied to
         // this item's load. On the e1RM path that is adjusted/basis
         // (flare/continuity + injury factor); on the supplied-load
-        // path only the injury factor scaled the load the adapter
-        // will supply.
+        // path the injury factor and continuity factor scaled
+        // the load the adapter will supply (schema v14).
         let prior = if core_solved {
             match (&adjusted, &candidate.e1rm_basis) {
                 (Some(adj), Some(basis)) if basis.kg > 0.0 => adj.e1rm_kg * factor / basis.kg,
                 _ => factor,
             }
         } else {
-            factor
+            factor * continuity_factor
         }
         .max(EPSILON);
         if deload_cfg.load_multiplier < prior {
@@ -859,7 +912,8 @@ pub fn reduce_slot(
                         }
                     };
                     if rir < floor {
-                        hold_resolve_ratio = epley_denominator(slot.scheme.reps_low, rir)
+                        let before_hold = injury_bumped_rir.unwrap_or(rir);
+                        hold_resolve_ratio = epley_denominator(slot.scheme.reps_low, before_hold)
                             / epley_denominator(slot.scheme.reps_low, floor);
                         effective_rir = Some(floor);
                         hold_raised = true;
@@ -911,7 +965,9 @@ pub fn reduce_slot(
     // core-solved load, adjusted/basis (flare/continuity, injury
     // factor, deload ratio; decay is already in the basis); for an
     // adapter-supplied load, the builder's decay factor (e1RM
-    // slots with a basis only) times factor and deload ratio. The
+    // slots with a basis only) times continuity, factor and
+    // deload ratio (schema v14: supplied loads take the
+    // continuity factor exactly as core-solved loads do). The
     // effort hold does not move the factor (it re-solves at an
     // easier RIR), and a dose-capped item is exempt: the dose is
     // a ceiling, and raising it back to the floor would undo the
@@ -932,7 +988,7 @@ pub fn reduce_slot(
         } else {
             1.0
         };
-        builder_factor * factor * deload_ratio
+        builder_factor * continuity_factor * factor * deload_ratio
     };
     let stack_capped = dose.is_none()
         && !slot.scheme.power
@@ -945,21 +1001,28 @@ pub fn reduce_slot(
         1.0
     };
 
-    // Combined ratio for an adapter-supplied load: the factor, the
-    // Epley re-solve ratio for the RIR bump at final reps-low (the
-    // load that keeps the same e1RM at the easier RIR), the deload
-    // ratio, the back-flare hold re-solve ratio and the load-stack
-    // raise. Core-solved loads already include all of it via the
-    // scaled adjusted e1RM and final RIR.
-    let resolve_ratio = match (base_rir, bumped_rir) {
+    // Combined ratio for an adapter-supplied load: continuity,
+    // the factor, the Epley re-solve ratio for the RIR bump at
+    // final reps-low (the load that keeps the same e1RM at the
+    // easier RIR), the deload ratio, the back-flare hold re-solve
+    // ratio and the load-stack raise. Core-solved loads already
+    // include all of it via the scaled adjusted e1RM and final
+    // RIR; conversion scales only loads the core left null, which
+    // are exactly the non-core-solved items, so continuity enters
+    // this ratio once and never twice.
+    let resolve_ratio = match (injury_base_rir, injury_bumped_rir) {
         (Some(base), Some(bumped)) if rir_bump > 0 && bumped > base => {
             epley_denominator(slot.scheme.reps_low, base)
                 / epley_denominator(slot.scheme.reps_low, bumped)
         }
         _ => 1.0,
     };
-    let supplied_load_ratio =
-        factor * resolve_ratio * deload_ratio * hold_resolve_ratio * stack_raise;
+    let supplied_load_ratio = continuity_factor
+        * factor
+        * resolve_ratio
+        * deload_ratio
+        * hold_resolve_ratio
+        * stack_raise;
 
     let adjusted = adjusted.map(|mut adj| {
         let scale = factor * deload_ratio * if core_solved { stack_raise } else { 1.0 };
@@ -987,6 +1050,9 @@ pub fn reduce_slot(
             supplied_load_ratio,
             technique_ratio: 1.0,
             technique_factor: None,
+            continuity_band: continuity.map(|d| d.band),
+            continuity_factor,
+            continuity_calibrated: continuity.is_some_and(|d| d.calibrated),
             rationale_refs,
         },
         per_lift: crate::output::PerLiftOutcome {
@@ -1015,6 +1081,8 @@ pub fn reduce_slot(
         } else {
             cumulative
         },
+        continuity,
+        bodyweight_set_loss,
     }
 }
 
@@ -1260,6 +1328,118 @@ pub fn load_stack_outcome(
         slot_id: None,
     });
     (LoadStackOutcome { floor, capped }, warning)
+}
+
+/// Continuity outcome + MOD-GAP-001 warning (schema v14): band
+/// rows from the calibration fact (effective factor = calibrated
+/// when applied, else fixed) and the winning items continuity
+/// amended, template order, judged before the trims. The warning
+/// names each amended item's band/gap/factor so a calibrated
+/// relaxation is as visible as a fixed reduction; no amended
+/// item, no warning.
+#[must_use]
+pub fn continuity_outcome(
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    reduced: &[ReducedSlot],
+) -> (ContinuityOutcome, Option<Warning>) {
+    let calibration = &input.modifiers.continuity_calibration;
+    let settings = &input.settings.modifiers;
+    let band_outcome = |band: ContinuityBand| {
+        let estimate = calibration.bands.get(band);
+        let fixed = crate::modifiers::fixed_factor(band, settings);
+        let applied = estimate.status == ContinuityBandStatus::Applied;
+        ContinuityBandOutcome {
+            band,
+            n: estimate.n,
+            // Note contract: median/CI at four decimals, per the
+            // documented continuity note shape.
+            median: estimate.median.map(round4),
+            ci_low: estimate.ci_low.map(round4),
+            ci_high: estimate.ci_high.map(round4),
+            fixed,
+            factor: if applied {
+                estimate.factor.unwrap_or(fixed)
+            } else {
+                fixed
+            },
+            status: estimate.status,
+            applied,
+            reason: estimate.reason.clone(),
+        }
+    };
+    let bands = ContinuityBandOutcomes {
+        short: band_outcome(ContinuityBand::Short),
+        medium: band_outcome(ContinuityBand::Medium),
+        long: band_outcome(ContinuityBand::Long),
+    };
+    let applied = bands.short.applied || bands.medium.applied || bands.long.applied;
+    let items: Vec<ContinuityItemOutcome> = assignment
+        .iter()
+        .zip(reduced)
+        .filter_map(|(chosen, slot)| {
+            slot.continuity.map(|decision| ContinuityItemOutcome {
+                slot_id: chosen.slot.id.clone(),
+                exercise_id: chosen.candidate.exercise_id.clone(),
+                band: decision.band,
+                gap_days: decision.gap_days,
+                factor: decision.factor,
+                calibrated: decision.calibrated,
+                rir_add: decision.rir_add,
+                bodyweight_set_loss: slot.bodyweight_set_loss,
+            })
+        })
+        .collect();
+    let warning = (!items.is_empty()).then(|| {
+        let amended: Vec<String> = items
+            .iter()
+            .map(|item| {
+                let calibrated = if item.calibrated {
+                    format!(
+                        ", calibrated from {} returns (fixed {:.2})",
+                        calibration.bands.get(item.band).n,
+                        crate::modifiers::fixed_factor(item.band, settings)
+                    )
+                } else {
+                    String::new()
+                };
+                let set_loss = if item.bodyweight_set_loss {
+                    ", one set removed (bodyweight)"
+                } else {
+                    ""
+                };
+                format!(
+                    "{} ({}-day {} gap, x{:.3}{calibrated}{set_loss})",
+                    item.exercise_id,
+                    item.gap_days,
+                    item.band.as_str(),
+                    item.factor
+                )
+            })
+            .collect();
+        Warning {
+            code: "continuity".to_string(),
+            message: format!(
+                "MOD-GAP-001: return-after-gap continuity amended {}; RIR +{}",
+                amended.join(", "),
+                settings.continuity_rir_bump
+            ),
+            slot_id: None,
+        }
+    });
+    (
+        ContinuityOutcome {
+            n_total: calibration.n_total,
+            applied,
+            confidence: calibration.confidence,
+            note: "Fixed continuity remains the fallback; a calibrated factor is used only \
+                   when the band has enough returns and a tight bootstrap interval."
+                .to_string(),
+            bands,
+            items,
+        },
+        warning,
+    )
 }
 
 /// One winning item as the trims see it: final sets after
@@ -1860,6 +2040,26 @@ mod reduction_tests {
         assert_eq!(reduced.effective_rir, Some(rir(4))); // 2 + 1 bump + 1 deload
     }
 
+    #[test]
+    fn supplied_load_continuity_rir_is_target_only() {
+        let doc = input();
+        let acc = slot("acc", Role::Accessory, false, vec![]);
+        let mut cand = candidate("curl", "elbow_flexion");
+        cand.load_adjustment.injury_ceiling = 0.60; // factor 0.95, bump 1
+        cand.continuity = Some(crate::input::ContinuityAnchor {
+            gap_days: Some(14),
+            anchor_load_kg: None,
+            anchor_e1rm_kg: None,
+        });
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        // Continuity adds RIR (short, factor 1.0) but the supplied-load
+        // injury re-solve still starts from the scheme RIR (2 -> 3);
+        // effective RIR includes the continuity bump (2 + 1 + 1 = 4).
+        let expected = 0.95 * (1.0 + 7.0 / 30.0) / (1.0 + 8.0 / 30.0);
+        assert!((reduced.load_reduction.supplied_load_ratio - expected).abs() < 1e-9);
+        assert_eq!(reduced.effective_rir, Some(rir(4)));
+    }
+
     fn flare(level: u8) -> crate::input::BackFlareFacts {
         crate::input::BackFlareFacts {
             level,
@@ -1975,6 +2175,59 @@ mod reduction_tests {
         basis(&mut dose, 100.0);
         let reduced = reduce_slot(&doc, &acc, &dose, None);
         assert!(!reduced.stack_capped);
+    }
+
+    #[test]
+    fn continuity_bodyweight_set_loss_and_supplied_factor() {
+        let doc = input();
+        let mut acc = slot("acc", Role::Accessory, false, vec![]);
+        acc.scheme.load_source = crate::input::LoadSource::Bodyweight;
+        // Medium gap, fixed x0.95: bodyweight work cannot shed
+        // load, so it loses a set and takes the RIR headroom.
+        let mut cand = candidate("pull_up", "vertical_pull");
+        cand.bodyweight = true;
+        cand.supplied_load = SuppliedLoad::Zero;
+        cand.continuity = Some(crate::input::ContinuityAnchor {
+            gap_days: Some(40),
+            anchor_load_kg: None,
+            anchor_e1rm_kg: None,
+        });
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        assert_eq!(reduced.sets, 2);
+        assert!(reduced.bodyweight_set_loss);
+        assert_eq!(reduced.effective_rir, Some(rir(3)));
+        assert_eq!(
+            reduced.load_reduction.continuity_band,
+            Some(ContinuityBand::Medium)
+        );
+        assert!((reduced.load_reduction.continuity_factor - 0.95).abs() < 1e-9);
+        assert!(reduced
+            .load_reduction
+            .rationale_refs
+            .contains(&"MOD-GAP-001".to_string()));
+        // Short gap: RIR only, no set loss at the identity factor.
+        cand.continuity = Some(crate::input::ContinuityAnchor {
+            gap_days: Some(14),
+            anchor_load_kg: None,
+            anchor_e1rm_kg: None,
+        });
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        assert_eq!(reduced.sets, 3);
+        assert!(!reduced.bodyweight_set_loss);
+        assert_eq!(reduced.effective_rir, Some(rir(3)));
+        // A positive supplied (added) load scales instead of
+        // losing the set: continuity enters the supplied ratio.
+        cand.continuity = Some(crate::input::ContinuityAnchor {
+            gap_days: Some(40),
+            anchor_load_kg: None,
+            anchor_e1rm_kg: None,
+        });
+        cand.supplied_load = SuppliedLoad::Positive;
+        let reduced = reduce_slot(&doc, &acc, &cand, None);
+        assert_eq!(reduced.sets, 3);
+        assert!(!reduced.bodyweight_set_loss);
+        assert!((reduced.load_reduction.supplied_load_ratio - 0.95).abs() < 1e-9);
+        assert!((reduced.cumulative_factor - 0.95).abs() < 1e-9);
     }
 
     fn trim_item(
