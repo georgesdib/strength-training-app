@@ -407,6 +407,13 @@ mismatch, not something to silently ignore.
 and policy to produce a plain fact. Nothing in the document requires the
 core to re-derive meaning from raw config.
 
+The planned issue [#98](https://github.com/georgesdib/strength-training-app/issues/98)
+ownership moves (raw history and core derivation) are tracked field by field in
+[docs/technical/reference/RUST-INPUT-OWNERSHIP.md](../docs/technical/reference/RUST-INPUT-OWNERSHIP.md);
+the cross-repository on-device adapter contract is
+[RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
+Until those PRs land, this section describes the current schema.
+
 ### Top level
 
 | Field | Type | Semantics |

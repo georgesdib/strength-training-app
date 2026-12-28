@@ -1,0 +1,197 @@
+# Rust resolver input ownership ledger
+
+**Status:** PR 0 reference for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28. The current code is still the schema-v16 behaviour described in "Current derivation"; the "Target owner" and PR columns are the agreed plan, not claims of implementation. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
+
+This ledger is the field-by-field audit behind #98. It covers every input field that the
+Python adapter derives instead of copying a raw host fact, taxonomy/config projection or
+request setting, at schema v16. It exists so a derivation moves once: from the adapter to
+the Rust core, or is explicitly kept as an adapter fact or permanent adapter step.
+
+## Ownership rule
+
+- **Core derivation:** the adapter exports raw, dated records plus resolved YAML; the core
+  derives the value. Anything that selects, fits or derives a value affecting the
+  prescription moves here.
+- **Adapter fact:** a raw host row, taxonomy/catalogue projection, resolved YAML/config value
+  or request structure the adapter already supplies. An on-device adapter would supply the
+  same fact from its record/config bundle. It must not contain a second training decision.
+- **Permanent adapter:** host state, persistence, entropy, output conversion and the
+  independent validity guard. Not policy.
+
+The three buckets of #98 map as follows: `Core` is core derivation from exported raw facts;
+`Adapter fact` is the fact-extraction side of the on-device adapter equivalent (no decisions);
+`Permanent adapter` is host plumbing. No field in this ledger is assigned to a Swift or Python
+*decision* equivalent.
+
+## Owner decisions (2026-12-28)
+
+- Raw history in the input document: **yes** - bounded, dated rows.
+- On-device adapter: **none yet**; this stack is server-side derivation moves plus the contract.
+- Deload: core derives trigger and scope; acceptance/deferral/issuance stays adapter state.
+- Typed severity derivation and continuity/VBT calibration fits: **move to core**.
+- The input document stays in memory only; the snapshot stores the hash and diagnostics, not
+  the rows. Fixtures are synthetic.
+
+## Planned stack
+
+| PR | Scope |
+|---|---|
+| PR 0 | This ledger and the cross-repository on-device adapter contract; no behaviour change. |
+| PR 1 | Compact derivations already representable: DUP cycle; continuity gap/anchor; session hinge-day; competition-window top-set resolution; `top_set_would_apply`/`top_set_lift_ineligible`; exposure. |
+| PR 2 | Raw safety facts: injury/flare/back-flare state; eligibility/veto/suitability/injury facts; per-lift injury ceiling; removal of the substitution pre-validation duplicate. |
+| PR 3 | Raw training-history facts: e1RM basis/decay; dwell/last-used; load facts/progression evidence; per-lift components; continuity/VBT calibration. |
+| PR 4 | Raw volume-history facts: volume done/target/band; under-MEV; trim history inputs; scaled spinal spent. |
+| PR 5 | Deload decision trigger/scope; acceptance/deferral/issuance stays adapter state. |
+| PR 6 | On-device adapter implementation/conformance, only when adapter work is scheduled. |
+
+Each code PR carries a clean-slate schema bump, resolved-YAML fail-fast configuration,
+core-owned derivation, independent checker re-derivation, synthetic tests, documentation
+updates, bounded raw windows and exporter performance measurement.
+
+## Field ledger
+
+"Current derivation (v16)" describes the adapter code before the move. "Target owner" is the
+agreed move target. A dash in the PR column means no #98 PR (adapter fact or permanent adapter
+step).
+
+### Document, session and slots
+
+| Field(s) | Current derivation (v16) | Target owner | PR |
+|---|---|---|---|
+| `schema_version` | Exporter constant; core rejects unknown versions | Permanent adapter (wire contract) | - |
+| `session.date`, `session.session_type` | Request facts | Adapter fact | - |
+| `session.hinge_day` | `session_type` membership in the solver's hinge-session vocabulary | Core, from raw `session_type` plus supplied session-type/YAML mapping | PR1 |
+| `slots[].id`, `essential`, `role`, `scheme.sets/reps_low/reps_high/rir_low/rir_high/rest_seconds/load_source/power` | Template/policy/request resolution | Adapter fact (pre-existing finite-pool structure) | - |
+| `slots[].scheme.quality_stop` | Slot value or registry default | Adapter fact (config projection; code-defined default flagged) | - |
+| `slots[].permitted_patterns` | Policy, registry and taxonomy | Adapter fact (pre-existing structure; out of #98 scope) | - |
+| `slots[].dup` | Cycle week, plan, scheme/fallback reps, exclusion/override/warning ids, per-scheme top RIRs | Core | PR1 |
+| `slots[].previous_choice` | Last completed same-type plan assignment plus taxonomy projection | Adapter fact (raw plan-state row; on-device equivalent) | - |
+| `slots[].candidates[]` membership/order | Template plus catalogue | Adapter fact (finite pool contract) | - |
+| `choose_one_groups[]` | Template | Adapter fact | - |
+
+### Candidates
+
+| Field(s) | Current derivation (v16) | Target owner | PR |
+|---|---|---|---|
+| `exercise_id`, `pattern`, `family`, `lift_group_family`, `volume_target_key`, `primary_muscles`, `main_lift`, `primary_compound`, `loadable`, `time_based`, `bodyweight`, `direct_erector` | Taxonomy, registry and catalogue lookups | Adapter fact (catalogue projection) | - |
+| `spinal_cost` | Base cost from YAML costs/excluded patterns and taxonomy | Adapter fact (config projection; code-defined mapping flagged) | - |
+| `selection_tax`, `demands`, `stimulus_rating` | Selection-tax/demand/role-quality config and taxonomy | Adapter fact (catalogue/config projection; stimulus-rating mapping flagged) | - |
+| `load_increment_kg`, `rounding_increment_kg` | Threshold increment mapping | Adapter fact (resolved YAML) | - |
+| `rir_window` | PRG-RIR-001 per-exercise override or default | Adapter fact (resolved rule config) | - |
+| `dwell_count` | Distinct working days before the date, modulo the dwell target | Core (bounded raw sets) | PR3 |
+| `last_choice_date` | Last used date before the date from history | Core (bounded raw sets) | PR3 |
+| `e1rm_basis`, `decay_factor` | `select_load_base` over bounded history, overrides/withdrawals, history equivalents and decay; YAML windows/decay | Core | PR3 |
+| `exposure` | Epley intensity at final DUP reps/RIR plus basis quality/age | Core | PR1 (uses supplied basis until PR3 moves it) |
+| `suitability` | Rating mapped to `can_do`/`will_do`/`feels_bad` | Core, from the raw rating | PR2 |
+| `vetoed`, `veto_reason` | Stored hard constraints evaluated over candidates | Core, from raw constraint records | PR2 |
+| `injury_excluded` | Injury signal plus exclusion links | Core, from raw injury/symptom records | PR2 |
+| `pattern_disabled` | Pattern registry and taxonomy | Core, from supplied registry configuration | PR2 |
+| `injury_regions` | Active injury signal plus link table and taxonomy | Core | PR2 |
+| `top_set_would_apply`, `top_set_lift_ineligible` | Eligible-lift/session-main policy, slot and basis facts, load-fact kind | Core | PR1 |
+| `back_flare_policy` | Slot override/essentiality/power, taxonomy and symptom state | Core | PR2 |
+| `continuity` | Last-used date plus basis to gap/anchor | Core | PR1 |
+| `load_adjustment.injury_ceiling` | Injury signal plus YAML link table/`load_ceiling` and taxonomy | Core | PR2 |
+| `load_adjustment.lift_components`, `lift_n_sets`, `lift_last_date` | History plus VBT calibration | Core | PR3 |
+| `load_fact` | Shape, prior-load evidence and PRG-DP-001 progression decision from full clean-set history; scheme/taxonomy shape rules | Core | PR3 |
+
+### Constraints
+
+| Field(s) | Current derivation (v16) | Target owner | PR |
+|---|---|---|---|
+| `constraints.required_patterns` | Policy, session type and registry | Adapter fact (pre-existing structure; out of #98 scope) | - |
+| `constraints.spinal.cap`, `set_factors`, `intensity_factors` | Profile setting and YAML factors | Adapter fact (resolved config) | - |
+| `constraints.spinal.spent` | Scaled spinal cost over prior work in the ISO week from the rule | Core | PR4 |
+| `constraints.volume.groups[].target_sets`, `done_sets`, `band_low_total_sets`, `band_high_total_sets` | Weekly volume panel from history, landmarks and profile | Core | PR4 |
+| `constraints.volume.tolerance`, `band_min_sets` | Resolved YAML/config | Adapter fact | - |
+| `constraints.time_target_minutes` | Athlete profile maximum session time | Adapter fact | - |
+| `constraints.top_set.intent`, `backoff_percent`, `fallback_above_rir`, `max_absorbed_rir_bump` | Request override and YAML | Adapter fact | - |
+| `constraints.top_set.top_rir`, `blockers.taper` | Competition window from profile/date/settings; top RIR from scheme/competition/settings | Core | PR1 |
+
+### Modifiers and programme/state inputs
+
+| Field(s) | Current derivation (v16) | Target owner | PR |
+|---|---|---|---|
+| `modifiers.flare` | Latest symptom reading known as of the date plus severity mapping | Core, from raw symptom rows | PR2 |
+| `modifiers.continuity_calibration` | Fit over full working-set history plus YAML gates | Core | PR3 |
+| `undulation` | YAML cycle plus block anchor, resolved to the session plan | Core | PR1 |
+| `under_mev.enabled`, `add_sets`, `allow_main_top_up` | Resolved profile/YAML policy | Adapter fact | - |
+| `under_mev.groups[]` | Multi-week volume compute, declared breaks, landmarks and injury blocks | Core | PR4 |
+| `deload.applied`, `deload.suggestion` | Adapter computes scheduled/reactive/local trigger, scope and suggestion copy; acceptance state comes from the ledger | Core for trigger/scope; acceptance and copy composition by adapter | PR5 |
+| `deload.config` | YAML prescription constants | Adapter fact | - |
+| `back_flare.level`, `severity`, `on` | Dated symptom state plus severity mapping | Core, from raw symptom rows | PR2 |
+| `back_flare.erector_sets`, `erector_dose` | YAML thresholds | Adapter fact | - |
+| `trims.exposure.enabled` | Athlete profile opt-in | Adapter fact | - |
+| `trims.exposure.signal`, `ratio`, `abstain`, `groups[]` | Exposure report over history and config | Core | PR4 |
+| `trims.exposure.max_sets_per_session`, `max_sets_per_item`, `floor_sets` | YAML | Adapter fact | - |
+| `trims.mrv.enabled`, `trims.mrv.groups[].group`, `mrv` | YAML landmarks/config | Adapter fact | - |
+| `trims.mrv.groups[].prior_sets` | Working sets in the prior 7 days by volume-target key | Core | PR4 |
+| `trims.spinal.week`, `prior_cost`, `prior_mix` | ISO week, prior work and scaled cost from the rule | Core | PR4 |
+| `trims.spinal.cap`, `set_factors`, `intensity_factors` | Profile and YAML | Adapter fact | - |
+| `session_fit.technique.*`, `minimum.*`, `time_fit.*`, `accessory_fallback_enabled`, `config`, `protect_top_set`, `e1rm_window_days` | Request interpretation and resolved YAML/profile values | Adapter fact (request/config; no training decision) | - |
+
+### Settings
+
+| Field(s) | Current derivation (v16) | Target owner | PR |
+|---|---|---|---|
+| `settings.dwell.target`, `tau`, `probability`, `exploration_floor` | Resolved settings/YAML | Adapter fact | - |
+| `settings.dwell.seed` | Entropy or caller pin | Permanent adapter | - |
+| `settings.node_budget` | Profile setting / request override | Adapter fact | - |
+| `settings.role_quality`, `eligibility`, `warmup`, `time`, `modifiers`, `load_adjustment` | Resolved YAML/profile settings | Adapter fact | - |
+| `settings.injury_preference.enabled`, `level_values`, `region_weights` | Resolved settings/YAML | Adapter fact | - |
+| `settings.injury_preference.active_regions` | Active injury signal | Core | PR2 |
+
+### Adapter-only work outside the input document
+
+- **Snapshot/seed lookup, stored-seed reuse and entropy:** permanent adapter.
+- **Output conversion (`convert`, `_apply_rust_entry`, snapshot metadata and preview/diagnostic
+  mapping):** permanent adapter.
+- **Independent validity checker (`rust_validity.validate_output`):** permanent adapter; it must
+  remain independently restated and must not share the core's derivation code.
+- **Substitution pre-validation (`_validate_forced_candidate`):** delete the duplicated eligibility
+  mirror; the core returns the typed reason and the adapter maps it to the athlete-actionable
+  error (PR2). Forced-slot construction/pruning and request handling remain permanent adapter.
+- **Deload acceptance, deferral and issuance ledger:** permanent adapter state; supplied as typed
+  facts to the core trigger/scope decision (PR5).
+- **Request handling:** top-set intent override, technique/minimum flags, minimum target, seed
+  override, forced-slot construction and document pruning: permanent adapter.
+- **Post-core pipeline steps outside this input ledger:** VBT target stamping, finalisation,
+  persistence and notes not carried from the core remain host-side until a separate on-device
+  audit; they are not part of #98.
+
+## Audit notes and deliberately out-of-scope boundary
+
+- **Finite-pool/template resolution stays adapter-owned for now.** `slots[].role`, `essential`,
+  `scheme` structure, `permitted_patterns`, `choose_one_groups`, `constraints.required_patterns`
+  and pool membership/order are the explicit finite-pool input contract. Moving them is not part
+  of #98; an on-device host would need to reproduce the same config/template resolution, and that
+  is a separate decision.
+- **Catalogue/config projections stay adapter facts for now.** `family`, `lift_group_family`,
+  `volume_target_key`, `spinal_cost`, `selection_tax`, `demands`, `stimulus_rating`, increments
+  and `rir_window` are projections of the taxonomy/catalogue and resolved configuration. Several
+  are code-defined mappings (`lift_group_family` from `summary.LIFT_GROUPS`, `volume_target_key`,
+  `stimulus_rating`, `quality_stop` defaults) and should be reviewed for YAML authority in a
+  separate follow-up; they are not moved by this stack.
+- **`previous_choice` is host plan state.** It is exported as a raw row plus taxonomy projection;
+  the core does not reconstruct a prior prescribed plan from set history. The phone adapter
+  would supply it from its own plan record.
+- **Calibration fits are in PR3.** The fit-only inputs (bootstrap draws/seed, gates) move with
+  the fit; no adapter-side calibration remains after that PR.
+- **VBT targets/finalisation are not in the input ledger.** They remain host-side today. Before
+  an on-device host is built, a separate audit must decide whether any of those steps are
+  decision-bearing.
+
+## Conformance and verification
+
+For each code PR:
+
+- Rust unit/property tests for the moved derivation and schema decode.
+- Python exporter tests, YAML-mutation fail-fast tests and synthetic fixtures; no real history in
+  committed fixtures.
+- Independent validity-checker re-derivation from the raw facts, not reuse of core logic.
+- Exporter latency and document-size measurement for bounded history sections.
+- Documentation updates in this ledger, `rust/README.md`, `RUST-RESOLVER-AS-IMPLEMENTED.md`,
+  `RUST-VS-PYTHON-RESOLVER.md`, the JSON schemas and fixtures.
+
+When an on-device adapter is scheduled, the same synthetic fixtures must run through the host
+adapter and the independent host guard. No decision parity test may pass by both implementations
+calling the same decision code.

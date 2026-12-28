@@ -53,6 +53,11 @@ export (adapter) → input document (JSON, schema v16)
   history. Everything it may use is resolved into the input document by
   the Python exporter. That seam is what makes a future on-device
   adapter possible without redesign.
+  The planned move of adapter decision derivations into the core is tracked
+  by issue [#98](https://github.com/georgesdib/strength-training-app/issues/98);
+  field ownership is in [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md)
+  and the host contract is in
+  [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
 - The flag is `rust_resolver.enabled`, default **off**. Flag off is
   byte-identical to the Python path. Flag on covers all server-side
   generation (iOS-requested, web, 02:00 pre-generation, preview) and
