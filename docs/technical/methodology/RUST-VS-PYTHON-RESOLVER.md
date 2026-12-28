@@ -37,7 +37,11 @@ independent validity checker, request handling. Decision *derivation*
 (deload scheduled/reactive decision, injury/flare state, e1RM/exposure/
 dwell history, eligibility facts, DUP cycle resolution) is still
 adapter-side and supplied as typed facts; moving derivation itself is
-issue #98.
+issue [#98](https://github.com/georgesdib/strength-training-app/issues/98).
+The field-by-field ownership ledger is
+[RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
+cross-repository host-adapter contract is
+[RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
 
 ## 2. Volume handling — the real difference
 

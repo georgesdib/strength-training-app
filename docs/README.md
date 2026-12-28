@@ -119,6 +119,7 @@ the engineering rules.
 - [OPEN-QUESTIONS-CURRENT.md](technical/reference/OPEN-QUESTIONS-CURRENT.md) — generated current open/deferred questions
 - [OPEN-QUESTIONS.md](technical/reference/OPEN-QUESTIONS.md) — full open-questions register, including closed history
 - [REFERENCES.md](technical/reference/REFERENCES.md) — bibliography with DOIs and usage
+- [RUST-INPUT-OWNERSHIP.md](technical/reference/RUST-INPUT-OWNERSHIP.md) — field-by-field ownership of the Rust resolver input document and the planned issue [#98](https://github.com/georgesdib/strength-training-app/issues/98) derivation moves
 - [SANITY-CHECKS.md](technical/reference/SANITY-CHECKS.md) — external verification of classification and formulas
 - [V0-SCOPE.md](technical/reference/V0-SCOPE.md) — the smallest end-to-end slice
 

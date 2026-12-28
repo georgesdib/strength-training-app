@@ -627,6 +627,14 @@ documents:
   status: reference
   audience: public
   nav: true
+- id: rust-input-ownership
+  path: docs/technical/reference/RUST-INPUT-OWNERSHIP.md
+  title: Rust resolver input ownership ledger
+  description: 'field-by-field ownership of the Rust resolver input document and the issue #98 core-derivation moves (PR 0 reference; planned owners are not implemented claims)'
+  category: technical-reference
+  status: reference
+  audience: public
+  nav: true
 - id: sanity-checks
   path: docs/technical/reference/SANITY-CHECKS.md
   title: SANITY CHECKS — external verification of classification and formulas
