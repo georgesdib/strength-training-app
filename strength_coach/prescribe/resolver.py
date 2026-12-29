@@ -822,6 +822,12 @@ def _search_assignments(
             "assignment_search", f"assignment search failed: {exc}", cause=exc,
             details={"for_date": for_date, "session_type": session_type},
         ) from exc
+    if result is None:  # pragma: no cover - the search loop always runs
+        raise ResolverBuildError(
+            "assignment_search",
+            "assignment search returned no result",
+            details={"for_date": for_date, "session_type": session_type},
+        )
     pending = inputs.pending
     if pending is not None:
         from strength_coach.prescribe import engine as engine_mod

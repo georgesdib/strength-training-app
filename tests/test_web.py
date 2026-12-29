@@ -1373,11 +1373,17 @@ def test_resolver_panel_uses_every_registry_setting(server):
     assert status == 200
     registry = json.loads(body)["registry"]
     resolver = [setting for setting in registry if setting["group"] == "Resolver"]
-    # 32 since resolver.top_set.max_absorbed_rir_bump was added (DEC-RESOLVER-14 YAML policy, #96);
-    # the panel renders the group generically, so this count is the guard that a new Resolver
-    # setting reaches the UI.
-    assert len(resolver) == 32
-    assert all(setting["key"].startswith("resolver.") for setting in resolver)
+    # 25 after issue #113 stage 3 retired the reference-generator-only rank
+    # settings (DEC-RESOLVER-54); the panel renders the group generically, so
+    # this count is the guard that every current Resolver setting reaches the UI.
+    assert len(resolver) == 25
+    # `rust_resolver.seed_override` is the one historical key name retained in
+    # this group because the seeded override affects both resolver paths.
+    assert all(
+        setting["key"].startswith("resolver.")
+        or setting["key"] == "rust_resolver.seed_override"
+        for setting in resolver
+    )
     by_key = {setting["key"]: setting for setting in registry}
     assert by_key["resolver.enabled"]["default"] is True
     assert by_key["resolver.enabled"]["source"] == "settings-defaults.v1.yaml"
