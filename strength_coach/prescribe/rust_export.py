@@ -28,9 +28,10 @@ would see:
   engine's continuity-aware decay restated (gap >= 28 days: no decay, the
   continuity modifier owns that absence instead);
 * P1 selection facts are resolved the same way: previous choice with its
-  taxonomy facts, lift-group family (`summary.LIFT_GROUPS`), materialised
-  volume-target key and primary muscles. Exposure inputs, top-set
-  eligibility facts and the continuity gap/anchor are core-derived
+  taxonomy facts, materialised volume-target key (from the pattern
+  registry's configured `volume_key`), primary muscles and provisional
+  stimulus rating (`role_quality.stimulus_rating`). Exposure inputs,
+  top-set eligibility facts and the continuity gap/anchor are core-derived
   (issue #98 PR 1) from raw facts; suitability/veto/injury/pattern/
   back-flare facts and the per-lift ceiling are core-derived
   (issue #98 PR 2) from the raw `safety` rows/policy.
@@ -222,7 +223,6 @@ from strength_coach.prescribe import (
     generator,
     role_quality,
     selection_tax,
-    summary,
     templates,
     volume_budget,
 )
@@ -247,7 +247,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -291,15 +291,6 @@ class ForcedSlot:
     @property
     def slot_id(self) -> str:
         return f"swap-{int(self.order_index)}"
-
-
-# First-match index over the code constant `summary.LIFT_GROUPS`, built
-# once at import: the constant cannot change inside a process, so there
-# is nothing to invalidate (a code change is a process restart).
-_LIFT_GROUP_FAMILY: dict[str, str] = {}
-for _label, _members in summary.LIFT_GROUPS:
-    for _member in _members:
-        _LIFT_GROUP_FAMILY.setdefault(_member, _label)
 
 
 def _scale_document(scale: Any) -> dict[str, Any]:
@@ -373,11 +364,6 @@ def _role_quality_settings(config: Any) -> dict[str, Any]:
     }
 
 
-def _lift_group_family(exercise_id: str) -> str | None:
-    """Lift-group family label (`summary.LIFT_GROUPS`), if grouped."""
-    return _LIFT_GROUP_FAMILY.get(exercise_id)
-
-
 def _previous_choice(
     exercise_id: str | None, *, taxonomy: Mapping[str, Any], registry: Any
 ) -> dict[str, Any] | None:
@@ -390,8 +376,9 @@ def _previous_choice(
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
-        "lift_group_family": _lift_group_family(exercise_id),
-        "volume_target_key": volume.volume_target_key(pattern) if pattern else None,
+        "volume_target_key": (
+            volume.volume_target_key(pattern, registry=registry) if pattern else None
+        ),
         "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
     }
 
@@ -662,8 +649,9 @@ def _candidate(
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
-        "lift_group_family": _lift_group_family(exercise_id),
-        "volume_target_key": volume.volume_target_key(pattern) if pattern else None,
+        "volume_target_key": (
+            volume.volume_target_key(pattern, registry=registry) if pattern else None
+        ),
         "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
         "main_lift": bool(entity.get("main_lift")),
         "primary_compound": bool(entity.get("primary_compound")),
@@ -1030,10 +1018,17 @@ def _under_mev_facts(
         ),
         entities=taxonomy,
     )
-    blocked = volume_budget.active_injury_volume_keys(injury, taxonomy)
+    blocked = volume_budget.active_injury_volume_keys(
+        injury, taxonomy, cfg.pattern_volume_keys
+    )
     groups: dict[str, dict[str, Any]] = {}
     for row in report.get("patterns") or []:
-        group = str(row.get("group") or volume.volume_target_key(str(row["pattern"])))
+        group = str(
+            row.get("group")
+            or volume.volume_target_key(
+                str(row["pattern"]), keys=cfg.pattern_volume_keys
+            )
+        )
         if group in groups:
             continue
         groups[group] = {
@@ -1099,7 +1094,8 @@ def _trim_facts(
         "floor_sets": int(exposure_cfg.trim_floor_sets),
     }
     volume_cfg = volume.VolumeConfig.from_document(
-        view.config.volume, view.config.volume_indirect
+        view.config.volume, view.config.volume_indirect,
+        patterns_document=view.config.patterns,
     )
     # Prior counts exactly as the Python cap judged them: working
     # sets in the 7 days before the session date (same-date work is
@@ -1118,7 +1114,9 @@ def _trim_facts(
         for exercise_id in rows["exercise_id"]:
             pattern = taxonomy.get(str(exercise_id), {}).get("pattern")
             if pattern:
-                key = volume.volume_target_key(str(pattern))
+                key = volume.volume_target_key(
+                    str(pattern), keys=volume_cfg.pattern_volume_keys
+                )
                 prior_counts[key] = prior_counts.get(key, 0) + 1
     mrv = {
         "enabled": bool(volume_cfg.apply_mrv_cap),

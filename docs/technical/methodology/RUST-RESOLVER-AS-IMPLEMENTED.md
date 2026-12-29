@@ -18,7 +18,8 @@ block week, DUP cycle/scheme, competition/top-set, exposure and
 continuity, schema v18; issue #98 PR 2: raw safety rows/policy with
 core-derived injury/flare/back-flare state, eligibility/veto/
 suitability/injury facts and per-lift ceiling, forced substitution
-core-first with no adapter pre-validation, schema v19). It is the "what actually runs"
+core-first with no adapter pre-validation, schema v19; `lift_group_family` removal
+and volume-key role-quality grouping, schema v20, issue #113 stage 2). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -39,7 +40,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v19)
+export (adapter) → input document (JSON, schema v20)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -141,7 +142,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 17) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 20) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |

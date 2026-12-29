@@ -292,6 +292,26 @@ def _prepare_generation(
     )
 
 
+def _best_choose_one_candidate(
+    ranked_by_slot: Mapping[str, Sequence[_Candidate]],
+) -> tuple[str, _Candidate] | None:
+    """The joint choose_one winner: highest-ranked candidate across alternatives.
+
+    `_rank` is best-first and a higher score is better (`_rank_key` sorts
+    by `-score`), so the winner is the alternative whose head candidate
+    has the highest score; ties keep config (mapping) order. Issue #113
+    stage 2 regression: an inverted comparison here would pick the
+    worst alternative.
+    """
+    best: tuple[str, _Candidate] | None = None
+    for slot_id, ranked in ranked_by_slot.items():
+        if not ranked:
+            continue
+        if best is None or ranked[0].score > best[1].score:
+            best = (slot_id, ranked[0])
+    return best
+
+
 def _select_slots(
     state: _GenerationState,
     session_type: str,
@@ -299,8 +319,16 @@ def _select_slots(
 ) -> tuple[dict[str, str], dict[str, _SlotChoice], list[str], list[str]]:
     """Choose one exercise per template slot and return the choices and their warnings.
 
-    A slot with no automatically eligible candidate fails the session rather than substituting
-    silently; the error names the slot, its default and any suggestion that needs a rating.
+    A `choose_one` group is a single search unit (issue #113 stage 2):
+    every alternative's eligible candidates are dwell/rotation-filtered
+    and ranked with their own slot, and exactly one (slot, exercise)
+    pair is chosen jointly across the group — the alternative is never
+    preselected before its candidates are compared. The production
+    beam searches the same unit jointly with the rest of the session;
+    this reference path ranks the unit against the slots selected so
+    far. A slot with no automatically eligible candidate fails the
+    session rather than substituting silently; the error names the
+    slot, its default and any suggestion that needs a rating.
     """
     template = state.template
     main_slot = state.main_slot
@@ -330,15 +358,12 @@ def _select_slots(
     )
     suggestions: list[str] = []
 
-    chosen_alternatives: dict[str, str] = {}
-    for index, slot in enumerate(template.slots):
-        group = template.group_of(slot.id)
-        if (
-            group is not None
-            and group in chosen_alternatives
-            and chosen_alternatives[group] != slot.id
-        ):
-            continue
+    def rank_slot(slot, index):
+        """Eligible, dwell/rotation-filtered ranked candidates for one slot.
+
+        Returns (ranked, slot_suggestions, rotation_note) or None when
+        the slot is skipped because every permitted pattern is disabled.
+        """
         role = _slot_role(slot, main_slot)
         pool = pools[slot.id]
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
@@ -353,47 +378,7 @@ def _select_slots(
             warnings.append(
                 f"{slot.id}: skipped; every permitted pattern is disabled"
             )
-            continue
-        for candidate in slot_suggestions:
-            if candidate not in suggestions:
-                suggestions.append(candidate)
-        if group is not None and group not in chosen_alternatives:
-            # Exactly one alternative: the usable one whose best candidate ranks
-            # best (score, then config order). Others are skipped below.
-            alternatives = dict(template.choose_one)[group]
-            best_alt, best_score = None, None
-            for alt_id in alternatives:
-                alt_slot = next(item for item in template.slots if item.id == alt_id)
-                alt_permitted = _permitted_patterns(
-                    alt_slot, _slot_role(alt_slot, main_slot), policy, main_slot, taxonomy
-                )
-                alt_auto, _s, _e = _classify_candidates(
-                    pools[alt_id], alt_permitted, vetoed, active_linked,
-                    suitability, settings, taxonomy, state.registry,
-                )
-                if not alt_auto:
-                    alt_auto = [i for i in _s if i not in suitability]
-                if not alt_auto:
-                    continue
-                ranked_alt = _rank(
-                    alt_auto, alt_slot, selected, template, accounting, injury,
-                    stress, stress_config, suitability, dwell_counts, settings,
-                    volume_config, policy, rule, taxonomy, current_spinal,
-                    spinal_cap, None, week_start, week_end,
-                )
-                score_alt = ranked_alt[0].score if ranked_alt else float("inf")
-                if best_score is None or score_alt > best_score:
-                    best_alt, best_score = alt_id, score_alt
-            if best_alt is None:
-                warnings.append(
-                    f"choose_one {group}: skipped; no usable alternative"
-                )
-                chosen_alternatives[group] = ""
-                continue
-            chosen_alternatives[group] = best_alt
-            warnings.append(f"choose_one {group}: chose {best_alt}")
-            if best_alt != slot.id:
-                continue
+            return None, slot_suggestions, None
         unrated_suggestions = [item for item in slot_suggestions if item not in suitability]
         if not auto and unrated_suggestions:
             # Carry only unrated suggestions into the preview; pending_rating remains true
@@ -402,7 +387,7 @@ def _select_slots(
             warnings.append(
                 f"{slot.id}: no rated candidate; suggesting {sorted(unrated_suggestions)} for rating"
             )
-        if not slot.power:
+        if auto and not slot.power:
             auto, dwell_fallback = _apply_dwell_exclusion(
                 auto, dwell_counts, settings.dwell_target
             )
@@ -411,7 +396,6 @@ def _select_slots(
                     f"{slot.id}: every candidate is at or above the dwell target "
                     f"{settings.dwell_target}; used the best remaining"
                 )
-
         rotation_draw = (
             dwell_feature.rotation_value(
                 for_date=for_date, session_type=session_type, slot_id=slot.id
@@ -420,26 +404,92 @@ def _select_slots(
             else 1.0
         )
         rotate = bool(last_id is not None and rotation_draw < settings.dwell_probability)
+        candidates = [c for c in auto if not (rotate and c == last_id)]
+        if auto and not candidates:
+            candidates = list(auto)
+        if not candidates:
+            return (), slot_suggestions, None
+        ranked = _rank(
+            candidates, slot, selected, template, accounting, injury,
+            stress, stress_config, suitability, dwell_counts, settings,
+            volume_config, policy, rule, taxonomy, current_spinal, spinal_cap,
+            last_id, week_start, week_end,
+        )
+        rotation_note = (
+            f"rotation draw {rotation_draw:.3f} < probability "
+            f"{settings.dwell_probability:.2f}; previous {last_id} excluded"
+            if rotate else None
+        )
+        return ranked, slot_suggestions, rotation_note
 
-        if auto:
-            candidates = [c for c in auto if not (rotate and c == last_id)]
-            if not candidates:
-                candidates = list(auto)
-            ranked = _rank(
-                candidates, slot, selected, template, accounting,
-                injury, stress, stress_config, suitability, dwell_counts, settings,
-                volume_config, policy, rule, taxonomy, current_spinal, spinal_cap,
-                last_id, week_start, week_end,
+    handled_groups: set[str] = set()
+    for index, slot in enumerate(template.slots):
+        group = template.group_of(slot.id)
+        if group is not None:
+            if group in handled_groups:
+                continue
+            handled_groups.add(group)
+            alternatives = dict(template.choose_one)[group]
+            ranked_by_slot: dict[str, tuple[_Candidate, ...]] = {}
+            rotation_notes: dict[str, str | None] = {}
+            for alt_id in alternatives:
+                alt_index, alt_slot = next(
+                    (i, item) for i, item in enumerate(template.slots)
+                    if item.id == alt_id
+                )
+                ranked, slot_suggestions, rotation_note = rank_slot(
+                    alt_slot, alt_index
+                )
+                for candidate in slot_suggestions:
+                    if candidate not in suggestions:
+                        suggestions.append(candidate)
+                if ranked:
+                    ranked_by_slot[alt_id] = ranked
+                    rotation_notes[alt_id] = rotation_note
+            best = _best_choose_one_candidate(ranked_by_slot)
+            if best is None:
+                warnings.append(
+                    f"choose_one {group}: skipped; no usable alternative"
+                )
+                continue
+            best_alt, chosen_candidate = best
+            warnings.append(f"choose_one {group}: chose {best_alt}")
+            reasons = chosen_candidate.reasons
+            rotation_note = rotation_notes.get(best_alt)
+            if rotation_note:
+                reasons = (rotation_note,) + reasons
+            runners_up = sorted(
+                (
+                    candidate
+                    for alt_id, ranked in ranked_by_slot.items()
+                    for candidate in ranked
+                    if not (
+                        alt_id == best_alt
+                        and candidate.exercise_id == chosen_candidate.exercise_id
+                    )
+                ),
+                key=lambda candidate: -candidate.score,
             )
-            chosen = ranked[0].exercise_id
-            score = ranked[0].score
-            reasons = ranked[0].reasons
-            if rotate:
-                reasons = (
-                    f"rotation draw {rotation_draw:.3f} < probability "
-                    f"{settings.dwell_probability:.2f}; previous {last_id} excluded",
-                ) + reasons
-        else:
+            selected[best_alt] = chosen_candidate.exercise_id
+            choices[best_alt] = _SlotChoice(
+                exercise_id=chosen_candidate.exercise_id,
+                score=chosen_candidate.score,
+                reasons=reasons,
+                alternatives=tuple(
+                    dict.fromkeys(c.exercise_id for c in runners_up)
+                )[:5],
+                pending_rating=_pending_rating(
+                    chosen_candidate.exercise_id, suitability, settings
+                ),
+            )
+            continue
+        ranked, slot_suggestions, rotation_note = rank_slot(slot, index)
+        for candidate in slot_suggestions:
+            if candidate not in suggestions:
+                suggestions.append(candidate)
+        if ranked is None:
+            continue
+        if not ranked:
             hint = (
                 f"; suggestions require confirmation: {sorted(slot_suggestions)}"
                 if slot_suggestions
@@ -451,19 +501,23 @@ def _select_slots(
                 session_type=session_type,
                 slot_id=slot.id,
             )
-
-        selected[slot.id] = chosen
+        chosen_candidate = ranked[0]
+        reasons = chosen_candidate.reasons
+        if rotation_note:
+            reasons = (rotation_note,) + reasons
+        selected[slot.id] = chosen_candidate.exercise_id
         choices[slot.id] = _SlotChoice(
-            exercise_id=chosen,
-            score=score,
+            exercise_id=chosen_candidate.exercise_id,
+            score=chosen_candidate.score,
             reasons=reasons,
-            alternatives=_alternatives(
-                auto, slot, selected, template, accounting, injury, stress,
-                stress_config, suitability, dwell_counts, settings, volume_config, policy,
-                rule, taxonomy, current_spinal, spinal_cap, last_id, chosen, week_start,
-                week_end,
+            alternatives=tuple(
+                candidate.exercise_id
+                for candidate in ranked
+                if candidate.exercise_id != chosen_candidate.exercise_id
+            )[:5],
+            pending_rating=_pending_rating(
+                chosen_candidate.exercise_id, suitability, settings
             ),
-            pending_rating=_pending_rating(chosen, suitability, settings),
         )
 
     return selected, choices, warnings, suggestions
@@ -724,7 +778,7 @@ def _order_candidate_pools(
             session_type=session_type,
             slot_id=slot.id,
             patterns={
-                exercise_id: _pattern_key(exercise_id, taxonomy)
+                exercise_id: _pattern_key(exercise_id, taxonomy, registry)
                 for exercise_id in auto
             },
             counts=dwell_counts,
@@ -971,7 +1025,7 @@ def candidate_pools_from_store(
         required_patterns=_required_pattern_keys(policy, session_type, registry),
         candidate_patterns={
             slot.id: {
-                exercise_id: _pattern_key(exercise_id, taxonomy)
+                exercise_id: _pattern_key(exercise_id, taxonomy, registry)
                 for exercise_id in ordered[slot.id]
             }
             for slot in template.slots
@@ -991,7 +1045,7 @@ def _required_pattern_keys(
     """Required coverage keys; disabled required patterns are ignored (with warnings
     surfaced by callers via `_disabled_required_warnings`)."""
     return tuple(
-        volume.volume_target_key(pattern)
+        volume.volume_target_key(pattern, registry=registry, unregistered="raw")
         for pattern in policy.required_patterns[session_type]
         if registry is None or pattern not in registry.entries or registry.is_enabled(pattern)
     )
@@ -1113,7 +1167,7 @@ def _structure_check(
         key_id = f"choose_one:{group}" if group else slot_id
         bucket = patterns_by_slot.setdefault(key_id, set())
         for exercise_id in auto:
-            key = _pattern_key(exercise_id, taxonomy)
+            key = _pattern_key(exercise_id, taxonomy, registry)
             if key is not None:
                 bucket.add(key)
     # A group with no usable alternative at all is an empty slot.
@@ -1163,7 +1217,7 @@ def required_pattern_violations(
             key
             for exercise_id in (assignment.get(slot.id),)
             if exercise_id is not None
-            if (key := _pattern_key(exercise_id, taxonomy)) is not None
+            if (key := _pattern_key(exercise_id, taxonomy, registry)) is not None
         }
         for slot in template.slots
     }
@@ -1322,9 +1376,17 @@ def _pattern(exercise_id: str, taxonomy: Mapping[str, Mapping[str, Any]]) -> str
     return str(pattern) if pattern else None
 
 
-def _pattern_key(exercise_id: str, taxonomy: Mapping[str, Mapping[str, Any]]) -> str | None:
+def _pattern_key(
+    exercise_id: str,
+    taxonomy: Mapping[str, Mapping[str, Any]],
+    registry: pattern_registry.PatternRegistry | None = None,
+    keys: Mapping[str, str] | None = None,
+) -> str | None:
     pattern = _pattern(exercise_id, taxonomy)
-    return volume.volume_target_key(pattern) if pattern else None
+    return (
+        volume.volume_target_key(pattern, registry=registry, keys=keys)
+        if pattern else None
+    )
 
 
 def _collection_patterns(
@@ -1745,6 +1807,7 @@ def _assignment_pattern_sets(
     template: templates.SessionTemplate,
     selected: Mapping[str, str],
     taxonomy: Mapping[str, Mapping[str, Any]],
+    keys: Mapping[str, str] | None = None,
 ) -> Counter[str]:
     totals: Counter[str] = Counter()
     for slot in template.slots:
@@ -1755,7 +1818,7 @@ def _assignment_pattern_sets(
         exercise_id = selected.get(slot.id) or _default_id(slot)
         if exercise_id is None:
             continue
-        key = _pattern_key(exercise_id, taxonomy)
+        key = _pattern_key(exercise_id, taxonomy, keys=keys)
         if key is not None:
             totals[key] += int(slot.sets)
     return totals
@@ -1766,6 +1829,7 @@ def _completed_pattern_sets(
     week_start: str,
     week_end: str,
     taxonomy: Mapping[str, Mapping[str, Any]],
+    keys: Mapping[str, str] | None = None,
 ) -> Counter[str]:
     totals: Counter[str] = Counter()
     frame = accounting.sets
@@ -1784,7 +1848,7 @@ def _completed_pattern_sets(
     except (TypeError, ValueError):
         return totals
     for exercise_id in work["exercise_id"]:
-        key = _pattern_key(str(exercise_id), taxonomy)
+        key = _pattern_key(str(exercise_id), taxonomy, keys=keys)
         if key is not None:
             totals[key] += 1
     return totals
@@ -1893,8 +1957,11 @@ def _score(
     dwell_value = dwell_feature.factor(dwell_count, settings.dwell_tau)
     partial = dict(selected)
     partial[slot.id] = exercise_id
-    assigned = _assignment_pattern_sets(template, partial, taxonomy)
-    completed = _completed_pattern_sets(accounting, week_start, week_end, taxonomy)
+    volume_keys = getattr(volume_config, "pattern_volume_keys", None)
+    assigned = _assignment_pattern_sets(template, partial, taxonomy, volume_keys)
+    completed = _completed_pattern_sets(
+        accounting, week_start, week_end, taxonomy, volume_keys
+    )
     coverage = _coverage_component(completed, assigned, volume_config, settings)
     redundancy = _redundancy_penalty(template, selected, slot, exercise_id, policy, taxonomy)
     components = (
@@ -2050,7 +2117,7 @@ def _repair_candidates(
     )
     auto, _fallback = _apply_dwell_exclusion(auto, dwell_counts, settings.dwell_target)
     candidates = [
-        exercise_id for exercise_id in auto if _pattern_key(exercise_id, taxonomy) in missing
+        exercise_id for exercise_id in auto if _pattern_key(exercise_id, taxonomy, registry) in missing
     ]
     if candidates:
         return candidates
@@ -2062,7 +2129,7 @@ def _repair_candidates(
             default_id, permitted, vetoed, active_linked, suitability, settings, taxonomy,
             registry,
         )[0] == AUTO
-        and _pattern_key(default_id, taxonomy) in missing
+        and _pattern_key(default_id, taxonomy, registry) in missing
     ):
         return [default_id]
     return []
@@ -2101,14 +2168,17 @@ def _repair_required(
     raises rather than shipping an incomplete session.
     """
     required = {
-        volume.volume_target_key(pattern)
+        volume.volume_target_key(pattern, registry=registry, unregistered="raw")
         for pattern in policy.required_patterns[session_type]
         if registry is None or pattern not in registry.entries
         or registry.is_enabled(pattern)
     }
     warnings: list[str] = []
     for _attempt in range(len(template.slots) * 2 + 1):
-        assigned = _assignment_pattern_sets(template, selected, taxonomy)
+        assigned = _assignment_pattern_sets(
+            template, selected, taxonomy,
+            registry.volume_keys() if registry is not None else None,
+        )
         missing = required - set(assigned)
         if not missing:
             return selected, choices, warnings

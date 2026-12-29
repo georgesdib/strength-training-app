@@ -166,12 +166,13 @@ values, plus the flattened vector and limitations. It is not a training target.
 Every class is ordinal and higher is better. Missing data returns the configured neutral value;
 it is never treated as evidence of a deficit, a surplus or a complement. The configured class
 values and criterion order are in `config/resolver-role-quality.v1.yaml`; the snapshot version is
-`role-quality-v3`.
+`role-quality-v4`.
 
 **Main**
 
-- specificity: same lift 3, same `summary.LIFT_GROUPS` family 2, same taxonomy pattern 1,
-  another permitted pattern 0; unknown previous choice 2. The previous choice is the exercise
+- specificity: same lift 3, same taxonomy pattern 1, another permitted pattern 0; unknown
+  previous choice 2. There is no intermediate grouping (issue #113 stage 2 removed the
+  lift-group family class); a different pattern sharing the volume key is another pattern. The previous choice is the exercise
   actually performed in that slot in the last completed session of the same type, read from its
   performed working sets and their own attribution (`substitutes_plan_item_index`, then
   `prescription_item_index`), so a substitution counts as the substitute and a prescribed but
@@ -185,10 +186,10 @@ values and criterion order are in `config/resolver-role-quality.v1.yaml`; the sn
 
 **Secondary**
 
-- complementarity is relative to the main lift actually selected, not "is any family known".
-  A candidate that shares the main lift's pattern, materialised volume key
-  (`features.volume.volume_target_key`) or `LIFT_GROUPS` family is redundant
-  (same pattern 1, same family 1). A different permitted pattern is complementary 3. Missing
+- complementarity is relative to the main lift actually selected. A candidate that shares
+  the main lift's pattern or volume target key (the configured `volume_key` per pattern in
+  `config/patterns.v1.yaml`) is redundant (same pattern 1). A different permitted pattern is
+  complementary 3. Missing
   candidate or main pattern is neutral 2.
 - volume usefulness uses the candidate's own movement-pattern ledger group. The candidate's
   prescribed sets are removed from the post-session group volume, so a genuine deficit
@@ -197,15 +198,18 @@ values and criterion order are in `config/resolver-role-quality.v1.yaml`; the sn
   2. Missing or unusable volume information is neutral 2. The weekly volume band remains a
   separate gate and is not re-scored here.
 - redundancy is relative to the main lift and the other selected non-power exercises, excluding
-  the candidate's own slot. A duplicate pattern, materialised pattern key or lift family is 1;
+  the candidate's own slot. A duplicate pattern or volume target key is 1;
   a shared primary muscle without a duplicate pattern is a partial overlap 2; a different
   pattern and no shared primary muscle is complementary 3. Prescribed set count and
   "compound" status are not signals. Missing classification data is neutral 2.
 
 **Accessory**
 
-- coverage excludes the candidate's own slot. A pattern or family already supplied by the main
-  lift or another selected exercise is covered 1; an otherwise uncovered pattern is 3. Missing
+- coverage excludes the candidate's own slot. A pattern or volume target key already supplied
+  by the main lift or another selected exercise is covered 1; an otherwise uncovered pattern
+  is 3. Primary-muscle overlap alone does not cover a pattern (that is redundancy's
+  partial-overlap input), so optional pushups and kettlebell swings may be judged covered by
+  main horizontal-push/hinge work (accepted, issue #113 stage 2). Missing
   candidate taxonomy is neutral 2, and missing taxonomy on every other exercise cannot establish
   a new uncovered pattern. Multiple accessories each see the other selected accessories, so the
   rule is symmetric and slot-order independent.
@@ -213,7 +217,8 @@ values and criterion order are in `config/resolver-role-quality.v1.yaml`; the sn
   a positive-set-count check and does not reward volume materially beyond target.
 - stimulus-to-fatigue compares two ordinals through a config matrix. Stimulus is a provisional
   1-3 rating derived at runtime from the evidence-graded `local_muscular` demand profile plus
-  the current taxonomy `primary_compound`/`main_lift` flags through the rubric in the
+  the current taxonomy `primary_compound` flag (`main_lift` alone is not compound) through
+  the rubric in the
   role-quality config; an exercise without a demand profile is unknown and neutral. Fatigue
   is the highest mandatory tax axis from
   `config/selection-tax.v1.yaml` (accessory: axial and skill; essential: axial, systemic and

@@ -23,8 +23,26 @@
   schemas move to `2.0.0`; the Rust input schema moves to `17`, removing the retired
   candidate/previous-choice `family` field; prescription inputs to `prescription-inputs-v10`. The Exercises
   UI edits session roles and shows derived membership read-only; slot-to-collection
-  references are template YAML validated on save. `LIFT_GROUPS` removal, accessory
-  widening and seeded ordering are later stages and are not included.
+  references are template YAML validated on save. Seeded ordering is a later stage and is
+  not included.
+
+- **Volume-key role-quality grouping replaces `LIFT_GROUPS` (issue #113 stage 2).** The
+  code-owned lift-group family map is deleted; specificity is exact lift → same pattern →
+  another permitted pattern, and complementarity/redundancy/coverage compare pattern and
+  volume target key (primary-muscle overlap remains redundancy's partial-overlap input
+  only). The pattern → volume-key mapping is now configured as `volume_key` per pattern in
+  `config/patterns.v1.yaml` (required, no code default, editable in the web Patterns
+  panel); `volume_target_key()` only looks it up. `primary_compound` is the single compound
+  classification — the volume-budget cap floor and stimulus rubric no longer fall back to
+  `main_lift`. Optional accessories are structural `choose_one` groups selected jointly in
+  Python; the programme review groups by volume key and shows the `choose_one` structure.
+  Four accessory collections are widened by adding patterns (row +rear-delt pull, pull-up
+  +lat isolation, vertical press +shoulder abduction/isolation, split squat +knee
+  extension); main/support collections are unchanged and the unilateral-hinge/hip-extension
+  overlap is deliberately excluded. Rust input schema `20` (candidate/previous-choice `lift_group_family`
+  removed, merging the issue #98 PR 1/2 core derivation at schemas `18`/`19`), role-quality snapshot `role-quality-v4`, prescription inputs
+  `prescription-inputs-v11`. Accepted consequence: optional pushups/kettlebell swings may
+  be judged covered by main horizontal-push/hinge work.
 
 - **App-owned background jobs replace the systemd timers.** `strength-coach-web` now starts an
   in-process scheduler thread backed by `scheduled_job` (migration `0100`). Analytics

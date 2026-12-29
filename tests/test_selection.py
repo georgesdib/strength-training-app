@@ -50,7 +50,8 @@ def test_the_slot_default_is_the_current_choice_and_suggestions_are_advisory():
     assert slot.current == "pull_up"  # slot default, not most-recent member
     assert slot.suggested in {"pull_up", "lat_pulldown", "close_grip_pulldown"}
     assert slot.source == "python"
-    assert len(slot.candidates) == 3
+    # Widened in issue #113 stage 2 (+lat_isolation): five members.
+    assert len(slot.candidates) == 5
     assert "close_grip_pulldown" in {c.exercise_id for c in slot.candidates}
 
 

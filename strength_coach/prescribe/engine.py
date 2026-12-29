@@ -712,7 +712,9 @@ def _build_with_rust(
     # the core outcome carries — no reducer runs here. Loads for
     # every shape were decided in the core (schema v15).
     injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
-    _blocked_volume = _active_injury_volume_keys(injury)
+    _blocked_volume = _active_injury_volume_keys(
+        injury, keys=features.volume.pattern_volume_keys
+    )
     vbt_cal = vbt if vbt is not None else _calibration_for(context, for_date, features.vbt)
     lift_adjustment = converted.per_lift_note or {}
     _post_adjustment_rir = _primary_rir(items, _main_exercise(template))
@@ -1169,7 +1171,9 @@ def _apply_injury_and_lift_stage(
     injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
     # Active injury owns *added* volume, not just load (DEC-INJURY-12): the budget and
     # under-MEV both skip a pattern whose direct links load an active region.
-    blocked_volume = _active_injury_volume_keys(injury)
+    blocked_volume = _active_injury_volume_keys(
+        injury, keys=resolved.volume.pattern_volume_keys
+    )
     vbt_cal = (
         vbt if vbt is not None else _calibration_for(context, for_date, resolved.vbt)
     )
@@ -1490,6 +1494,7 @@ def _apply_volume_trims(
             exposure_ratio_feature.ExposureConfig.from_document(config.exposure_ratio)
             if config is not None else None
         ),
+        volume_keys=resolved.volume.pattern_volume_keys,
     )
     items = list(adjusted_items)
     trim_warnings.extend(exposure_warnings)
@@ -1966,6 +1971,7 @@ def _budget_config(conn, for_date: str, config: ConfigBundle) -> volume_budget_m
         config.volume_indirect,
         profile_budget=settings_profile.budget_overrides(conn, for_date),
         profile_top_up=settings_profile.top_up_overrides(conn, for_date),
+        patterns_document=config.patterns,
     )
 
 
@@ -2820,7 +2826,12 @@ def _apply_under_mev(
     # Status is judged on the landmark group, so the key to act on is the group, not the
     # raw pattern a row happens to name (DEC-VOLUME-05).
     under = {
-        str(row.get("group") or volume_feature.volume_target_key(row["pattern"]))
+        str(
+            row.get("group")
+            or volume_feature.volume_target_key(
+                row["pattern"], keys=cfg.pattern_volume_keys
+            )
+        )
         for row in report["patterns"] if row["status"] == "under"
     }
     blocked_injury: list[dict[str, str]] = []
@@ -2836,7 +2847,8 @@ def _apply_under_mev(
             and item.exercise_id
             and item.exercise_id not in skip
             and volume_feature.volume_target_key(
-                context.entity(item.exercise_id).get("pattern") or ""
+                context.entity(item.exercise_id).get("pattern") or "",
+                keys=cfg.pattern_volume_keys,
             ) == key
         ]
         if not indexes:
@@ -2973,7 +2985,10 @@ def _apply_volume_cap(
     if not prior.empty:
         for exercise_id in prior["exercise_id"].astype(str).unique():
             pattern = context.entity(exercise_id).get("pattern")
-            key = volume_feature.volume_target_key(pattern) if pattern else None
+            key = (
+                volume_feature.volume_target_key(pattern, keys=cfg.pattern_volume_keys)
+                if pattern else None
+            )
             if key:
                 count = int((prior["exercise_id"].astype(str) == exercise_id).sum())
                 prior_counts[key] = prior_counts.get(key, 0) + count
@@ -2981,7 +2996,10 @@ def _apply_volume_cap(
     proposed: dict[str, list[int]] = {}
     for index, item in enumerate(items):
         pattern = context.entity(item.exercise_id).get("pattern")
-        key = volume_feature.volume_target_key(pattern) if pattern else None
+        key = (
+            volume_feature.volume_target_key(pattern, keys=cfg.pattern_volume_keys)
+            if pattern else None
+        )
         if key:
             proposed.setdefault(key, []).append(index)
 
@@ -3144,13 +3162,14 @@ def _apply_spinal_trim(
 
 def _active_injury_volume_keys(
     signal: injury_signal_mod.InjurySignal,
+    keys=None,
 ) -> dict[str, str]:
     """Volume keys blocked for added sets (shared with the Rust exporter, #96).
 
     See `volume_budget.active_injury_volume_keys` for the rule
     (DEC-INJURY-12).
     """
-    return volume_budget_mod.active_injury_volume_keys(signal)
+    return volume_budget_mod.active_injury_volume_keys(signal, keys=keys)
 
 
 def _injury_warnings(signal: injury_signal_mod.InjurySignal,
@@ -4085,7 +4104,7 @@ def _apply_compensation(
             "essential": bool(item.essential),
             "rest_s": int(item.rest_s or 0),
             "key": volume_budget_mod.pattern_key(
-                item.exercise_id, context.entities
+                item.exercise_id, context.entities, config.pattern_volume_keys
             ),
         }
         for item in items
@@ -4096,7 +4115,9 @@ def _apply_compensation(
     )
     projected = volume_budget_mod.projection(
         data["completed"],
-        volume_budget_mod.pattern_sets(rows, entities=context.entities),
+        volume_budget_mod.pattern_sets(
+            rows, entities=context.entities, keys=config.pattern_volume_keys
+        ),
         [entry["sets"] for entry in data["future"]],
     )
     selection = volume_budget_mod.simulate_compensation(
@@ -4950,6 +4971,7 @@ def _apply_exposure_trim(
     skip: Collection[str] = (),
     report: exposure_ratio_feature.ExposureReport | None = None,
     config: exposure_ratio_feature.ExposureConfig | None = None,
+    volume_keys=None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict]:
     """Trim accessory sets when the rolling hard-set exposure is high (MOD-EXP-001).
 
@@ -4971,7 +4993,7 @@ def _apply_exposure_trim(
 
     def group_of(exercise_id: str) -> str:
         return volume_feature.volume_target_key(
-            str(context.entity(exercise_id).get("pattern") or "")
+            str(context.entity(exercise_id).get("pattern") or ""), keys=volume_keys
         )
 
     out = list(items)

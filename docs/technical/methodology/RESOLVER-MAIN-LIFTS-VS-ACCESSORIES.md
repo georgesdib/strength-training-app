@@ -202,7 +202,8 @@ to check that the pools can cover every requirement with distinct slots.
 
 For matching, taxonomy patterns are mapped to volume-ledger keys. In particular,
 `squat_unilateral` joins `squat`, and `hamstring_eccentric` joins `knee_flexion`. The mapping is
-defined once in `features/volume.py::volume_target_key()`.
+configured once as `volume_key` per pattern in `config/patterns.v1.yaml` (issue #113 stage 2,
+editable in the web Patterns panel); `features.volume.volume_target_key()` only looks it up.
 
 The policy also defines redundancy limits:
 

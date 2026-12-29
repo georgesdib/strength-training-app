@@ -268,6 +268,39 @@ def test_coverage_excludes_the_candidate_itself() -> None:
     ) == CFG.coverage.neutral
 
 
+def test_coverage_uses_the_volume_key_not_muscle_overlap() -> None:
+    # Accepted consequence (issue #113 stage 2): optional pushups
+    # (horizontal_push_bw -> horizontal_push key) are covered by bench
+    # work, and kettlebell swings (hinge_ballistic -> hinge key) by
+    # hinge main work, even though the patterns differ.
+    assert role_quality._coverage_class(
+        "pushups_chest_emphasis", ("bench_press",), TAXONOMY, CFG
+    ) == CFG.coverage.value("covered")
+    assert role_quality._coverage_class(
+        "kettlebell_swing", ("trap_bar_deadlift",), TAXONOMY, CFG
+    ) == CFG.coverage.value("covered")
+    # Primary-muscle overlap alone does not cover: a knee-flexion
+    # accessory sharing hamstrings with a back extension stays
+    # uncovered (muscles are redundancy's partial-overlap input).
+    assert role_quality._coverage_class(
+        "seated_cable_leg_curl", ("back_extension",), TAXONOMY, CFG
+    ) == CFG.coverage.value("uncovered")
+
+
+def test_specificity_has_no_intermediate_grouping() -> None:
+    # Same volume key, different pattern (split squat after a squat):
+    # another permitted pattern, not an intermediate class.
+    assert role_quality._specificity_class(
+        "split_squat", "ssb_squat", TAXONOMY, CFG
+    ) == CFG.specificity.get("other_permitted_pattern")
+    assert role_quality._specificity_class(
+        "competition_squat", "ssb_squat", TAXONOMY, CFG
+    ) == CFG.specificity.get("same_pattern")
+    assert role_quality._specificity_class(
+        "ssb_squat", "ssb_squat", TAXONOMY, CFG
+    ) == CFG.specificity.get("same_lift")
+
+
 def test_multiple_accessories_are_evaluated_symmetrically() -> None:
     # Each accessory sees the other as covering horizontal pull, so neither is uniquely
     # uncovered and the result does not depend on slot order.
@@ -538,8 +571,8 @@ def test_previous_exposure_uses_the_performed_substitution() -> None:
     main = next(
         entry for entry in snapshot.roles["main"] if entry["slot_id"] == "squat_main"
     )
-    # ssb_squat shares belt squat's pattern but not its lift group: same_pattern, not
-    # same_lift_group, which is what the frozen plan (competition squat) would have produced.
+    # ssb_squat shares belt squat's pattern: same_pattern (issue #113
+    # stage 2 removed the intermediate lift-group specificity class).
     assert main["classes"]["specificity"] == CFG.specificity.get("same_pattern")
 
 

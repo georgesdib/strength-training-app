@@ -261,14 +261,25 @@ def _gap_days(frame: pd.DataFrame, start: dt.date, end: dt.date) -> int:
 
 
 def _group_for(
-    exercise_id: str, entities: Mapping[str, Mapping[str, Any]]
+    exercise_id: str, entities: Mapping[str, Mapping[str, Any]],
+    volume_keys: Mapping[str, str] | None = None,
 ) -> str:
     pattern = str(entities.get(str(exercise_id), {}).get("pattern") or "")
-    return volume_feature.volume_target_key(pattern) if pattern else "unknown"
+    return (
+        volume_feature.volume_target_key(pattern, keys=volume_keys)
+        if pattern else "unknown"
+    )
 
 
-def compute(conn, on_date: str, config: ExposureConfig | None = None) -> ExposureReport:
-    """The rolling exposure report for one date. Read-only; writes nothing."""
+def compute(
+    conn, on_date: str, config: ExposureConfig | None = None,
+    *, volume_keys: Mapping[str, str] | None = None,
+) -> ExposureReport:
+    """The rolling exposure report for one date. Read-only; writes nothing.
+
+    `volume_keys` is the gathered pattern -> volume-key mapping; omit it only on adapter
+    calls that may read the shipped registry.
+    """
     cfg = config if config is not None else ExposureConfig.load()
     day = dt.date.fromisoformat(str(on_date)[:10])
     acute_start, acute_end, chronic_start, chronic_end = _window(day, cfg)
@@ -339,7 +350,10 @@ def compute(conn, on_date: str, config: ExposureConfig | None = None) -> Exposur
     groups: list[GroupExposure] = []
     if not frame.empty:
         frame = frame.assign(
-            group=[_group_for(value, entities) for value in frame["exercise_id"]]
+            group=[
+                _group_for(value, entities, volume_keys)
+                for value in frame["exercise_id"]
+            ]
         )
         for group, part in frame.groupby("group", sort=True):
             acute_group = _count(part, acute_start, acute_end, cfg)

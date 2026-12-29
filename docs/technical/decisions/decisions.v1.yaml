@@ -656,6 +656,9 @@ decisions:
     - kind: superseded
       by: DEC-RESOLVER-22
       clause: "continuity clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-50
+      clause: "lift-group family specificity clause only"
   DEC-RESOLVER-22:
     status: archived
   DEC-RESOLVER-23:
@@ -688,12 +691,18 @@ decisions:
     - kind: superseded
       by: DEC-RESOLVER-32
       clause: "stimulus cost-only clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-50
+      clause: "lift-group family grouping clauses only"
   DEC-RESOLVER-32:
     status: archived
     changes:
     - kind: superseded
       by: DEC-RESOLVER-49
       clause: "stored `stimulus.ratings` map clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-50
+      clause: "`main_lift` compound-fallback clause only"
   DEC-RESOLVER-33:
     status: archived
   DEC-RESOLVER-34:
@@ -743,6 +752,12 @@ decisions:
   DEC-RESOLVER-48:
     status: archived
   DEC-RESOLVER-49:
+    status: partial
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-50
+      clause: "`main_lift` compound-fallback clause only"
+  DEC-RESOLVER-50:
     status: active
   DEC-REVIEW-01:
     status: archived

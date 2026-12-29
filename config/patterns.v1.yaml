@@ -1,9 +1,25 @@
-# Pattern registry: global enablement and power-work policy per fine pattern.
+# Pattern registry: global enablement, power-work policy and the volume
+# target key per fine pattern.
 # Fine patterns remain the history/analytics/injury labels. A disabled pattern is
 # not eligible anywhere; enablement is a runtime filter over collection members
 # and never requires regenerating a variants file. Every taxonomy pattern must
 # appear exactly once. Candidate membership comes from collections in
 # config/catalogue.v1.yaml, not from this file.
+#
+# `volume_key` is the pattern -> volume target key mapping (issue #113
+# stage 2): the ledger/landmark/role-quality group a pattern's sets count
+# toward. It lives here, in the configuration/collection layer, not in
+# code; every pattern must state it explicitly (no identity default).
+# The merges are deliberate and asymmetric: squat_unilateral joins squat
+# (same quad/glute tissue, no separate landmark); hinge_unilateral stays
+# separate (it has its own landmark and a single-leg RDL should not
+# consume the trap bar's recovery budget); erector_extension stays under
+# its own key with no landmark (dosed by PRG-EREC-001, capped by
+# PRG-SPINE-001, not by MEV/MRV); hamstring_eccentric joins knee_flexion
+# (DEC-KNEEFLEX-01); horizontal_push_bw/isolation join horizontal_push;
+# hinge_ballistic joins hinge; core_* and carry join core; power_throw
+# joins the one fixed power bucket power_jump (DEC-POWER-05). Patterns
+# whose volume_key equals their own name are their own ledger group.
 #
 # `power_patterns` is the explicit power-work classification (the former family==power
 # rule): power work is quality-limited and carries no RIR wherever it is rebuilt.
@@ -17,37 +33,37 @@ schema_version: "2.0.0"
 quality_stop_default: "Maximal intent; full recovery; stop when jump height or quality drops"
 power_patterns: [power_jump, power_throw]
 patterns:
-  carry: {enabled: true}
-  core: {enabled: true}
-  core_anti_extension: {enabled: true}
-  core_flexion: {enabled: true}
-  core_isometric: {enabled: true}
-  core_stability: {enabled: true}
-  dorsiflexion: {enabled: true}
-  elbow_flexion: {enabled: true}
-  erector_extension: {enabled: true}
-  hamstring_eccentric: {enabled: true}
-  hinge: {enabled: true}
-  hinge_ballistic: {enabled: true}
-  hinge_unilateral: {enabled: true}
-  hip_extension: {enabled: true}
-  horizontal_pull: {enabled: true}
-  horizontal_push: {enabled: true}
-  horizontal_push_bw: {enabled: true}
-  horizontal_push_isolation: {enabled: true}
-  knee_extension: {enabled: true}
-  knee_flexion: {enabled: true}
-  lat_isolation: {enabled: true}
-  plantar_flexion: {enabled: true}
-  power_jump: {enabled: true}
-  power_throw: {enabled: true}
-  rear_delt_pull: {enabled: true}
-  rotator_cuff: {enabled: true}
-  shoulder_abduction: {enabled: true}
-  shoulder_isolation: {enabled: true}
-  squat: {enabled: true}
-  squat_unilateral: {enabled: true}
-  triceps_extension: {enabled: true}
-  upper_trap: {enabled: true}
-  vertical_pull: {enabled: true}
-  vertical_push: {enabled: true}
+  carry: {enabled: true, volume_key: core}
+  core: {enabled: true, volume_key: core}
+  core_anti_extension: {enabled: true, volume_key: core}
+  core_flexion: {enabled: true, volume_key: core}
+  core_isometric: {enabled: true, volume_key: core}
+  core_stability: {enabled: true, volume_key: core}
+  dorsiflexion: {enabled: true, volume_key: dorsiflexion}
+  elbow_flexion: {enabled: true, volume_key: elbow_flexion}
+  erector_extension: {enabled: true, volume_key: erector_extension}
+  hamstring_eccentric: {enabled: true, volume_key: knee_flexion}
+  hinge: {enabled: true, volume_key: hinge}
+  hinge_ballistic: {enabled: true, volume_key: hinge}
+  hinge_unilateral: {enabled: true, volume_key: hinge_unilateral}
+  hip_extension: {enabled: true, volume_key: hip_extension}
+  horizontal_pull: {enabled: true, volume_key: horizontal_pull}
+  horizontal_push: {enabled: true, volume_key: horizontal_push}
+  horizontal_push_bw: {enabled: true, volume_key: horizontal_push}
+  horizontal_push_isolation: {enabled: true, volume_key: horizontal_push}
+  knee_extension: {enabled: true, volume_key: knee_extension}
+  knee_flexion: {enabled: true, volume_key: knee_flexion}
+  lat_isolation: {enabled: true, volume_key: lat_isolation}
+  plantar_flexion: {enabled: true, volume_key: plantar_flexion}
+  power_jump: {enabled: true, volume_key: power_jump}
+  power_throw: {enabled: true, volume_key: power_jump}
+  rear_delt_pull: {enabled: true, volume_key: rear_delt_pull}
+  rotator_cuff: {enabled: true, volume_key: rotator_cuff}
+  shoulder_abduction: {enabled: true, volume_key: shoulder_abduction}
+  shoulder_isolation: {enabled: true, volume_key: shoulder_isolation}
+  squat: {enabled: true, volume_key: squat}
+  squat_unilateral: {enabled: true, volume_key: squat}
+  triceps_extension: {enabled: true, volume_key: triceps_extension}
+  upper_trap: {enabled: true, volume_key: upper_trap}
+  vertical_pull: {enabled: true, volume_key: vertical_pull}
+  vertical_push: {enabled: true, volume_key: vertical_push}

@@ -66,7 +66,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 19
+    assert document["schema_version"] == 20
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -110,7 +110,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
     assert ssb["pattern"] == "squat"
     assert ssb["volume_target_key"] == "squat"
-    assert ssb["lift_group_family"] == "squat (SSB main + competition support)"
+    assert "lift_group_family" not in ssb  # removed in schema v20 (#113 stage 2)
     assert ssb["primary_muscles"]
     # Per-exposure units (option B): the SSB squat is known not to count
     # towards the spinal cap (not high-fatigue-spinal), so 0.0 — while a
@@ -419,7 +419,6 @@ def test_previous_choice_carries_specificity_facts() -> None:
     assert previous == {
         "exercise_id": "ssb_squat",
         "pattern": "squat",
-        "lift_group_family": "squat (SSB main + competition support)",
         "volume_target_key": "squat",
         "primary_muscles": ["quadriceps", "glutes"],
     }

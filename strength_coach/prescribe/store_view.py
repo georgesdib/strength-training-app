@@ -108,6 +108,7 @@ class StoreView:
                     profile_top_up={
                         "allow_main_top_up": resolved_features.volume.top_up_allow_main,
                     },
+                    patterns_document=bundle.patterns,
                 )
             ),
             taxonomy=taxonomy if taxonomy is not None else exercises.taxonomy(),
@@ -317,7 +318,10 @@ class StoreView:
     def exposure_report(self) -> exposure_feature.ExposureReport:
         """The descriptive acute:chronic report, from the injected exposure document."""
         config = exposure_feature.ExposureConfig.from_document(self.config.exposure_ratio)
-        return exposure_feature.compute(self.conn, self.for_date, config)
+        return exposure_feature.compute(
+            self.conn, self.for_date, config,
+            volume_keys=self.features.volume.pattern_volume_keys,
+        )
 
 
 __all__ = ["StoreView", "DocumentView"]
@@ -398,6 +402,7 @@ class DocumentView:
                 profile_top_up={
                     "allow_main_top_up": features.volume.top_up_allow_main,
                 },
+                patterns_document=inputs.config.patterns,
             ),
             derived=inputs.derived,
             dated=inputs.dated,

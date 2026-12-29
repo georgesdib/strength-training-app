@@ -1,10 +1,10 @@
 # Rust resolver input ownership ledger
 
-**Status:** PR 0 reference and PR 1-2 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-29. PR 1 is implemented at input schema v18 and PR 2 at schema v19 (see implementation sections below); the "Current derivation" column records the pre-PR-1 adapter behaviour, and PR 3-5 remain planned. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
+**Status:** PR 0 reference and PR 1-2 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-29. PR 1 is implemented at input schema v18 and PR 2 at schema v19; issue #113 stage 2 removes `lift_group_family` at schema v20 (see implementation sections below); the "Current derivation" column records the pre-PR-1 adapter behaviour, and PR 3-5 remain planned. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
 
 This ledger is the field-by-field audit behind #98. It covers every input field that the
 Python adapter derived instead of copying a raw host fact, taxonomy/config projection or
-request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v19. It exists so a derivation moves once: from the adapter to
+request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v20, which combines the issue #98 PR 1/2 moves with issue #113 stage 2. It exists so a derivation moves once: from the adapter to
 the Rust core, or is explicitly kept as an adapter fact or permanent adapter step.
 
 ## Ownership rule
@@ -64,6 +64,12 @@ updates, bounded raw windows and exporter performance measurement.
 - The exporter still computes the known-as-of injury signal for the under-MEV `blocked_region` fact only; that moves with volume history in PR 4.
 - Exporter performance (synthetic 36-session store, 20 builds, median): 386 ms vs 394 ms on the clean v18 base (noise-level, no regression); document 132,481 vs 131,894 bytes, of which the safety block is 17,064 bytes (0 symptom rows, 100 suitability rows, 0 constraint rows, 11 regions, 34 patterns in that store).
 
+## Issue #113 stage 2 overlay (schema v20)
+
+- Removed candidate and previous-choice `lift_group_family`; the code-owned `summary.LIFT_GROUPS` family map is deleted. Role-quality grouping now uses the materialised volume-target key.
+- `volume_target_key` remains an adapter fact, now resolved from the configured `volume_key` per pattern in `config/patterns.v1.yaml` (no code mapping).
+- No other #98 ownership changes; PR 3-5 remain planned.
+
 ## Field ledger
 
 "Current derivation (pre-PR-1)" describes the adapter code before the move. "Target owner" is the
@@ -89,7 +95,7 @@ agreed move target; PR 1 rows are implemented at schema v18 and PR 2 rows at sch
 
 | Field(s) | Current derivation (pre-PR-1) | Target owner | PR |
 |---|---|---|---|
-| `exercise_id`, `pattern`, `family`, `lift_group_family`, `volume_target_key`, `primary_muscles`, `main_lift`, `primary_compound`, `loadable`, `time_based`, `bodyweight`, `direct_erector` | Taxonomy, registry and catalogue lookups | Adapter fact (catalogue projection) | - |
+| `exercise_id`, `pattern`, `volume_target_key`, `primary_muscles`, `main_lift`, `primary_compound`, `loadable`, `time_based`, `bodyweight`, `direct_erector` | Taxonomy, registry and catalogue lookups | Adapter fact (catalogue projection) | - |
 | `spinal_cost` | Base cost from YAML costs/excluded patterns and taxonomy | Adapter fact (config projection; code-defined mapping flagged) | - |
 | `selection_tax`, `demands`, `stimulus_rating` | Selection-tax/demand/role-quality config and taxonomy | Adapter fact (catalogue/config projection; stimulus-rating mapping flagged) | - |
 | `load_increment_kg`, `rounding_increment_kg` | Threshold increment mapping | Adapter fact (resolved YAML) | - |
@@ -181,12 +187,13 @@ agreed move target; PR 1 rows are implemented at schema v18 and PR 2 rows at sch
   and pool membership/order are the explicit finite-pool input contract. Moving them is not part
   of #98; an on-device host would need to reproduce the same config/template resolution, and that
   is a separate decision.
-- **Catalogue/config projections stay adapter facts for now.** `family`, `lift_group_family`,
-  `volume_target_key`, `spinal_cost`, `selection_tax`, `demands`, `stimulus_rating`, increments
-  and `rir_window` are projections of the taxonomy/catalogue and resolved configuration. Several
-  are code-defined mappings (`lift_group_family` from `summary.LIFT_GROUPS`, `volume_target_key`,
-  `stimulus_rating`, `quality_stop` defaults) and should be reviewed for YAML authority in a
-  separate follow-up; they are not moved by this stack.
+- **Catalogue/config projections stay adapter facts for now.** `volume_target_key`,
+  `spinal_cost`, `selection_tax`, `demands`, `stimulus_rating`, increments
+  and `rir_window` are projections of the taxonomy/catalogue and resolved configuration.
+  `volume_target_key` is the pattern registry's configured `volume_key` (issue #113 stage 2;
+  no code-defined mapping remains for it). `stimulus_rating` and `quality_stop` defaults are
+  code-defined mappings and should be reviewed for YAML authority in a separate follow-up;
+  they are not moved by this stack.
 - **`previous_choice` is host plan state.** It is exported as a raw row plus taxonomy projection;
   the core does not reconstruct a prior prescribed plan from set history. The phone adapter
   would supply it from its own plan record.

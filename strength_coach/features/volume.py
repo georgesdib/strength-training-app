@@ -15,7 +15,7 @@ from typing import Any, cast
 
 import pandas as pd
 
-from strength_coach.utils import config_io, exercises
+from strength_coach.utils import config_io, exercises, pattern_registry
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,16 @@ class VolumeConfig:
     under_mev_add_sets: int = 1
     #: Shared main-lift permission (`top_up`), used by under-MEV and the budget stage.
     top_up_allow_main: bool = False
+    #: Pattern -> volume target key mapping from the pattern registry
+    #: document (`config/patterns.v1.yaml`, issue #113 stage 2). Carried
+    #: on the config so document builds use the gathered mapping and
+    #: never re-read the config directory; empty only for directly
+    #: constructed test configs, which fall back to the shipped registry.
+    # compare=False: derived from the patterns document, which is
+    # snapshotted separately; equality is about the volume policy.
+    pattern_volume_keys: Mapping[str, str] = field(
+        default_factory=dict, compare=False, repr=False
+    )
     source_path: Path = Path()
 
     @classmethod
@@ -45,6 +55,7 @@ class VolumeConfig:
         indirect_raw: Mapping[str, Any] | None = None,
         *,
         source: Path | None = None,
+        patterns_document: Mapping[str, Any] | None = None,
     ) -> VolumeConfig:
         """Build from already-parsed volume and indirect-volume documents.
 
@@ -104,6 +115,11 @@ class VolumeConfig:
             under_mev_weeks=max(1, int(under.get("weeks", 3))),
             under_mev_add_sets=max(1, int(under.get("add_sets", 1))),
             top_up_allow_main=bool(top_up["allow_main_top_up"]),
+            pattern_volume_keys=(
+                pattern_registry.volume_keys_from_document(patterns_document)
+                if patterns_document is not None
+                else {}
+            ),
             source_path=source or Path(),
         )
 
@@ -111,7 +127,11 @@ class VolumeConfig:
     def load(cls, path: str | Path | None = None) -> VolumeConfig:
         raw, source = config_io.load_yaml("volume", path)
         indirect_raw, _indirect_source = config_io.load_optional_yaml("volume_indirect")
-        return cls.from_document(raw, indirect_raw, source=source)
+        patterns_raw, _patterns_source = config_io.load_optional_yaml("patterns")
+        return cls.from_document(
+            raw, indirect_raw, source=source,
+            patterns_document=patterns_raw or None,
+        )
 
     def landmark(self, pattern: str) -> tuple[float, float, float, float] | None:
         if self.landmarks:
@@ -163,42 +183,67 @@ class PatternVolume:
         }
 
 
-def volume_target_key(pattern: str) -> str:
-    """Map a taxonomy pattern to the configured landmark key.
+_SHIPPED_REGISTRY_CACHE: dict[str, Any] = {}
 
-    The mapping is a decision, not an accident, and it is deliberately asymmetric:
 
-    * `squat_unilateral` joins `squat` because split squats load the same quad and glute
-      tissue as the bilateral lift and the config gives them no separate landmark;
-    * `hinge_unilateral` stays separate because the config *does* carry a
-      `hinge_unilateral` landmark, and a single-leg RDL is a low-axial-load accessory that
-      should not consume the trap bar's recovery budget;
-    * `erector_extension` stays under its own key, which has no landmark at all: direct
-      erector work is dosed by PRG-EREC-001 and capped by PRG-SPINE-001, not by MEV/MRV;
-    * `hamstring_eccentric` joins `knee_flexion` because a Nordic curl trains the same
-      knee-flexion hamstring tissue as a leg curl; without the mapping those sets would fall
-      outside every target key and silently vanish from the ledger (DEC-KNEEFLEX-01).
+def _shipped_registry() -> pattern_registry.PatternRegistry:
+    """The shipped pattern registry, cached on the config file stamps.
 
-    `tests/test_volume.py` asserts all four, so changing the mapping without changing the
-    configured volumes is a test failure rather than a silent drift.
+    Adapter-path convenience only: document builds pass their gathered
+    registry/mapping explicitly and never reach this read.
+    """
+    stamp = config_io.source_stamp(("patterns", "taxonomy"))
+    cached = _SHIPPED_REGISTRY_CACHE.get("entry")
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
+    registry = pattern_registry.PatternRegistry.load()
+    _SHIPPED_REGISTRY_CACHE["entry"] = (stamp, registry)
+    return registry
+
+
+def volume_target_key(
+    pattern: str,
+    *,
+    registry: pattern_registry.PatternRegistry | None = None,
+    keys: Mapping[str, str] | None = None,
+    unregistered: str = "raise",
+) -> str:
+    """Map a taxonomy pattern to its configured volume target key.
+
+    The mapping is owned by the configuration/collection layer
+    (`volume_key` per pattern in `config/patterns.v1.yaml`, issue #113
+    stage 2), never by code: this function only looks it up. Callers on
+    a document build pass the gathered `registry` or `keys` mapping so
+    replay reads no config file; adapter callers may omit both and read
+    the shipped registry. An unregistered pattern fails fast rather
+    than silently landing in an identity ledger group. The empty and
+    ``unknown`` sentinels pass through unchanged: they name the absence
+    of a pattern, not a mapping decision.
+
+    `unregistered="raw"` is for required-pattern requirements only: a
+    requirement naming an unregistered pattern is unsatisfiable, and
+    keeping its raw name as the coverage key preserves that verdict
+    instead of crashing the build. Ledger/grouping callers keep the
+    fail-fast default.
     """
     raw = str(pattern)
-    if raw.startswith("horizontal_push"):
-        return "horizontal_push"
-    if raw.startswith("vertical_"):
+    if raw in ("", "unknown"):
         return raw
-    if raw.startswith("hinge"):
-        return raw if raw == "hinge_unilateral" else "hinge"
-    if raw.startswith("core_") or raw == "carry":
-        return "core"
-    if raw == "squat_unilateral":
-        return "squat"
-    if raw == "hamstring_eccentric":
-        return "knee_flexion"
-    if raw == "power_throw":
-        # One fixed power bucket, regardless of jump versus throw (DEC-POWER-05).
-        return "power_jump"
-    return raw
+    if keys:
+        try:
+            return str(keys[raw])
+        except KeyError:
+            if unregistered == "raw":
+                return raw
+            raise pattern_registry.PatternRegistryError(
+                f"patterns: no volume_key mapping for unregistered pattern {raw!r}"
+            ) from None
+    try:
+        return (registry or _shipped_registry()).volume_key(raw)
+    except pattern_registry.PatternRegistryError:
+        if unregistered == "raw":
+            return raw
+        raise
 
 
 def compute(
@@ -262,7 +307,7 @@ def compute(
     indirect: dict[str, list[float]] = {}
     if cfg.set_accounting == "effective":
         for row in frame.itertuples(index=False):
-            direct = volume_target_key(str(row.pattern))
+            direct = volume_target_key(str(row.pattern), keys=cfg.pattern_volume_keys)
             for target, weight in (cfg.indirect_by_group or {}).get(direct, {}).items():
                 if target == direct or target not in (cfg.landmarks or {}):
                     continue
@@ -273,7 +318,7 @@ def compute(
     for pattern, group in frame.groupby("pattern"):
         counts = [int((group["iso_week"] == week).sum()) for week in labels]
         total = sum(counts)
-        grouped.setdefault(volume_target_key(str(pattern)), []).append({
+        grouped.setdefault(volume_target_key(str(pattern), keys=cfg.pattern_volume_keys), []).append({
             "pattern": str(pattern),
             "counts": tuple(counts),
             "total": total,

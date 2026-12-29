@@ -418,6 +418,10 @@ def save(
 def budget_snapshot(config) -> dict[str, Any]:
     data = asdict(config)
     data.pop("source_path", None)
+    # Derived from the pattern registry document, not a budget setting:
+    # the patterns document is the authority and is snapshotted with the
+    # gathered inputs, so it does not belong in the budget snapshot.
+    data.pop("pattern_volume_keys", None)
     return data
 
 
@@ -627,7 +631,9 @@ def features_from_documents(
     )
 
     # --- weekly volume ledger, landmarks and under-MEV progression ---
-    volume = volume_feature.VolumeConfig.from_document(config.volume, config.volume_indirect)
+    volume = volume_feature.VolumeConfig.from_document(
+        config.volume, config.volume_indirect, patterns_document=config.patterns
+    )
     landmarks = dict(volume.landmarks or {})
     for group in settings_registry.LANDMARK_GROUPS:
         if group not in landmarks and not any(
@@ -773,7 +779,9 @@ def features_from_documents(
     spinal_intensity_factors = _bands("intensity_factors")
     if budget is None:
         budget = BudgetConfig.from_document(
-            config.volume, config.volume_indirect, profile_top_up=top_up_values(values)
+            config.volume, config.volume_indirect,
+            profile_top_up=top_up_values(values),
+            patterns_document=config.patterns,
         )
     return FeatureSettings(
         profile_id=profile_id,
@@ -833,6 +841,7 @@ def feature_settings(
         config.volume_indirect,
         profile_budget=budget_overrides(conn, on_date),
         profile_top_up=top_up_values(values),
+        patterns_document=config.patterns,
     )
     return features_from_documents(
         values,

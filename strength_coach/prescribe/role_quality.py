@@ -23,9 +23,9 @@ from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import selection_tax, templates
 from strength_coach.prescribe.models import Prescription
 from strength_coach.store import queries
-from strength_coach.utils import config_io, exercises
+from strength_coach.utils import config_io, exercises, pattern_registry
 
-VERSION = "role-quality-v3"
+VERSION = "role-quality-v4"
 
 # Surfaced in the response snapshot. The stimulus rating is an ordinal assumption seeded from
 # the evidence-graded local-muscular demand profile; it is not a measured magnitude.
@@ -356,31 +356,27 @@ def _pattern(exercise_id: str | None, taxonomy: Mapping[str, Mapping[str, Any]])
     return str(value) if value else None
 
 
-def _family(exercise_id: str | None) -> str | None:
-    if not exercise_id:
-        return None
-    from strength_coach.prescribe import summary
-
-    for label, members in summary.LIFT_GROUPS:
-        if exercise_id in members:
-            return label
-    return None
-
-
 def _specificity_class(
     exercise_id: str,
     previous: str | None,
     taxonomy: Mapping[str, Mapping[str, Any]],
     config: RoleQualityConfig,
 ) -> int:
+    """Exact lift, then same pattern, then another permitted pattern.
+
+    Issue #113 stage 2 removed the lift-group family class; there is no
+    intermediate grouping between pattern identity and another pattern.
+    """
     if previous is None:
         return config.specificity_missing
     if exercise_id == previous:
         return config.specificity.get("same_lift", 3)
-    if _family(exercise_id) is not None and _family(exercise_id) == _family(previous):
-        return config.specificity.get("same_lift_group", 2)
-    if taxonomy.get(exercise_id, {}).get("pattern") == taxonomy.get(previous, {}).get("pattern"):
+    pattern = taxonomy.get(exercise_id, {}).get("pattern")
+    previous_pattern = taxonomy.get(previous, {}).get("pattern")
+    if pattern is not None and pattern == previous_pattern:
         return config.specificity.get("same_pattern", 1)
+    if pattern is None or previous_pattern is None:
+        return config.specificity_missing
     return config.specificity.get("other_permitted_pattern", 0)
 
 
@@ -411,7 +407,9 @@ def _suitability_class(exercise_id: str, suitability: Mapping[str, Mapping[str, 
 
 
 def _group_after(
-    panel: Mapping[str, Any], pattern: str | None
+    panel: Mapping[str, Any],
+    pattern: str | None,
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> tuple[float, float] | None:
     """Return (after, target) for the pattern's ledger group, or None when unusable.
 
@@ -421,7 +419,7 @@ def _group_after(
     if not pattern:
         return None
     groups = panel.get("groups") or {}
-    group = groups.get(volume_feature.volume_target_key(pattern))
+    group = groups.get(volume_feature.volume_target_key(pattern, registry=registry))
     if not isinstance(group, Mapping):
         return None
     try:
@@ -466,13 +464,14 @@ def _complementarity_class(
     main_pattern: str | None,
     taxonomy: Mapping[str, Mapping[str, Any]],
     config: RoleQualityConfig,
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> int:
-    """Compare the candidate's pattern/family with the main lift actually selected.
+    """Compare the candidate's pattern/volume key with the selected main lift.
 
-    Family membership is only useful relative to the main lift. The materialised volume key
-    (features.volume.volume_target_key) is the existing evidence that two named patterns train
-    the same ledger family; it keeps, for example, a split squat from counting as a complement
-    to a bilateral squat. Missing taxonomy is neutral.
+    The volume target key (configured `volume_key` per pattern) is the
+    grouping: it keeps, for example, a split squat from counting as a
+    complement to a bilateral squat. Missing taxonomy is neutral.
+    Primary-muscle overlap is judged by redundancy, not here.
     """
     scale = config.complementarity
     pattern = _pattern(exercise_id, taxonomy)
@@ -480,12 +479,10 @@ def _complementarity_class(
         return scale.neutral
     if pattern == main_pattern:
         return scale.value("same_pattern")
-    if volume_feature.volume_target_key(pattern) == volume_feature.volume_target_key(main_pattern):
+    if volume_feature.volume_target_key(
+        pattern, registry=registry
+    ) == volume_feature.volume_target_key(main_pattern, registry=registry):
         return scale.value("same_pattern")
-    candidate_family = _family(exercise_id)
-    main_family = _family(main_exercise_id)
-    if candidate_family is not None and candidate_family == main_family:
-        return scale.value("same_family")
     return scale.value("complementary")
 
 
@@ -494,18 +491,18 @@ def _redundancy_class(
     other_exercises: tuple[str, ...],
     taxonomy: Mapping[str, Mapping[str, Any]],
     config: RoleQualityConfig,
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> int:
     """Compare the candidate with the main and the other selected exercises.
 
     The class is not a prescribed-set check: positive sets are not evidence of redundancy.
-    A duplicate pattern, materialised pattern key or lift family is redundant; sharing a
+    A duplicate pattern or volume target key is redundant; sharing a
     primary muscle without duplicating a pattern is a partial overlap; otherwise the
     candidate contributes a complementary stimulus. Missing classification data is neutral.
     """
     scale = config.redundancy
     pattern = _pattern(exercise_id, taxonomy)
-    family = _family(exercise_id)
-    if pattern is None and family is None:
+    if pattern is None:
         return scale.neutral
     candidate_muscles = {
         str(muscle)
@@ -520,19 +517,13 @@ def _redundancy_class(
             duplicate = True
             break
         other_pattern = _pattern(other, taxonomy)
-        other_family = _family(other)
-        if pattern is not None and other_pattern is not None:
+        if other_pattern is not None:
             comparable = True
             if (
                 pattern == other_pattern
-                or volume_feature.volume_target_key(pattern)
-                == volume_feature.volume_target_key(other_pattern)
+                or volume_feature.volume_target_key(pattern, registry=registry)
+                == volume_feature.volume_target_key(other_pattern, registry=registry)
             ):
-                duplicate = True
-                break
-        if family is not None and other_family is not None:
-            comparable = True
-            if family == other_family:
                 duplicate = True
                 break
         other_muscles = {
@@ -557,27 +548,32 @@ def _coverage_class(
     other_exercises: tuple[str, ...],
     taxonomy: Mapping[str, Mapping[str, Any]],
     config: RoleQualityConfig,
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> int:
-    """Classify whether the accessory's pattern is covered by the other selected work.
+    """Classify whether the accessory's pattern/volume key is already covered.
 
     The candidate's own slot is already excluded by the caller, so an accessory cannot cover
-    itself. Missing taxonomy on the candidate is neutral, and missing taxonomy on every other
-    exercise cannot establish a new uncovered pattern.
+    itself. Pattern or volume target key supplied by other selected work is covered, so
+    optional pushups (horizontal_push key) and kettlebell swings (hinge key) may be judged
+    covered by main work (accepted, issue #113 stage 2). Primary-muscle overlap alone does
+    not cover a pattern; that is redundancy's partial-overlap input. Missing taxonomy on
+    the candidate is neutral, and missing taxonomy on every other exercise cannot establish
+    a new uncovered pattern.
     """
     scale = config.coverage
     pattern = _pattern(exercise_id, taxonomy)
     if pattern is None:
         return scale.neutral
-    family = _family(exercise_id)
+    key = volume_feature.volume_target_key(pattern, registry=registry)
     comparable = False
     for other in other_exercises:
         other_pattern = _pattern(other, taxonomy)
-        other_family = _family(other)
-        if other_pattern is not None or other_family is not None:
-            comparable = True
-        if other_pattern is not None and other_pattern == pattern:
-            return scale.value("covered")
-        if family is not None and other_family == family:
+        if other_pattern is None:
+            continue
+        comparable = True
+        if other_pattern == pattern or volume_feature.volume_target_key(
+            other_pattern, registry=registry
+        ) == key:
             return scale.value("covered")
     if not comparable:
         return scale.neutral
@@ -629,7 +625,9 @@ def stimulus_rating(
     if level not in ("low", "moderate", "high"):
         return None
     entity = entities.get(exercise_id) or {}
-    compound = bool(entity.get("primary_compound") or entity.get("main_lift"))
+    # primary_compound is the single compound classification; main_lift is
+    # only the tracked reference set (issue #113 stage 2).
+    compound = bool(entity.get("primary_compound"))
     if level == "high":
         key = "high_compound" if compound else "high_isolation"
     elif level == "moderate":
@@ -769,6 +767,7 @@ def snapshot(
     suitability: Mapping[str, Any] | None = None,
     previous: Mapping[int, str] | None = None,
     previous_slot_ids: tuple[str, ...] | None = None,
+    registry: pattern_registry.PatternRegistry | None = None,
 ) -> RoleQualitySnapshot:
     """Build the role-quality vector for one complete finalist.
 
@@ -879,7 +878,7 @@ def snapshot(
             }
         elif role == "secondary":
             pattern = _pattern(exercise_id, taxonomy)
-            group = _group_after(panel, pattern)
+            group = _group_after(panel, pattern, registry)
             after, target = group if group is not None else (0.0, 0.0)
             volume_class = (
                 _volume_contribution_class(
@@ -891,16 +890,16 @@ def snapshot(
             )
             classes = {
                 "complementarity": _complementarity_class(
-                    exercise_id, main_exercise, main_pattern, taxonomy, config
+                    exercise_id, main_exercise, main_pattern, taxonomy, config, registry
                 ),
                 "volume_usefulness": volume_class,
                 "redundancy": _redundancy_class(
-                    exercise_id, other_exercises, taxonomy, config
+                    exercise_id, other_exercises, taxonomy, config, registry
                 ),
             }
         else:
             pattern = _pattern(exercise_id, taxonomy)
-            group = _group_after(panel, pattern)
+            group = _group_after(panel, pattern, registry)
             after, target = group if group is not None else (0.0, 0.0)
             volume_class = (
                 _volume_contribution_class(
@@ -916,7 +915,7 @@ def snapshot(
             )
             classes = {
                 "coverage": _coverage_class(
-                    exercise_id, other_exercises, taxonomy, config
+                    exercise_id, other_exercises, taxonomy, config, registry
                 ),
                 "productive_volume": volume_class,
                 "stimulus_to_fatigue": _stimulus_to_fatigue_from_inputs(

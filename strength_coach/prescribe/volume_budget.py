@@ -27,7 +27,7 @@ from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import schedule, templates
 from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.store import repositories
-from strength_coach.utils import config_io, exercises
+from strength_coach.utils import config_io, exercises, pattern_registry
 
 # The ledger's target keys. The managed keys have MEV/MAV/MRV landmarks and are managed by the
 # budget; erector and power work are fixed template doses, included in the weekly total and the
@@ -179,6 +179,14 @@ class BudgetConfig:
     session_cap_pattern: Mapping[str, int] = field(default_factory=lambda: dict(DEFAULT_CAPS))
     tolerance: float = 0.10
     warmup_estimate_minutes: float = 5.0
+    #: Pattern -> volume target key mapping from the pattern registry
+    #: document (issue #113 stage 2), carried so document builds never
+    #: re-read the config directory for a volume key.
+    # compare=False: derived from the patterns document, snapshotted
+    # separately; equality is about the budget policy.
+    pattern_volume_keys: Mapping[str, str] = field(
+        default_factory=dict, compare=False, repr=False
+    )
     source_path: Path = Path()
 
     def total_target(self) -> float:
@@ -440,6 +448,7 @@ class BudgetConfig:
         source: Path | None = None,
         profile_budget: Mapping[str, Any] | None = None,
         profile_top_up: Mapping[str, Any] | None = None,
+        patterns_document: Mapping[str, Any] | None = None,
     ) -> BudgetConfig:
         """Build the budget from an already-parsed volume document.
 
@@ -509,6 +518,11 @@ class BudgetConfig:
             session_cap_pattern=per_pattern,
             tolerance=tolerance,
             warmup_estimate_minutes=warmup,
+            pattern_volume_keys=(
+                pattern_registry.volume_keys_from_document(patterns_document)
+                if patterns_document is not None
+                else {}
+            ),
             source_path=source or Path(),
         )
 
@@ -540,9 +554,10 @@ class BudgetConfig:
             from strength_coach.settings_profile import top_up_overrides
             profile_top_up = top_up_overrides(conn, on_date)
         indirect_raw, _indirect_source = config_io.load_optional_yaml("volume_indirect")
+        patterns_raw, _patterns_source = config_io.load_optional_yaml("patterns")
         return cls.from_document(
             raw, indirect_raw, source=source, profile_budget=profile_budget,
-            profile_top_up=profile_top_up,
+            profile_top_up=profile_top_up, patterns_document=patterns_raw or None,
         )
 
 
@@ -554,7 +569,9 @@ def week_bounds(on_date: str) -> tuple[str, str]:
     return start.isoformat(), end.isoformat()
 
 
-def active_injury_volume_keys(signal: Any, taxonomy: Any = None) -> dict[str, str]:
+def active_injury_volume_keys(
+    signal: Any, taxonomy: Any = None, keys: Mapping[str, str] | None = None
+) -> dict[str, str]:
     """Volume-pattern keys that must not receive *added* sets while a region is active.
 
     Direct links only. A lift may load a region indirectly and still be trained, but an active
@@ -579,9 +596,9 @@ def active_injury_volume_keys(signal: Any, taxonomy: Any = None) -> dict[str, st
             continue
         for exercise_id in region.direct_exercises:
             if str(exercise_id).startswith("pattern:"):
-                key = volume_feature.volume_target_key(str(exercise_id).split(":", 1)[1])
+                key = volume_feature.volume_target_key(str(exercise_id).split(":", 1)[1], keys=keys)
             else:
-                key = pattern_key(str(exercise_id), taxonomy)
+                key = pattern_key(str(exercise_id), taxonomy, keys)
             if key and str(key) in MANAGED_KEYS:
                 blocked.setdefault(str(key), region.region)
     return blocked
@@ -590,6 +607,7 @@ def active_injury_volume_keys(signal: Any, taxonomy: Any = None) -> dict[str, st
 def pattern_key(
     exercise_id: str,
     taxonomy: Mapping[str, Any] | exercises.Taxonomy | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> str | None:
     tax = taxonomy if taxonomy is not None else exercises.taxonomy()
     entities = tax if isinstance(tax, Mapping) else tax.entities
@@ -597,7 +615,7 @@ def pattern_key(
     pattern = entity.get("pattern")
     if not pattern:
         return None
-    return volume_feature.volume_target_key(str(pattern))
+    return volume_feature.volume_target_key(str(pattern), keys=keys)
 
 
 def template_rows(
@@ -631,7 +649,11 @@ def template_rows(
         )
     else:
         template = templates.SessionTemplate.load(session_type)
-    return _rows_for_template(template, entities)
+    keys = (
+        pattern_registry.volume_keys_from_document(patterns_document)
+        if patterns_document is not None else None
+    )
+    return _rows_for_template(template, entities, keys)
 
 
 def _blueprint_slots(template) -> list:
@@ -645,7 +667,9 @@ def _blueprint_slots(template) -> list:
 
 
 def _rows_for_template(
-    template, entities: Mapping[str, Any] | None = None
+    template,
+    entities: Mapping[str, Any] | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Budget rows for an already loaded session template."""
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
@@ -659,7 +683,7 @@ def _rows_for_template(
             "sets": int(slot.sets),
             "essential": bool(slot.essential),
             "rest_s": int(slot.rest_s or 0),
-            "key": pattern_key(str(exercise_id), taxonomy),
+            "key": pattern_key(str(exercise_id), taxonomy, keys),
             "slot_id": slot.id,
         })
     return rows
@@ -670,12 +694,13 @@ def pattern_sets(
     mapping: Mapping[str, Mapping[str, float]] | None = None,
     *,
     entities: Mapping[str, Any] | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> dict[str, float]:
     out = {key: 0.0 for key in TARGET_KEYS}
     for row in rows:
         key = row.get("key")
         if key is None and row.get("exercise_id"):
-            key = pattern_key(str(row["exercise_id"]), entities)
+            key = pattern_key(str(row["exercise_id"]), entities, keys)
         sets = float(row.get("sets") or 0)
         if key in out:
             out[key] += sets
@@ -794,6 +819,7 @@ def completed_sets_from_store(
     projected: Iterable[Mapping[str, Any]] = (),
     mapping: Mapping[str, Mapping[str, float]] | None = None,
     entities: Mapping[str, Any] | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> dict[str, float]:
     """Working sets in the week before (or through) the date, by ledger key."""
     start, _ = week_bounds(on_date)
@@ -809,14 +835,14 @@ def completed_sets_from_store(
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
     working = frame[frame["is_working_set"].astype(bool)]
     for exercise_id in working["exercise_id"].astype(str):
-        key = pattern_key(exercise_id, taxonomy)
+        key = pattern_key(exercise_id, taxonomy, keys)
         if key in out:
             out[key] += 1.0
             for target, weight in (mapping or {}).get(str(key), {}).items():
                 if target in out and target != key:
                     out[target] += weight
     for row in projected:
-        key = pattern_key(str(row.get("exercise_id") or ""), taxonomy)
+        key = pattern_key(str(row.get("exercise_id") or ""), taxonomy, keys)
         if key in out:
             sets = int(row.get("sets") or 0)
             out[key] += sets
@@ -888,13 +914,14 @@ def top_up_capacity(
     *,
     config: BudgetConfig,
     current: Mapping[str, int] | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Top-up headroom in today's template, per managed group.
 
     Accessory items are preferred; essential main lifts count only when
     allow_main_top_up is on. Per-pattern and differentiated per-item caps bound it.
     """
-    current_sets = dict(current or pattern_sets(rows))
+    current_sets = dict(current or pattern_sets(rows, keys=keys))
     out: dict[str, dict[str, Any]] = {
         key: {"sets": 0, "items": []} for key in MANAGED_KEYS
     }
@@ -928,10 +955,11 @@ def per_pattern_status(
     rows: Sequence[Mapping[str, Any]],
     config: BudgetConfig,
     persistent: Mapping[str, dict[str, Any]] | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Read-only per-group diagnosis: week status, persistent ledger status and capacity."""
     bands = per_pattern_band(effective, config.tolerance, config.band_min)
-    capacity = top_up_capacity(rows, config=config)
+    capacity = top_up_capacity(rows, config=config, keys=keys)
     out: dict[str, dict[str, Any]] = {}
     for key in MANAGED_KEYS:
         target = float(effective.get(key, 0))
@@ -1017,7 +1045,7 @@ def cap_session_sets(
     effective sets already completed this week and indirect credit counts exactly as the report
     counts it. Items are trimmed accessories first, then compounds, never below the floor, never
     above their template sets and never a set a safety rule removed. The floor is the configured
-    main-lift floor for a main lift or primary compound, the accessory floor otherwise, and zero
+    main-lift floor for a primary compound, the accessory floor otherwise, and zero
     in drop, where the item is then removed. A group whose own floor is reached keeps its sets:
     the residue is an accepted overshoot, not a second trim.
     """
@@ -1034,9 +1062,9 @@ def cap_session_sets(
 
     def compound(row: Mapping[str, Any]) -> bool:
         entity = entities.get(str(row.get("exercise_id")), {}) or {}
-        return bool(
-            row.get("main_lift") or entity.get("main_lift") or entity.get("primary_compound")
-        )
+        # primary_compound only: a row/entity main_lift flag is the tracked
+        # reference set, not a compound fallback (issue #113 stage 2).
+        return bool(entity.get("primary_compound"))
 
     def floor_for(row: Mapping[str, Any]) -> int:
         if policy == "drop":
@@ -1257,7 +1285,9 @@ def plan_session(
     """
     out = [dict(row) for row in rows]
     mapping = config.indirect_by_group if config.set_accounting == "effective" else None
-    before = pattern_sets(out, mapping)
+    before = pattern_sets(
+        out, mapping, entities=entities, keys=config.pattern_volume_keys,
+    )
     projected = projection(completed, before, future_sets)
     projected_before = dict(projected)
     total_before_sets = sum(projected_before.values())
@@ -1272,7 +1302,13 @@ def plan_session(
 
     def recompute() -> None:
         nonlocal projected, projected_total
-        projected = projection(completed, pattern_sets(out, mapping), future_sets)
+        projected = projection(
+            completed,
+            pattern_sets(
+                out, mapping, entities=entities, keys=config.pattern_volume_keys,
+            ),
+            future_sets,
+        )
         projected_total = sum(projected.values())
 
     if projected_total > limits["high"] and config.trim_enabled:
@@ -1312,7 +1348,9 @@ def plan_session(
             progressed = False
             for index in candidates:
                 key = out[index]["key"]
-                current = pattern_sets(out, mapping)
+                current = pattern_sets(
+                    out, mapping, entities=entities, keys=config.pattern_volume_keys,
+                )
                 if current[key] >= config.session_cap_pattern.get(key, 0):
                     continue
                 if sum(row["sets"] for row in out) >= config.session_cap_total:
@@ -1340,7 +1378,9 @@ def plan_session(
     out = capped["rows"]
     if capped["changed"] or capped["removed"]:
         action = "cap"
-    after = pattern_sets(out, mapping)
+    after = pattern_sets(
+        out, mapping, entities=entities, keys=config.pattern_volume_keys,
+    )
     projected_after = projection(completed, after, future_sets)
     total_after = sum(projected_after.values())
     if not added and not trimmed and not capped["changed"] and not capped["removed"]:
@@ -1872,6 +1912,7 @@ def report_from_store(
         store, on_date=on_date, include_today=today_done and not revision,
         projected=() if revision else projected_rows, mapping=mapping,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        keys=cfg.pattern_volume_keys,
     )
     exempt = exemptions_from_store(store, on_date=on_date)
     effective = effective_targets(targets, exempt)
@@ -1929,6 +1970,7 @@ def report_from_store(
     today_sets = pattern_sets(
         today_rows, mapping,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        keys=cfg.pattern_volume_keys,
     )
     policy = str(profile.get("main_lift_policy") or "preserve")
     limits = band(effective, cfg.tolerance)
@@ -1953,7 +1995,8 @@ def report_from_store(
     # The four-week ledger is the persistence check: one phase week is not a deficit.
     ledger_start = (dt.date.fromisoformat(str(on_date)) - dt.timedelta(days=28)).isoformat()
     volume_config = volume_feature.VolumeConfig.from_document(
-        store.config.volume, store.config.volume_indirect
+        store.config.volume, store.config.volume_indirect,
+        patterns_document=store.config.patterns,
     )
     ledger = volume_feature.compute(
         store.clean_sets(start=ledger_start, end=str(on_date)),
@@ -1977,6 +2020,7 @@ def report_from_store(
         rows=today_rows,
         config=cfg,
         persistent=persistent,
+        keys=cfg.pattern_volume_keys,
     )
     if today_rows:
         compensation = simulate_compensation(
@@ -2130,6 +2174,7 @@ def week_panel_from_store(
     today_sets = pattern_sets(
         rows, mapping,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        keys=cfg.pattern_volume_keys,
     )
     after = projection(data["completed"], today_sets, ())
     groups = {}
@@ -2162,17 +2207,24 @@ def week_panel_from_store(
     }
 
 
-def _budget_rows(context, items) -> list[dict[str, Any]]:
+def _budget_rows(
+    context, items, keys: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
     """Shape prescription items into the rows the allocator and report consume.
 
     Each row keeps its original index so a removed or resized row can be mapped back to the
-    caller's item, and resolves the movement-pattern key used by the volume ledger.
+    caller's item, and resolves the movement-pattern key used by the volume ledger. `keys`
+    is the gathered pattern -> volume-key mapping; without it the lookup falls back to the
+    shipped registry.
     """
     rows: list[dict[str, Any]] = []
     for index, item in enumerate(items):
         entity = context.entity(item.exercise_id) or {}
         pattern = entity.get("pattern")
-        key = volume_feature.volume_target_key(str(pattern)) if pattern else None
+        key = (
+            volume_feature.volume_target_key(str(pattern), keys=keys)
+            if pattern else None
+        )
         rows.append({
             "index": index,
             "item": item,
@@ -2276,7 +2328,7 @@ def apply_from_store(
     if not enabled:
         return tuple(items), (), {"enabled": False}
 
-    rows = _budget_rows(context, items)
+    rows = _budget_rows(context, items, keys=cfg.pattern_volume_keys)
     same_date = not store.sessions(start=for_date, end=for_date).empty
     data = report_from_store(
         store, for_date, config=cfg, session_type=session_type,

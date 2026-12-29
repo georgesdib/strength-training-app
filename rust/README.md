@@ -362,19 +362,19 @@ named limitation (`code:slot_id` in `diagnostics.limitations` and
 Role classes (§6.1; class values and thresholds supplied from
 `resolver-role-quality.v1.yaml`):
 
-- **Main specificity:** same lift 3, same lift-group family 2, same
-  pattern 1, another permitted pattern 0; unknown previous choice
+- **Main specificity:** same lift 3, same pattern 1, another
+  permitted pattern 0; unknown previous choice
   neutral 2. **Exposure:** intensity ≥ 0.80 with `ok` e1RM quality
   aged ≤ 14d is 2, partial (age ≤ 45d) 1, missing 1, below band 0.
   **Suitability:** explicit positive 3, unrated 2, caution 1.
 - **Secondary complementarity** vs the main lift actually selected:
-  same pattern / volume-target key / lift-group family 1, different
+  same pattern / volume-target key 1, different
   pattern 3, missing taxonomy 2. **Volume usefulness:** deficit
   filled within 15% tolerance 3, already at target 1, filled past
   tolerance 2, missing 2. **Redundancy** vs main + other selected
-  non-power work: duplicate pattern/key/family (or same exercise) 1,
+  non-power work: duplicate pattern/key (or same exercise) 1,
   shared primary muscle 2, complementary 3, missing 2.
-- **Accessory coverage:** pattern/family already supplied by other
+- **Accessory coverage:** pattern/volume-target key already supplied by other
   selected work 1, uncovered 3, missing 2 (own slot excluded,
   symmetric across accessories). **Productive volume:** same deficit
   rule as volume usefulness. **Stimulus-to-fatigue:** supplied
@@ -405,7 +405,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 19 (`schema_version: 19`). Unknown versions are rejected with
+Schema version 20 (`schema_version: 20`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -428,7 +428,7 @@ the cross-repository host-adapter contract is
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `19`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `20`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `calendar` | object | Raw calendar facts: block anchor, last session, block-window session/measured-override dates, active break intervals, competition date and the long-break threshold. The core derives the block week and competition window from these (schema v18, issue #98 PR 1). |
 | `slots` | array | Slots in template order. |
@@ -462,7 +462,7 @@ the cross-repository host-adapter contract is
 | `allow_top_set` | bool | Whether this slot may take top-set structure and main-candidate exposure inputs; false for forced amendment slots. The core still owns the top-set eligibility decision (schema v18). |
 | `flare_override` | enum \| null | Raw template flare override (`hold_effort` \| `erector_dose`), or `null` for the derived back-flare treatment (schema v19). |
 | `permitted_patterns` | array of string | Patterns allowed to fill this slot. Hard eligibility (`pattern_not_permitted`). |
-| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `lift_group_family`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
+| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
 | `candidates` | array | Finite explicit pool in catalogue order (final tie-break). **Raw:** ineligible candidates stay in with excluding facts, so core owns eligibility and diagnostics name every exclusion. Nothing outside may be chosen. |
 
 The core derives per-slot DUP facts (layer, scheme/fallback reps, exclusions,
@@ -493,7 +493,6 @@ internally from raw facts and are not on the wire (schema v19, issue #98).
 |---|---|---|
 | `exercise_id` | string | Canonical id; history keys off it. |
 | `pattern` | string \| null | Fine taxonomy pattern; `null` unclassified, eligibility decides. |
-| `lift_group_family` | string \| null | Lift-group family (`summary.LIFT_GROUPS` label) — the family specificity/complementarity/redundancy/coverage compare. |
 | `volume_target_key` | string \| null | Materialised volume-target key: weekly ledger group its sets count towards and required-pattern coverage key. `null` (no pattern) counts towards no group. |
 | `primary_muscles` | array of string | Feeds complementarity/redundancy. |
 | `main_lift` / `primary_compound` | bool | Taxonomy flags. |
@@ -571,7 +570,7 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `19`. |
+| `schema_version` | Output version, currently `20`. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
@@ -653,7 +652,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[19]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[20]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -666,7 +665,9 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `19`.
+- One integer `schema_version` for input and output; currently `20`.
+  Schema v20: candidate/previous-choice `lift_group_family` removed;
+  role-quality grouping is the volume-target key (issue #113 stage 2).
   Schema v19: raw safety rows + resolved safety policy for core-owned
   injury/flare/back-flare state, eligibility/veto/suitability/injury
   facts, per-lift injury ceiling and back-flare treatment (issue #98
@@ -742,8 +743,9 @@ Resolves facts through the production paths: template/policy/catalogue/registry/
 pools from `prescribe.generator`; dwell/last-used/previous choices via
 `StoreView`; raw safety rows (bounded symptom/suitability/constraint
 records) and resolved safety policy in the `safety` block (schema v19);
-P1 facts (lift-group family, stimulus rating) from production taxonomy/role-quality/
-policy paths; spinal cap from feature settings with spent in scaled
+candidate/previous-choice facts (materialised volume-target key from the
+configured pattern mapping, primary muscles, stimulus rating) from production
+taxonomy/role-quality/policy paths; spinal cap from feature settings with spent in scaled
 units and band factors supplied; volume from weekly panel; e1RM basis
 from the production load-base selector. Under-MEV landmark status is
 judged over the configured multi-week window (history frame widened to
@@ -805,8 +807,8 @@ aggregate timings only):
   (gap days) comes from its own queries.
 - Sets/overrides/withdrawals grouped by exercise once; the selector
   receives only the candidate's history-equivalent rows, in frame
-  order. History-equivalents and lift-group family are single-pass
-  indexes instead of per-candidate scans.
+  order. History-equivalents are a single-pass index instead of
+  per-candidate scans.
 - Fully-injected resolver-policy parses cached by a digest of every
   input document (policy, taxonomy, templates, catalogue, patterns):
   any edit changes the digest and re-parses, validation errors are

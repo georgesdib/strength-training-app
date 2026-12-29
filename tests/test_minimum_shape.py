@@ -113,6 +113,12 @@ def test_accessory_template_is_cross_template_and_has_no_essential_slots():
         slot.id.split("_")[1] for slot in template.slots
     }
     assert source_types == {"squat", "hinge", "bench"}
+    # Widened collections (issue #113 stage 2) do not leak a member
+    # whose pattern another accessory slot already represents into a
+    # truncated pool: face pull stays with pull isolation, not the row.
+    row = next(s for s in template.slots if s.id == "acc_squat_accessory_row")
+    assert "face_pull" not in row.members
+    assert "rear_lateral_raise" not in row.members
 
 
 def test_accessory_shape_retains_cross_template_slots_and_power_last():

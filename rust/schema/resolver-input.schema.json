@@ -94,12 +94,6 @@
         "time_based": {
           "type": "boolean"
         },
-        "lift_group_family": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "volume_target_key": {
           "type": [
             "string",
@@ -159,7 +153,6 @@
         "last_choice_date",
         "e1rm_basis",
         "load_increment_kg",
-        "lift_group_family",
         "stimulus_rating",
         "load_adjustment",
         "bodyweight",
@@ -1107,7 +1100,6 @@
       "required": [
         "exercise_id",
         "pattern",
-        "lift_group_family",
         "volume_target_key",
         "primary_muscles"
       ],
@@ -1116,12 +1108,6 @@
           "type": "string"
         },
         "pattern": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "lift_group_family": {
           "type": [
             "string",
             "null"
@@ -2730,7 +2716,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 19
+      "const": 20
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2785,6 +2771,6 @@
     "calendar",
     "safety"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 17)",
+  "title": "Rust resolver input document (issue #80, schema_version 20)",
   "type": "object"
 }

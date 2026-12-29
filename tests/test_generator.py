@@ -1138,3 +1138,35 @@ def test_registry_dwell_defaults_are_shipped() -> None:
     assert snapshot.get("resolver.dwell.tau") == pytest.approx(0.5)
     assert snapshot.get("resolver.dwell.probability") == pytest.approx(0.1)
     assert snapshot.get("resolver.weights.dwell") == pytest.approx(0.1)
+
+
+def test_choose_one_joint_choice_takes_the_highest_ranked_candidate() -> None:
+    """Regression (issue #113 stage 2): `_rank` is best-first and a higher
+    score is better (`_rank_key` sorts by `-score`), so the joint
+    choose_one choice must take the alternative whose best candidate has
+    the highest score, never the lowest. The suspected inverted
+    comparison (`score_alt < best_score`) would pick `accessory_shoulder`
+    here. Ties keep config order.
+    """
+    ranked = {
+        "accessory_arms": (
+            generator._Candidate("barbell_curl", "elbow_flexion", 0.9, ()),
+            generator._Candidate("preacher_curl", "elbow_flexion", 0.4, ()),
+        ),
+        "accessory_shoulder": (
+            generator._Candidate("lateral_raise", "shoulder_isolation", 0.5, ()),
+        ),
+    }
+    slot_id, candidate = generator._best_choose_one_candidate(ranked)
+    assert slot_id == "accessory_arms"
+    assert candidate.exercise_id == "barbell_curl"
+    tied = {
+        "accessory_arms": (
+            generator._Candidate("barbell_curl", "elbow_flexion", 0.5, ()),
+        ),
+        "accessory_shoulder": (
+            generator._Candidate("lateral_raise", "shoulder_isolation", 0.5, ()),
+        ),
+    }
+    assert generator._best_choose_one_candidate(tied)[0] == "accessory_arms"
+    assert generator._best_choose_one_candidate({}) is None
