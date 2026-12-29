@@ -106,7 +106,7 @@ flag-off path. This covers, among others:
 | Dwell target / tau / probability / exploration floor | `config/settings-defaults.v1.yaml` (`resolver.dwell.*`, profile-overridable) | `settings.dwell` |
 | Flare multiplier and RIR floors | `config/thresholds.v1.yaml` `modifiers:` | `settings.modifiers` |
 | Continuity gap bands (short/medium/long), multipliers, RIR bump, anchor excess | `config/thresholds.v1.yaml` `continuity:` | `settings.modifiers` |
-| Continuity calibration gates (minima, CI width, factor floor, relax permission, confidence) | `config/continuity-calibration.v1.yaml` (profile-overridable, web-UI help registered) | `modifiers.continuity_calibration` gates + band estimates; missing key fails fast |
+| Continuity calibration gates (minima, CI width, factor floor, relax permission, confidence) | `config/continuity-calibration.v1.yaml` (profile-overridable, web-UI help registered) | `history.continuity_policy` gates + raw `history.continuity_sets`; the core fits the band status/factor; missing key fails fast |
 | Core modifier clamp `core_min_factor` / `core_max_factor` | `config/thresholds.v1.yaml` `modifiers:` | `settings.modifiers.min/max_factor` |
 | Weekly volume targets, band, tolerance | `config/volume.v1.yaml` | `constraints.volume` (exporter-derived done/target per group) |
 | Warm-up percents/reps/bar, set seconds, time target | features config, `config/volume.v1.yaml`, profile | `settings.warmup`, `settings.time`, `constraints.time_target_minutes` |
@@ -346,11 +346,11 @@ One owner per stage; nothing runs twice. The full table is in
   anchor by more than `continuity.anchor_max_excess`; bodyweight
   work that cannot shed load loses one set when the factor
   reduces; supplied-base load facts scale by the factor in the core). The
-  exporter judges calibration from completed returns over the full
-  history (first-return e1RM / pre-gap e1RM, bootstrap CI, YAML
-  gates, DEC-CONTINUITY-06) and stamps the typed fact with its
-  gates; core and checker re-derive status/factor from the fact
-  and never re-fit. Combined factor clamped to
+  core fits calibration from the raw `history.continuity_sets` rows over
+  the full history and the YAML gates (first-return e1RM / pre-gap
+  e1RM, SplitMix64 bootstrap CI, DEC-CONTINUITY-06, schema v21, issue
+  #98 PR 3); the checker re-derives the same rows and never trusts a
+  supplied calibration. Combined factor clamped to
   `[core_min_factor, core_max_factor]`; no core modifier raises a load.
   The `continuity_calibration` note carries band rows + amended
   items; a reducing factor marks the session fatigue-reduced.
@@ -392,15 +392,14 @@ One owner per stage; nothing runs twice. The full table is in
   come from core diagnostics.
 - **Back-flare, load-stack and trims are core-owned** (issue #96
   PR B, schema v8; typed facts schema v10): the exporter
-  supplies dated-state flare level/severity/date (severity
-  judged in `domain.symptoms`, the one mild/full boundary; the
-  core never compares the level), YAML erector dose as a typed
-  ceiling (bodyweight is its own kind, never 0.0),
-  per-candidate hold/dose policy,
-  the YAML stack floor, and trim facts (exposure signal/groups +
-  guardrails, MRV landmarks + prior-7-day sets, spinal week/cap/
-  prior scaled cost + band factors — history judged adapter-side,
-  arithmetic in the core). Hold is a max-RIR floor (reviewed when
+  supplies raw safety rows and the resolved flare policy; the core
+  derives the dated back-flare state, severity from the supplied
+  mild/full boundary, and the per-candidate hold/dose policy; YAML
+  erector dose as a typed ceiling (bodyweight is its own kind,
+  never 0.0), the YAML stack floor, and trim facts (exposure
+  signal/groups + guardrails, MRV landmarks + prior-7-day sets,
+  spinal week/cap/prior scaled cost + band factors — history judged
+  adapter-side, arithmetic in the core). Hold is a max-RIR floor (reviewed when
   already there, never a second cut); a full-flare erector dose
   caps sets/load and is exempt from the stack raise; the stack
   cap raises cumulative factors below the floor back to it;

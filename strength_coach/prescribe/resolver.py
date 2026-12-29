@@ -723,6 +723,10 @@ def _search_assignments(
     history = History.from_store(
         store,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        e1rm_rep_caps=(
+            store.features.thresholds.e1rm_max_reliable_reps,
+            store.features.thresholds.e1rm_max_usable_reps,
+        ),
     )
     if inputs.policy_result is None:
         from strength_coach.prescribe import engine as engine_mod

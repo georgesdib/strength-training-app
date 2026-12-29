@@ -104,16 +104,21 @@ def load_config_bundle() -> ConfigBundle:
     )
 
 
-def history_inputs(conn, *, start: str | None = None, end: str | None = None) -> HistoryInputs:
+def history_inputs(conn, *, start: str | None = None, end: str | None = None,
+                   e1rm_rep_caps: tuple[int, int] | None = None) -> HistoryInputs:
     """The enriched frames the engine reads, loaded once for the whole build.
 
     `History.load` is what every caller uses today, so the document carries exactly its
     frames — including the ISO-week column and the derived e1RM fields. The engine slices
     them with `History.until`, so one document serves the twelve-session forecast.
+    `e1rm_rep_caps` is the profile-resolved (reliable, usable) pair; absent, the
+    thresholds-YAML caps apply.
     """
     from strength_coach.rules.context import History
 
-    history = History.load(conn, start=start, end=end)
+    history = History.load(
+        conn, start=start, end=end, e1rm_rep_caps=e1rm_rep_caps
+    )
     return HistoryInputs(sets=history.sets, sessions=history.sessions)
 
 

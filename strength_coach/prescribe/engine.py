@@ -2106,7 +2106,14 @@ def _history_inputs(history: History | None, store: StoreView | DocumentView) ->
     """The document's history half, reusing a caller's precomputed frame when given."""
     if history is not None:
         return HistoryInputs(sets=history.sets, sessions=history.sessions)
-    return gather.history_inputs(store.conn)
+    thresholds = store.features.thresholds
+    return gather.history_inputs(
+        store.conn,
+        e1rm_rep_caps=(
+            thresholds.e1rm_max_reliable_reps,
+            thresholds.e1rm_max_usable_reps,
+        ),
+    )
 
 
 _PRESCRIPTION_CACHE_VERSION = "prescription-result-v2"
@@ -4632,6 +4639,7 @@ def resolve_replacement(
         conn,
         end=for_date,
         rep_ranges=template.rep_ranges(),
+        decay=resolved.decay,
         e1rm_rep_caps=(
             resolved.thresholds.e1rm_max_reliable_reps,
             resolved.thresholds.e1rm_max_usable_reps,

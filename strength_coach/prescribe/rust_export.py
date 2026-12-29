@@ -1696,6 +1696,10 @@ def build_document(
         spinal_costs=view.features.spinal_costs,
         entities=taxonomy,
         decay=view.features.decay,
+        e1rm_rep_caps=(
+            view.features.thresholds.e1rm_max_reliable_reps,
+            view.features.thresholds.e1rm_max_usable_reps,
+        ),
     )
     rir_windows = _rir_windows(view, all_candidates)
     history = _history_document(

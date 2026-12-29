@@ -251,6 +251,10 @@ def validate_prescription_output(
         spinal_costs=resolved.spinal_costs,
         entities=taxonomy.entities,
         decay=resolved.decay,
+        e1rm_rep_caps=(
+            resolved.thresholds.e1rm_max_reliable_reps,
+            resolved.thresholds.e1rm_max_usable_reps,
+        ),
     )
 
     issues: list[str] = []

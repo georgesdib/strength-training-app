@@ -224,6 +224,10 @@ def _prepare_generation(
             spinal_costs=runtime.spinal_costs,
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
             decay=runtime.decay,
+            e1rm_rep_caps=(
+                runtime.thresholds.e1rm_max_reliable_reps,
+                runtime.thresholds.e1rm_max_usable_reps,
+            ),
         )
     template = _template_for_store(store, session_type, templates_body)
     catalogue_digest = _collections_for(store).digest()
