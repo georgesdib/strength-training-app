@@ -29,7 +29,7 @@ fn valid_fixture_input_yields_resolved_selection() {
     let (code, document) = run_cli(fixture);
     assert_eq!(code, 0);
     assert_eq!(document["status"], "resolved");
-    assert_eq!(document["schema_version"], 19);
+    assert_eq!(document["schema_version"], 20);
     let assignment: Vec<&str> = document["assignment"]
         .as_array()
         .unwrap()
@@ -89,9 +89,9 @@ fn valid_fixture_input_yields_resolved_selection() {
         serde_json::json!([
             "power",
             "bench_support",
-            "squat_main",
             "accessory_row",
-            "core"
+            "core",
+            "squat_main"
         ])
     );
 }
@@ -103,7 +103,7 @@ fn unknown_schema_version_yields_typed_error_and_exit_2() {
     assert_eq!(document["status"], "error");
     assert_eq!(document["error"]["code"], "unsupported_schema_version");
     assert_eq!(document["error"]["found"], 99);
-    assert_eq!(document["error"]["supported"], serde_json::json!([19]));
+    assert_eq!(document["error"]["supported"], serde_json::json!([20]));
 }
 
 #[test]

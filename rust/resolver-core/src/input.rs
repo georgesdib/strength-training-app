@@ -3,7 +3,8 @@
 //! The adapter extracts bounded raw records and resolves template,
 //! catalogue, taxonomy, settings and YAML policy into this document;
 //! the core's `prepare` pass derives the policy facts it owns
-//! (calendar/DUP/competition, schema v18; safety, schema v19). The
+//! (calendar/DUP/competition, schema v18; safety, schema v19;
+//! training history, schema v20). The
 //! core never reads YAML, SQLite or the clock. Missing data is
 //! explicit (`None` / `Unknown`), never an optimistic default.
 //!
@@ -21,7 +22,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 19;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 20;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -59,6 +60,13 @@ pub struct ResolverInput {
     /// plus injury-region, pattern, flare and load-ceiling policy.
     /// The core derives every safety fact from these in `prepare`.
     pub safety: SafetyInput,
+    /// Raw training-history rows and resolved history policy
+    /// (schema v20, issue #98 PR 3): bounded set/day/override
+    /// records per derivation plus the YAML policy each derivation
+    /// judges from. The core derives dwell/last-used, the e1RM
+    /// basis and decay, load facts, per-lift components and the
+    /// continuity calibration in `prepare`.
+    pub history: HistoryInput,
     /// DUP (weekly undulation) policy and raw calendar inputs; the core
     /// derives the cycle week, plan and per-slot scheme (schema v18,
     /// issue #98 PR 1).
@@ -469,14 +477,21 @@ pub struct CandidateLoadAdjustment {
     /// Per-lift performance component scores (0..1, neutral 0.5),
     /// keyed `e1rm`/`rir`/`vbt`; absent = component unavailable,
     /// never assumed favourable.
+    #[serde(skip)]
     pub lift_components: BTreeMap<String, f64>,
     /// Working sets in the lift's last session (note provenance).
+    #[serde(skip)]
     pub lift_n_sets: u32,
     /// Last session date for the lift, if any (note provenance).
+    #[serde(skip)]
     pub lift_last_date: Option<String>,
 }
 
 fn default_injury_ceiling() -> f64 {
+    1.0
+}
+
+fn default_decay_factor() -> f64 {
     1.0
 }
 
@@ -764,7 +779,8 @@ impl LoadUnknownReason {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One candidate's adapter-supplied load fact (schema v15).
+/// One candidate's load fact, derived in prepare from the raw
+/// history rows (schema v20); never on the wire.
 ///
 /// `base_load_kg` is the pre-modifier load the evidence supports;
 /// the core recomputes it from `prior_load_kg`/`decision` and the
@@ -782,6 +798,22 @@ pub struct LoadFact {
     pub decision: Option<ProgressionDecision>,
     pub evidence_ref: Option<String>,
     pub unknown_reason: Option<LoadUnknownReason>,
+}
+
+impl Default for LoadFact {
+    /// The explicit unknown shape: no basis, no earlier load.
+    /// `prepare` always overwrites it from the history rows; the
+    /// default exists so the wire can omit the derived fact.
+    fn default() -> Self {
+        Self {
+            kind: LoadFactKind::Unknown,
+            base_load_kg: None,
+            prior_load_kg: None,
+            decision: None,
+            evidence_ref: None,
+            unknown_reason: Some(LoadUnknownReason::NoE1rmBasis),
+        }
+    }
 }
 
 impl LoadFact {
@@ -1018,6 +1050,19 @@ pub struct LoadAdjustmentSettings {
     pub lift_trigger_threshold: f64,
     /// Components of which at least one must be present to trigger.
     pub lift_corroborating: Vec<String>,
+    /// Neutral mean RIR of the last session (thresholds YAML
+    /// `load_adjustment.lift.rir_reference`): the RIR component is
+    /// 0.5 at this value. Supplied since schema v20, when the
+    /// components themselves became core-derived.
+    pub lift_rir_reference: f64,
+    /// e1RM trend tolerance: a latest/prior ratio this far from 1
+    /// maps to the ends of the 0..1 component scale.
+    pub lift_e1rm_tolerance: f64,
+    /// Velocity tolerance, same mapping for velocity versus the
+    /// calibration median.
+    pub lift_velocity_tolerance: f64,
+    /// Prior-e1RM baseline window before the last session, days.
+    pub lift_prior_window_days: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -1078,8 +1123,34 @@ pub enum E1rmQuality {
     Degraded,
 }
 
-/// Precomputed load basis. `None` on the candidate means unknown: a load must
-/// never be invented from it.
+/// How the e1RM basis was selected (thresholds YAML
+/// `load.e1rm_source`, or a measured override in force). Typed so
+/// provenance is matched, never string-compared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum E1rmSelector {
+    Override,
+    BestUsable,
+    Median,
+    MostRecent,
+}
+
+impl E1rmSelector {
+    /// Wire/provenance label.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Override => "override",
+            Self::BestUsable => "best_usable",
+            Self::Median => "median",
+            Self::MostRecent => "most_recent",
+        }
+    }
+}
+
+/// Core-derived load basis (schema v20, issue #98 PR 3). `None`
+/// on the candidate means unknown: a load must never be invented
+/// from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct E1rmBasis {
@@ -1090,7 +1161,7 @@ pub struct E1rmBasis {
     /// Age of basis in days, if known.
     pub age_days: Option<i64>,
     /// How the basis was selected, e.g. `best_usable`, `override`.
-    pub selector: String,
+    pub selector: E1rmSelector,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1140,6 +1211,7 @@ pub struct Candidate {
     /// `technical`, `local_muscular`, ...). Unrated dimensions are `Unknown`.
     pub demands: BTreeMap<String, DemandLevel>,
     /// Dwell counter: completions since this exercise last rotated out.
+    #[serde(skip)]
     pub dwell_count: u32,
     /// Taxonomy boolean properties that hold for this exercise
     /// (catalogue projection), sorted. Injury link clauses and
@@ -1147,6 +1219,7 @@ pub struct Candidate {
     /// issue #98 PR 2).
     pub taxonomy_flags: Vec<String>,
     /// Most recent date this exercise was chosen/performed, if known.
+    #[serde(skip)]
     pub last_choice_date: Option<String>,
     /// Core-derived suitability rating, filled by `prepare` from
     /// the raw rating rows (schema v19, issue #98 PR 2); not on
@@ -1167,6 +1240,7 @@ pub struct Candidate {
     /// `prepare` from the supplied pattern policy; not on the wire.
     #[serde(skip)]
     pub pattern_disabled: bool,
+    #[serde(skip)]
     pub e1rm_basis: Option<E1rmBasis>,
     /// Equipment load increment in kg, if loadable/known.
     pub load_increment_kg: Option<f64>,
@@ -1206,6 +1280,7 @@ pub struct Candidate {
     /// bands and weights (`settings.load_adjustment`) — no policy
     /// number is compiled in, and neither fact steers selection:
     /// both are load reducers applied to the winner.
+    #[serde(skip)]
     pub load_adjustment: CandidateLoadAdjustment,
     /// Core-derived back-flare treatment for this candidate in
     /// this slot, filled by `prepare` from the slot override,
@@ -1225,12 +1300,14 @@ pub struct Candidate {
     /// includes decay exactly as recorded on the item;
     /// core-solved loads exclude it, as they always have (the basis
     /// itself is post-decay).
+    #[serde(skip, default = "default_decay_factor")]
     pub decay_factor: f64,
     /// Adapter-supplied load fact (schema v15, issue #105): the
     /// typed shape + evidence the core validates and applies
     /// modifiers to, for every load shape — e1RM, bodyweight,
     /// power/quality-stop, double progression, time-based,
     /// not-loadable, latest-load reuse and explicit unknown.
+    #[serde(skip)]
     pub load_fact: LoadFact,
     /// Taxonomy direct-erector flag (schema v9): the minimum
     /// stage's executability gate refuses direct-erector work on
@@ -1383,7 +1460,8 @@ pub struct ModifierInputs {
     /// `None` is unknown, never assumed settled.
     #[serde(skip)]
     pub flare: Option<FlareReading>,
-    /// Return-to-training calibration judged adapter-side from
+    /// Return-to-training calibration fitted in prepare from the raw
+    /// history rows (schema v20).
     /// completed return sessions (schema v14, issues #104/#105):
     /// per gap band, the calibrated load factor when the band is
     /// sufficiently observed, else the typed reason the fixed
@@ -1392,6 +1470,7 @@ pub struct ModifierInputs {
     /// hiding behind an unrequested stage. The core owns applying
     /// the factor (calibrated else fixed); it never re-fits the
     /// bootstrap, which needs history the document does not carry.
+    #[serde(skip)]
     pub continuity_calibration: ContinuityCalibration,
 }
 
@@ -1537,6 +1616,42 @@ pub struct ContinuityAnchor {
     pub gap_days: Option<u32>,
     pub anchor_load_kg: Option<f64>,
     pub anchor_e1rm_kg: Option<f64>,
+}
+
+impl Default for ContinuityCalibration {
+    /// No observed returns: every band insufficient, fixed
+    /// multipliers stand. `prepare` always overwrites it from
+    /// the history rows/policy; the default exists so the wire
+    /// can omit the derived fact.
+    fn default() -> Self {
+        fn band() -> ContinuityBandEstimate {
+            ContinuityBandEstimate {
+                status: ContinuityBandStatus::Insufficient,
+                factor: None,
+                n: 0,
+                median: None,
+                ci_low: None,
+                ci_high: None,
+                reason: String::new(),
+            }
+        }
+        Self {
+            bands: ContinuityBands {
+                short: band(),
+                medium: band(),
+                long: band(),
+            },
+            n_total: 0,
+            confidence: 0.95,
+            enabled: false,
+            apply: false,
+            min_returns_per_band: 0,
+            min_total_returns: 0,
+            max_ci_width: 0.0,
+            factor_floor: 0.0,
+            allow_relax_fixed: false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2035,4 +2150,225 @@ pub struct FlarePolicy {
 pub struct PatternPolicy {
     pub enabled: bool,
     pub power: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Raw training-history rows and resolved history policy (schema
+/// v20, issue #98 PR 3).
+///
+/// Each derivation reads its own bounded row list, complete for
+/// that derivation, so no derivation silently judges a subset
+/// another derivation happened to ship:
+///
+/// * `candidate_days`: distinct working days strictly before the
+///   session, per pool candidate (dwell count and last-used date);
+/// * `e1rm_sets`: working sets of pool candidates and their
+///   history equivalents inside the e1RM window (basis/decay);
+/// * `load_sets`: every set of the last `window_sessions`
+///   sessions containing a candidate/equivalent, plus that
+///   lift's latest working-load set as a carry-in (load fact and
+///   the PRG-DP-001 progression decision);
+/// * `lift_sets`: working sets on each candidate's last working
+///   date and in the prior-baseline window before it, canonical
+///   lift including history equivalents (per-lift components);
+/// * `vbt_sets`: velocity-bearing working sets of candidates
+///   with a VBT family and of their family members, full history
+///   (the recent window is primary; older sets are the stated
+///   fallback, so the bound is velocity-bearing, not a date);
+/// * `continuity_sets`: working sets of every exercise on or
+///   before the session date (return calibration needs returns
+///   older than any prescription window).
+///
+/// Rows are clean records only: voided sets/sessions and
+/// superseded rows are resolved by extraction, as are effective
+/// velocities (override, stored mean, per-rep mean). Everything
+/// that selects, fits or judges from the rows is derived in
+/// `prepare`. The document stays in memory: snapshots store its
+/// hash and diagnostics, not these rows.
+pub struct HistoryInput {
+    pub candidate_days: BTreeMap<String, Vec<String>>,
+    /// History equivalents per pool candidate, taxonomy order:
+    /// exercises whose history counts as the candidate's.
+    pub equivalents: BTreeMap<String, Vec<String>>,
+    /// Whether an e1RM is meaningful per exercise appearing in
+    /// the row lists (taxonomy projection; absent = not
+    /// applicable, fail closed).
+    pub e1rm_applicable: BTreeMap<String, bool>,
+    pub e1rm_sets: Vec<HistorySet>,
+    pub load_sets: Vec<HistorySet>,
+    pub lift_sets: Vec<HistorySet>,
+    pub vbt_sets: Vec<HistorySet>,
+    pub continuity_sets: Vec<HistorySet>,
+    /// Measured e1RM override rows for pool candidates effective
+    /// on or before the session date.
+    pub overrides: Vec<E1rmOverrideRow>,
+    /// Override withdrawal rows, same bound.
+    pub withdrawals: Vec<E1rmWithdrawalRow>,
+    pub e1rm_policy: E1rmPolicy,
+    pub progression_policy: ProgressionPolicy,
+    pub lift_policy: LiftPolicy,
+    pub vbt_policy: VbtPolicy,
+    pub continuity_policy: ContinuityPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One raw clean set record. Absent measurements are explicit
+/// `None`, never zero: a missing load/RIR/velocity is unknown,
+/// and each derivation states what unknown means for it.
+pub struct HistorySet {
+    pub set_id: u64,
+    pub session_id: String,
+    pub exercise_id: String,
+    /// ISO date the set was performed.
+    pub date: String,
+    pub load_kg: Option<f64>,
+    /// How `load_kg` is based (`external`, `bodyweight_total`,
+    /// `added`, `unknown`, ...), as recorded.
+    pub load_basis: Option<String>,
+    pub reps: Option<f64>,
+    /// Recorded RIR cell, unclassified: the effort/warm-up/
+    /// missing classification is derived, never pre-judged.
+    pub rir: Option<f64>,
+    pub is_working_set: bool,
+    /// Recorded data-quality flags, as stored.
+    pub flags: String,
+    /// Effective mean velocity, when measured.
+    pub velocity_mps: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One measured e1RM override record. The override in force is
+/// derived: latest effective row wins, expiry and withdrawals
+/// judged in `prepare`.
+pub struct E1rmOverrideRow {
+    pub override_id: u64,
+    pub exercise_id: String,
+    pub e1rm_kg: f64,
+    pub effective_from: String,
+    pub expires_on: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One override withdrawal record: an explicit "no override"
+/// from its effective date.
+pub struct E1rmWithdrawalRow {
+    pub withdrawal_id: u64,
+    pub exercise_id: String,
+    pub effective_from: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// e1RM basis policy (thresholds YAML `load` plus the decay
+/// document, profile-resolved; required, never defaulted).
+pub struct E1rmPolicy {
+    pub window_days: u32,
+    pub robust_window_days: u32,
+    /// Selector for set-derived bases; `override` is not a
+    /// selector and is rejected in `prepare`.
+    pub source: E1rmSelector,
+    pub decay: DecayPolicy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Age decay for an e1RM estimate or measured override
+/// (`e1rm-decay.v1.yaml`, profile-resolved). A gap reaching the
+/// continuity medium band suspends decay: the continuity
+/// modifier owns that absence, and decaying as well would
+/// double-count it.
+pub struct DecayPolicy {
+    pub apply: bool,
+    pub grace_days: f64,
+    pub weekly_decay: f64,
+    pub max_decay: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Double-progression policy (rule document PRG-DP-001 params
+/// plus template rep ranges; required, never defaulted).
+pub struct ProgressionPolicy {
+    /// Comparable sets must reach the rep-range top at or above
+    /// this RIR for the load to add an increment.
+    pub min_rir_at_top: i64,
+    /// Sessions containing the lift that the decision judges.
+    pub window_sessions: u32,
+    /// Candidates the rule scopes in; others always hold.
+    pub scoped_exercise_ids: Vec<String>,
+    /// Rep-range top per candidate, `None` when no template
+    /// range names the lift (the decision then always holds).
+    pub rep_range_top_by_exercise: BTreeMap<String, Option<u32>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Per-lift component switch. The component policy numbers
+/// travel in `settings.load_adjustment`; this flag exists so a
+/// forced amendment document can state that load reduction does
+/// not apply to the chosen pick, exactly as it neutralises the
+/// other session stages.
+pub struct LiftPolicy {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// VBT calibration policy (profile/YAML `vbt.*`, resolved;
+/// required, never defaulted). The core derives only the
+/// per-lift component's calibration median from it; target
+/// issuance stays a host concern.
+pub struct VbtPolicy {
+    /// Recent-window days; older sets are the fallback frame.
+    pub window_days: u32,
+    pub min_sets_lift: u32,
+    pub min_sessions_lift: u32,
+    pub min_sets_family: u32,
+    pub min_distinct_loads: u32,
+    pub min_load_span: f64,
+    pub min_load_fraction: f64,
+    pub reps_min: u32,
+    pub reps_max: u32,
+    pub fit_rir_low: u32,
+    pub fit_rir_high: u32,
+    pub outlier_k: f64,
+    pub outlier_min_group: u32,
+    pub outlier_passes: u32,
+    pub pooled_min_sets_per_rep: u32,
+    pub min_distinct_reps: u32,
+    /// VBT family per exercise appearing in `vbt_sets`
+    /// (taxonomy projection; absent/`None` = not a VBT lift).
+    pub family_by_exercise: BTreeMap<String, Option<String>>,
+    /// Target RIR band per pool candidate (PRG-RIR-001): the
+    /// flat calibration median describes this effort.
+    pub target_rir_by_exercise: BTreeMap<String, RirWindow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Continuity calibration policy (`continuity-calibration.v1.yaml`,
+/// profile-resolved; required, never defaulted). Band cut-points
+/// and fixed multipliers travel in `settings.modifiers`.
+pub struct ContinuityPolicy {
+    pub enabled: bool,
+    pub apply: bool,
+    pub min_returns_per_band: u32,
+    pub min_total_returns: u32,
+    pub max_gap_days: u32,
+    pub min_ratio: f64,
+    pub max_ratio: f64,
+    pub bootstrap_samples: u32,
+    pub confidence: f64,
+    pub max_ci_width: f64,
+    pub factor_floor: f64,
+    pub allow_relax_fixed: bool,
+    /// Bootstrap seed: the fit is reproducible from the supplied
+    /// policy alone (`SplitMix64` draws, stated in `prepare`).
+    pub seed: i64,
 }

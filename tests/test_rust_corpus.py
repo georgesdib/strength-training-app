@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 19,
+        "schema_version": 20,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -384,19 +384,21 @@ def test_validity_fixture_is_valid() -> None:
 
 
 def test_validity_continuity_tampering_caught() -> None:
-    # Schema v14: the calibration fact is re-derived from its own
-    # gates and the diagnostics outcome from the fact; tampering
-    # with either side is caught.
+    # Schema v20: the calibration is re-derived from the raw
+    # continuity rows/policy and the diagnostics outcome from
+    # that fit; tampering with either side is caught.
     document, output = _fixture()
     assert output["diagnostics"]["continuity"]["bands"]["medium"]["applied"]
 
     tampered_doc = copy.deepcopy(document)
-    tampered_doc["modifiers"]["continuity_calibration"]["bands"]["medium"]["factor"] = 0.90
+    for row in tampered_doc["history"]["continuity_sets"]:
+        if row["date"] == "2026-02-09":
+            row["load_kg"] = 90.0
     codes = [v.code for v in validity.validate_output(tampered_doc, output)]
     assert "continuity_mismatch" in codes, codes
 
     tampered_doc = copy.deepcopy(document)
-    tampered_doc["modifiers"]["continuity_calibration"]["bands"]["short"]["factor"] = 0.99
+    tampered_doc["history"]["continuity_policy"]["allow_relax_fixed"] = False
     codes = [v.code for v in validity.validate_output(tampered_doc, output)]
     assert "continuity_mismatch" in codes, codes
 
@@ -424,7 +426,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 19,
+        "schema_version": 20,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -661,12 +663,12 @@ def test_validity_negative_tampering_caught(name, tamper, expected_code) -> None
     assert expected_code in codes, f"{name}: {codes}"
 
 
-def test_validity_ineligible_and_dwell_cap_chosen_caught() -> None:
+def test_validity_ineligible_chosen_caught() -> None:
     document, output = _fixture()
-    # synthetic_front_squat is in the squat pool at the dwell cap;
-    # synthetic_paused_squat is cannot-do. Choosing either must be caught.
+    # Derived dwell wraps modulo the target (schema v20), so no
+    # candidate sits at the dwell cap; synthetic_paused_squat is
+    # cannot-do. Choosing an ineligible candidate must be caught.
     for exercise_id, code in [
-        ("synthetic_front_squat", "dwell_cap"),
         ("synthetic_paused_squat", "ineligible_chosen"),
         ("synthetic_squat_to_box", "ineligible_chosen"),  # constraint veto
     ]:

@@ -194,7 +194,7 @@ mod tests {
             kg: 200.0,
             quality: crate::input::E1rmQuality::Ok,
             age_days: None,
-            selector: "median".into(),
+            selector: crate::input::E1rmSelector::Median,
         });
         (doc, s, c)
     }

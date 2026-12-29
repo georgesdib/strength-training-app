@@ -734,6 +734,7 @@ fn constraint_start(row: &crate::input::ConstraintRow) -> String {
 /// scheme is missing or malformed.
 pub fn prepare(input: &ResolverInput) -> Result<ResolverInput, ResolveError> {
     let mut out = input.clone();
+    crate::history::prepare_history(&mut out)?;
     prepare_safety(&mut out)?;
     out.session.hinge_day = *out
         .session
@@ -919,14 +920,17 @@ mod tests {
             std::collections::BTreeMap::from([("squat".to_string(), false)]);
         let mut candidate = candidate("a", "squat");
         candidate.primary_compound = true;
-        candidate.e1rm_basis = Some(E1rmBasis {
-            kg: 200.0,
-            quality: crate::input::E1rmQuality::Ok,
-            age_days: Some(3),
-            selector: "test".to_string(),
-        });
-        candidate.load_fact.kind = LoadFactKind::E1rm;
         doc.slots[0].candidates = vec![candidate];
+        // The basis arrives as a raw override row (schema v20);
+        // prepare derives basis and load fact from it.
+        doc.history.overrides.push(crate::input::E1rmOverrideRow {
+            override_id: 1,
+            exercise_id: "a".to_string(),
+            e1rm_kg: 200.0,
+            effective_from: "2027-01-04".to_string(),
+            expires_on: None,
+            created_at: "2027-01-04".to_string(),
+        });
         let prepared = prepare(&doc).unwrap();
         let prepared_candidate = &prepared.slots[0].candidates[0];
         assert!(prepared_candidate.top_set_would_apply.unwrap());

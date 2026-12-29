@@ -7,16 +7,18 @@ use std::collections::BTreeMap;
 use crate::input::{
     BackFlarePolicy, BandFactor, Candidate, CandidateLoadAdjustment, ClassScale, Constraints,
     ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands, ContinuityCalibration,
-    DeloadConfigFacts, DeloadInput, DemandLevel, DoseCeiling, DwellSettings, EligibilitySettings,
-    ExerciseLink, ExposureSettings, ExposureTrimFacts, FactorBand, FlarePolicy,
-    InjuryPreferenceSettings, InjuryRegionPolicy, LoadAdjustmentSettings, LoadCeilingPolicy,
-    LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, MinimumFacts, ModifierInputs,
-    ModifierSettings, MrvTrimFacts, PatternPolicy, Role, RoleQualityCriteria, RoleQualitySettings,
-    SafetyInput, Scheme, SelectionTax, Session, SessionFitConfig, SessionFitFacts, Settings,
-    SlotInput, SpinalConstraint, SpinalTrimFacts, Suitability, SuitabilityClasses, SuitabilityRow,
-    SymptomRow, TaxMandatoryAxes, TechniqueFacts, TimeFitFacts, TimeSettings, TopSetBlockers,
-    TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput, UnratedMode, VolumeConstraint,
-    VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
+    ContinuityPolicy, DecayPolicy, DeloadConfigFacts, DeloadInput, DemandLevel, DoseCeiling,
+    DwellSettings, E1rmPolicy, E1rmSelector, EligibilitySettings, ExerciseLink, ExposureSettings,
+    ExposureTrimFacts, FactorBand, FlarePolicy, HistoryInput, HistorySet, InjuryPreferenceSettings,
+    InjuryRegionPolicy, LiftPolicy, LoadAdjustmentSettings, LoadCeilingPolicy, LoadFact,
+    LoadFactKind, LoadSource, LoadUnknownReason, MinimumFacts, ModifierInputs, ModifierSettings,
+    MrvTrimFacts, PatternPolicy, ProgressionPolicy, RirWindow, Role, RoleQualityCriteria,
+    RoleQualitySettings, SafetyInput, Scheme, SelectionTax, Session, SessionFitConfig,
+    SessionFitFacts, Settings, SlotInput, SpinalConstraint, SpinalTrimFacts, Suitability,
+    SuitabilityClasses, SuitabilityRow, SymptomRow, TaxMandatoryAxes, TechniqueFacts, TimeFitFacts,
+    TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput,
+    UnratedMode, VbtPolicy, VolumeConstraint, VolumeGroupConstraint, WarmupSettings,
+    SUPPORTED_SCHEMA_VERSION,
 };
 use crate::rir::WorkingRir;
 use crate::ResolverInput;
@@ -271,6 +273,10 @@ pub fn load_adjustment_settings() -> LoadAdjustmentSettings {
         ]),
         lift_trigger_threshold: -0.15,
         lift_corroborating: vec!["e1rm".to_string(), "vbt".to_string()],
+        lift_rir_reference: 2.0,
+        lift_e1rm_tolerance: 0.10,
+        lift_velocity_tolerance: 0.10,
+        lift_prior_window_days: 28,
     }
 }
 
@@ -589,6 +595,7 @@ pub fn input() -> ResolverInput {
         },
         resolved_undulation: None,
         safety: safety(),
+        history: history(),
     }
 }
 
@@ -598,6 +605,129 @@ pub fn input() -> ResolverInput {
 /// Tests that judge safety mutate the rows/policy they
 /// exercise (schema v19, issue #98 PR 2).
 #[must_use]
+/// Neutral training-history block: one prior working day for
+/// each candidate (dwell 1, last choice the day before the
+/// session) and no set rows, under the YAML policy values. A
+/// test that exercises a history derivation replaces the rows
+/// or policy it judges.
+pub fn history() -> HistoryInput {
+    let mut candidate_days = BTreeMap::new();
+    candidate_days.insert("a".to_string(), vec!["2027-01-03".to_string()]);
+    candidate_days.insert("b".to_string(), vec!["2027-01-03".to_string()]);
+    let mut equivalents = BTreeMap::new();
+    equivalents.insert("a".to_string(), Vec::new());
+    equivalents.insert("b".to_string(), Vec::new());
+    let mut e1rm_applicable = BTreeMap::new();
+    e1rm_applicable.insert("a".to_string(), true);
+    e1rm_applicable.insert("b".to_string(), true);
+    let mut family_by_exercise = BTreeMap::new();
+    family_by_exercise.insert("a".to_string(), None);
+    family_by_exercise.insert("b".to_string(), None);
+    let mut target_rir_by_exercise = BTreeMap::new();
+    for exercise_id in ["a", "b"] {
+        target_rir_by_exercise.insert(
+            exercise_id.to_string(),
+            RirWindow {
+                min: rir(2),
+                max: rir(3),
+            },
+        );
+    }
+    let mut rep_range_top_by_exercise = BTreeMap::new();
+    rep_range_top_by_exercise.insert("a".to_string(), None);
+    rep_range_top_by_exercise.insert("b".to_string(), None);
+    HistoryInput {
+        candidate_days,
+        equivalents,
+        e1rm_applicable,
+        e1rm_sets: Vec::new(),
+        load_sets: Vec::new(),
+        lift_sets: Vec::new(),
+        vbt_sets: Vec::new(),
+        continuity_sets: Vec::new(),
+        overrides: Vec::new(),
+        withdrawals: Vec::new(),
+        e1rm_policy: E1rmPolicy {
+            window_days: 84,
+            robust_window_days: 28,
+            source: E1rmSelector::BestUsable,
+            decay: DecayPolicy {
+                apply: true,
+                grace_days: 21.0,
+                weekly_decay: 0.01,
+                max_decay: 0.10,
+            },
+        },
+        progression_policy: ProgressionPolicy {
+            min_rir_at_top: 1,
+            window_sessions: 2,
+            scoped_exercise_ids: Vec::new(),
+            rep_range_top_by_exercise,
+        },
+        lift_policy: LiftPolicy { enabled: true },
+        vbt_policy: VbtPolicy {
+            window_days: 84,
+            reps_min: 1,
+            reps_max: 8,
+            fit_rir_low: 0,
+            fit_rir_high: 4,
+            min_sets_lift: 12,
+            min_sessions_lift: 3,
+            min_sets_family: 24,
+            min_distinct_loads: 3,
+            min_load_span: 0.10,
+            min_load_fraction: 0.60,
+            outlier_k: 4.0,
+            outlier_min_group: 5,
+            outlier_passes: 2,
+            pooled_min_sets_per_rep: 3,
+            min_distinct_reps: 2,
+            family_by_exercise,
+            target_rir_by_exercise,
+        },
+        continuity_policy: ContinuityPolicy {
+            enabled: true,
+            apply: true,
+            max_gap_days: 365,
+            min_returns_per_band: 5,
+            min_total_returns: 12,
+            confidence: 0.95,
+            bootstrap_samples: 1000,
+            seed: 20_261_020,
+            max_ci_width: 0.15,
+            min_ratio: 0.50,
+            max_ratio: 1.50,
+            factor_floor: 0.85,
+            allow_relax_fixed: true,
+        },
+    }
+}
+
+/// One synthetic history set row.
+#[allow(clippy::too_many_arguments)]
+pub fn history_set(
+    set_id: u64,
+    exercise_id: &str,
+    date: &str,
+    load_kg: Option<f64>,
+    reps: Option<f64>,
+    rir_value: Option<f64>,
+) -> HistorySet {
+    HistorySet {
+        set_id,
+        session_id: format!("s-{date}"),
+        exercise_id: exercise_id.to_string(),
+        date: date.to_string(),
+        load_kg,
+        load_basis: Some("total".to_string()),
+        reps,
+        rir: rir_value,
+        is_working_set: true,
+        flags: String::new(),
+        velocity_mps: None,
+    }
+}
+
 pub fn safety() -> SafetyInput {
     fn link() -> ExerciseLink {
         ExerciseLink {

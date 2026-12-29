@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 
 from strength_coach.prescribe.rust_export import *  # noqa: E402,F403
 from strength_coach.prescribe.rust_export import (  # noqa: E402,F401
-    _dwell_counts_as_of,
+    _history_document,
     _previous_choice,
     _spinal_base_cost,
     main,

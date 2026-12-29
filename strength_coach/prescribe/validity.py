@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from strength_coach.features import e1rm_decay as e1rm_decay_feature
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import generator, resolver_policy, templates
 from strength_coach.prescribe import minimum_session as minimum_session_mod
@@ -241,7 +240,7 @@ def validate_prescription_output(
         spinal_cap=resolved.spinal_cap,
         spinal_costs=resolved.spinal_costs,
         entities=taxonomy.entities,
-        decay=e1rm_decay_feature.DecayConfig.from_document(view.config.decay),
+        decay=resolved.decay,
     )
 
     issues: list[str] = []

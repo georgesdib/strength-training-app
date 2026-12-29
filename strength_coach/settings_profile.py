@@ -478,6 +478,15 @@ def _vbt_settings(values: Mapping[str, Any]) -> vbt_settings_feature.VbtSettings
         load_median_fallback_fraction=float(values["vbt.load_median_fallback_fraction"]),
         max_extrapolated_band_mps=float(values["vbt.max_extrapolated_band_mps"]),
         interpolated_rir_high=int(values["vbt.interpolated_rir_high"]),
+        reps_min=int(values["vbt.reps_min"]),
+        reps_max=int(values["vbt.reps_max"]),
+        fit_rir_low=int(values["vbt.fit_rir_low"]),
+        fit_rir_high=int(values["vbt.fit_rir_high"]),
+        outlier_k=float(values["vbt.outlier_k"]),
+        outlier_min_group=int(values["vbt.outlier_min_group"]),
+        outlier_passes=int(values["vbt.outlier_passes"]),
+        pooled_min_sets_per_rep=int(values["vbt.pooled_min_sets_per_rep"]),
+        min_distinct_reps=int(values["vbt.min_distinct_reps"]),
     )
 
 

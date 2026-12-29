@@ -92,10 +92,11 @@ Known stubs (also in rust/README.md):
   the continuity gap/anchor (session date, last-used date, basis) and
   competition taper/peak (taper blocks top-set structure only, peak sets
   top RIR 1 — Python has no taper load multiplier).
-* Load reduction (schema v7, issue #96 PR A): the injury ceiling and
-  per-lift component scores are resolved here per candidate (injury
-  signal + YAML link table/`load_ceiling`, history components with
-  the VBT calibration), the factor bands/weights/threshold travel in
+* Load reduction (schema v7, issue #96 PR A; derivation schema
+  v19/v20, issue #98 PRs 2-3): raw safety rows/policy and bounded raw
+  history rows are exported; the core derives the injury ceiling and
+  per-lift component scores (including the VBT calibration median).
+  The factor bands/weights/threshold/component policy travel in
   `settings.load_adjustment` from `thresholds.v1.yaml`, and the
   deload prescription constants travel in `deload.config` from the
   profile-resolved `deload.v1.yaml`. The deload *decision* itself is
@@ -104,10 +105,10 @@ Known stubs (also in rust/README.md):
   in core is issue #98); the exporter alone emits applied/suggestion
   null. The core owns the arithmetic, so no Python injury/per-lift/
   deload reducer runs flag-on and nothing can double-apply. The
-  history frame is bounded to the e1RM window, so a lift whose last
-  session predates it exports neutral components where the flag-off
-  full-history compute might still see them; continuity owns the
-  return-after-gap reduction for those lifts.
+  The per-lift history reads the candidate group's last working day
+  whenever it was plus its prior-baseline window, and VBT rows are
+  every velocity-bearing family set: full relevant history, not the
+  bounded context frame.
 * Role-quality policy (since schema v5, issue #88): role priority, criterion
   order, thresholds and ordinal class values are exported from
   `resolver-role-quality.v1.yaml` via `RoleQualityConfig`, so a config
@@ -158,20 +159,22 @@ Known stubs (also in rust/README.md):
   reject. Warm-ups state their kind in the output document
   (`"warm_up"`); the stored RIR 6 sentinel (DEC-RIR-01/05) is
   stamped downstream at the storage boundary only.
-* Continuity calibration (schema v14, issues #104/#105): the
-  calibrated return factor per gap band is judged here from the
-  full clean-set history (first return e1RM / pre-gap e1RM per
-  lift, bootstrap interval, YAML gates from the profile-resolved
-  `continuity-calibration.v1.yaml`, fail-fast on a missing key)
-  and stamped as a typed fact in `modifiers.continuity_calibration`
-  with its evidence (n, median, interval, status/reason) and the
-  gates it was judged against. The core applies calibrated-else-
-  fixed per candidate gap (short band included), the RIR bump on
-  every load path, and the bodyweight set loss; no separate
-  continuity reducer runs flag-on. The history read is a minimal
-  working-set frame through the production `derived.add_e1rm`
-  transform, not the bounded exporter frame: returns older than
-  the e1RM window are exactly the evidence calibration needs.
+* Training history (schema v20, issue #98 PR 3): the `history`
+  block carries bounded raw rows per derivation — candidate working
+  days/equivalents, e1RM-window sets, progression-window sets plus
+  the latest-load carry-in, per-lift last-day/prior-window sets,
+  velocity-bearing family sets and every working set for continuity
+  calibration (both full relevant history), candidate e1RM
+  overrides/withdrawals — plus the resolved e1RM/decay, progression,
+  lift, VBT and continuity policy. Extraction resolves record
+  identity only (voided/superseded rows excluded, effective velocity
+  resolved); the core derives dwell/last-used, basis/decay, load
+  facts, per-lift components and both calibration fits, and applies
+  calibrated-else-fixed continuity per candidate gap. The document
+  stays in memory; snapshots store its hash/diagnostics, not rows.
+  Synthetic-store measurement (36 sessions, 1,152 sets): median
+  build 178 ms vs 223 ms on the clean v19 base, document 500,495
+  vs 130,142 bytes, history block 404,800 bytes.
 * Power policy: a forced slot is power work exactly when its pattern's
   `power_patterns` list in `config/patterns.v1.yaml`, and its quality-stop
   wording is that document's `quality_stop_default`. No pattern set or
@@ -188,7 +191,6 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
-import math
 import sqlite3
 import sys
 from collections.abc import Mapping
@@ -197,19 +199,10 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.domain.athlete_state import SUITABILITY_DEFAULTS
-from strength_coach.domain.rir import classify as classify_rir
 from strength_coach.domain.rir import require_working_rir
+from strength_coach.domain.rir import target_for as rir_target_for
 from strength_coach.features import (
     breaks as breaks_feature,
-)
-from strength_coach.features import (
-    continuity_calibration,
-    e1rm_decay,
-    e1rm_source,
-    injury_signal,
-    lift_adjustment,
-    vbt_calibration,
-    volume,
 )
 from strength_coach.features import demands as demands_feature
 from strength_coach.features import (
@@ -217,6 +210,10 @@ from strength_coach.features import (
 )
 from strength_coach.features import (
     exposure as exposure_feature,
+)
+from strength_coach.features import (
+    injury_signal,
+    volume,
 )
 from strength_coach.prescribe import (
     generator,
@@ -236,18 +233,16 @@ from strength_coach.prescribe import (
     technique_throttle as technique_throttle_mod,
 )
 from strength_coach.prescribe.config import Thresholds
-from strength_coach.prescribe.inputs import override_in_force
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
-from strength_coach.utils import exercises
 
 #: Input-document schema version this exporter writes. Mechanism, not
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -512,116 +507,401 @@ def _spinal_base_cost(
 
 
 
-def _continuity_band_fact(
-    estimate: continuity_calibration.BandEstimate,
-    config: continuity_calibration.CalibrationConfig,
-) -> dict[str, Any]:
-    """One band estimate as the typed schema-v14 fact.
+def _history_row(row: Mapping[str, Any]) -> dict[str, Any]:
+    """One raw clean-set row for the history block (schema v20).
 
-    The calibration estimate's `ok` splits into the three outcomes the
-    core/checker distinguish: applied (factor replaces fixed),
-    relax-blocked (model above fixed, relaxation off) and
-    equals-fixed. Every other status keeps fixed and carries no
-    factor, so the core can never apply an under-powered band.
-    Median/interval travel at full precision: the checker
-    re-derives the factor from them and the supplied gates.
+    Extraction resolves only record identity — voided/superseded
+    rows never reach the document and velocity is the effective
+    reading (set-mean override, else stored mean, else per-rep
+    mean) — while every judgement over the rows (basis, dwell,
+    progression, components, calibration) is the core's.
     """
-    if estimate.applied:
-        status = "applied"
-    elif estimate.status != "ok":
-        status = estimate.status
-    elif (
-        not config.allow_relax_fixed
-        and estimate.median is not None
-        and estimate.median > estimate.fixed
-    ):
-        status = "relax_blocked"
-    else:
-        status = "equals_fixed"
+
+    def num(key: str) -> float | None:
+        value = row.get(key)
+        return None if value is None else float(value)
+
+    velocity = num("override_velocity")
+    if velocity is None:
+        velocity = num("stored_velocity")
+    if velocity is None:
+        velocity = num("rep_velocity")
     return {
-        "status": status,
-        "factor": float(estimate.factor) if estimate.applied else None,
-        "n": int(estimate.n),
-        "median": None if estimate.median is None else float(estimate.median),
-        "ci_low": None if estimate.low is None else float(estimate.low),
-        "ci_high": None if estimate.high is None else float(estimate.high),
-        "reason": str(estimate.reason),
+        "set_id": int(row["set_id"]),
+        "session_id": str(row["session_id"]),
+        "exercise_id": str(row["exercise_id"]),
+        "date": str(row["occurred_on"])[:10],
+        "load_kg": num("load_kg"),
+        "load_basis": (
+            None if row.get("load_basis") is None else str(row["load_basis"])
+        ),
+        "reps": num("reps"),
+        "rir": num("rir"),
+        "is_working_set": bool(row["is_working_set"]),
+        "flags": str(row.get("flags") or ""),
+        "velocity_mps": velocity,
     }
 
 
-def _continuity_calibration_fact(
+_HISTORY_SET_SQL = (
+    "SELECT s.set_id, s.session_id, s.occurred_on, s.exercise_id,"
+    " s.load_kg, s.load_basis, s.reps, s.rir, s.is_working_set, s.flags,"
+    " s.velocity_mps AS stored_velocity,"
+    " (SELECT o.velocity_mps FROM vbt_override o"
+    "   WHERE o.set_id = s.set_id AND o.rep_index IS NULL"
+    "   AND NOT EXISTS (SELECT 1 FROM vbt_override c"
+    "                   WHERE c.supersedes_id = o.override_id)"
+    "   ORDER BY o.override_id DESC LIMIT 1) AS override_velocity,"
+    " (SELECT AVG(v) FROM ("
+    "   SELECT v FROM ("
+    "     SELECT r.rep_index AS idx, r.velocity_mps AS v, 0 AS pri"
+    "       FROM clean_rep r WHERE r.clean_set_id = s.set_id"
+    "     UNION ALL"
+    "     SELECT o.rep_index AS idx, o.velocity_mps AS v, 1 AS pri"
+    "       FROM vbt_override o"
+    "       WHERE o.set_id = s.set_id AND o.rep_index IS NOT NULL"
+    "         AND NOT EXISTS (SELECT 1 FROM vbt_override c"
+    "                         WHERE c.supersedes_id = o.override_id)"
+    "   ) GROUP BY idx HAVING pri = MAX(pri)"
+    " )) AS rep_velocity"
+    " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
+    " JOIN session sess ON sess.session_id = s.session_id"
+    " WHERE s.voided = 0 AND sess.voided = 0"
+    " AND NOT EXISTS (SELECT 1 FROM clean_set child"
+    "                 WHERE child.supersedes_id = s.set_id)"
+)
+
+
+def _history_document(
     conn: sqlite3.Connection,
     view: StoreView,
-    thresholds: Thresholds,
+    *,
     taxonomy: Mapping[str, Any],
+    thresholds: Thresholds,
+    exercise_ids: list[str],
+    rir_windows: Mapping[str, Mapping[str, Any] | None],
     for_date: str,
 ) -> dict[str, Any]:
-    """Calibrated return factors judged from completed returns.
+    """Bounded raw training history + resolved policy (schema v20).
 
-    Same compute the flag-off continuity stage runs
-    (`features.continuity_calibration.compute` over the full
-    history, profile-resolved YAML config), so flag-on and
-    flag-off calibrate identically; only the application moves
-    into the core. The frame is the minimal working-set history
-    through the production e1RM transform — the exporter's
-    bounded frame would truncate exactly the older returns the
-    long band is estimated from.
+    Issue #98 PR 3: dwell/last-used, the e1RM basis/decay, load
+    facts, per-lift components and the continuity calibration are
+    derived by the core from these rows; the exporter only bounds
+    each list to what its derivation reads and states the policy
+    it resolved (thresholds, profile feature settings, the
+    PRG-DP-001 rule params — all fail-fast, never defaulted):
+
+    * `candidate_days`: distinct working days strictly before the
+      session per candidate (dwell modulo the target and the
+      last-used date are core-derived; voided/superseded rows do
+      not count, for last-used exactly as for dwell);
+    * `e1rm_sets`: working sets of candidates and their history
+      equivalents inside the e1RM window;
+    * `load_sets`: every set from the last `window_sessions`
+      sessions containing a candidate/equivalent, plus the latest
+      working-load set as carry-in when it is older;
+    * `lift_sets`: working sets on each candidate group's last
+      working day and in the prior-baseline window before it,
+      however old that day is (the full-history semantics the
+      flag-off component compute reads);
+    * `vbt_sets`: velocity-bearing working sets of candidates
+      with a VBT family and of every family member, full history
+      (the recent window is the primary calibration frame, older
+      sets the stated fallback);
+    * `continuity_sets`: every working set at or before the
+      session — return calibration is estimated from old returns,
+      so no window bounds it;
+    * override/withdrawal rows for candidates effective at or
+      before the session.
+
+    The document lives in memory and only its hash/diagnostics
+    are snapshotted (issue #98 owner decision 1); no row is
+    persisted by the resolver.
     """
-    import pandas as pd
+    equivalents_of: dict[str, list[str]] = {}
+    for candidate, props in taxonomy.items():
+        target = props.get("history_equivalent_of")
+        if isinstance(target, str):
+            equivalents_of.setdefault(target, []).append(candidate)
+    groups = {
+        exercise_id: [exercise_id, *equivalents_of.get(exercise_id, ())]
+        for exercise_id in exercise_ids
+    }
+    group_ids = sorted({eid for ids in groups.values() for eid in ids})
 
-    config = view.features.continuity
-    rows = conn.execute(
-        "SELECT s.exercise_id, s.occurred_on, s.load_kg, s.load_basis,"
-        " s.reps, s.rir, s.is_working_set"
-        " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
-        " JOIN session sess ON sess.session_id = s.session_id"
-        " WHERE s.voided = 0 AND sess.voided = 0"
-        " AND NOT EXISTS (SELECT 1 FROM clean_set child"
-        " WHERE child.supersedes_id = s.set_id)"
-        " AND s.is_working_set = 1 AND s.occurred_on <= ?"
-        " ORDER BY s.occurred_on, s.set_id",
-        (for_date,),
-    ).fetchall()
-    if rows:
-        frame = pd.DataFrame(
-            [dict(row) for row in rows]
-        ).rename(columns={"occurred_on": "date"})
-        frame["date"] = pd.to_datetime(frame["date"])
-        frame["is_working_set"] = frame["is_working_set"].astype(bool)
-        frame["total_load_kg"] = frame["load_kg"]
-        frame["rir_class"] = frame["rir"].map(
-            lambda value: classify_rir(
-                None if pd.isna(value) else float(value)
-            ).klass
+    # PRG-DP-001 params are YAML-owned and fail-fast.
+    document = rules_loader.load_document_text(view.config.rule_document)
+    rule = document.rule("PRG-DP-001")
+    if "min_rir_at_top" not in rule.params or "window_sessions" not in rule.check_args:
+        raise ValueError(
+            "PRG-DP-001 requires min_rir_at_top and window_sessions; "
+            "missing rule params fail the export, never default"
         )
-        frame = derived_feature.add_e1rm(frame, taxonomy)
-    else:
-        frame = pd.DataFrame(
-            columns=["date", "exercise_id", "e1rm_kg", "is_working_set"]
-        )
-    calibration = continuity_calibration.compute(
-        frame,
-        short_days=thresholds.continuity_short_days,
-        medium_days=thresholds.continuity_medium_days,
-        long_days=thresholds.continuity_long_days,
-        medium_multiplier=thresholds.continuity_medium_multiplier,
-        long_multiplier=thresholds.continuity_long_multiplier,
-        config=config,
+    window_sessions = int(rule.check_args["window_sessions"])
+    if window_sessions <= 0:
+        raise ValueError("PRG-DP-001 window_sessions must be positive")
+    scoped = set(document.scope_exercises(rule.scope) or ())
+    rep_ranges = templates.all_rep_ranges(
+        body=view.config.session_types,
+        collections_document=view.config.collections,
+        entities=taxonomy,
+        patterns_document=view.config.patterns,
     )
+
+    def fetch(where: str, params: tuple[Any, ...]) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            _HISTORY_SET_SQL + where + " ORDER BY s.occurred_on, s.set_id",
+            params,
+        ).fetchall()
+        return [_history_row(dict(row)) for row in rows]
+
+    # Candidate-group rows (working or not: progression judges
+    # comparable working sets inside whole sessions) and the
+    # VBT family rows, in one grouped pass.
+    families = {
+        exercise_id: (taxonomy.get(exercise_id, {}).get("vbt_family") or None)
+        for exercise_id in exercise_ids
+    }
+    candidate_families = {family for family in families.values() if family}
+    family_members = sorted(
+        exercise_id
+        for exercise_id, props in taxonomy.items()
+        if props.get("vbt_family") in candidate_families
+    )
+    query_ids = sorted(set(group_ids) | set(family_members))
+    group_rows: list[dict[str, Any]] = []
+    if query_ids:
+        placeholders = ", ".join("?" for _ in query_ids)
+        group_rows = fetch(
+            f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})",
+            (for_date, *query_ids),
+        )
+    rows_by_exercise: dict[str, list[dict[str, Any]]] = {}
+    for row in group_rows:
+        rows_by_exercise.setdefault(row["exercise_id"], []).append(row)
+
+    def group_history(exercise_id: str) -> list[dict[str, Any]]:
+        return sorted(
+            (
+                row
+                for eid in groups[exercise_id]
+                for row in rows_by_exercise.get(eid, [])
+            ),
+            key=lambda row: (row["date"], row["set_id"]),
+        )
+
+    # Distinct working days strictly before the session, per
+    # candidate: the dwell reconstruction's own clean-row rule.
+    candidate_days: dict[str, list[str]] = {eid: [] for eid in exercise_ids}
+    if exercise_ids:
+        placeholders = ", ".join("?" for _ in exercise_ids)
+        for row in conn.execute(
+            "SELECT DISTINCT exercise_id, occurred_on FROM clean_set"
+            " WHERE occurred_on < ? AND is_working_set = 1 AND voided = 0"
+            " AND NOT EXISTS (SELECT 1 FROM session sess"
+            "                 WHERE sess.session_id = clean_set.session_id"
+            "                   AND sess.voided = 1)"
+            " AND NOT EXISTS (SELECT 1 FROM clean_set child"
+            "                 WHERE child.supersedes_id = clean_set.set_id)"
+            f" AND exercise_id IN ({placeholders})"
+            " ORDER BY exercise_id, occurred_on",
+            (for_date, *exercise_ids),
+        ):
+            candidate_days[str(row[0])].append(str(row[1])[:10])
+
+    window_start = (
+        dt.date.fromisoformat(for_date)
+        - dt.timedelta(days=max(int(thresholds.e1rm_window_days), 0))
+    ).isoformat()
+    e1rm_sets = [
+        row
+        for row in group_rows
+        if row["exercise_id"] in group_ids
+        and row["is_working_set"]
+        and row["date"] >= window_start
+    ]
+
+    load_ids: set[int] = set()
+    lift_ids: set[int] = set()
+    prior_days = int(thresholds.load_adjustment.lift_prior_window_days)
+    for exercise_id in exercise_ids:
+        history = group_history(exercise_id)
+        session_order = list(dict.fromkeys(row["session_id"] for row in history))
+        recent = set(session_order[-window_sessions:])
+        load_ids.update(
+            row["set_id"] for row in history if row["session_id"] in recent
+        )
+        working_loads = [
+            row
+            for row in history
+            if row["is_working_set"] and row["load_kg"] is not None
+        ]
+        if working_loads:
+            load_ids.add(working_loads[-1]["set_id"])
+        working = [row for row in history if row["is_working_set"]]
+        if working:
+            last_date = working[-1]["date"]
+            lift_start = (
+                dt.date.fromisoformat(last_date) - dt.timedelta(days=prior_days)
+            ).isoformat()
+            lift_ids.update(
+                row["set_id"] for row in working if row["date"] >= lift_start
+            )
+    load_sets = [row for row in group_rows if row["set_id"] in load_ids]
+    lift_sets = [row for row in group_rows if row["set_id"] in lift_ids]
+    vbt_sets = [
+        row
+        for row in group_rows
+        if row["exercise_id"] in family_members
+        and row["is_working_set"]
+        and row["velocity_mps"] is not None
+        and row["velocity_mps"] > 0
+    ]
+    continuity_sets = fetch(
+        " AND s.occurred_on <= ? AND s.is_working_set = 1", (for_date,)
+    )
+
+    overrides = [
+        {
+            "override_id": int(row["override_id"]),
+            "exercise_id": str(row["exercise_id"]),
+            "e1rm_kg": float(row["e1rm_kg"]),
+            "effective_from": str(row["effective_from"])[:10],
+            "expires_on": (
+                None
+                if row.get("expires_on") is None
+                else str(row["expires_on"])[:10]
+            ),
+            "created_at": str(row["created_at"]),
+        }
+        for row in view.e1rm_overrides()
+        if str(row["exercise_id"]) in exercise_ids
+        and str(row["effective_from"])[:10] <= for_date
+    ]
+    withdrawals = [
+        {
+            "withdrawal_id": int(row["withdrawal_id"]),
+            "exercise_id": str(row["exercise_id"]),
+            "effective_from": str(row["effective_from"])[:10],
+            "created_at": str(row["created_at"]),
+        }
+        for row in view.e1rm_override_withdrawals()
+        if str(row["exercise_id"]) in exercise_ids
+        and str(row["effective_from"])[:10] <= for_date
+    ]
+
+    row_exercises = {
+        row["exercise_id"]
+        for rows in (e1rm_sets, load_sets, lift_sets, vbt_sets, continuity_sets)
+        for row in rows
+    } | set(group_ids)
+    decay = view.features.decay
+    vbt = view.features.vbt
+    continuity = view.features.continuity
     return {
-        "bands": {
-            band: _continuity_band_fact(calibration.bands[band], config)
-            for band in ("short", "medium", "long")
+        "candidate_days": candidate_days,
+        "equivalents": {
+            exercise_id: list(equivalents_of.get(exercise_id, ()))
+            for exercise_id in exercise_ids
         },
-        "n_total": int(calibration.n_total),
-        "confidence": float(config.confidence),
-        "enabled": bool(config.enabled),
-        "apply": bool(config.apply),
-        "min_returns_per_band": int(config.min_returns_per_band),
-        "min_total_returns": int(config.min_total_returns),
-        "max_ci_width": float(config.max_ci_width),
-        "factor_floor": float(config.factor_floor),
-        "allow_relax_fixed": bool(config.allow_relax_fixed),
+        "e1rm_applicable": {
+            exercise_id: bool(
+                derived_feature.e1rm_applicable(
+                    dict(taxonomy.get(exercise_id, {}))
+                )
+            )
+            for exercise_id in sorted(row_exercises)
+        },
+        "e1rm_sets": e1rm_sets,
+        "load_sets": load_sets,
+        "lift_sets": lift_sets,
+        "vbt_sets": vbt_sets,
+        "continuity_sets": continuity_sets,
+        "overrides": overrides,
+        "withdrawals": withdrawals,
+        "e1rm_policy": {
+            "window_days": int(thresholds.e1rm_window_days),
+            "robust_window_days": int(thresholds.e1rm_robust_window_days),
+            "source": str(thresholds.e1rm_source),
+            "decay": {
+                "apply": bool(decay.apply),
+                "grace_days": float(decay.grace_days),
+                "weekly_decay": float(decay.weekly_decay),
+                "max_decay": float(decay.max_decay),
+            },
+        },
+        "progression_policy": {
+            "min_rir_at_top": int(rule.params["min_rir_at_top"]),
+            "window_sessions": window_sessions,
+            "scoped_exercise_ids": sorted(scoped & set(exercise_ids)),
+            "rep_range_top_by_exercise": {
+                exercise_id: (
+                    None
+                    if rep_ranges.get(exercise_id) is None
+                    else int(rep_ranges[exercise_id][1])
+                )
+                for exercise_id in exercise_ids
+            },
+        },
+        "lift_policy": {"enabled": True},
+        "vbt_policy": {
+            "window_days": int(vbt.window_days),
+            "min_sets_lift": int(vbt.min_sets_lift),
+            "min_sessions_lift": int(vbt.min_sessions_lift),
+            "min_sets_family": int(vbt.min_sets_family),
+            "min_distinct_loads": int(vbt.min_distinct_loads),
+            "min_load_span": float(vbt.min_load_span),
+            "min_load_fraction": float(vbt.min_load_fraction),
+            "reps_min": int(vbt.reps_min),
+            "reps_max": int(vbt.reps_max),
+            "fit_rir_low": int(vbt.fit_rir_low),
+            "fit_rir_high": int(vbt.fit_rir_high),
+            "outlier_k": float(vbt.outlier_k),
+            "outlier_min_group": int(vbt.outlier_min_group),
+            "outlier_passes": int(vbt.outlier_passes),
+            "pooled_min_sets_per_rep": int(vbt.pooled_min_sets_per_rep),
+            "min_distinct_reps": int(vbt.min_distinct_reps),
+            "family_by_exercise": {
+                exercise_id: (
+                    taxonomy.get(exercise_id, {}).get("vbt_family") or None
+                )
+                for exercise_id in sorted(
+                    {row["exercise_id"] for row in vbt_sets} | set(exercise_ids)
+                )
+            },
+            "target_rir_by_exercise": {
+                exercise_id: {
+                    "min": _working_rir(
+                        (
+                            rir_windows.get(exercise_id) or {}
+                        ).get("min", rir_target_for(exercise_id)[0]),
+                        "vbt target_rir min",
+                    ),
+                    "max": _working_rir(
+                        (
+                            rir_windows.get(exercise_id) or {}
+                        ).get("max", rir_target_for(exercise_id)[1]),
+                        "vbt target_rir max",
+                    ),
+                }
+                for exercise_id in exercise_ids
+            },
+        },
+        "continuity_policy": {
+            "enabled": bool(continuity.enabled),
+            "apply": bool(continuity.apply),
+            "min_returns_per_band": int(continuity.min_returns_per_band),
+            "min_total_returns": int(continuity.min_total_returns),
+            "max_gap_days": int(continuity.max_gap_days),
+            "min_ratio": float(continuity.min_ratio),
+            "max_ratio": float(continuity.max_ratio),
+            "bootstrap_samples": int(continuity.bootstrap_samples),
+            "confidence": float(continuity.confidence),
+            "max_ci_width": float(continuity.max_ci_width),
+            "factor_floor": float(continuity.factor_floor),
+            "allow_relax_fixed": bool(continuity.allow_relax_fixed),
+            "seed": int(continuity.seed),
+        },
     }
 
 
@@ -633,32 +913,19 @@ def _candidate(
     tax_config: selection_tax.TaxConfig,
     demand_catalogue: demands_feature.DemandCatalogue,
     thresholds: Thresholds,
-    dwell_counts: Mapping[str, int],
-    last_used: Mapping[str, str],
-    e1rm_basis: Mapping[str, Any] | None,
-    slot: Any,
     stimulus_rating: int | None,
     spinal_costs: Mapping[str, float],
     spinal_excluded_patterns: Any,
-    load_adjustment: Mapping[str, Any],
-    decay_factor: float,
-    load_evidence: Mapping[str, Any],
     rir_window: Mapping[str, Any] | None,
-    forced_hold: bool = False,
 ) -> dict[str, Any]:
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     entity = taxonomy.get(exercise_id, {})
     pattern = entity.get("pattern")
     pattern = str(pattern) if pattern else None
     tax = tax_config.for_exercise(exercise_id)
-    load_fact = _load_fact(
-        slot=slot,
-        entity=entity,
-        e1rm_basis=e1rm_basis,
-        evidence=load_evidence,
-        increment_kg=float(thresholds.increment_for(exercise_id)),
-        forced_hold=forced_hold,
-    )
+    # Dwell/last-used, e1RM basis/decay, load fact and per-lift
+    # components are core-derived from the history block
+    # (schema v20); the candidate carries taxonomy/request facts.
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
@@ -680,29 +947,17 @@ def _candidate(
             dimension: claim["level"]
             for dimension, claim in demand_catalogue.profile(exercise_id).items()
         },
-        "dwell_count": int(dwell_counts.get(exercise_id, 0)),
         # Taxonomy boolean properties that hold (schema v19):
         # injury link clauses and the back-flare scope match on
         # these names in the core.
         "taxonomy_flags": sorted(
             str(key) for key, value in entity.items() if value is True
         ),
-        "last_choice_date": last_used.get(exercise_id),
-        "e1rm_basis": e1rm_basis,
         "load_increment_kg": (
             thresholds.increment_for(exercise_id) if entity.get("loadable") else None
         ),
         "stimulus_rating": stimulus_rating,
-        # Per-lift component facts; the injury ceiling is
-        # core-derived from the raw safety rows (schema v19).
-        "load_adjustment": dict(load_adjustment),
         "bodyweight": bool(entity.get("bodyweight_type")),
-        "decay_factor": float(decay_factor),
-        # Typed load fact (schema v15, issue #105): shape +
-        # evidence from full clean-set history. The core
-        # validates it, recomputes the base load and applies
-        # every modifier; no load bypasses that validation.
-        "load_fact": load_fact,
         "direct_erector": bool(entity.get("direct_erector")),
         "rir_window": (
             {
@@ -715,154 +970,6 @@ def _candidate(
         "rounding_increment_kg": float(thresholds.increment_for(exercise_id)),
     }
 
-def _e1rm_bases(
-    view: StoreView,
-    context: RuleContext,
-    thresholds: Thresholds,
-    exercise_ids: list[str],
-    for_date: str,
-) -> tuple[dict[str, dict[str, Any] | None], dict[str, float]]:
-    """Production load-base selection per candidate; unknown stays null.
-
-    Also returns the per-candidate decay factor the estimate applied
-    (1.0 when undecayed or no basis): the core's load-stack cap
-    judges the cumulative factor, and decay is part of it only for
-    an e1RM-sourced slot with a basis, exactly as the builder's
-    `load_factor` recorded it flag-off.
-
-    Only the override/withdrawal rows are read here. Gathering every
-    derived input (the previous implementation) also loaded the full
-    clean-set history, exposure report, injury signal, settings state
-    and training days, then discarded all of it.
-
-    Sets, overrides and withdrawals are grouped by exercise once, and
-    the selector receives only the candidate's history-equivalent
-    rows: it filters to exactly those rows itself, so the estimate is
-    unchanged, but it no longer copies/scans the whole frame (and
-    re-parses its date column) for every candidate. Row order is the
-    frame's original order.
-    """
-    overrides_by_exercise: dict[str, list[Mapping[str, Any]]] = {}
-    for row in view.e1rm_overrides():
-        overrides_by_exercise.setdefault(str(row["exercise_id"]), []).append(row)
-    withdrawals_by_exercise: dict[str, list[Mapping[str, Any]]] = {}
-    for row in view.e1rm_override_withdrawals():
-        withdrawals_by_exercise.setdefault(str(row["exercise_id"]), []).append(row)
-
-    # `exercises.history_equivalents` restated as one reverse index
-    # over the taxonomy, preserving its order (self, then equivalents
-    # in taxonomy order) instead of scanning every entity per candidate.
-    entities = (
-        view.taxonomy.entities
-        if view.taxonomy is not None
-        else exercises.taxonomy().entities
-    )
-    equivalents_of: dict[str, list[str]] = {}
-    for candidate, props in entities.items():
-        target = props.get("history_equivalent_of")
-        if isinstance(target, str):
-            equivalents_of.setdefault(target, []).append(candidate)
-
-    sets = context.sets
-    positions_by_exercise: dict[str, list[int]] = {}
-    if not sets.empty and "exercise_id" in sets.columns:
-        for position, exercise_id in enumerate(sets["exercise_id"]):
-            positions_by_exercise.setdefault(str(exercise_id), []).append(position)
-
-    def decay(age_days: float) -> float:
-        # Restated from prescribe.engine._e1rm_decay: a gap of 28+ days is
-        # owned by the continuity modifier, so the basis does not also decay.
-        if context.gap_days is not None and context.gap_days >= 28:
-            return 1.0
-        return e1rm_decay.factor(age_days, context.decay)
-
-    bases: dict[str, dict[str, Any] | None] = {}
-    decays: dict[str, float] = {}
-    for exercise_id in exercise_ids:
-        equivalents = (exercise_id, *equivalents_of.get(exercise_id, ()))
-        if positions_by_exercise:
-            positions = sorted(
-                position
-                for equivalent in equivalents
-                for position in positions_by_exercise.get(equivalent, ())
-            )
-            candidate_sets = sets.iloc[positions]
-        else:
-            candidate_sets = sets
-        estimate = e1rm_source.select_load_base(
-            candidate_sets,
-            exercise_id=exercise_id,
-            for_date=for_date,
-            window_days=thresholds.e1rm_window_days,
-            robust_window_days=thresholds.e1rm_robust_window_days,
-            source=thresholds.e1rm_source,
-            override=override_in_force(
-                overrides_by_exercise.get(exercise_id, ()),
-                withdrawals_by_exercise.get(exercise_id, ()),
-                exercise_id,
-                for_date,
-            ),
-            decay_factor=decay,
-            history_equivalents=equivalents,
-        )
-        bases[exercise_id] = (
-            None
-            if estimate is None
-            else {
-                "kg": float(estimate.kg),
-                "quality": str(estimate.quality),
-                "age_days": estimate.age_days,
-                "selector": str(estimate.selector),
-            }
-        )
-        decays[exercise_id] = (
-            float(estimate.decay)
-            if estimate is not None and estimate.decayed
-            else 1.0
-        )
-    return bases, decays
-
-
-def _dwell_counts_as_of(
-    conn: sqlite3.Connection, *, before_date: str, target: int
-) -> dict[str, int]:
-    """Dwell counters reconstructed as of a date, not current state.
-
-    The stored counter is mutable current state: exporting a past
-    session with today's counters lets later training cap pools that
-    were open then (the same current-state leak as injury, issue #80
-    P3). The counter's rule is reconstructable from history — one
-    increment per completed training day with a working set, wrapping
-    to 0 at the target — so count distinct working days strictly
-    before the date, modulo the target. Exact while the target is
-    unchanged and no counter was hand-edited; a hand edit or target
-    change is not recoverable from history and remains a caveat.
-    """
-    target = max(1, int(target))
-    rows = conn.execute(
-        """
-        SELECT exercise_id, COUNT(DISTINCT occurred_on) AS days
-          FROM clean_set
-         WHERE occurred_on < ? AND is_working_set = 1 AND voided = 0
-           AND NOT EXISTS (
-               SELECT 1 FROM session sess
-                WHERE sess.session_id = clean_set.session_id
-                  AND sess.voided = 1
-           )
-           AND NOT EXISTS (
-               SELECT 1 FROM clean_set child
-                WHERE child.supersedes_id = clean_set.set_id
-           )
-         GROUP BY exercise_id
-        """,
-        (str(before_date),),
-    ).fetchall()
-    return {
-        str(row["exercise_id"]): int(row["days"]) % target for row in rows
-    }
-
-
-
 def _forced_slot_document(
     forced: ForcedSlot,
     *,
@@ -872,15 +979,9 @@ def _forced_slot_document(
     tax_config: selection_tax.TaxConfig,
     demand_catalogue: demands_feature.DemandCatalogue,
     thresholds: Thresholds,
-    dwell_counts: Mapping[str, int],
-    last_used: Mapping[str, str],
-    e1rm_basis: Mapping[str, Any] | None,
     stimulus_rating: int | None,
     spinal_costs: Mapping[str, float],
     spinal_excluded_patterns: Any,
-    load_adjustment: Mapping[str, Any],
-    decay_factor: float,
-    load_evidence: Mapping[str, Any],
     rir_window: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """The appended amendment slot: one forced candidate, amend shape.
@@ -967,18 +1068,10 @@ def _forced_slot_document(
                 tax_config=tax_config,
                 demand_catalogue=demand_catalogue,
                 thresholds=thresholds,
-                dwell_counts=dwell_counts,
-                last_used=last_used,
-                e1rm_basis=e1rm_basis,
-                slot=carrier,
                 stimulus_rating=stimulus_rating,
                 spinal_costs=spinal_costs,
                 spinal_excluded_patterns=spinal_excluded_patterns,
-                load_adjustment=load_adjustment,
-                decay_factor=decay_factor,
-                load_evidence=load_evidence,
                 rir_window=rir_window,
-                forced_hold=True,
             )
         ],
     }
@@ -1155,237 +1248,6 @@ def _trim_facts(
     }
     return {"exposure": exposure, "mrv": mrv, "spinal": spinal}
 
-
-
-def _round_down(value: float, increment: float) -> float:
-    """Round down to the equipment increment (core arithmetic)."""
-    if increment <= 0:
-        return float(value)
-    return math.floor((float(value) + 1e-9) / increment) * increment
-
-
-def _load_evidence(
-    view: StoreView,
-    conn: sqlite3.Connection,
-    taxonomy: Mapping[str, Any],
-    exercise_ids: list[str],
-    for_date: str,
-) -> dict[str, dict[str, Any]]:
-    """Load evidence per candidate (schema v15, issue #105).
-
-    One grouped pass over the full clean-set history (the
-    exporter's bounded frame would miss a load older than the
-    e1RM window): clean, non-voided, non-superseded sets, history
-    equivalents included, at or before the session date. Per
-    candidate: the latest working load with its set provenance,
-    and the PRG-DP-001 hold/add-increment decision judged exactly
-    as the rule judges it — scoped exercises only, last
-    `window_sessions` sessions containing the lift, comparable
-    sets working with RIR present and no REPS_TYPO flag, add only
-    when every comparable set reached the rep-range top at or
-    above `min_rir_at_top`. Rule params are YAML-owned and
-    fail-fast: a missing key fails the export, never defaults.
-    """
-    document = rules_loader.load_document_text(view.config.rule_document)
-    rule = document.rule("PRG-DP-001")
-    params = rule.params
-    if "min_rir_at_top" not in params or "window_sessions" not in rule.check_args:
-        raise ValueError(
-            "PRG-DP-001 requires min_rir_at_top and window_sessions; "
-            "missing rule params fail the export, never default"
-        )
-    min_rir = int(params["min_rir_at_top"])
-    window_sessions = int(rule.check_args["window_sessions"])
-    if window_sessions <= 0:
-        raise ValueError("PRG-DP-001 window_sessions must be positive")
-    scoped = set(document.scope_exercises(rule.scope) or ())
-    rep_ranges = templates.all_rep_ranges(
-        body=view.config.session_types,
-        collections_document=view.config.collections,
-        entities=taxonomy,
-        patterns_document=view.config.patterns,
-    )
-
-    equivalents_of: dict[str, list[str]] = {}
-    for candidate, props in taxonomy.items():
-        target = props.get("history_equivalent_of")
-        if isinstance(target, str):
-            equivalents_of.setdefault(target, []).append(candidate)
-    wanted: dict[str, tuple[str, ...]] = {
-        exercise_id: (exercise_id, *equivalents_of.get(exercise_id, ()))
-        for exercise_id in exercise_ids
-    }
-    query_ids = sorted({eid for ids in wanted.values() for eid in ids})
-    # exercise -> rows (date, set_id, session_id, load, reps, rir,
-    # flags, is_working), sorted by (date, set_id).
-    rows_by_exercise: dict[str, list[tuple[Any, ...]]] = {}
-    if query_ids:
-        placeholders = ", ".join("?" for _ in query_ids)
-        rows = conn.execute(
-            "SELECT s.exercise_id, s.occurred_on, s.set_id, s.session_id,"
-            " s.load_kg, s.reps, s.rir, s.flags, s.is_working_set"
-            " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
-            " JOIN session sess ON sess.session_id = s.session_id"
-            " WHERE s.voided = 0 AND sess.voided = 0"
-            " AND NOT EXISTS (SELECT 1 FROM clean_set child"
-            " WHERE child.supersedes_id = s.set_id)"
-            f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})"
-            " ORDER BY s.occurred_on, s.set_id",
-            (for_date, *query_ids),
-        )
-        for row in rows:
-            rows_by_exercise.setdefault(str(row[0]), []).append(tuple(row[1:]))
-
-    evidence: dict[str, dict[str, Any]] = {}
-    for exercise_id, equivalents in wanted.items():
-        history = sorted(
-            (
-                row
-                for eid in equivalents
-                for row in rows_by_exercise.get(eid, [])
-            ),
-            key=lambda row: (str(row[0]), int(row[1])),
-        )
-        latest: tuple[str, int, float] | None = None
-        for occurred_on, set_id, _session, load_kg, *_rest in history:
-            if load_kg is None:
-                continue
-            stamp = (str(occurred_on), int(set_id), float(load_kg))
-            # Working sets only carry a load forward.
-            if _rest[-1] and (latest is None or stamp[:2] > latest[:2]):
-                latest = stamp
-        decision = "hold_load"
-        rep_range = rep_ranges.get(exercise_id)
-        if exercise_id in scoped and rep_range is not None and history:
-            session_order = list(dict.fromkeys(str(row[2]) for row in history))
-            recent = set(session_order[-window_sessions:])
-            comparable = [
-                row
-                for row in history
-                if str(row[2]) in recent
-                and row[7]
-                and row[4] is not None
-                and row[5] is not None
-                and "REPS_TYPO" not in str(row[6] or "")
-            ]
-            if comparable and all(
-                int(row[4]) >= int(rep_range[1]) and float(row[5]) >= min_rir
-                for row in comparable
-            ):
-                decision = "add_increment"
-        evidence[exercise_id] = {
-            "prior_load_kg": latest[2] if latest is not None else None,
-            "evidence_ref": (
-                f"set:{latest[0]}/{latest[1]}" if latest is not None else None
-            ),
-            "decision": decision,
-        }
-    return evidence
-
-
-def _load_fact(
-    *,
-    slot: Any,
-    entity: Mapping[str, Any],
-    e1rm_basis: Mapping[str, Any] | None,
-    evidence: Mapping[str, Any],
-    increment_kg: float,
-    forced_hold: bool,
-) -> dict[str, Any]:
-    """Typed load fact for one candidate in one slot (schema v15).
-
-    The adapter judges which shape the history supports and
-    stamps the evidence; the core validates the fact, recomputes
-    the base load from the evidence and applies every modifier.
-    An amendment's forced pick holds its prior load (the amend
-    shape never progresses a substitution the athlete just chose).
-    """
-    prior = evidence.get("prior_load_kg")
-    prior = None if prior is None else float(prior)
-    evidence_ref = evidence.get("evidence_ref") if prior is not None else None
-    bodyweight = bool(entity.get("bodyweight_type"))
-    loadable = bool(entity.get("loadable"))
-    time_based = bool(entity.get("time_based"))
-    load_source = str(slot.load_source)
-
-    def fact(
-        kind: str,
-        base: float | None,
-        *,
-        decision: str | None = None,
-        unknown_reason: str | None = None,
-        with_prior: bool = True,
-    ) -> dict[str, Any]:
-        return {
-            "kind": kind,
-            "base_load_kg": base,
-            "prior_load_kg": prior if with_prior else None,
-            "decision": decision,
-            "evidence_ref": evidence_ref if with_prior else None,
-            "unknown_reason": unknown_reason,
-        }
-
-    if bool(slot.power):
-        if bodyweight:
-            return fact("power_quality", 0.0)
-        return fact(
-            "power_quality",
-            None,
-            unknown_reason="power_quality_stop_no_load_target",
-        )
-    if time_based:
-        if bodyweight:
-            return fact("time_based", 0.0)
-        if prior is not None:
-            return fact("time_based", _round_down(prior, increment_kg))
-        return fact("time_based", None, unknown_reason="no_working_history")
-    if load_source == "bodyweight":
-        if bodyweight:
-            return fact("bodyweight", 0.0)
-        return fact(
-            "unknown",
-            None,
-            unknown_reason="bodyweight_source_mismatch",
-            with_prior=False,
-        )
-    if load_source == "e1rm":
-        if loadable and e1rm_basis is not None:
-            return fact("e1rm", None, with_prior=False)
-        if not loadable:
-            if bodyweight:
-                # Bodyweight work has no external load to solve from a
-                # basis; keep it a zero-added-load bodyweight fact even
-                # when the slot's default load source is e1rm.
-                return fact("bodyweight", 0.0)
-            if prior is not None:
-                return fact("not_loadable", _round_down(prior, increment_kg))
-            return fact("not_loadable", None, unknown_reason="no_working_history")
-        if prior is not None:
-            return fact("latest_load", _round_down(prior, increment_kg))
-        return fact(
-            "unknown", None, unknown_reason="no_e1rm_basis", with_prior=False
-        )
-    # Double progression.
-    if not loadable and not bodyweight:
-        if prior is not None:
-            return fact("not_loadable", _round_down(prior, increment_kg))
-        return fact("not_loadable", None, unknown_reason="no_working_history")
-    decision = "hold_load" if forced_hold else str(evidence.get("decision") or "hold_load")
-    if prior is None:
-        if bodyweight:
-            return fact("double_progression", 0.0, decision=decision)
-        return fact(
-            "double_progression",
-            None,
-            decision=decision,
-            unknown_reason="no_working_history",
-        )
-    if bodyweight and prior == 0.0:
-        return fact("double_progression", 0.0, decision=decision)
-    raw = prior + increment_kg if decision == "add_increment" else prior
-    return fact(
-        "double_progression", _round_down(raw, increment_kg), decision=decision
-    )
 
 
 def _rir_windows(
@@ -1755,10 +1617,6 @@ def build_document(
         ramp_week=view.dated_state().block_week_index,
         known_as_of=True,
     )
-    dwell_counts = _dwell_counts_as_of(
-        conn, before_date=for_date, target=settings.dwell_target
-    )
-    last_used = view.last_used(before_date=for_date)
     previous = view.previous_choices(
         session_type=session_type,
         before_date=for_date,
@@ -1806,13 +1664,18 @@ def build_document(
         spinal_cap=view.features.spinal_cap,
         spinal_costs=view.features.spinal_costs,
         entities=taxonomy,
-        decay=e1rm_decay.DecayConfig.from_document(view.config.decay),
+        decay=view.features.decay,
     )
-    e1rm_bases, decay_factors = _e1rm_bases(
-        view, context, thresholds, all_candidates, for_date
-    )
-    load_evidence = _load_evidence(view, conn, taxonomy, all_candidates, for_date)
     rir_windows = _rir_windows(view, all_candidates)
+    history = _history_document(
+        conn,
+        view,
+        taxonomy=taxonomy,
+        thresholds=thresholds,
+        exercise_ids=all_candidates,
+        rir_windows=rir_windows,
+        for_date=for_date,
+    )
     # Load-reduction facts (schema v7, issue #96 PR A): injury
     # ceiling per candidate from the resolved signal + YAML link
     # table (low back excluded inside load_guard, MOD-BACK-001 owns
@@ -1832,32 +1695,6 @@ def build_document(
         else injury_signal.InjuryConfig.load(),
         include_structural_overrides=True,
     )
-    vbt_cal = vbt_calibration.calibrate_recent(
-        context.sets,
-        for_date,
-        window_days=view.features.vbt.window_days,
-        params=view.features.vbt.calibration_params(),
-        entities=taxonomy,
-    )
-    lift_facts = lift_adjustment.components_for(
-        context.sets,
-        all_candidates,
-        for_date,
-        calibration=vbt_cal,
-        entities=taxonomy,
-        config=thresholds.load_adjustment,
-    )
-    load_adjustment_facts = {
-        exercise_id: {
-            "lift_components": {
-                str(name): float(value)
-                for name, value in lift_facts[exercise_id].components.items()
-            },
-            "lift_n_sets": int(lift_facts[exercise_id].n_sets),
-            "lift_last_date": lift_facts[exercise_id].last_date,
-        }
-        for exercise_id in all_candidates
-    }
     role_quality_config = role_quality.RoleQualityConfig.from_document(
         view.config.role_quality
     )
@@ -1938,16 +1775,9 @@ def build_document(
                         tax_config=tax_config,
                         demand_catalogue=demand_catalogue,
                         thresholds=thresholds,
-                        dwell_counts=dwell_counts,
-                        last_used=last_used,
-                        e1rm_basis=e1rm_bases.get(exercise_id),
-                        slot=slot,
                         stimulus_rating=stimulus_ratings.get(exercise_id),
                         spinal_costs=spinal_costs,
                         spinal_excluded_patterns=spinal_excluded_patterns,
-                        load_adjustment=load_adjustment_facts[exercise_id],
-                        decay_factor=decay_factors.get(exercise_id, 1.0),
-                        load_evidence=load_evidence[exercise_id],
                         rir_window=rir_windows.get(exercise_id),
                     )
                     for exercise_id in raw_pools[slot.id]
@@ -1965,15 +1795,9 @@ def build_document(
                 tax_config=tax_config,
                 demand_catalogue=demand_catalogue,
                 thresholds=thresholds,
-                dwell_counts=dwell_counts,
-                last_used=last_used,
-                e1rm_basis=e1rm_bases.get(forced_slot.exercise_id),
                 stimulus_rating=stimulus_ratings.get(forced_slot.exercise_id),
                 spinal_costs=spinal_costs,
                 spinal_excluded_patterns=spinal_excluded_patterns,
-                load_adjustment=load_adjustment_facts[forced_slot.exercise_id],
-                decay_factor=decay_factors.get(forced_slot.exercise_id, 1.0),
-                load_evidence=load_evidence[forced_slot.exercise_id],
                 rir_window=rir_windows.get(forced_slot.exercise_id),
             )
         )
@@ -2069,14 +1893,11 @@ def build_document(
                 ),
             },
         },
-        "modifiers": {
-            # The flare reading is core-derived from the raw
-            # symptom rows (schema v19); only the calibration
-            # fact remains adapter-judged here (issue #98 PR 3).
-            "continuity_calibration": _continuity_calibration_fact(
-                conn, view, thresholds, taxonomy, for_date
-            ),
-        },
+        # Flare (schema v19) and the continuity calibration
+        # (schema v20) are both core-derived; no modifier fact
+        # travels on the wire.
+        "modifiers": {},
+        "history": history,
         "undulation": undulation_config,
         "under_mev": under_mev_doc,
         "safety": _safety_document(

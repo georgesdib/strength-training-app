@@ -1893,7 +1893,7 @@ mod reduction_tests {
             kg,
             quality: crate::input::E1rmQuality::Ok,
             age_days: Some(1),
-            selector: "median".to_string(),
+            selector: crate::input::E1rmSelector::Median,
         });
     }
 

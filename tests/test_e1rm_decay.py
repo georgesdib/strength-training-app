@@ -47,7 +47,10 @@ def test_an_old_set_is_decayed_in_the_prescription():
 def test_decay_config_is_parsed_once_per_file_stamp(tmp_path, monkeypatch):
     """The decay factor is asked for every prescribed item; the file must be read once."""
     source = tmp_path / "decay.yaml"
-    source.write_text("grace_days: 10\nweekly_decay: 0.02\n", encoding="utf-8")
+    source.write_text(
+        "apply: true\ngrace_days: 10\nweekly_decay: 0.02\nmax_decay: 0.10\n",
+        encoding="utf-8",
+    )
     e1rm_decay._load_stamped.cache_clear()
     parses: list[str] = []
     real = yaml.safe_load
@@ -70,14 +73,25 @@ def test_decay_config_is_parsed_once_per_file_stamp(tmp_path, monkeypatch):
 def test_decay_config_edit_invalidates_the_cache(tmp_path):
     """A stamp change must never serve the previous values."""
     source = tmp_path / "decay.yaml"
-    source.write_text("grace_days: 10\n", encoding="utf-8")
+    source.write_text(
+        "apply: true\ngrace_days: 10\nweekly_decay: 0.01\nmax_decay: 0.10\n",
+        encoding="utf-8",
+    )
     e1rm_decay._load_stamped.cache_clear()
     assert e1rm_decay.DecayConfig.load(source).grace_days == 10
 
-    source.write_text("grace_days: 30\n", encoding="utf-8")
+    source.write_text(
+        "apply: true\ngrace_days: 30\nweekly_decay: 0.01\nmax_decay: 0.10\n",
+        encoding="utf-8",
+    )
     before = source.stat()
     os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
 
     edited = e1rm_decay.DecayConfig.load(source)
     assert edited.grace_days == 30
     assert edited is e1rm_decay.DecayConfig.load(source)
+
+
+def test_decay_config_missing_key_fails_fast():
+    with pytest.raises(ValueError):
+        e1rm_decay.DecayConfig.from_document({"apply": True, "grace_days": 21})

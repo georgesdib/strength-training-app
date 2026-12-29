@@ -189,7 +189,15 @@ The editable VBT policy lives in the settings profile, not a separate YAML file
 - `vbt.min_distinct_loads`, `vbt.min_load_span`, `vbt.min_load_fraction` — line gates;
 - `vbt.load_extrapolation_fraction`, `vbt.load_median_fallback_fraction`,
   `vbt.max_extrapolated_band_mps` — the bounded-extrapolation policy;
-- `vbt.interpolated_rir_high` — the highest RIR a fitted target may interpolate.
+- `vbt.interpolated_rir_high` — the highest RIR a fitted target may interpolate;
+- `vbt.reps_min`, `vbt.reps_max` — the rep range a set may calibrate from;
+- `vbt.fit_rir_low`, `vbt.fit_rir_high` — the effort band a set may calibrate from;
+- `vbt.outlier_k`, `vbt.outlier_min_group`, `vbt.outlier_passes` — velocity-outlier rejection;
+- `vbt.pooled_min_sets_per_rep`, `vbt.min_distinct_reps` — pooled-fit gates.
+
+The fit-shape keys (issue #98 PR 3) are profile/YAML policy with web UI editors, used by
+this calibration and supplied to the Rust core's per-lift VBT component; a missing key
+fails profile resolution rather than defaulting.
 
 A profile write that changes any `vbt.*` key requires a reason. The Athlete → VBT editor marks
 overridden keys, previews the before → after diff and rejects a save without a reason.
@@ -197,9 +205,10 @@ overridden keys, previews the before → after diff and rejects a save without a
 Calibration gates build `CalibrationParams` for the current prescription. The analysis policy
 is frozen into `vbt.policy` on every target, so changing a setting never moves an old set's
 verdict. Defaults reproduce the previous code constants; calibration method 2.3.0. The
-fit internals (`k`, `min_relative_spread`, rep range, distinct-rep gate, fit RIR band,
-`MIN_FIT_R2`, `VBT_UNRELIABLE` and the per-lift target RIR band) stay code-defined and
-read-only until a separate decision moves them.
+fit internals (`k`, `min_relative_spread`, `MIN_FIT_R2`, `VBT_UNRELIABLE` and the
+per-lift target RIR band) stay code-defined and read-only until a separate decision
+moves them. The rep range, distinct-rep gate and fit RIR band are the editable
+`vbt.*` keys above.
 
 ## 8. What is wired now (v0.1)
 

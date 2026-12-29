@@ -203,8 +203,8 @@ def context(gap_days):
 
 def test_e1rm_decay_uses_context_gap_not_set_age():
     old_set_age = 62
-    assert engine._e1rm_decay(context(30), old_set_age) == 1.0
-    normal = engine._e1rm_decay(context(10), old_set_age)
+    assert engine._e1rm_decay(context(30), old_set_age, continuity_medium_days=28) == 1.0
+    normal = engine._e1rm_decay(context(10), old_set_age, continuity_medium_days=28)
     assert normal == pytest.approx(e1rm_decay.factor(old_set_age))
     assert normal < 1.0
 
@@ -226,6 +226,7 @@ def test_latest_load_base_passes_context_long_gap_exception_through():
             "2026-02-01",
             84,
             source="best_usable",
+            continuity_medium_days=28,
         )
         short_gap = engine._latest_load_base(
             gather.derived_inputs(
@@ -241,6 +242,7 @@ def test_latest_load_base_passes_context_long_gap_exception_through():
             "2026-02-01",
             84,
             source="best_usable",
+            continuity_medium_days=28,
         )
 
     assert long_gap is not None and short_gap is not None
