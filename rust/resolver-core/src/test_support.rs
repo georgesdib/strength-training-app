@@ -7,15 +7,16 @@ use std::collections::BTreeMap;
 use crate::input::{
     BackFlarePolicy, BandFactor, Candidate, CandidateLoadAdjustment, ClassScale, Constraints,
     ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands, ContinuityCalibration,
-    DeloadConfigFacts, DeloadInput, DemandLevel, DwellSettings, EligibilitySettings,
-    ExposureSettings, ExposureTrimFacts, FactorBand, InjuryPreferenceSettings,
-    LoadAdjustmentSettings, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, MinimumFacts,
-    ModifierInputs, ModifierSettings, MrvTrimFacts, Role, RoleQualityCriteria, RoleQualitySettings,
-    Scheme, SelectionTax, Session, SessionFitConfig, SessionFitFacts, Settings, SlotInput,
-    SpinalConstraint, SpinalTrimFacts, Suitability, SuitabilityClasses, TaxMandatoryAxes,
-    TechniqueFacts, TimeFitFacts, TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent,
-    TrimFacts, UnderMevInput, UnratedMode, VolumeConstraint, VolumeGroupConstraint, WarmupSettings,
-    SUPPORTED_SCHEMA_VERSION,
+    DeloadConfigFacts, DeloadInput, DemandLevel, DoseCeiling, DwellSettings, EligibilitySettings,
+    ExerciseLink, ExposureSettings, ExposureTrimFacts, FactorBand, FlarePolicy,
+    InjuryPreferenceSettings, InjuryRegionPolicy, LoadAdjustmentSettings, LoadCeilingPolicy,
+    LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, MinimumFacts, ModifierInputs,
+    ModifierSettings, MrvTrimFacts, PatternPolicy, Role, RoleQualityCriteria, RoleQualitySettings,
+    SafetyInput, Scheme, SelectionTax, Session, SessionFitConfig, SessionFitFacts, Settings,
+    SlotInput, SpinalConstraint, SpinalTrimFacts, Suitability, SuitabilityClasses, SuitabilityRow,
+    SymptomRow, TaxMandatoryAxes, TechniqueFacts, TimeFitFacts, TimeSettings, TopSetBlockers,
+    TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput, UnratedMode, VolumeConstraint,
+    VolumeGroupConstraint, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::rir::WorkingRir;
 use crate::ResolverInput;
@@ -196,6 +197,7 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
         }),
         demands: BTreeMap::from([("local_muscular".to_string(), DemandLevel::Moderate)]),
         dwell_count: 1,
+        taxonomy_flags: Vec::new(),
         last_choice_date: None,
         suitability: Some(Suitability {
             can_do: true,
@@ -415,6 +417,7 @@ pub fn slot(id: &str, role: Role, essential: bool, candidates: Vec<Candidate>) -
         },
         permitted_patterns,
         allow_top_set: true,
+        flare_override: None,
         dup: None,
         previous_choice: None,
         candidates,
@@ -585,5 +588,76 @@ pub fn input() -> ResolverInput {
             load_adjustment: load_adjustment_settings(),
         },
         resolved_undulation: None,
+        safety: safety(),
+    }
+}
+
+/// Neutral safety document: a settled back reading, both
+/// default candidates rated able/willing, the squat pattern
+/// enabled, no constraints and no active injury region.
+/// Tests that judge safety mutate the rows/policy they
+/// exercise (schema v19, issue #98 PR 2).
+#[must_use]
+pub fn safety() -> SafetyInput {
+    fn link() -> ExerciseLink {
+        ExerciseLink {
+            patterns: Vec::new(),
+            muscles: Vec::new(),
+            flags: Vec::new(),
+            exercises: Vec::new(),
+        }
+    }
+    SafetyInput {
+        symptom_rows: vec![SymptomRow {
+            log_id: 1,
+            region: "low_back".to_string(),
+            logged_on: "2027-01-03".to_string(),
+            recorded_on: "2027-01-03".to_string(),
+            timing: "morning".to_string(),
+            level: 0,
+        }],
+        suitability_rows: ["a", "b"]
+            .iter()
+            .map(|exercise_id| SuitabilityRow {
+                exercise_id: (*exercise_id).to_string(),
+                rated_on: "2027-01-01".to_string(),
+                can_do: Some(true),
+                will_do: Some(true),
+                feels_bad: Some(false),
+            })
+            .collect(),
+        constraint_rows: Vec::new(),
+        injury_regions: vec![InjuryRegionPolicy {
+            region: "low_back".to_string(),
+            signal_enabled: true,
+            max_entry_age_days: 14,
+            direct: link(),
+            indirect: link(),
+            irritants: link(),
+        }],
+        load_ceiling: LoadCeilingPolicy {
+            direct: 0.5,
+            indirect: 0.6,
+            excluded_regions: vec!["low_back".to_string()],
+        },
+        flare_policy: FlarePolicy {
+            back_region: "low_back".to_string(),
+            mild_max_level: 1,
+            full_min_level: 2,
+            erector_sets: 2,
+            erector_dose: DoseCeiling::Bodyweight,
+        },
+        suitability_defaults: Suitability {
+            can_do: true,
+            will_do: true,
+            feels_bad: false,
+        },
+        patterns: BTreeMap::from([(
+            "squat".to_string(),
+            PatternPolicy {
+                enabled: true,
+                power: false,
+            },
+        )]),
     }
 }

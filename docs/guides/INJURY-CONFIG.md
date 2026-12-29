@@ -21,9 +21,19 @@ This page is the how-to. The behaviour those mappings feed is in
 | `max_entry_age_days` | signal + deload | a reading older than this cannot speak for today |
 | `policy.signal` | signal | `false` removes the region from the signal (no ceiling, no selection penalty, no review certificate) |
 | `policy.deload` | deload | `false` keeps the region out of the local reactive deload |
+| `policy.back_flare` | back-flare stage + resolver | marks the one region whose readings drive the back-flare hold/dose; exactly one region must carry it. The profile override moves the Rust resolver only; flag-off Python keeps its fixed `low_back` behavior |
+| `load_ceiling.direct` / `.indirect` | load ceiling | load cap while a linked region is active (Athlete Profile overridable on both paths) |
+| `load_ceiling.excluded_regions` | load ceiling | regions that never cap here because another stage owns their response (currently `low_back`; Athlete Profile overridable on both paths: Settings → Injuries) |
+| `flare_severity.mild_max_level` / `.full_min_level` | severity derivation | contiguous mild/full boundary on the 0-3 symptom scale. The profile override applies to the Rust resolver only; flag-off Python uses this YAML value |
 
-Nothing else reads the file. A region with both consumers off is recorded and displayed but
-changes no prescription.
+The structural keys above are validated fail-fast at load and are also editable in the web
+UI (Settings → Injuries, guarded safety with help text); YAML holds the defaults. The
+load-ceiling values and `load_ceiling.excluded_regions` profile overrides apply to both
+prescription paths; the `flare_severity` boundary and `policy.back_flare` region overrides
+apply to the Rust resolver path only — flag-off Python keeps the YAML boundary and its
+fixed `low_back` back-flare semantics. The region links themselves remain YAML-only.
+Nothing else reads the file. A region with both consumers off is recorded and displayed
+but changes no prescription.
 
 ## 2. How a lift is matched
 

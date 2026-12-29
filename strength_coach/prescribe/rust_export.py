@@ -15,8 +15,12 @@ would see:
   permitted patterns and raw pools come from `prescribe.generator` (the same
   private helpers `candidate_pools` uses; a tool reusing them is preferable to
   a second copy of the pool rules drifting apart);
-* suitability, dwell counters, last-used dates, constraint vetoes, the injury
-  signal and previous slot choices come through `StoreView`;
+* dwell counters, last-used dates and previous slot choices come
+  through `StoreView`; safety facts travel as raw bounded rows plus
+  resolved policy in the `safety` block (schema v19, issue #98 PR 2)
+  and are derived by the core — the exporter still computes the
+  known-as-of injury signal for the under-MEV blocked-region fact
+  only (PR 4);
 * spinal cap/spent come from the feature settings and the authoritative
   weekly spinal rule; volume target/done/band from the weekly panel;
 * the e1RM basis per candidate is the production load-base selector
@@ -25,16 +29,18 @@ would see:
   continuity modifier owns that absence instead);
 * P1 selection facts are resolved the same way: previous choice with its
   taxonomy facts, lift-group family (`summary.LIFT_GROUPS`), materialised
-  volume-target key, primary muscles and active injury regions each candidate
-  loads. Exposure inputs, top-set eligibility facts and the continuity
-  gap/anchor are core-derived (issue #98 PR 1) from raw facts.
+  volume-target key and primary muscles. Exposure inputs, top-set
+  eligibility facts and the continuity gap/anchor are core-derived
+  (issue #98 PR 1) from raw facts; suitability/veto/injury/pattern/
+  back-flare facts and the per-lift ceiling are core-derived
+  (issue #98 PR 2) from the raw `safety` rows/policy.
 
 Pools are the *raw* pools (derived collection members, canonical order), including
 candidates the Python eligibility layer would exclude: the facts that exclude
 them travel with each candidate so the Rust core owns eligibility and can
 report every exclusion in its diagnostics. Suggestion-only filtering is
-adapter work and is not applied here; unrated candidates are exported with
-`suitability: null` and the eligibility settings say what that means.
+adapter work and is not applied here; an unrated candidate simply has
+no suitability row and the eligibility settings say what that means.
 
 Amendment substitution/addition (issue #88 part B) reuses this exporter
 with a `ForcedSlot`: one appended `swap-<order>` slot whose only
@@ -190,10 +196,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from strength_coach.domain.athlete_state import suitability_values
+from strength_coach.domain.athlete_state import SUITABILITY_DEFAULTS
 from strength_coach.domain.rir import classify as classify_rir
 from strength_coach.domain.rir import require_working_rir
-from strength_coach.domain.symptoms import flare_severity
 from strength_coach.features import (
     breaks as breaks_feature,
 )
@@ -214,11 +219,7 @@ from strength_coach.features import (
     exposure as exposure_feature,
 )
 from strength_coach.prescribe import (
-    flare as flare_mod,
-)
-from strength_coach.prescribe import (
     generator,
-    load_guard,
     role_quality,
     selection_tax,
     summary,
@@ -246,7 +247,7 @@ from strength_coach.utils import exercises
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -632,19 +633,14 @@ def _candidate(
     tax_config: selection_tax.TaxConfig,
     demand_catalogue: demands_feature.DemandCatalogue,
     thresholds: Thresholds,
-    suitability: Mapping[str, Mapping[str, Any]],
-    vetoes: Mapping[str, str],
-    injury_excluded: Any,
     dwell_counts: Mapping[str, int],
     last_used: Mapping[str, str],
     e1rm_basis: Mapping[str, Any] | None,
     slot: Any,
     stimulus_rating: int | None,
-    injury_regions: list[str],
     spinal_costs: Mapping[str, float],
     spinal_excluded_patterns: Any,
     load_adjustment: Mapping[str, Any],
-    back_flare_policy: str,
     decay_factor: float,
     load_evidence: Mapping[str, Any],
     rir_window: Mapping[str, Any] | None,
@@ -654,7 +650,6 @@ def _candidate(
     entity = taxonomy.get(exercise_id, {})
     pattern = entity.get("pattern")
     pattern = str(pattern) if pattern else None
-    rating = suitability.get(exercise_id)
     tax = tax_config.for_exercise(exercise_id)
     load_fact = _load_fact(
         slot=slot,
@@ -686,29 +681,21 @@ def _candidate(
             for dimension, claim in demand_catalogue.profile(exercise_id).items()
         },
         "dwell_count": int(dwell_counts.get(exercise_id, 0)),
-        "last_choice_date": last_used.get(exercise_id),
-        "suitability": suitability_values(rating) if rating is not None else None,
-        "vetoed": exercise_id in vetoes,
-        "veto_reason": vetoes.get(exercise_id),
-        "injury_excluded": generator._injury_excludes(
-            exercise_id, injury_excluded, taxonomy
+        # Taxonomy boolean properties that hold (schema v19):
+        # injury link clauses and the back-flare scope match on
+        # these names in the core.
+        "taxonomy_flags": sorted(
+            str(key) for key, value in entity.items() if value is True
         ),
-        "pattern_disabled": not registry.exercise_enabled(exercise_id, taxonomy),
+        "last_choice_date": last_used.get(exercise_id),
         "e1rm_basis": e1rm_basis,
         "load_increment_kg": (
             thresholds.increment_for(exercise_id) if entity.get("loadable") else None
         ),
         "stimulus_rating": stimulus_rating,
-        "injury_regions": list(injury_regions),
-        # Injury-ceiling + per-lift component facts (schema v7): the
-        # core derives factor/bump/trigger from the supplied YAML
-        # bands and weights; neither fact steers selection.
+        # Per-lift component facts; the injury ceiling is
+        # core-derived from the raw safety rows (schema v19).
         "load_adjustment": dict(load_adjustment),
-        # Back-flare policy + dose/stack facts (schema v8): policy
-        # from the shared resolver, bodyweight from the taxonomy,
-        # decay from the load-base estimate. The core owns the
-        # hold/dose and the automatic load-stack cap.
-        "back_flare_policy": back_flare_policy,
         "bodyweight": bool(entity.get("bodyweight_type")),
         "decay_factor": float(decay_factor),
         # Typed load fact (schema v15, issue #105): shape +
@@ -875,31 +862,6 @@ def _dwell_counts_as_of(
     }
 
 
-def _flare_level_as_of(
-    conn: sqlite3.Connection, *, for_date: str
-) -> int | None:
-    """Low-back flare level known as of the date, or None if unknown.
-
-    Same known-as-of rule as the injury signal: a symptom reading
-    entered after the export date does not vote on that date, even if
-    it is dated before it. No qualifying reading is unknown (None),
-    never assumed favourable.
-    """
-    row = conn.execute(
-        """
-        SELECT level FROM symptom_log
-         WHERE region = 'low_back' AND logged_on <= ?
-           AND substr(created_at, 1, 10) <= ?
-         ORDER BY logged_on DESC, log_id DESC
-         LIMIT 1
-        """,
-        (str(for_date), str(for_date)),
-    ).fetchone()
-    if row is None:
-        return None
-    level = int(row["level"])
-    return level if level > 0 else 0
-
 
 def _forced_slot_document(
     forced: ForcedSlot,
@@ -910,18 +872,13 @@ def _forced_slot_document(
     tax_config: selection_tax.TaxConfig,
     demand_catalogue: demands_feature.DemandCatalogue,
     thresholds: Thresholds,
-    suitability: Mapping[str, Mapping[str, Any]],
-    vetoes: Mapping[str, str],
-    injury_excluded: Any,
     dwell_counts: Mapping[str, int],
     last_used: Mapping[str, str],
     e1rm_basis: Mapping[str, Any] | None,
     stimulus_rating: int | None,
-    injury_regions: list[str],
     spinal_costs: Mapping[str, float],
     spinal_excluded_patterns: Any,
     load_adjustment: Mapping[str, Any],
-    symptom_flare: bool | None,
     decay_factor: float,
     load_evidence: Mapping[str, Any],
     rir_window: Mapping[str, Any] | None,
@@ -1000,6 +957,7 @@ def _forced_slot_document(
         # Forced substitution keeps its amend shape: DUP, top-set and
         # main-candidate exposure never apply to it (issue #96, #98).
         "allow_top_set": False,
+        "flare_override": None,
         "previous_choice": None,
         "candidates": [
             _candidate(
@@ -1009,25 +967,14 @@ def _forced_slot_document(
                 tax_config=tax_config,
                 demand_catalogue=demand_catalogue,
                 thresholds=thresholds,
-                suitability=suitability,
-                vetoes=vetoes,
-                injury_excluded=injury_excluded,
                 dwell_counts=dwell_counts,
                 last_used=last_used,
                 e1rm_basis=e1rm_basis,
                 slot=carrier,
                 stimulus_rating=stimulus_rating,
-                injury_regions=injury_regions,
                 spinal_costs=spinal_costs,
                 spinal_excluded_patterns=spinal_excluded_patterns,
                 load_adjustment=load_adjustment,
-                back_flare_policy=flare_mod.resolve_flare_policy(
-                    slot_flare=None,
-                    essential=bool(forced.essential),
-                    entity=entity,
-                    power_exercise=power,
-                    symptom_flare=symptom_flare,
-                ),
                 decay_factor=decay_factor,
                 load_evidence=load_evidence,
                 rir_window=rir_window,
@@ -1117,34 +1064,6 @@ def _dose_ceiling(added_kg: float) -> dict[str, Any]:
         return {"kind": "bodyweight"}
     return {"kind": "added_kg", "kg": added_kg}
 
-
-def _back_flare_facts(
-    context: RuleContext, thresholds: Thresholds
-) -> dict[str, Any] | None:
-    """Dated-state back-flare facts (schema v8), or None when no flare.
-
-    The Python stage judged the dated state (latest low-back
-    reading), so the core facts carry that same level/date — not
-    the known-as-of modifier level, which stays a separate fact.
-    Dose constants are thresholds YAML, fail-fast in parsing.
-    """
-    if context.symptom_flare is not True:
-        return None
-    level = int(context.symptom_level or 0)
-    added_kg = float(thresholds.back_flare_erector_added_kg)
-    return {
-        "level": level,
-        # Judged severity (schema v10): the mild/full boundary is
-        # domain.symptoms' one definition; the core matches on
-        # this fact and never compares the level.
-        "severity": flare_severity(level),
-        "on": context.symptom_on,
-        "erector_sets": int(thresholds.back_flare_erector_sets),
-        # Typed dose ceiling: the YAML 0 means bodyweight, and
-        # the document says so instead of stamping a float
-        # sentinel.
-        "erector_dose": _dose_ceiling(added_kg),
-    }
 
 
 def _trim_facts(
@@ -1550,6 +1469,224 @@ def _session_fit_facts(
     }
 
 
+
+def _safety_document(
+    conn: sqlite3.Connection,
+    *,
+    for_date: str,
+    injury_config: Any,
+    registry: Any,
+    thresholds: Thresholds,
+    candidates: list[str],
+    taxonomy: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Raw safety rows + resolved safety policy (schema v19, #98 PR 2).
+
+    The adapter extracts bounded raw records and the core derives
+    injury/flare/back-flare state, suitability, vetoes, pattern
+    disablement, injury exclusion/regions, the per-lift injury
+    ceiling and the back-flare treatment. Bounds:
+
+    * symptom rows in the entry-age window (the widest configured
+      `max_entry_age_days`) ending on the session date, plus the
+      latest dated and latest known-as-of carry-in row per region
+      before the window — flare state persists until a level-0 row
+      and has no age bound, so the carry-ins are what keep an old
+      flare visible without shipping the whole log;
+    * the latest suitability rating per pool candidate on or
+      before the date (bounded by pool size);
+    * constraint records that can match a pool candidate by
+      exercise or pattern, plus their supersession-chain closure
+      (predecessors and successors), with no date pre-filter: the
+      core judges declared dates and tombstones;
+    * every configured injury region/link clause and pattern
+      registry entry (bounded by YAML/taxonomy size).
+
+    Missing resolved policy fails the export, never defaults.
+    The document stays in memory; snapshots store its hash and
+    diagnostics, not these rows.
+    """
+    if (
+        injury_config.ceiling_direct is None
+        or injury_config.ceiling_indirect is None
+        or injury_config.flare_mild_max_level is None
+        or injury_config.flare_full_min_level is None
+        or injury_config.back_flare_region is None
+        or not injury_config.regions
+    ):
+        raise ValueError(
+            "injuries config missing required safety policy: load_ceiling, "
+            "flare_severity and exactly one policy.back_flare region"
+        )
+    regions = list(injury_config.regions.values())
+    region_names = [rule.region for rule in regions]
+    window_days = max(rule.max_entry_age_days for rule in regions)
+    window_start = (
+        dt.date.fromisoformat(for_date) - dt.timedelta(days=window_days)
+    ).isoformat()
+    placeholders = ", ".join("?" for _ in region_names)
+    symptom_by_id: dict[int, dict[str, Any]] = {}
+
+    def add_symptom(row: Any) -> None:
+        symptom_by_id[int(row["log_id"])] = {
+            "log_id": int(row["log_id"]),
+            "region": str(row["region"]).lower(),
+            "logged_on": str(row["logged_on"])[:10],
+            "recorded_on": str(row["created_at"])[:10],
+            "timing": str(row["timing"]),
+            "level": int(row["level"]),
+        }
+
+    for row in conn.execute(
+        f"SELECT log_id, region, logged_on, created_at, timing, level "
+        f"FROM symptom_log WHERE lower(region) IN ({placeholders}) "
+        f"AND logged_on >= ? AND logged_on <= ? ORDER BY log_id",
+        (*region_names, window_start, for_date),
+    ):
+        add_symptom(row)
+    for region in region_names:
+        # Carry-ins: latest dated row and latest known-as-of row
+        # on or before the date, wherever they fall.
+        for known_as_of in (False, True):
+            clause = "AND substr(created_at, 1, 10) <= ?" if known_as_of else ""
+            params: tuple[Any, ...] = (
+                (region, for_date, for_date) if known_as_of else (region, for_date)
+            )
+            row = conn.execute(
+                f"SELECT log_id, region, logged_on, created_at, timing, level "
+                f"FROM symptom_log WHERE lower(region) = ? AND logged_on <= ? "
+                f"{clause} ORDER BY logged_on DESC, log_id DESC LIMIT 1",
+                params,
+            ).fetchone()
+            if row is not None:
+                add_symptom(row)
+
+    suitability_rows = []
+    if candidates:
+        placeholders = ", ".join("?" for _ in candidates)
+        for row in conn.execute(
+            f"SELECT s.exercise_id, s.rated_on, s.can_do, s.will_do, s.feels_bad "
+            f"FROM exercise_suitability s JOIN ("
+            f"  SELECT exercise_id, MAX(rated_on) AS latest "
+            f"  FROM exercise_suitability WHERE rated_on <= ? "
+            f"  AND exercise_id IN ({placeholders}) GROUP BY exercise_id"
+            f") l ON l.exercise_id = s.exercise_id AND l.latest = s.rated_on "
+            f"ORDER BY s.exercise_id",
+            (for_date, *candidates),
+        ):
+            suitability_rows.append({
+                "exercise_id": str(row["exercise_id"]),
+                "rated_on": str(row["rated_on"])[:10],
+                "can_do": None if row["can_do"] is None else bool(row["can_do"]),
+                "will_do": None if row["will_do"] is None else bool(row["will_do"]),
+                "feels_bad": (
+                    None if row["feels_bad"] is None else bool(row["feels_bad"])
+                ),
+            })
+
+    candidate_patterns = {
+        str(taxonomy.get(exercise_id, {}).get("pattern"))
+        for exercise_id in candidates
+        if taxonomy.get(exercise_id, {}).get("pattern")
+    }
+    constraint_by_id: dict[int, dict[str, Any]] = {}
+    for row in conn.execute(
+        "SELECT constraint_id, supersedes_constraint_id, retired, kind, region, "
+        "severity, forbidden_exercises, forbidden_patterns, since, settled_on, "
+        "created_at FROM athlete_constraint ORDER BY constraint_id"
+    ):
+        constraint_by_id[int(row["constraint_id"])] = {
+            "constraint_id": int(row["constraint_id"]),
+            "supersedes_constraint_id": (
+                None
+                if row["supersedes_constraint_id"] is None
+                else int(row["supersedes_constraint_id"])
+            ),
+            "retired": bool(row["retired"]),
+            "kind": str(row["kind"]),
+            "region": str(row["region"]),
+            "severity": str(row["severity"]),
+            "forbidden_exercises": [
+                str(item) for item in json.loads(row["forbidden_exercises"] or "[]")
+            ],
+            "forbidden_patterns": [
+                str(item) for item in json.loads(row["forbidden_patterns"] or "[]")
+            ],
+            "since": str(row["since"])[:10] if row["since"] else None,
+            "settled_on": (
+                str(row["settled_on"])[:10] if row["settled_on"] else None
+            ),
+            "recorded_on": str(row["created_at"])[:10],
+        }
+    successor_of = {
+        row["supersedes_constraint_id"]: row["constraint_id"]
+        for row in constraint_by_id.values()
+        if row["supersedes_constraint_id"] is not None
+    }
+    keep: set[int] = set()
+    for row in constraint_by_id.values():
+        if set(row["forbidden_exercises"]) & set(candidates) or (
+            set(row["forbidden_patterns"]) & candidate_patterns
+        ):
+            keep.add(row["constraint_id"])
+    # Supersession-chain closure in both directions.
+    frontier = list(keep)
+    while frontier:
+        current = frontier.pop()
+        row = constraint_by_id[current]
+        for neighbour in (row["supersedes_constraint_id"], successor_of.get(current)):
+            if neighbour is not None and neighbour in constraint_by_id \
+                    and neighbour not in keep:
+                keep.add(neighbour)
+                frontier.append(neighbour)
+
+    def link(clause: Any) -> dict[str, Any]:
+        return {
+            "patterns": list(clause.patterns),
+            "muscles": list(clause.muscles),
+            "flags": list(clause.flags),
+            "exercises": list(clause.exercises),
+        }
+
+    return {
+        "symptom_rows": [symptom_by_id[key] for key in sorted(symptom_by_id)],
+        "suitability_rows": suitability_rows,
+        "constraint_rows": [
+            constraint_by_id[key] for key in sorted(keep)
+        ],
+        "injury_regions": [
+            {
+                "region": rule.region,
+                "signal_enabled": bool(rule.signal_enabled),
+                "max_entry_age_days": int(rule.max_entry_age_days),
+                "direct": link(rule.direct),
+                "indirect": link(rule.indirect),
+                "irritants": link(rule.irritants),
+            }
+            for rule in regions
+        ],
+        "load_ceiling": {
+            "direct": float(injury_config.ceiling_direct),
+            "indirect": float(injury_config.ceiling_indirect),
+            "excluded_regions": list(injury_config.ceiling_excluded_regions),
+        },
+        "flare_policy": {
+            "back_region": injury_config.back_flare_region,
+            "mild_max_level": int(injury_config.flare_mild_max_level),
+            "full_min_level": int(injury_config.flare_full_min_level),
+            "erector_sets": int(thresholds.back_flare_erector_sets),
+            "erector_dose": _dose_ceiling(
+                float(thresholds.back_flare_erector_added_kg)
+            ),
+        },
+        "suitability_defaults": dict(SUITABILITY_DEFAULTS),
+        "patterns": {
+            pattern: {"enabled": bool(entry.enabled), "power": bool(entry.power)}
+            for pattern, entry in sorted(registry.entries.items())
+        },
+    }
+
+
 def build_document(
     conn: sqlite3.Connection,
     *,
@@ -1610,16 +1747,14 @@ def build_document(
         {eid for pool in raw_pools.values() for eid in pool}
         | ({forced_slot.exercise_id} if forced_slot is not None else set())
     )
-    vetoes = dict(view.constraints(all_candidates).vetoes)
-    # Known-as-of: symptom readings entered after the export date must
-    # not exclude candidates on that date (issue #80 P3: a current
-    # injury emptied bench_support for sessions before it existed).
+    # Known-as-of injury signal, still adapter-judged only for the
+    # under-MEV blocked-region fact (issue #98 PR 4 moves volume
+    # history); every safety fact itself is core-derived from the
+    # raw rows in the document's safety block (schema v19, PR 2).
     injury = view.injury_signal(
         ramp_week=view.dated_state().block_week_index,
         known_as_of=True,
     )
-    injury_excluded = injury_signal.excluded_exercises(injury)
-    suitability = view.exercise_suitability(as_of=for_date)
     dwell_counts = _dwell_counts_as_of(
         conn, before_date=for_date, target=settings.dwell_target
     )
@@ -1685,15 +1820,17 @@ def build_document(
     # frame with the profile VBT calibration — the same calibration
     # the flag-off injury stage builds. One grouped pass for every
     # pool candidate; the core derives adjustment/trigger/factor.
-    # Link table from the bundle; ceiling values profile-resolved
-    # (YAML snapshot when unoverridden), matching the flag-off
-    # engine's load guard.
+    # Link table from the bundle; profile-resolved ceiling values and
+    # structural injury policy (flare boundary, back-flare region)
+    # reach the Rust core. Flag-off deliberately keeps the YAML
+    # boundary and low_back semantics (issue #98 PR 2).
     injury_config = view.features.injury_config(
         injury_signal.InjuryConfig.from_document(
             view.config.injuries, taxonomy=view.taxonomy
         )
         if view.config.injuries
-        else injury_signal.InjuryConfig.load()
+        else injury_signal.InjuryConfig.load(),
+        include_structural_overrides=True,
     )
     vbt_cal = vbt_calibration.calibrate_recent(
         context.sets,
@@ -1712,14 +1849,6 @@ def build_document(
     )
     load_adjustment_facts = {
         exercise_id: {
-            "injury_ceiling": float(
-                load_guard.injury_ceiling_from_signal(
-                    exercise_id,
-                    taxonomy.get(exercise_id, {}),
-                    signal=injury,
-                    config=injury_config,
-                )
-            ),
             "lift_components": {
                 str(name): float(value)
                 for name, value in lift_facts[exercise_id].components.items()
@@ -1741,23 +1870,6 @@ def build_document(
         )
         for exercise_id in all_candidates
     }
-    # Active injury regions and the exercises linked to each: the soft
-    # injury-preference load counts only linked exercises.
-    active_linked = {
-        region.region: set(region.linked_exercises)
-        for region in injury.regions
-        if region.region in injury.active_regions
-    }
-
-    def injury_regions_for(exercise_id: str) -> list[str]:
-        pattern = taxonomy.get(exercise_id, {}).get("pattern")
-        return sorted(
-            region
-            for region, linked in active_linked.items()
-            if exercise_id in linked
-            or (pattern and f"pattern:{pattern}" in linked)
-        )
-
     spinal_rule = generator._spinal_rule()
     # YAML authoritative, fail-fast (issue #96 PR B): a missing
     # PRG-SPINE-001 param fails the export, never defaults.
@@ -1767,10 +1879,6 @@ def build_document(
         **{str(k): float(v) for k, v in view.features.spinal_costs.items()},
     }
     spinal_excluded_patterns = frozenset(spinal_params["excluded_patterns"])
-    injury_regions = {
-        exercise_id: injury_regions_for(exercise_id)
-        for exercise_id in all_candidates
-    }
 
     profile = view.athlete_profile(as_of=for_date) or {}
     undulation_config = _undulation_config(view)
@@ -1813,6 +1921,12 @@ def build_document(
                     )
                 ),
                 "allow_top_set": True,
+                # Raw template flare override (schema v19); the
+                # core resolves the per-candidate treatment.
+                "flare_override": (
+                    slot.flare if slot.flare in ("hold_effort", "erector_dose")
+                    else None
+                ),
                 "previous_choice": _previous_choice(
                     previous.get(position), taxonomy=taxonomy, registry=registry
                 ),
@@ -1824,30 +1938,14 @@ def build_document(
                         tax_config=tax_config,
                         demand_catalogue=demand_catalogue,
                         thresholds=thresholds,
-                        suitability=suitability,
-                        vetoes=vetoes,
-                        injury_excluded=injury_excluded,
                         dwell_counts=dwell_counts,
                         last_used=last_used,
                         e1rm_basis=e1rm_bases.get(exercise_id),
                         slot=slot,
                         stimulus_rating=stimulus_ratings.get(exercise_id),
-                        injury_regions=injury_regions[exercise_id],
                         spinal_costs=spinal_costs,
                         spinal_excluded_patterns=spinal_excluded_patterns,
                         load_adjustment=load_adjustment_facts[exercise_id],
-                        back_flare_policy=flare_mod.resolve_flare_policy(
-                            slot_flare=slot.flare,
-                            essential=bool(slot.essential),
-                            entity=taxonomy.get(exercise_id, {}),
-                            power_exercise=bool(slot.power)
-                            or registry.is_power_pattern(
-                                str(taxonomy.get(exercise_id, {}).get("pattern"))
-                                if taxonomy.get(exercise_id, {}).get("pattern")
-                                else None
-                            ),
-                            symptom_flare=context.symptom_flare,
-                        ),
                         decay_factor=decay_factors.get(exercise_id, 1.0),
                         load_evidence=load_evidence[exercise_id],
                         rir_window=rir_windows.get(exercise_id),
@@ -1867,18 +1965,13 @@ def build_document(
                 tax_config=tax_config,
                 demand_catalogue=demand_catalogue,
                 thresholds=thresholds,
-                suitability=suitability,
-                vetoes=vetoes,
-                injury_excluded=injury_excluded,
                 dwell_counts=dwell_counts,
                 last_used=last_used,
                 e1rm_basis=e1rm_bases.get(forced_slot.exercise_id),
                 stimulus_rating=stimulus_ratings.get(forced_slot.exercise_id),
-                injury_regions=injury_regions[forced_slot.exercise_id],
                 spinal_costs=spinal_costs,
                 spinal_excluded_patterns=spinal_excluded_patterns,
                 load_adjustment=load_adjustment_facts[forced_slot.exercise_id],
-                symptom_flare=context.symptom_flare,
                 decay_factor=decay_factors.get(forced_slot.exercise_id, 1.0),
                 load_evidence=load_evidence[forced_slot.exercise_id],
                 rir_window=rir_windows.get(forced_slot.exercise_id),
@@ -1903,7 +1996,6 @@ def build_document(
         thresholds=thresholds,
         required_minutes=required_minutes,
     )
-    flare_level = _flare_level_as_of(conn, for_date=for_date)
     injury_preference_doc = view.config.injury_preference or {}
     injury_enabled = bool(settings.injury_preference_enabled)
     warmup = view.features.warmup
@@ -1978,28 +2070,24 @@ def build_document(
             },
         },
         "modifiers": {
-            # Core-owned modifier input only (schema v4+; typed
-            # reading in v10). Unknown flare stays null, never
-            # assumed favourable; the level is provenance, the
-            # severity is the judged fact the core acts on.
-            "flare": (
-                None
-                if flare_level is None
-                else {
-                    "level": flare_level,
-                    "severity": flare_severity(flare_level),
-                }
-            ),
-            # Calibrated return factors (schema v14): judged from
-            # completed returns over the full history; the core
-            # applies calibrated-else-fixed per candidate gap.
+            # The flare reading is core-derived from the raw
+            # symptom rows (schema v19); only the calibration
+            # fact remains adapter-judged here (issue #98 PR 3).
             "continuity_calibration": _continuity_calibration_fact(
                 conn, view, thresholds, taxonomy, for_date
             ),
         },
         "undulation": undulation_config,
         "under_mev": under_mev_doc,
-        "back_flare": _back_flare_facts(context, thresholds),
+        "safety": _safety_document(
+            conn,
+            for_date=for_date,
+            injury_config=injury_config,
+            registry=registry,
+            thresholds=thresholds,
+            candidates=all_candidates,
+            taxonomy=taxonomy,
+        ),
         "session_fit": session_fit,
         "trims": _trim_facts(
             view,
@@ -2054,7 +2142,6 @@ def build_document(
             },
             "injury_preference": {
                 "enabled": injury_enabled,
-                "active_regions": list(injury.active_regions),
                 "level_values": (
                     {
                         str(k): float(v)

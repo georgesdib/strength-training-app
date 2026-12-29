@@ -18,14 +18,18 @@
 //! PR 1 adds the [`prepare`] pass: the adapter supplies raw dated facts and
 //! resolved YAML policy, and the core derives the hinge day, block week,
 //! DUP plan/scheme, competition window and top-set RIR, top-set eligibility,
-//! exposure and continuity before selection.
+//! exposure and continuity before selection. Issue #98 PR 2 extends
+//! `prepare` to the safety facts: injury/flare/back-flare state,
+//! eligibility/veto/suitability/injury facts and the per-lift ceiling,
+//! derived from raw dated rows and resolved policy.
 //!
 //! # Document contract
 //!
-//! The input document ([`input::ResolverInput`], schema v18) carries raw
+//! The input document ([`input::ResolverInput`], schema v19) carries raw
 //! dated facts and resolved YAML policy: session and session-type mapping,
-//! calendar facts, raw undulation/scheme policy, slots with finite raw
-//! candidate pools, choose-one groups, constraints and settings. [`resolve`]
+//! calendar facts, raw undulation/scheme policy, raw safety rows/policy,
+//! slots with finite raw candidate pools, choose-one groups, constraints
+//! and settings. [`resolve`](crate::resolve())
 //! runs `prepare` and then the selection pipeline;
 //! [`resolve::resolve_document`] expects already prepared input. Unknown
 //! schema versions and unknown fields are rejected, never guessed.
@@ -218,6 +222,10 @@ mod tests {
         // the raw document, so clear the one test-support default that is
         // normally filled by `prepare`.
         input.constraints.top_set.top_rir = None;
+        input.modifiers.flare = None;
+        for candidate in &mut input.slots[0].candidates {
+            candidate.suitability = None;
+        }
         let json = serde_json::to_string(&input).unwrap();
         let back = parse_input(&json).unwrap();
         assert_eq!(input, back);
@@ -498,8 +506,10 @@ mod tests {
     fn synthetic_fixture_parses_and_resolves_to_fixture_selection() {
         // Fixed-seed fixture: the selection, exclusions, search stats
         // and quality classes are exact. Dwell draw floats are not
-        // compared bit-for-bit (exp/powf last bits vary by platform);
-        // the fixture output document is the recorded sample.
+        // compared bit-for-bit (exp/powf last bits vary by platform),
+        // and neither is `supplied_load_ratio` (its last bit varies by
+        // build profile); the fixture output document is the recorded
+        // sample.
         let input = parse_input(FIXTURE_INPUT).unwrap();
         assert_eq!(input.schema_version, SUPPORTED_SCHEMA_VERSION);
         assert!(!input.slots.is_empty());
@@ -509,18 +519,22 @@ mod tests {
         match (output, expected) {
             (
                 ResolverOutput::Resolved {
-                    assignment,
+                    mut assignment,
                     diagnostics,
                     warnings,
                     ..
                 },
                 ResolverOutput::Resolved {
-                    assignment: expected_assignment,
+                    assignment: mut expected_assignment,
                     diagnostics: expected_diagnostics,
                     warnings: expected_warnings,
                     ..
                 },
             ) => {
+                for item in assignment.iter_mut().chain(&mut expected_assignment) {
+                    let ratio = &mut item.load_reduction.supplied_load_ratio;
+                    *ratio = (*ratio * 1e12).round() / 1e12;
+                }
                 assert_eq!(assignment, expected_assignment);
                 assert_eq!(diagnostics.exclusions, expected_diagnostics.exclusions);
                 assert_eq!(diagnostics.search, expected_diagnostics.search);
@@ -567,10 +581,10 @@ mod tests {
                 "under_mev",
                 "deload",
                 "settings",
-                "back_flare",
                 "trims",
                 "session_fit",
-                "calendar"
+                "calendar",
+                "safety"
             ]
         );
         let fixture: serde_json::Value = serde_json::from_str(FIXTURE_INPUT).unwrap();
@@ -596,22 +610,17 @@ mod tests {
             "demands",
             "dwell_count",
             "last_choice_date",
-            "suitability",
-            "vetoed",
-            "injury_excluded",
-            "pattern_disabled",
             "e1rm_basis",
             "load_increment_kg",
             "stimulus_rating",
-            "injury_regions",
             "load_adjustment",
-            "back_flare_policy",
             "bodyweight",
             "decay_factor",
             "load_fact",
             "direct_erector",
             "rir_window",
             "rounding_increment_kg",
+            "taxonomy_flags",
         ] {
             assert!(
                 candidate_props.contains_key(field),
@@ -623,6 +632,13 @@ mod tests {
             "top_set_would_apply",
             "top_set_lift_ineligible",
             "continuity",
+            "suitability",
+            "vetoed",
+            "veto_reason",
+            "injury_excluded",
+            "pattern_disabled",
+            "injury_regions",
+            "back_flare_policy",
         ] {
             assert!(
                 !candidate_props.contains_key(field),
@@ -647,9 +663,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 18);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 19);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 18);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 19);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

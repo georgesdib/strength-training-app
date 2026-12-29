@@ -1196,6 +1196,7 @@ def _apply_back_flare_stage(
     template: templates.SessionTemplate,
     thresholds,
     post_adjustment_primary_rir,
+    injury_config=None,
 ):
     """Hold effort and cap erector dose for a recorded back flare.
 
@@ -1210,7 +1211,14 @@ def _apply_back_flare_stage(
         # Effort hold runs after the per-lift adjustment; the erector dose ceiling follows it. Keeping the
         # hold out of build_item stops a low-adjustment case from solving load at a harder RIR
         # and then displaying a higher RIR (DEC-BACK-03).
-        mild = flare_severity(context.symptom_level) == "mild"
+        cfg = injury_config or injury_signal_mod.InjuryConfig.load()
+        if cfg.flare_mild_max_level is None or cfg.flare_full_min_level is None:
+            raise ValueError(
+                "injuries config missing required key: flare_severity"
+            )
+        mild = flare_severity(
+            context.symptom_level, cfg.flare_mild_max_level, cfg.flare_full_min_level
+        ) == "mild"
         adjusted_items, flare_hold = _apply_back_flare_effort(
             tuple(items), context, thresholds,
             target_rir=(thresholds.back_flare_mild_main_rir if mild else None),
@@ -2370,12 +2378,14 @@ def _build_on_store(
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
     features = store.features
-    # Region/link table from the bundle document; ceiling values
-    # from the resolved profile (YAML snapshot when unoverridden),
-    # so a settings override moves the flag-off load guard. A
-    # bundle without the injuries document (old saved inputs) falls
-    # back to the file the load guard itself would have read, still
-    # with the profile ceilings applied.
+    # Region/link table from the bundle document; ceiling values and
+    # excluded regions come from the resolved profile, so those
+    # overrides move the flag-off load guard. The structural injury
+    # policy (flare boundary, back-flare region) is Rust-core-only;
+    # flag-off keeps the YAML boundary and low_back semantics
+    # (issue #98 PR 2). A bundle without the injuries document (old
+    # saved inputs) falls back to the file the load guard itself
+    # would have read, still with the profile ceilings applied.
     injury_config = features.injury_config(
         injury_signal_mod.InjuryConfig.from_document(
             config.injuries, taxonomy=store.taxonomy
@@ -2604,6 +2614,7 @@ def _build_on_store(
     warnings.extend(injury_warnings)
     items, flare_note, post_flare_primary_rir, flare_warnings = _apply_back_flare_stage(
         context, items, template, thresholds, post_adjustment_primary_rir,
+        injury_config=injury_config,
     )
     warnings.extend(flare_warnings)
     items, fallback_level, continuity_cal, continuity_warnings = _apply_continuity_stage(

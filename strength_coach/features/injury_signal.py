@@ -48,9 +48,9 @@ DISCLAIMER = (
 STATUS_UNKNOWN = "unknown"
 STATUS_INSUFFICIENT = "insufficient"
 STATUS_ACTIVE = "active"
-#: A level-1 reading is the mild tier: the region is symptomatic but the athlete trains.
-#: Availability excludes only its direct links; a full flare excludes every linked lift.
-MILD_FLARE_LEVEL = 1
+#: The mild tier is YAML policy (`flare_severity.mild_max_level`):
+#: availability excludes only direct links for a mild flare; a full
+#: flare excludes every linked lift (issue #98 PR 2).
 STATUS_MONITORING = "monitoring"
 STATUS_REVIEW = "review"
 
@@ -129,6 +129,10 @@ class RegionRule:
     # suppressing exercises or easing prescriptions (DEC-SYMPTOM-06).
     signal_enabled: bool = True
     deload_enabled: bool = True
+    # The one region the back-flare stage reads (`policy.back_flare`
+    # in injuries.v1.yaml, issue #98 PR 2). Structural: exactly one
+    # region carries it, validated at load.
+    back_flare_enabled: bool = False
 
     def weight(self, exercise_id: str, props: Mapping[str, Any]) -> int:
         if self.direct.matches(exercise_id, props):
@@ -163,7 +167,23 @@ class InjuryConfig:
     # for an active ceiling fails fast in the load guard.
     ceiling_direct: float | None
     ceiling_indirect: float | None
+    # Regions that never cap through `load_ceiling` because another
+    # stage owns their response (`load_ceiling.excluded_regions`),
+    # and the flare severity boundary (`flare_severity`), both
+    # YAML-authoritative with no code default (issue #98 PR 2).
+    # `None`/empty only mark the missing-file empty config.
+    ceiling_excluded_regions: tuple[str, ...] = ()
+    flare_mild_max_level: int | None = None
+    flare_full_min_level: int | None = None
     source_path: Path = Path()
+
+    @property
+    def back_flare_region(self) -> str | None:
+        """The region marked `policy.back_flare`, if configured."""
+        for rule in self.regions.values():
+            if rule.back_flare_enabled:
+                return rule.region
+        return None
 
     @classmethod
     def load(cls, path: str | Path | None = None) -> InjuryConfig:
@@ -241,6 +261,7 @@ class InjuryConfig:
                 min_session_load=_value(body, defaults, "min_session_load", 2),
                 signal_enabled=bool(policy.get("signal", True)),
                 deload_enabled=bool(policy.get("deload", True)),
+                back_flare_enabled=bool(policy.get("back_flare", False)),
             )
             _validate_rule(rule)
             regions[region] = rule
@@ -266,10 +287,50 @@ class InjuryConfig:
                     f"injuries config load_ceiling.{key} must be in (0, 1], "
                     f"got {value!r}"
                 )
+        if "excluded_regions" not in ceiling or ceiling["excluded_regions"] is None:
+            raise InjuryConfigError(
+                "injuries config missing required key: load_ceiling.excluded_regions"
+            )
+        excluded = tuple(str(item).strip().lower() for item in ceiling["excluded_regions"])
+        unknown = [item for item in excluded if item not in regions]
+        if unknown:
+            raise InjuryConfigError(
+                f"load_ceiling.excluded_regions names unconfigured regions {unknown}"
+            )
+        severity = raw.get("flare_severity") or {}
+        for key in ("mild_max_level", "full_min_level"):
+            if key not in severity or severity[key] is None:
+                raise InjuryConfigError(
+                    f"injuries config missing required key: flare_severity.{key}"
+                )
+        mild_max = severity["mild_max_level"]
+        full_min = severity["full_min_level"]
+        # The boundary must split the 0..=3 scale with no gap: a gap
+        # or overlap would leave a recorded level with no severity
+        # or two. Fail fast rather than guess (issue #98 PR 2).
+        if (
+            isinstance(mild_max, bool) or not isinstance(mild_max, int)
+            or isinstance(full_min, bool) or not isinstance(full_min, int)
+            or mild_max < 1 or full_min != mild_max + 1 or full_min > 3
+        ):
+            raise InjuryConfigError(
+                "injuries config flare_severity must split the symptom "
+                f"scale with no gap, got mild_max_level={mild_max!r} "
+                f"full_min_level={full_min!r}"
+            )
+        back_regions = [r.region for r in regions.values() if r.back_flare_enabled]
+        if len(back_regions) != 1:
+            raise InjuryConfigError(
+                "injuries config must mark exactly one region "
+                f"policy.back_flare, got {back_regions}"
+            )
         return cls(
             regions=MappingProxyType(regions),
             ceiling_direct=float(ceiling["direct"]),
             ceiling_indirect=float(ceiling["indirect"]),
+            ceiling_excluded_regions=excluded,
+            flare_mild_max_level=mild_max,
+            flare_full_min_level=full_min,
             source_path=source,
         )
 
@@ -412,6 +473,11 @@ class RegionSignal:
     #: of as_dict(): it changes availability, not the API payload the clients read.
     direct_exercises: tuple[str, ...] = ()
     recommendation: str | None = None
+    #: YAML mild/full boundary the signal was computed under, so
+    #: `excluded_exercises` judges mild vs full from policy, not a
+    #: compiled-in level. None (hand-built signal) fails safe: an
+    #: active region excludes every linked lift.
+    mild_max_level: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -579,7 +645,8 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
         ]
     taxonomy = exercises.taxonomy()
     signals = tuple(
-        _region_signal(conn, rule, entries, on_date, taxonomy)
+        _region_signal(conn, rule, entries, on_date, taxonomy,
+                       mild_max_level=cfg.flare_mild_max_level)
         for rule in cfg.regions.values()
         if rule.signal_enabled
     )
@@ -615,7 +682,11 @@ def excluded_exercises(signal: InjurySignal) -> frozenset[str]:
         if region.status != STATUS_ACTIVE:
             continue
         terms.update(region.irritant_exercises)
-        if region.latest_level == MILD_FLARE_LEVEL:
+        if (
+            region.latest_level is not None
+            and region.mild_max_level is not None
+            and region.latest_level <= region.mild_max_level
+        ):
             terms.update(region.direct_exercises)
         else:
             terms.update(region.linked_exercises)
@@ -646,7 +717,8 @@ def _aggregate_summary(signals: Iterable[RegionSignal]) -> str:
 
 
 def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
-                   taxonomy: exercises.Taxonomy) -> RegionSignal:
+                   taxonomy: exercises.Taxonomy,
+                   mild_max_level: int | None = None) -> RegionSignal:
     region_entries = _dedupe_entries([
         e for e in entries
         if str(e["region"]).lower() == rule.region and str(e["logged_on"]) <= on_date
@@ -664,7 +736,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
             required_tolerated_sessions=rule.required_sessions(0),
             loaded_sessions=0, tolerated_sessions=0, unverified_sessions=0,
             latest_level=None, linked_exercises=linked, direct_exercises=direct,
-            irritant_exercises=provoked,
+            irritant_exercises=provoked, mild_max_level=mild_max_level,
         )
 
     latest = region_entries[-1]
@@ -708,7 +780,7 @@ def _region_signal(conn, rule: RegionRule, entries: list[dict], on_date: str,
         unverified_sessions=unverified, flared_sessions=flared,
         symptomatic_load_sessions=symptomatic, latest_level=latest_level,
         linked_exercises=linked, direct_exercises=direct,
-        irritant_exercises=provoked,
+        irritant_exercises=provoked, mild_max_level=mild_max_level,
     )
 
     if age > rule.max_entry_age_days:

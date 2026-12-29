@@ -37,10 +37,16 @@ independent validity checker, request handling. Issue #98 PR 1 moved
 the hinge day, block week, DUP cycle/scheme, competition window and
 top-set RIR, top-set eligibility facts, exposure inputs and continuity
 gap/anchor into the core; those are derived from raw policy/calendar
-facts (schema v18). Still adapter-side: deload decision, injury/flare
-state, e1RM basis/dwell history, eligibility/veto/suitability history,
-per-lift components, history-derived volume/trim facts and continuity/VBT
-calibration fits (PR 2-5 of [#98](https://github.com/georgesdib/strength-training-app/issues/98)).
+facts (schema v18). Issue #98 PR 2 moved injury/flare/back-flare
+state, eligibility/veto/suitability/injury facts and the per-lift
+injury ceiling into the core from raw safety rows/policy (schema
+v19), and deleted the substitution pre-validation duplicate: the
+core's typed exclusion is the refusal reason (a veto is now a
+hard-exclude constraint only, so cannot-do reports `cannot_do` — owner accepted 2026-12-29, eligibility unchanged).
+Still adapter-side: deload decision, e1RM basis/dwell history,
+per-lift components, history-derived volume/trim facts (including
+the under-MEV injury-blocked group fact) and continuity/VBT
+calibration fits (PR 3-5 of [#98](https://github.com/georgesdib/strength-training-app/issues/98)).
 The field-by-field ownership ledger is
 [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
 cross-repository host-adapter contract is
@@ -177,18 +183,24 @@ let search evade the programme.
   continuity stage raises RIR and scales the load factor without
   re-solving the load at the higher RIR (its short-gap test keeps
   the load).
-- **Injury/flare:** typed severity facts judged adapter-side
-  (`none|mild|full`), ceilings and dose in core. No magic level
-  literals or float sentinels in the core.
+- **Injury/flare:** severity derived in the core from the supplied
+  mild/full boundary (`none|mild|full`), ceilings and dose in core.
+  No magic level literals or float sentinels in the core. The
+  structural profile overrides (flare boundary, back-flare region) are
+  Rust-core-only; flag-off Python keeps the YAML boundary and its
+  fixed `low_back` back-flare semantics.
 - **RIR:** typed `WorkingRir` 0–5 or `WarmUp`; numeric 6 (the old
   warm-up sentinel) is rejected at decode. Effective RIR saturates
   at 5.
 - **Config:** policy constants live in YAML, fail-fast on missing
   keys, no code defaults, both paths; new keys are web-UI
-  configurable with help. Athlete-profile DB settings (competition
-  date, max session minutes, block start, exposure trim, settings
-  overrides) are resolved by the exporter into the document — except
-  the volume-budget keys in §2, which only drive the dropped stage.
+  configurable with help. Load-ceiling and load-adjustment profile
+  overrides reach both paths; the structural injury overrides (flare
+  boundary, back-flare region) are Rust-core-only, as above.
+  Athlete-profile DB settings (competition date, max session minutes,
+  block start, exposure trim, settings overrides) are resolved by the
+  exporter into the document — except the volume-budget keys in §2,
+  which only drive the dropped stage.
 - **Spinal accounting:** both use the scaled set/intensity unit
   (issue #105 item 2, fixed in #106); the earlier flat per-exposure
   Rust unit is gone.
@@ -201,6 +213,9 @@ let search evade the programme.
   shoulder flare empties the pool — that is correct behaviour.
 - Volume-budget profile settings will have no effect; under-MEV,
   band preference and trims do the within-session volume work.
+- The structural injury profile overrides (flare boundary, back-flare
+  region) affect the Rust resolver only; with the flag off, Python
+  keeps the YAML boundary and its fixed `low_back` semantics.
 - Any Rust failure fails the prescribe. Turning the flag off is the
   way back; there is no silent Python fallback (owner decision
   2026-12-27, #105 item 3c.4). The weekly volume-drop/volume-fill

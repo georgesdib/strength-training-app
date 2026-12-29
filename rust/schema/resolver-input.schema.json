@@ -36,18 +36,9 @@
           "minimum": 1,
           "maximum": 3
         },
-        "injury_regions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
         "exercise_id": {
           "minLength": 1,
           "type": "string"
-        },
-        "injury_excluded": {
-          "type": "boolean"
         },
         "last_choice_date": {
           "format": "date",
@@ -75,9 +66,6 @@
             "null"
           ]
         },
-        "pattern_disabled": {
-          "type": "boolean"
-        },
         "primary_compound": {
           "type": "boolean"
         },
@@ -103,26 +91,7 @@
             "null"
           ]
         },
-        "suitability": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/suitability"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "time_based": {
-          "type": "boolean"
-        },
-        "veto_reason": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "vetoed": {
           "type": "boolean"
         },
         "lift_group_family": {
@@ -139,13 +108,6 @@
         },
         "load_adjustment": {
           "$ref": "#/$defs/candidateLoadAdjustment"
-        },
-        "back_flare_policy": {
-          "enum": [
-            "none",
-            "hold",
-            "dose"
-          ]
         },
         "bodyweight": {
           "type": "boolean"
@@ -172,6 +134,13 @@
         "rounding_increment_kg": {
           "type": "number",
           "exclusiveMinimum": 0
+        },
+        "taxonomy_flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Taxonomy boolean properties that hold for this exercise (schema v19)."
         }
       },
       "required": [
@@ -188,24 +157,18 @@
         "demands",
         "dwell_count",
         "last_choice_date",
-        "suitability",
-        "vetoed",
-        "veto_reason",
-        "injury_excluded",
-        "pattern_disabled",
         "e1rm_basis",
         "load_increment_kg",
         "lift_group_family",
         "stimulus_rating",
-        "injury_regions",
         "load_adjustment",
-        "back_flare_policy",
         "bodyweight",
         "decay_factor",
         "load_fact",
         "direct_erector",
         "rir_window",
-        "rounding_increment_kg"
+        "rounding_increment_kg",
+        "taxonomy_flags"
       ],
       "type": "object"
     },
@@ -614,12 +577,6 @@
         "injury_preference": {
           "additionalProperties": false,
           "properties": {
-            "active_regions": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
             "enabled": {
               "type": "boolean"
             },
@@ -641,7 +598,6 @@
           },
           "required": [
             "enabled",
-            "active_regions",
             "level_values",
             "region_weights"
           ],
@@ -1098,6 +1054,18 @@
         "allow_top_set": {
           "type": "boolean",
           "description": "Whether this slot may take top-set structure and main-candidate exposure inputs; false for forced amendment slots."
+        },
+        "flare_override": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "hold_effort",
+            "erector_dose",
+            null
+          ],
+          "description": "Template flare override, or null for the derived treatment (schema v19)."
         }
       },
       "required": [
@@ -1108,7 +1076,8 @@
         "permitted_patterns",
         "previous_choice",
         "candidates",
-        "allow_top_set"
+        "allow_top_set",
+        "flare_override"
       ],
       "type": "object"
     },
@@ -1176,43 +1145,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "flare": {
-          "anyOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "level": {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 3
-                },
-                "severity": {
-                  "type": "string",
-                  "enum": [
-                    "none",
-                    "mild",
-                    "full"
-                  ],
-                  "description": "Judged flare severity; the level is provenance and is never compared by the core."
-                }
-              },
-              "required": [
-                "level",
-                "severity"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "continuity_calibration": {
           "$ref": "#/$defs/continuityCalibration"
         }
       },
       "required": [
-        "flare",
         "continuity_calibration"
       ]
     },
@@ -1481,15 +1418,11 @@
       "additionalProperties": false,
       "type": "object",
       "required": [
-        "injury_ceiling",
         "lift_components",
         "lift_n_sets",
         "lift_last_date"
       ],
       "properties": {
-        "injury_ceiling": {
-          "type": "number"
-        },
         "lift_components": {
           "type": "object",
           "additionalProperties": {
@@ -1738,76 +1671,6 @@
           "minimum": 0
         }
       }
-    },
-    "backFlareFacts": {
-      "additionalProperties": false,
-      "properties": {
-        "level": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "on": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "erector_sets": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "severity": {
-          "type": "string",
-          "enum": [
-            "none",
-            "mild",
-            "full"
-          ],
-          "description": "Judged flare severity; the level is provenance and is never compared by the core."
-        },
-        "erector_dose": {
-          "oneOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "kind": {
-                  "const": "bodyweight"
-                }
-              },
-              "required": [
-                "kind"
-              ]
-            },
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "kind": {
-                  "const": "added_kg"
-                },
-                "kg": {
-                  "type": "number",
-                  "exclusiveMinimum": 0
-                }
-              },
-              "required": [
-                "kind",
-                "kg"
-              ]
-            }
-          ],
-          "description": "Typed erector-dose ceiling (schema v10): bodyweight is its own kind, never added_kg 0."
-        }
-      },
-      "required": [
-        "level",
-        "severity",
-        "on",
-        "erector_sets",
-        "erector_dose"
-      ],
-      "type": "object"
     },
     "exposureGroupFact": {
       "additionalProperties": false,
@@ -2522,6 +2385,334 @@
           "minimum": 0
         }
       }
+    },
+    "exerciseLink": {
+      "additionalProperties": false,
+      "type": "object",
+      "properties": {
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "muscles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exercises": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "patterns",
+        "muscles",
+        "flags",
+        "exercises"
+      ]
+    },
+    "safety": {
+      "additionalProperties": false,
+      "type": "object",
+      "description": "Raw safety rows and resolved safety policy (schema v19, issue #98 PR 2); the core derives injury/flare state, eligibility facts, injury ceiling and back-flare treatment.",
+      "properties": {
+        "symptom_rows": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "log_id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "region": {
+                "type": "string"
+              },
+              "logged_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "recorded_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "timing": {
+                "type": "string"
+              },
+              "level": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3
+              }
+            },
+            "required": [
+              "log_id",
+              "region",
+              "logged_on",
+              "recorded_on",
+              "timing",
+              "level"
+            ]
+          }
+        },
+        "suitability_rows": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "exercise_id": {
+                "type": "string"
+              },
+              "rated_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "can_do": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "will_do": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "feels_bad": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "exercise_id",
+              "rated_on",
+              "can_do",
+              "will_do",
+              "feels_bad"
+            ]
+          }
+        },
+        "constraint_rows": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "constraint_id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "supersedes_constraint_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "retired": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "hard_exclude",
+                  "caution",
+                  "monitor"
+                ]
+              },
+              "forbidden_exercises": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "forbidden_patterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "settled_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recorded_on": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "constraint_id",
+              "supersedes_constraint_id",
+              "retired",
+              "kind",
+              "region",
+              "severity",
+              "forbidden_exercises",
+              "forbidden_patterns",
+              "since",
+              "settled_on",
+              "recorded_on"
+            ]
+          }
+        },
+        "injury_regions": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "region": {
+                "type": "string"
+              },
+              "signal_enabled": {
+                "type": "boolean"
+              },
+              "max_entry_age_days": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "direct": {
+                "$ref": "#/$defs/exerciseLink"
+              },
+              "indirect": {
+                "$ref": "#/$defs/exerciseLink"
+              },
+              "irritants": {
+                "$ref": "#/$defs/exerciseLink"
+              }
+            },
+            "required": [
+              "region",
+              "signal_enabled",
+              "max_entry_age_days",
+              "direct",
+              "indirect",
+              "irritants"
+            ]
+          }
+        },
+        "load_ceiling": {
+          "additionalProperties": false,
+          "type": "object",
+          "properties": {
+            "direct": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "indirect": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "excluded_regions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "direct",
+            "indirect",
+            "excluded_regions"
+          ]
+        },
+        "flare_policy": {
+          "additionalProperties": false,
+          "type": "object",
+          "properties": {
+            "back_region": {
+              "type": "string"
+            },
+            "mild_max_level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "full_min_level": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "erector_sets": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "erector_dose": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "back_region",
+            "mild_max_level",
+            "full_min_level",
+            "erector_sets",
+            "erector_dose"
+          ]
+        },
+        "suitability_defaults": {
+          "$ref": "#/$defs/suitability"
+        },
+        "patterns": {
+          "type": "object",
+          "additionalProperties": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "power": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "enabled",
+              "power"
+            ]
+          }
+        }
+      },
+      "required": [
+        "symptom_rows",
+        "suitability_rows",
+        "constraint_rows",
+        "injury_regions",
+        "load_ceiling",
+        "flare_policy",
+        "suitability_defaults",
+        "patterns"
+      ]
     }
   },
   "$id": "resolver-input.schema.json",
@@ -2539,7 +2730,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 18
+      "const": 19
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2565,16 +2756,6 @@
     "deload": {
       "$ref": "#/$defs/deloadInput"
     },
-    "back_flare": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/backFlareFacts"
-        },
-        {
-          "type": "null"
-        }
-      ]
-    },
     "trims": {
       "$ref": "#/$defs/trimFacts"
     },
@@ -2583,6 +2764,9 @@
     },
     "calendar": {
       "$ref": "#/$defs/calendar"
+    },
+    "safety": {
+      "$ref": "#/$defs/safety"
     }
   },
   "required": [
@@ -2596,10 +2780,10 @@
     "under_mev",
     "deload",
     "settings",
-    "back_flare",
     "trims",
     "session_fit",
-    "calendar"
+    "calendar",
+    "safety"
   ],
   "title": "Rust resolver input document (issue #80, schema_version 17)",
   "type": "object"

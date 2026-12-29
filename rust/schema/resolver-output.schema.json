@@ -2017,7 +2017,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 18
+          "const": 19
         },
         "status": {
           "const": "resolved"
@@ -2089,7 +2089,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 18
+          "const": 19
         },
         "status": {
           "const": "infeasible"

@@ -1,9 +1,11 @@
-//! Input document: everything resolved, nothing to interpret.
+//! Input document: raw dated facts and resolved policy.
 //!
-//! The exporter resolves template, catalogue,
-//! taxonomy, settings and history-derived facts into this document. The core
-//! never reads YAML, SQLite or the clock. Missing data is explicit (`None` /
-//! `Unknown`), never an optimistic default.
+//! The adapter extracts bounded raw records and resolves template,
+//! catalogue, taxonomy, settings and YAML policy into this document;
+//! the core's `prepare` pass derives the policy facts it owns
+//! (calendar/DUP/competition, schema v18; safety, schema v19). The
+//! core never reads YAML, SQLite or the clock. Missing data is
+//! explicit (`None` / `Unknown`), never an optimistic default.
 //!
 //! Non-determinism is acceptable (owner decision, issue #80): no field here
 //! promises that the same input yields the same output. `settings.dwell.seed`
@@ -19,17 +21,17 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 18;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 19;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
-/// readings off the scale, but no severity boundary is derived
-/// from it in the core — severity arrives as a judged fact.
+/// readings off the scale, and the mild/full boundary itself is
+/// supplied policy (`safety.flare_policy`), never compiled in.
 pub const MAX_FLARE_LEVEL: u8 = 3;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One session to resolve: resolved facts only, nothing to interpret.
+/// One session to resolve: raw facts and resolved policy.
 pub struct ResolverInput {
     /// Schema version of this document. Unknown versions are rejected, not guessed.
     pub schema_version: u32,
@@ -52,6 +54,11 @@ pub struct ResolverInput {
     /// `None` is unknown and neutral, never assumed favourable; it is
     /// named in diagnostics.
     pub modifiers: ModifierInputs,
+    /// Raw safety rows and resolved safety policy (schema v19,
+    /// issue #98 PR 2): symptom, suitability and constraint records
+    /// plus injury-region, pattern, flare and load-ceiling policy.
+    /// The core derives every safety fact from these in `prepare`.
+    pub safety: SafetyInput,
     /// DUP (weekly undulation) policy and raw calendar inputs; the core
     /// derives the cycle week, plan and per-slot scheme (schema v18,
     /// issue #98 PR 1).
@@ -66,13 +73,13 @@ pub struct ResolverInput {
     /// and the suggestion-only outcome when unconfirmed. Decision
     /// derivation moving into the core is a later issue (#98).
     pub deload: DeloadInput,
-    /// Back-flare facts (schema v8, issue #96 PR B): the live symptom
-    /// reading and the erector-dose ceiling constants, or `None`
-    /// when no flare is recorded (unknown and settled are both
-    /// neutral here — neither holds effort nor caps dose; the
-    /// distinction lives in `modifiers.flare_level`). The per-item
-    /// treatment is the candidate `back_flare_policy` fact; the core
-    /// owns the effort hold and the dose ceiling arithmetic.
+    /// Core-derived live back-flare facts, filled by `prepare` from
+    /// the raw symptom rows and flare policy (schema v19, issue
+    /// #98 PR 2); not on the wire. `None` when no dated flare is
+    /// recorded (unknown and settled are both neutral here —
+    /// neither holds effort nor caps dose; the distinction lives
+    /// in the derived modifier flare reading).
+    #[serde(skip)]
     pub back_flare: Option<BackFlareFacts>,
     /// One-directional volume/safety trim facts (schema v8, issue
     /// #96 PR B): exposure, MRV and spinal trims, judged
@@ -179,6 +186,11 @@ pub struct SlotInput {
     /// exposure inputs; false for forced amendment slots. The core still
     /// owns the eligibility decision (schema v18, issue #98 PR 1).
     pub allow_top_set: bool,
+    /// Template flare override for this slot (`hold_effort` /
+    /// `erector_dose`), or `None` for the derived treatment. Raw
+    /// template structure; the core resolves the per-candidate
+    /// back-flare policy from it (schema v19, issue #98 PR 2).
+    pub flare_override: Option<FlareOverride>,
     /// Resolved DUP scheme for this slot (schema v6), or `None` when
     /// DUP does not apply. Filled by `derive::prepare` from the raw
     /// undulation policy/calendar; not on the wire.
@@ -448,9 +460,11 @@ pub struct UnderMevInput {
 #[serde(deny_unknown_fields)]
 /// Per-candidate injury-ceiling + per-lift facts (schema v7).
 pub struct CandidateLoadAdjustment {
-    /// Lowest active-region ceiling loading this exercise, resolved
-    /// adapter-side from the injury signal + YAML link table and
-    /// `load_ceiling` values (1.0 = no ceiling; low back excluded).
+    /// Lowest active-region ceiling loading this exercise,
+    /// derived by `prepare` from the raw symptom rows, injury
+    /// link policy and supplied ceiling values (schema v19,
+    /// issue #98 PR 2; 1.0 = no ceiling); not on the wire.
+    #[serde(skip, default = "default_injury_ceiling")]
     pub injury_ceiling: f64,
     /// Per-lift performance component scores (0..1, neutral 0.5),
     /// keyed `e1rm`/`rir`/`vbt`; absent = component unavailable,
@@ -460,6 +474,10 @@ pub struct CandidateLoadAdjustment {
     pub lift_n_sets: u32,
     /// Last session date for the lift, if any (note provenance).
     pub lift_last_date: Option<String>,
+}
+
+fn default_injury_ceiling() -> f64 {
+    1.0
 }
 
 impl Default for CandidateLoadAdjustment {
@@ -568,11 +586,12 @@ pub struct DeloadConfigFacts {
     pub primary_rir_cap: WorkingRir,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 /// Back-flare treatment resolved per candidate/slot (DEC-SPINE-07).
 pub enum BackFlarePolicy {
     /// Untouched by the back-flare stage.
+    #[default]
     None,
     /// Effort hold: RIR floored at the supplied flare floor.
     Hold,
@@ -582,21 +601,17 @@ pub enum BackFlarePolicy {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Live back-flare facts (schema v8; typed severity/dose in v10).
-/// Present only when a flare is recorded; the RIR floors
-/// themselves travel in `settings.modifiers`
-/// (`flare_rir_floor`/`mild_flare_rir_floor`, YAML thresholds), the
-/// dose constants here from the same YAML block — no number is
-/// compiled in, and no level boundary is judged in the core.
+/// Live back-flare facts, core-derived in `prepare` (schema
+/// v19, issue #98 PR 2). Present only when a dated flare is
+/// recorded; the RIR floors travel in `settings.modifiers` and
+/// the dose constants in `safety.flare_policy` — no number or
+/// level boundary is compiled in.
 pub struct BackFlareFacts {
-    /// Symptom level on the agreed 0..=3 scale, provenance for the
-    /// note/warning only. The core never compares it: `severity`
-    /// is the judged fact.
+    /// Symptom level on the agreed scale, provenance for the
+    /// note/warning; `severity` is derived from it in `prepare`.
     pub level: u8,
-    /// Judged severity (`mild` | `full` here; `none` is malformed
-    /// in a present back-flare block). The mild/full boundary is
-    /// the adapter's single definition (DEC-SYMPTOM-08), supplied
-    /// as this fact so changing it never recompiles the core.
+    /// Derived severity (`mild` | `full` here), judged in
+    /// `prepare` against the supplied flare policy.
     pub severity: FlareSeverity,
     /// Date the reading was logged, for the note/warning/refs.
     pub on: Option<String>,
@@ -610,10 +625,9 @@ pub struct BackFlareFacts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-/// Judged flare severity (schema v10). The level-to-severity
-/// boundary lives adapter-side in one definition
-/// (DEC-SYMPTOM-08); the core matches on this enum and contains
-/// no level literal.
+/// Flare severity, derived in `prepare` from the raw level
+/// against the supplied policy boundary (schema v19). The
+/// rest of the core matches on this enum.
 pub enum FlareSeverity {
     /// Settled reading: no flare response.
     None,
@@ -625,8 +639,8 @@ pub enum FlareSeverity {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One symptom reading: the recorded level (provenance) plus its
-/// judged severity (the fact the core acts on).
+/// One symptom reading: the recorded level plus the severity
+/// `prepare` derived from it.
 pub struct FlareReading {
     pub level: u8,
     pub severity: FlareSeverity,
@@ -1127,15 +1141,31 @@ pub struct Candidate {
     pub demands: BTreeMap<String, DemandLevel>,
     /// Dwell counter: completions since this exercise last rotated out.
     pub dwell_count: u32,
+    /// Taxonomy boolean properties that hold for this exercise
+    /// (catalogue projection), sorted. Injury link clauses and
+    /// the back-flare scope match on these names (schema v19,
+    /// issue #98 PR 2).
+    pub taxonomy_flags: Vec<String>,
     /// Most recent date this exercise was chosen/performed, if known.
     pub last_choice_date: Option<String>,
+    /// Core-derived suitability rating, filled by `prepare` from
+    /// the raw rating rows (schema v19, issue #98 PR 2); not on
+    /// the wire. `None` is unrated, distinct from every rating.
+    #[serde(skip)]
     pub suitability: Option<Suitability>,
-    /// Hard constraint veto from stored athlete constraints.
+    /// Core-derived hard constraint veto, filled by `prepare`
+    /// from the raw constraint records; not on the wire.
+    #[serde(skip)]
     pub vetoed: bool,
+    #[serde(skip)]
     pub veto_reason: Option<String>,
-    /// Excluded by an active injury link (hard exclusion, not a preference).
+    /// Core-derived active-injury exclusion (hard, not a
+    /// preference), filled by `prepare`; not on the wire.
+    #[serde(skip)]
     pub injury_excluded: bool,
-    /// The candidate's pattern is disabled in the pattern registry.
+    /// Core-derived pattern-registry disablement, filled by
+    /// `prepare` from the supplied pattern policy; not on the wire.
+    #[serde(skip)]
     pub pattern_disabled: bool,
     pub e1rm_basis: Option<E1rmBasis>,
     /// Equipment load increment in kg, if loadable/known.
@@ -1156,30 +1186,34 @@ pub struct Candidate {
     /// on the wire (issue #98 PR 1).
     #[serde(skip)]
     pub top_set_lift_ineligible: bool,
-    /// Active injury regions this exercise is linked to. The soft
-    /// injury-preference load only counts linked exercises; an empty
-    /// list means no active region loads it. Never a filter: hard
-    /// injury exclusion is `injury_excluded` above.
+    /// Core-derived active injury regions this exercise is
+    /// linked to, filled by `prepare` (schema v19, issue #98
+    /// PR 2); not on the wire. The soft injury-preference load
+    /// only counts linked exercises; an empty list means no
+    /// active region loads it. Never a filter: hard injury
+    /// exclusion is `injury_excluded` above.
+    #[serde(skip)]
     pub injury_regions: Vec<String>,
     /// Core-derived continuity anchor, filled by `derive::prepare`; not on
     /// the wire (issue #98 PR 1).
     #[serde(skip)]
     pub continuity: Option<ContinuityAnchor>,
-    /// Injury-ceiling + per-lift component facts (schema v7, issue
-    /// #96 PR A). The ceiling is resolved adapter-side from the injury
-    /// signal and YAML link table (low back excluded, MOD-BACK-001
-    /// owns it); the lift components are history-derived scores. The
-    /// core derives the factor/RIR bump from the supplied YAML bands
-    /// and weights (`settings.load_adjustment`) — no policy number is
-    /// compiled in, and neither fact steers selection: both are load
-    /// reducers applied to the winner, per MOD-TECH-001.
+    /// Per-lift component facts plus the core-derived injury
+    /// ceiling (schema v19, issue #98 PR 2). The lift components
+    /// are history-derived scores; the ceiling is derived in
+    /// `prepare` from the raw symptom rows and link policy. The
+    /// core derives the factor/RIR bump from the supplied YAML
+    /// bands and weights (`settings.load_adjustment`) — no policy
+    /// number is compiled in, and neither fact steers selection:
+    /// both are load reducers applied to the winner.
     pub load_adjustment: CandidateLoadAdjustment,
-    /// Back-flare treatment for this candidate in this slot
-    /// (schema v8, issue #96 PR B), resolved adapter-side from the
-    /// slot override, direct-erector/high-fatigue taxonomy flags,
-    /// essentiality, power work and whether a flare is live
-    /// (DEC-SPINE-07). `None` policy = untouched. Neither the hold
-    /// nor the dose steers selection; both reduce the winner.
+    /// Core-derived back-flare treatment for this candidate in
+    /// this slot, filled by `prepare` from the slot override,
+    /// taxonomy flags, essentiality, power classification and
+    /// the dated symptom state (schema v19, issue #98 PR 2);
+    /// not on the wire. Neither the hold nor the dose steers
+    /// selection; both reduce the winner.
+    #[serde(skip)]
     pub back_flare_policy: BackFlarePolicy,
     /// Whether the taxonomy marks this exercise bodyweight work
     /// (schema v8): the erector-dose ceiling reads it to tell an
@@ -1343,9 +1377,11 @@ pub struct TopSetBlockers {
 /// (`deload`, candidate `load_adjustment`, schema v7); taper only
 /// blocks top-set structure and has no load multiplier anywhere.
 pub struct ModifierInputs {
-    /// Latest symptom reading known as of the session date, if
-    /// one exists: recorded level plus judged severity (schema
-    /// v10). `None` is unknown, never assumed settled.
+    /// Core-derived latest symptom reading known as of the
+    /// session date, filled by `prepare` from the raw symptom
+    /// rows (schema v19, issue #98 PR 2); not on the wire.
+    /// `None` is unknown, never assumed settled.
+    #[serde(skip)]
     pub flare: Option<FlareReading>,
     /// Return-to-training calibration judged adapter-side from
     /// completed return sessions (schema v14, issues #104/#105):
@@ -1757,7 +1793,10 @@ pub struct EligibilitySettings {
 pub struct InjuryPreferenceSettings {
     /// Whether this feature is enabled.
     pub enabled: bool,
-    /// Regions with an active reading for this date.
+    /// Core-derived regions with an active reading for this
+    /// date, filled by `prepare` (schema v19, issue #98 PR 2);
+    /// not on the wire.
+    #[serde(skip)]
     pub active_regions: Vec<String>,
     /// Demand level -> risk value (`high`/`moderate`/`low`/`unknown`).
     pub level_values: BTreeMap<String, f64>,
@@ -1795,4 +1834,205 @@ pub struct TimeSettings {
     pub warmup_estimate_minutes: f64,
     /// Assumed seconds per warm-up set in the P2 time estimate.
     pub warmup_set_seconds: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Template flare override carried by a slot (schema v19).
+/// `None` on the slot is the derived treatment; there is no
+/// exemption value.
+pub enum FlareOverride {
+    HoldEffort,
+    ErectorDose,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Raw safety rows and resolved safety policy (schema v19,
+/// issue #98 PR 2).
+///
+/// The adapter extracts bounded raw records — symptom rows in
+/// the entry-age window plus the latest carry-in row per
+/// region, the latest suitability rating per pool candidate,
+/// and constraint records that can match the pool plus their
+/// supersession chains — and supplies the resolved YAML
+/// policy (injury regions and link clauses, load-ceiling
+/// values, flare severity/dose policy, suitability defaults,
+/// pattern enablement/power classification). The core derives
+/// the injury/flare state, eligibility facts, per-lift injury
+/// ceiling and back-flare treatment in `prepare`; no derived
+/// safety fact is on the wire. The document stays in memory:
+/// snapshots store its hash and diagnostics, not these rows.
+pub struct SafetyInput {
+    pub symptom_rows: Vec<SymptomRow>,
+    pub suitability_rows: Vec<SuitabilityRow>,
+    pub constraint_rows: Vec<ConstraintRow>,
+    /// Injury-region policy in configured order; active-region
+    /// order follows it.
+    pub injury_regions: Vec<InjuryRegionPolicy>,
+    pub load_ceiling: LoadCeilingPolicy,
+    pub flare_policy: FlarePolicy,
+    /// Flags an absent field on an existing rating means
+    /// (athlete-state vocabulary, supplied so the core compiles
+    /// in no default).
+    pub suitability_defaults: Suitability,
+    /// Pattern registry projection: enablement and power
+    /// classification per pattern. A candidate pattern absent
+    /// here is disabled (fail closed, never silently permitted).
+    pub patterns: BTreeMap<String, PatternPolicy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One raw symptom-log row. `logged_on` is the event date the
+/// athlete declared; `recorded_on` is when the row was
+/// entered. Known-as-of derivations (injury state, modifier
+/// flare) require both on or before the session date; the
+/// dated back-flare state reads the declared date alone, as
+/// the dated-state contract states.
+pub struct SymptomRow {
+    pub log_id: u64,
+    pub region: String,
+    pub logged_on: String,
+    pub recorded_on: String,
+    pub timing: String,
+    /// Level on the agreed symptom scale; validated against
+    /// [`MAX_FLARE_LEVEL`] in `prepare`.
+    pub level: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One raw suitability rating row. Absent flags are explicit
+/// `None` and take `suitability_defaults`; no row at all is
+/// unrated, which is a different state.
+pub struct SuitabilityRow {
+    pub exercise_id: String,
+    pub rated_on: String,
+    pub can_do: Option<bool>,
+    pub will_do: Option<bool>,
+    pub feels_bad: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Stored constraint severity. Only `hard_exclude` vetoes;
+/// caution/monitor records travel so the core, not the
+/// adapter, makes that judgement.
+pub enum ConstraintSeverity {
+    HardExclude,
+    Caution,
+    Monitor,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One raw athlete-constraint record, including supersession
+/// and retirement tombstones. Declared dates govern: `since`
+/// is the onset (absent = always in force), `settled_on` the
+/// first day the rule no longer applies, a successor ends its
+/// predecessor from the successor's own onset, and a
+/// tombstone ends its chain from the day it was recorded.
+pub struct ConstraintRow {
+    pub constraint_id: u64,
+    pub supersedes_constraint_id: Option<u64>,
+    pub retired: bool,
+    pub kind: String,
+    pub region: String,
+    pub severity: ConstraintSeverity,
+    pub forbidden_exercises: Vec<String>,
+    pub forbidden_patterns: Vec<String>,
+    pub since: Option<String>,
+    pub settled_on: Option<String>,
+    pub recorded_on: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One injury region's resolved policy: whether it joins the
+/// injury signal, how old its latest reading may be while
+/// still supporting an active state, and the link clauses
+/// naming which exercises load it directly/indirectly or
+/// provoke it without loading it.
+pub struct InjuryRegionPolicy {
+    pub region: String,
+    pub signal_enabled: bool,
+    pub max_entry_age_days: u32,
+    pub direct: ExerciseLink,
+    pub indirect: ExerciseLink,
+    pub irritants: ExerciseLink,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One link clause: clauses are OR-ed. A candidate matches by
+/// exercise id, taxonomy pattern, primary muscle, or a
+/// taxonomy boolean flag that holds for it.
+pub struct ExerciseLink {
+    pub patterns: Vec<String>,
+    pub muscles: Vec<String>,
+    pub flags: Vec<String>,
+    pub exercises: Vec<String>,
+}
+
+impl ExerciseLink {
+    /// Whether this clause links `candidate`.
+    #[must_use]
+    pub fn matches(&self, candidate: &Candidate) -> bool {
+        if self.exercises.iter().any(|id| id == &candidate.exercise_id) {
+            return true;
+        }
+        if let Some(pattern) = &candidate.pattern {
+            if self.patterns.iter().any(|item| item == pattern) {
+                return true;
+            }
+        }
+        if self
+            .muscles
+            .iter()
+            .any(|muscle| candidate.primary_muscles.iter().any(|item| item == muscle))
+        {
+            return true;
+        }
+        self.flags
+            .iter()
+            .any(|flag| candidate.taxonomy_flags.iter().any(|item| item == flag))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Active-flare load-ceiling policy (injuries YAML
+/// `load_ceiling`, profile-resolved): a directly linked lift
+/// is capped at `direct`, an indirectly linked lift at
+/// `indirect`, and regions named in `excluded_regions` never
+/// cap here because another stage owns their response.
+pub struct LoadCeilingPolicy {
+    pub direct: f64,
+    pub indirect: f64,
+    pub excluded_regions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Flare policy (injuries/thresholds YAML, resolved): which
+/// region the back-flare stage reads, the mild/full severity
+/// boundary on the symptom scale, and the erector dose
+/// ceiling a full flare applies. The core derives severity
+/// from the raw level against this boundary; no level
+/// literal is compiled in.
+pub struct FlarePolicy {
+    pub back_region: String,
+    pub mild_max_level: u8,
+    pub full_min_level: u8,
+    pub erector_sets: u32,
+    pub erector_dose: DoseCeiling,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One pattern's registry classification.
+pub struct PatternPolicy {
+    pub enabled: bool,
+    pub power: bool,
 }

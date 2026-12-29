@@ -48,17 +48,17 @@ last-working-load reuse, exactly as the Python path does).
 Forced substitution/addition (issue #88 part B) is the one place the
 item builder is *not* the Python solver: the athlete already chose the
 exercise, so `resolve_forced_exercise` exports a document with one
-appended forced slot, pre-validates the candidate's hard facts (fail,
-never fall back), prunes/neutralises the session constraints so the
-single slot resolves on its own, and converts through the same
-validity gate with a base item built directly from candidate/taxonomy
-facts. Unsupported shapes fail clearly at pre-validation (owner
-decision): bodyweight, power/quality-stop, double-progression/non-e1RM
-load source, not-loadable/time-based and no-e1RM-basis picks raise
-`ResolverBuildError` naming the shape and the disable-the-flag remedy
-— flag-on there is no hybrid Python solve and no unknown-load item.
-Only a loadable e1RM-sourced exercise with a usable basis reaches the
-CLI.
+appended forced slot, prunes/neutralises the session constraints so
+the single slot resolves on its own, runs the core first (issue #98
+PR 2: no adapter pre-validation duplicate), and converts through the
+same validity gate with a base item built directly from
+candidate/taxonomy facts. The core's typed exclusion — or its
+invalid-load-fact refusal, or an unknown spinal cost on an otherwise
+eligible pick — maps to `ResolverBuildError` (`forced_ineligible` /
+`forced_invalid_load_fact`, naming the reason/shape and remedy; fail,
+never fall back, no hybrid Python solve). Broader shapes (bodyweight,
+power/quality-stop, double-progression, time-based, not-loadable,
+latest-load, no-e1RM-basis) resolve through the typed load fact.
 """
 
 from __future__ import annotations
@@ -250,6 +250,7 @@ def run_rust_cli(cli_path: str, timeout_seconds: int, document: Mapping[str, Any
                 "rust_failure": "cli_exit",
                 "cli_path": path,
                 "exit_code": completed.returncode,
+                "error_detail": detail,
             },
         )
     try:
@@ -916,6 +917,15 @@ def convert(
         )
 
     slots = {str(slot["id"]): slot for slot in document.get("slots") or []}
+    # Core-derived facts (suitability, injury exclusion, veto,
+    # pattern disablement) are not on the wire (schema v19); the
+    # checker's independent re-derivation supplies them for the
+    # pending-rating and omission-causality diagnostics, so the
+    # adapter carries no second derivation.
+    prepared = rust_validity.prepare_document(dict(document))
+    prepared_slots = {
+        str(slot["id"]): slot for slot in prepared.get("slots") or []
+    }
     warnings: list[str] = []
     items: list[PrescriptionItem] = []
     assignment: list[tuple[str, str]] = []
@@ -929,7 +939,15 @@ def convert(
         candidate = next(
             c for c in slot.get("candidates") or [] if c.get("exercise_id") == exercise_id
         )
-        if require_can_do and candidate.get("suitability") is None:
+        prepared_candidate = next(
+            (
+                c
+                for c in (prepared_slots.get(slot_id) or {}).get("candidates") or []
+                if c.get("exercise_id") == exercise_id
+            ),
+            candidate,
+        )
+        if require_can_do and prepared_candidate.get("suitability") is None:
             pending.append(exercise_id)
         # The builder sees the final shape (DUP reps, under-MEV and
         # accessory-fill sets) so item provenance is built for the
@@ -991,7 +1009,7 @@ def convert(
         warnings.append(message)
 
     assigned = dict(assignment)
-    omitted = _omitted_slot_rows(document, output, assigned)
+    omitted = _omitted_slot_rows(prepared, output, assigned)
     # Candidate pools are the eligible dwell-ordered pools from
     # diagnostics (Python parity), not the raw input pools: excluded
     # candidates are not alternatives. Slots with no ordered pool are
@@ -1654,97 +1672,54 @@ def _forced_invalid_fact(
     )
 
 
-def _validate_forced_candidate(
-    slot: Mapping[str, Any],
+#: Athlete-actionable wording per core exclusion reason for a
+#: refused forced substitution. The core's typed reason (and its
+#: detail, where it carries one) is the authority; this map only
+#: translates it, it does not re-judge eligibility.
+_FORCED_REASON_DETAIL = {
+    "pattern_disabled": "its pattern is disabled",
+    "pattern_not_permitted": "its pattern is not permitted for this slot",
+    "constraint_veto": "a recorded hard constraint vetoes it",
+    "injury_excluded": "an active injury link excludes it",
+    "unrated": "it is unrated and can-do is required",
+    "cannot_do": "it is rated cannot-do",
+    "will_do": "it is rated will-not-do",
+    "feels_bad": "it is rated feels-bad",
+}
+
+
+def _forced_refusal(
+    output: Mapping[str, Any], slot_id: str, exercise_id: str,
     candidate: Mapping[str, Any],
-    entity: Mapping[str, Any],
-    *,
-    eligibility: Mapping[str, Any],
-) -> None:
-    """Hard-fact pre-validation for a forced pick, before the CLI runs.
+) -> ResolverBuildError | None:
+    """Map the core's typed exclusion for a forced pick, if it refused.
 
-    Mirrors the core's eligibility order (pattern disabled → pattern
-    not permitted → veto → injury → suitability) so a refused
-    substitution fails with the athlete-actionable reason instead of a
-    generic infeasibility, and so an accessory-role slot cannot be
-    silently omitted the way generation omits an empty pool — the
-    athlete asked for this exercise, so refusal is explicit and there
-    is no Python fallback. `will_do`/`feels_bad` refuse unconditionally:
-    in the core the block settings only change the exclusion wording,
-    neither state is ever assignable. An unknown spinal cost refuses
-    too: the core prunes it because feasibility cannot be proved, and
-    unknown is never read as zero.
-
-    The typed load fact validates next (schema v15): bodyweight,
-    power/quality-stop, double-progression, time-based,
-    not-loadable, latest-load and explicit-unknown shapes all
-    reach the CLI as facts the core validates and applies
-    modifiers to; an inconsistent fact refuses here naming the
-    shape — no hybrid adapter solve flag-on.
+    No adapter pre-validation (issue #98 PR 2): the core runs
+    first and its diagnostics exclusion is the typed reason. An
+    eligible pick the core still could not place has an unknown
+    spinal cost (search-pruned, never assumed zero); anything
+    else is the generic omission failure the caller raises.
     """
-    exercise_id = str(candidate.get("exercise_id") or "")
-    if candidate.get("pattern_disabled"):
-        raise _forced_ineligible(
-            exercise_id,
-            "pattern_disabled",
-            f"its pattern {candidate.get('pattern')!r} is disabled",
-        )
-    pattern = candidate.get("pattern")
-    if pattern is None or pattern not in (slot.get("permitted_patterns") or []):
-        raise _forced_ineligible(
-            exercise_id,
-            "pattern_not_permitted",
-            "it has no pattern the slot can permit"
-            if pattern is None
-            else f"pattern {pattern!r} is not permitted for this slot",
-        )
-    if candidate.get("vetoed"):
-        veto_reason = candidate.get("veto_reason")
-        raise _forced_ineligible(
-            exercise_id,
-            "constraint_veto",
-            "a recorded hard constraint vetoes it"
-            + (f" ({veto_reason})" if veto_reason else ""),
-        )
-    if candidate.get("injury_excluded"):
-        raise _forced_ineligible(
-            exercise_id,
-            "injury_excluded",
-            "an active injury link excludes it",
-        )
-    suitability = candidate.get("suitability")
-    if suitability is None:
-        if eligibility.get("require_can_do"):
-            raise _forced_ineligible(
-                exercise_id,
-                "unrated",
-                "it is unrated and can-do is required",
-            )
-    elif not suitability.get("can_do"):
-        raise _forced_ineligible(
-            exercise_id, "cannot_do", "it is rated cannot-do"
-        )
-    elif not suitability.get("will_do"):
-        raise _forced_ineligible(
-            exercise_id, "will_do", "it is rated will-not-do"
-        )
-    elif suitability.get("feels_bad"):
-        raise _forced_ineligible(
-            exercise_id, "feels_bad", "it is rated feels-bad"
-        )
-    fact_error = rust_validity.load_fact_error(slot, candidate)
-    if fact_error is not None:
-        raise _forced_invalid_fact(
-            exercise_id,
-            str((candidate.get("load_fact") or {}).get("kind") or "unknown"),
-            fact_error,
-        )
+    for row in (output.get("diagnostics") or {}).get("exclusions") or []:
+        if not isinstance(row, Mapping):
+            continue
+        if row.get("slot_id") != slot_id or row.get("exercise_id") != exercise_id:
+            continue
+        reason = str(row.get("reason") or "")
+        if reason not in _FORCED_REASON_DETAIL:
+            continue
+        detail = _FORCED_REASON_DETAIL[reason]
+        core_detail = row.get("detail")
+        if core_detail:
+            detail = f"{detail} ({core_detail})"
+        return _forced_ineligible(exercise_id, reason, detail)
     if candidate.get("spinal_cost") is None:
-        raise _forced_ineligible(
+        return _forced_ineligible(
             exercise_id,
             "spinal_cost_unknown",
             "its spinal cost is unknown, so feasibility cannot be proved",
         )
+    return None
 
 
 def _prune_to_forced_slot(
@@ -1810,11 +1785,18 @@ def _prune_to_forced_slot(
     deload["suggestion"] = None
     for candidate in forced[0].get("candidates") or []:
         candidate["load_adjustment"] = {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": None,
         }
+    # The injury ceiling is core-derived from the safety policy
+    # (schema v19), so neutralising it means stating a ceiling
+    # policy that caps nothing; the raw rows stay, so eligibility
+    # and the back-flare stage still see the real safety state.
+    safety = document.setdefault("safety", {})
+    load_ceiling = safety.setdefault("load_ceiling", {})
+    load_ceiling["direct"] = 1.0
+    load_ceiling["indirect"] = 1.0
     # Trims never apply to a forced amend shape (schema v8): the
     # amendment fixed the rest of the session, so exposure/MRV/
     # spinal trimming is neutralised like the other session facts.
@@ -2001,8 +1983,9 @@ def resolve_forced_exercise(
 ) -> tuple[PrescriptionItem, tuple[str, ...]]:
     """Resolve one athlete-chosen substitution/addition through the core.
 
-    Export (with the forced slot appended) → pre-validate hard facts →
-    prune/neutralise → Rust CLI → validity gate via `convert` → one
+    Export (with the forced slot appended) → prune/neutralise →
+    Rust CLI first (no adapter pre-validation; the core's typed
+    exclusion is the refusal reason) → validity gate via `convert` → one
     item. Every failure raises `ResolverBuildError`; there is no
     Python fallback and no extra logging. The seed follows generation
     precedence (override > stored plan seed > entropy) and the stored
@@ -2050,16 +2033,23 @@ def resolve_forced_exercise(
             details={"rust_failure": "export_failed"},
         )
     candidate = slot["candidates"][0]
-    _validate_forced_candidate(
-        slot,
-        candidate,
-        entity,
-        eligibility=(document.get("settings") or {}).get("eligibility") or {},
-    )
     document = _prune_to_forced_slot(document, forced.slot_id)
-    output = run_rust_cli(
-        settings.rust_cli_path, settings.rust_timeout_seconds, document
-    )
+    try:
+        output = run_rust_cli(
+            settings.rust_cli_path, settings.rust_timeout_seconds, document
+        )
+    except ResolverBuildError as exc:
+        # The core is the load-fact authority: its invalid-input
+        # refusal for this candidate maps to the athlete-actionable
+        # invalid-fact error naming the shape (issue #98 PR 2).
+        detail = str((exc.details or {}).get("error_detail") or "")
+        if "invalid load fact" in detail:
+            raise _forced_invalid_fact(
+                exercise_id,
+                str((candidate.get("load_fact") or {}).get("kind") or "unknown"),
+                detail,
+            ) from exc
+        raise
     # Quality-stop wording from the same gathered patterns document the
     # exporter read, so a YAML edit moves both together.
     from strength_coach.utils import pattern_registry
@@ -2069,21 +2059,34 @@ def resolve_forced_exercise(
         getattr(getattr(store, "config", None), "patterns", None),
         entities=taxonomy.entities if taxonomy is not None else None,
     )
-    converted = convert(
-        document,
-        output,
-        item_builder=_forced_item_builder(
-            entity,
-            order_index=int(order_index),
-            flare_policy=flare_policy,
-            quality_stop_default=registry.quality_stop_default,
-        ),
-        require_can_do=bool(settings.require_can_do),
-    )
+    try:
+        converted = convert(
+            document,
+            output,
+            item_builder=_forced_item_builder(
+                entity,
+                order_index=int(order_index),
+                flare_policy=flare_policy,
+                quality_stop_default=registry.quality_stop_default,
+            ),
+            require_can_do=bool(settings.require_can_do),
+        )
+    except ResolverBuildError as exc:
+        # An essential forced slot with no eligible candidate is
+        # infeasible; the core's typed exclusion is the refusal
+        # reason the athlete sees (issue #98 PR 2).
+        if (exc.details or {}).get("rust_failure") == "infeasible":
+            refusal = _forced_refusal(output, forced.slot_id, exercise_id, candidate)
+            if refusal is not None:
+                raise refusal from exc
+        raise
     if len(converted.items) != 1 or converted.items[0].exercise_id != exercise_id:
-        # Pre-validation makes an omitted forced slot unreachable; if
-        # the core ever omits it anyway, that is a failure, not a
-        # silently dropped substitution.
+        # An accessory forced slot the core omitted: its typed
+        # exclusion (or unknown spinal cost) is the refusal, never
+        # a silently dropped substitution.
+        refusal = _forced_refusal(output, forced.slot_id, exercise_id, candidate)
+        if refusal is not None:
+            raise refusal
         raise ResolverBuildError(
             "assignment_search",
             f"rust resolver did not resolve the forced substitution "

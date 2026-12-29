@@ -135,7 +135,7 @@ def _ceiling_from_signal(
     """The shared ceiling arithmetic, from one resolved injury signal."""
     ceiling = 1.0
     for rule in cfg.regions.values():
-        if rule.region == "low_back":
+        if rule.region in cfg.ceiling_excluded_regions:
             continue
         weight = rule.weight(exercise_id, props)
         if not weight:

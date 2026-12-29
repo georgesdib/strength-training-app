@@ -15,7 +15,10 @@ for broader forced shapes, schema v15, issue #105 item 3c, and the
 top-set safety override plus dead input-stub removal, schema v17;
 issue #98 PR 1: raw policy/calendar facts with core-derived hinge day,
 block week, DUP cycle/scheme, competition/top-set, exposure and
-continuity, schema v18). It is the "what actually runs"
+continuity, schema v18; issue #98 PR 2: raw safety rows/policy with
+core-derived injury/flare/back-flare state, eligibility/veto/
+suitability/injury facts and per-lift ceiling, forced substitution
+core-first with no adapter pre-validation, schema v19). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -36,7 +39,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v18)
+export (adapter) → input document (JSON, schema v19)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -106,7 +109,8 @@ flag-off path. This covers, among others:
 | Under-MEV window/add/ceiling/landmarks | `config/volume.v1.yaml` | `under_mev` multi-week landmark facts (§7) |
 | Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
 | Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` (profile-overridable, Load adjustment settings group) | `settings.load_adjustment` (§6); missing key fails fast |
-| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded) | resolved into per-candidate `load_adjustment.injury_ceiling` |
+| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded, both paths) | resolved into per-candidate `load_adjustment.injury_ceiling` |
+| Structural injury policy (flare boundary, back-flare region) | `config/injuries.v1.yaml` (profile-overridable for the Rust resolver only; flag-off keeps the YAML boundary and `low_back`) | `safety.flare_policy` |
 | Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`power_patterns`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; adapter rebuilds read the registry directly |
 | Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
 | Injury-preference level values incl. neutral `unknown` | `config/injury-preference.v1.yaml` `levels:` | `settings.injury_preference.level_values` |
@@ -359,9 +363,10 @@ One owner per stage; nothing runs twice. The full table is in
   unconfirmed scheduled deload suggestion-only with no arithmetic.
   No adapter deload reducer runs flag-on.
 - **Injury ceiling + per-lift adjustment are core-owned** (issue
-  #96 PR A): the exporter resolves the ceiling (injury signal +
-  YAML link table/`load_ceiling`, low back excluded) and per-lift
-  component scores per candidate; the core reads the YAML factor
+  #96 PR A; ceiling derivation schema v19, issue #98 PR 2): the
+  exporter supplies raw symptom rows and the YAML link table/
+  `load_ceiling` policy (excluded regions from YAML) and per-lift
+  component scores per candidate; the core derives the ceiling; the core reads the YAML factor
   bands/weights from the document, steps one band down on a
   corroborated trigger, and shapes top-set groups (a bump up to
   the supplied DEC-RESOLVER-14 absorbed limit,
@@ -433,9 +438,11 @@ One owner per stage; nothing runs twice. The full table is in
   default or 0.0 filler. Schema v18 (issue #98 PR 1) extends core
   derivation to raw policy/calendar facts: hinge day, block week,
   DUP cycle/scheme, competition window/top-set RIR, exposure and
-  continuity.
-  and derived blockers (deload, full flare) are not restamped
-  as flags. Remaining compiled constants are mechanism, named
+  continuity. Schema v19 (issue #98 PR 2) extends it to raw safety
+  rows: severity is derived from the supplied mild/full boundary,
+  never a compiled level, and the three as-of semantics stay
+  distinct (known-as-of injury/modifier flare, dated back-flare).
+  Derived blockers (deload, full flare) are not restamped as flags. Remaining compiled constants are mechanism, named
   with rationale: one float `EPSILON`, the Epley divisor,
   unknown-increment precision, the component-scale neutral point,
   scale bounds and structural counts. The DEC-RESOLVER-14
@@ -521,14 +528,16 @@ pick:
    time-based, not-loadable, latest-load reuse, e1RM, or an explicit
    unknown with a typed reason. A forced double-progression pick
    always holds load; it never progresses on an amendment.
-2. **Pre-validate hard facts, fail before the CLI.** Pattern
-   disabled/not permitted, constraint veto (cannot-do is exported as
-   a veto, so it refuses there, in core order), injury exclusion,
-   suitability (unrated under require-can-do, cannot-do, will-not-do,
-   feels-bad — the block settings only change core exclusion wording,
-   neither preference state is ever assignable) and an unknown spinal
-   cost (the core prunes it; unknown is never zero) each raise
-   `ResolverBuildError` (`forced_ineligible` with the named reason).
+2. **Core first, no adapter pre-validation** (schema v19, issue #98
+   PR 2). The pruned document runs through the core; its typed
+   exclusion — pattern disabled, constraint veto (hard-exclude only),
+   injury exclusion, suitability (unrated under require-can-do,
+   cannot-do, will-not-do, feels-bad — the block settings only change
+   core exclusion wording, neither preference state is ever
+   assignable) — maps to `ResolverBuildError` (`forced_ineligible`
+   with the named reason and core detail). An otherwise eligible
+   pick with an unknown spinal cost (the core prunes it; unknown is
+   never zero) refuses the same way.
    **Broader shapes resolve through the same core path (schema
    v15):** bodyweight, power/quality-stop, double-progression,
    time-based, not-loadable, latest-load and no-e1RM-basis picks are
@@ -570,8 +579,9 @@ pick:
    in the amendment warnings.
 5. **Back-flare/stack core-owned, trims/session-fit neutralised.**
    The forced
-   candidate carries its hold/dose policy and the session
-   back-flare facts, so the core holds/doses and stack-caps the
+   candidate's hold/dose treatment and the session back-flare state
+   are core-derived from the raw symptom rows, slot override and
+   taxonomy flags, so the core holds/doses and stack-caps the
    single item exactly as in generation; no adapter back-flare
    stage runs. Exposure/MRV/spinal trims and technique/minimum/
    time fit are neutralised on prune (session-selection shaping;
@@ -601,7 +611,7 @@ and acceptance funnel through `_prepare_amendment` →
 `_build_replacement_item` → `engine.resolve_replacement`, so a
 model-suggested candidate the athlete accepts is load-resolved by
 the Rust forced slot flag-on exactly like a hand-picked substitution,
-with the same pre-validation refusals surfacing as proposal warnings
+with the same core-first refusals surfacing as proposal warnings
 at preview and `rust_substitution_failed` at acceptance. A
 model-proposed bodyweight, power, double-progression, time-based,
 not-loadable or no-e1RM-basis substitute uses the same typed
