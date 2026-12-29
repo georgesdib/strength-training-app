@@ -4,6 +4,8 @@
 
 ### Changed
 
+- **The generic injury ceiling now skips the back-flare owner automatically.** `load_ceiling.excluded_regions` is removed from `config/injuries.v1.yaml`, from the profile settings/UI and from the Rust input document. The Rust core skips `safety.flare_policy.back_region` when deriving the per-lift injury ceiling, and the Python load guard skips the effective back-flare region, so changing the Back-flare region moves the ceiling exclusion with it; double treatment and an exclusion with no owner are no longer representable. The old YAML and settings keys fail fast, and no compatibility shim is kept for the removed wire field. Flag-off Python keeps its fixed `low_back` back-flare semantics. Decision `DEC-RESOLVER-51`.
+
 - **Resolver collections replace slot-keyed candidate maps (issue #113 stage 1).** Template
   slots reference a named collection in `config/catalogue.v1.yaml`. A collection defines
   only a role and patterns; membership is derived from taxonomy pattern + `session_roles`

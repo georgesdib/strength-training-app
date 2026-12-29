@@ -245,9 +245,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert safety["constraint_rows"] == []
     assert safety["flare_policy"]["back_region"] == "low_back"
     assert safety["flare_policy"]["mild_max_level"] == 1
-    assert safety["load_ceiling"] == {
-        "direct": 0.5, "indirect": 0.6, "excluded_regions": ["low_back"],
-    }
+    assert safety["load_ceiling"] == {"direct": 0.5, "indirect": 0.6}
     assert safety["patterns"]["squat"] == {"enabled": True, "power": False}
     assert any(
         region["region"] == "shoulder" and region["irritants"]["exercises"]
@@ -1282,10 +1280,9 @@ def test_injury_safety_yaml_missing_keys_fail_fast() -> None:
     raw, _source = config_io.load_yaml("injuries")
     baseline = injury_signal.InjuryConfig.from_document(copy.deepcopy(raw))
     assert baseline.back_flare_region == "low_back"
-    assert baseline.ceiling_excluded_regions == ("low_back",)
     assert baseline.flare_mild_max_level == 1
     for mutate in (
-        lambda doc: doc["load_ceiling"].pop("excluded_regions"),
+        lambda doc: doc["load_ceiling"].update(excluded_regions=["low_back"]),
         lambda doc: doc.pop("flare_severity"),
         lambda doc: doc["regions"]["low_back"]["policy"].pop("back_flare"),
         lambda doc: doc["flare_severity"].update(full_min_level=3),

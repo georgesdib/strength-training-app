@@ -269,7 +269,6 @@ def test_override_reaches_rust_export() -> None:
 
 
 STRUCTURAL_OVERRIDES = {
-    "injuries.load_ceiling.excluded_regions": ["low_back", "knee"],
     "injuries.flare_severity.mild_max_level": 2,
     "injuries.flare_severity.full_min_level": 3,
     "injuries.policy.back_flare_region": "shoulder",
@@ -280,10 +279,8 @@ def test_structural_injury_keys_registered_with_yaml_defaults() -> None:
     """Issue #98 PR 2 structural keys: web-UI editable, YAML defaults."""
     injury = injury_signal.InjuryConfig.load()
     snap = settings_registry.snapshot()
+    assert "injuries.load_ceiling.excluded_regions" not in settings_registry.BY_KEY
     expected = {
-        "injuries.load_ceiling.excluded_regions": list(
-            injury.ceiling_excluded_regions
-        ),
         "injuries.flare_severity.mild_max_level": injury.flare_mild_max_level,
         "injuries.flare_severity.full_min_level": injury.flare_full_min_level,
         "injuries.policy.back_flare_region": injury.back_flare_region,
@@ -311,9 +308,9 @@ def test_structural_injury_override_is_rust_core_only() -> None:
     )
     base = injury_signal.InjuryConfig.load()
     flag_off = features.injury_config(base)
-    # The excluded-region override is shared; the flare boundary and
-    # back-flare region stay at YAML values for the flag-off path.
-    assert flag_off.ceiling_excluded_regions == ("low_back", "knee")
+    # The flare boundary and back-flare region stay at YAML values for
+    # the flag-off path; the generic ceiling derives its skip from that
+    # back-flare region.
     assert flag_off.flare_mild_max_level == base.flare_mild_max_level
     assert flag_off.flare_full_min_level == base.flare_full_min_level
     assert flag_off.back_flare_region == base.back_flare_region
@@ -322,7 +319,6 @@ def test_structural_injury_override_is_rust_core_only() -> None:
     ] == [base.back_flare_region]
 
     core = features.injury_config(base, include_structural_overrides=True)
-    assert core.ceiling_excluded_regions == ("low_back", "knee")
     assert core.flare_mild_max_level == 2
     assert core.flare_full_min_level == 3
     assert core.back_flare_region == "shoulder"
@@ -355,9 +351,9 @@ def test_structural_injury_override_reaches_rust_export() -> None:
     assert policy["mild_max_level"] == 2
     assert policy["full_min_level"] == 3
     assert policy["back_region"] == "shoulder"
-    assert document["safety"]["load_ceiling"]["excluded_regions"] == [
-        "low_back", "knee"
-    ]
+    assert document["safety"]["load_ceiling"] == {
+        "direct": 0.5, "indirect": 0.6,
+    }
 
 
 def test_structural_injury_save_validation() -> None:
@@ -370,11 +366,11 @@ def test_structural_injury_save_validation() -> None:
                 set_values={"injuries.policy.back_flare_region": "shoulder"},
                 effective_from="2026-01-01",
             )
-        with pytest.raises(ValueError, match="unconfigured regions"):
+        with pytest.raises(ValueError, match="unknown settings key"):
             settings_profile.save(
                 conn,
                 set_values={
-                    "injuries.load_ceiling.excluded_regions": ["nope"]
+                    "injuries.load_ceiling.excluded_regions": ["low_back"]
                 },
                 effective_from="2026-01-01",
                 guard_confirmed=True,

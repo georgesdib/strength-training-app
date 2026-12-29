@@ -2345,18 +2345,11 @@
               "type": "number",
               "exclusiveMinimum": 0,
               "maximum": 1
-            },
-            "excluded_regions": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
             }
           },
           "required": [
             "direct",
-            "indirect",
-            "excluded_regions"
+            "indirect"
           ]
         },
         "flare_policy": {
