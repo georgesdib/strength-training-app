@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from conftest import make_training
@@ -1161,3 +1162,37 @@ def test_main_lift_flag_alone_does_not_floor_the_cap():
         entities={"tracked_only": {"main_lift": True}},
     )
     assert [row["sets"] for row in result["rows"]] == [1]
+
+
+def test_budget_rows_use_the_gathered_volume_key_mapping(monkeypatch):
+    """A budget row resolves its key from the supplied mapping, not the shipped registry."""
+    from strength_coach.features import volume as volume_feature
+
+    class Context:
+        def entity(self, exercise_id: str) -> dict:
+            return {"pattern": "squat_unilateral"}
+
+    item = SimpleNamespace(
+        exercise_id="split_squat", sets=3, essential=False, rest_s=90,
+    )
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("the shipped pattern registry was read")
+
+    monkeypatch.setattr(volume_feature, "_shipped_registry", forbidden)
+    rows = volume_budget._budget_rows(
+        Context(), [item], keys={"squat_unilateral": "squat"},
+    )
+    assert rows[0]["key"] == "squat"
+
+
+def test_store_view_budget_carries_the_pattern_volume_keys():
+    """The adapter view carries the gathered pattern -> volume-key mapping."""
+    from strength_coach.prescribe.store_view import StoreView
+
+    store = store_with()
+    try:
+        view = StoreView.from_connection(store.connection, TODAY)
+        assert view.budget.pattern_volume_keys.get("squat_unilateral") == "squat"
+    finally:
+        store.close()

@@ -9,11 +9,6 @@
 # `role`. Exercises are never re-listed under a collection. Template slots
 # reference a collection and carry one optional default exercise; the
 # resolver derives membership and ignores the default.
-#
-# Stage 2 (issue #113) widened five accessory collections intentionally
-# (see the per-collection comments); main/support collections are
-# unchanged. Eligibility (injury, suitability, pattern enablement,
-# dwell, load history) still filters every widened member.
 schema_version: "2.0.0"
 collections:
   power_jump:
@@ -43,27 +38,18 @@ collections:
   erector:
     role: accessory
     patterns: [erector_extension]
-  # Stage 2 widening (issue #113): rear-delt pulls are horizontal-direction
-  # pull work, so they belong in the row slot's pool as well as in the
-  # optional pull-isolation group; redundancy/coverage judge duplicates.
   accessory_row:
     role: accessory
-    patterns: [horizontal_pull, rear_delt_pull]
-  # Stage 2 widening: lat isolation (straight-arm pulldown, pullover) is
-  # vertical-pull-direction lat work for the pull-up slot.
+    patterns: [horizontal_pull]
   accessory_pull_up:
     role: accessory
-    patterns: [vertical_pull, lat_isolation]
-  # Stage 2 widening: delt isolation/abduction alternatives for the
-  # vertical-press slot when pressing itself is not wanted.
+    patterns: [vertical_pull]
   accessory_vertical_press:
     role: accessory
-    patterns: [vertical_push, shoulder_abduction, shoulder_isolation]
-  # Stage 2 widening: knee-extension quad work as the accessory
-  # alternative to unilateral squat work.
+    patterns: [vertical_push]
   accessory_split_squat:
     role: accessory
-    patterns: [squat_unilateral, knee_extension]
+    patterns: [squat_unilateral]
   accessory_knee_flexion:
     role: accessory
     patterns: [knee_flexion, hamstring_eccentric]
@@ -106,13 +92,9 @@ collections:
   accessory_hinge_ballistic:
     role: accessory
     patterns: [hinge_ballistic]
-  # Stage 2 widening: hip-extension glute work joins the unilateral-hinge
-  # accessory pool. The hinge pattern here still admits only the
-  # accessory-role hinge exercises (RDL, good morning, Jefferson curl);
-  # primary deadlift variants carry no accessory role and stay out.
   accessory_hinge_unilateral:
     role: accessory
-    patterns: [hinge_unilateral, hinge, hip_extension]
+    patterns: [hinge_unilateral, hinge]
   accessory_hip_extension:
     role: accessory
     patterns: [hip_extension]

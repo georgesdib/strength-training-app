@@ -37,8 +37,7 @@ are history.
 - **Grouping (issue #113 stage 2):** candidate membership is collection-derived (stage 1);
   role-quality grouping and the generated table below use the volume target key configured
   per pattern in `config/patterns.v1.yaml`. Optional accessories are structural `choose_one`
-  groups; five accessory collections were widened by adding patterns, main/support
-  collections unchanged (`DEC-RESOLVER-50`).
+  groups; accessory collections remain as in stage 1 (`DEC-RESOLVER-50`).
 
 ## Historical review (2026-10-20)
 
@@ -81,7 +80,7 @@ after a template change. A stale block fails `tests/test_programme_summary.py`.
 not the single-leg RDL.
 
 <!-- BEGIN GENERATED PROGRAMME SUMMARY -->
-<!-- source:sha256:da5bb76b36582897 -->
+<!-- source:sha256:54c223b307965a22 -->
 
 | session type | work | sets | spinal cost |
 |---|---|---|---:|

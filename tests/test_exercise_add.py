@@ -60,7 +60,7 @@ def test_add_updates_taxonomy_catalogue_and_inference(tmp_path, monkeypatch):
     assert any(row["id"] == "added_row" for row in result["entities"])
     catalogue = yaml.safe_load(catalogue_path.read_text(encoding="utf-8"))
     assert catalogue["collections"]["accessory_row"] == {
-        "role": "accessory", "patterns": ["horizontal_pull", "rear_delt_pull"],
+        "role": "accessory", "patterns": ["horizontal_pull"],
     }
     assert "added_row" in exercise_add.choices()["collection_members"]["accessory_row"]
     assert catalogue["tax"]["added_row"] == TAX
@@ -121,9 +121,7 @@ def test_choices_expose_collections_and_lists(tmp_path, monkeypatch):
     assert values["collection_usage"]["squat_main"] == ["squat/squat_main"]
     assert values["collection_roles"]["squat_main"] == "primary"
     assert values["collection_patterns"]["squat_main"] == ["squat"]
-    assert values["collection_patterns"]["accessory_row"] == [
-        "horizontal_pull", "rear_delt_pull",
-    ]
+    assert values["collection_patterns"]["accessory_row"] == ["horizontal_pull"]
     assert any(entry["class"] == "B" for entry in values["comparability_pairs"])
     assert "ssb_squat" in values["collection_members"]["squat_main"]
     assert "barbell_curl" in values["collection_members"]["accessory_arms"]

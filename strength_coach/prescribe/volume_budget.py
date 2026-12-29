@@ -914,13 +914,14 @@ def top_up_capacity(
     *,
     config: BudgetConfig,
     current: Mapping[str, int] | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Top-up headroom in today's template, per managed group.
 
     Accessory items are preferred; essential main lifts count only when
     allow_main_top_up is on. Per-pattern and differentiated per-item caps bound it.
     """
-    current_sets = dict(current or pattern_sets(rows))
+    current_sets = dict(current or pattern_sets(rows, keys=keys))
     out: dict[str, dict[str, Any]] = {
         key: {"sets": 0, "items": []} for key in MANAGED_KEYS
     }
@@ -954,10 +955,11 @@ def per_pattern_status(
     rows: Sequence[Mapping[str, Any]],
     config: BudgetConfig,
     persistent: Mapping[str, dict[str, Any]] | None = None,
+    keys: Mapping[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Read-only per-group diagnosis: week status, persistent ledger status and capacity."""
     bands = per_pattern_band(effective, config.tolerance, config.band_min)
-    capacity = top_up_capacity(rows, config=config)
+    capacity = top_up_capacity(rows, config=config, keys=keys)
     out: dict[str, dict[str, Any]] = {}
     for key in MANAGED_KEYS:
         target = float(effective.get(key, 0))
@@ -1283,7 +1285,9 @@ def plan_session(
     """
     out = [dict(row) for row in rows]
     mapping = config.indirect_by_group if config.set_accounting == "effective" else None
-    before = pattern_sets(out, mapping)
+    before = pattern_sets(
+        out, mapping, entities=entities, keys=config.pattern_volume_keys,
+    )
     projected = projection(completed, before, future_sets)
     projected_before = dict(projected)
     total_before_sets = sum(projected_before.values())
@@ -1298,7 +1302,13 @@ def plan_session(
 
     def recompute() -> None:
         nonlocal projected, projected_total
-        projected = projection(completed, pattern_sets(out, mapping), future_sets)
+        projected = projection(
+            completed,
+            pattern_sets(
+                out, mapping, entities=entities, keys=config.pattern_volume_keys,
+            ),
+            future_sets,
+        )
         projected_total = sum(projected.values())
 
     if projected_total > limits["high"] and config.trim_enabled:
@@ -1338,7 +1348,9 @@ def plan_session(
             progressed = False
             for index in candidates:
                 key = out[index]["key"]
-                current = pattern_sets(out, mapping)
+                current = pattern_sets(
+                    out, mapping, entities=entities, keys=config.pattern_volume_keys,
+                )
                 if current[key] >= config.session_cap_pattern.get(key, 0):
                     continue
                 if sum(row["sets"] for row in out) >= config.session_cap_total:
@@ -1366,7 +1378,9 @@ def plan_session(
     out = capped["rows"]
     if capped["changed"] or capped["removed"]:
         action = "cap"
-    after = pattern_sets(out, mapping)
+    after = pattern_sets(
+        out, mapping, entities=entities, keys=config.pattern_volume_keys,
+    )
     projected_after = projection(completed, after, future_sets)
     total_after = sum(projected_after.values())
     if not added and not trimmed and not capped["changed"] and not capped["removed"]:
@@ -1956,6 +1970,7 @@ def report_from_store(
     today_sets = pattern_sets(
         today_rows, mapping,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        keys=cfg.pattern_volume_keys,
     )
     policy = str(profile.get("main_lift_policy") or "preserve")
     limits = band(effective, cfg.tolerance)
@@ -2005,6 +2020,7 @@ def report_from_store(
         rows=today_rows,
         config=cfg,
         persistent=persistent,
+        keys=cfg.pattern_volume_keys,
     )
     if today_rows:
         compensation = simulate_compensation(
@@ -2158,6 +2174,7 @@ def week_panel_from_store(
     today_sets = pattern_sets(
         rows, mapping,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        keys=cfg.pattern_volume_keys,
     )
     after = projection(data["completed"], today_sets, ())
     groups = {}
@@ -2190,17 +2207,24 @@ def week_panel_from_store(
     }
 
 
-def _budget_rows(context, items) -> list[dict[str, Any]]:
+def _budget_rows(
+    context, items, keys: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
     """Shape prescription items into the rows the allocator and report consume.
 
     Each row keeps its original index so a removed or resized row can be mapped back to the
-    caller's item, and resolves the movement-pattern key used by the volume ledger.
+    caller's item, and resolves the movement-pattern key used by the volume ledger. `keys`
+    is the gathered pattern -> volume-key mapping; without it the lookup falls back to the
+    shipped registry.
     """
     rows: list[dict[str, Any]] = []
     for index, item in enumerate(items):
         entity = context.entity(item.exercise_id) or {}
         pattern = entity.get("pattern")
-        key = volume_feature.volume_target_key(str(pattern)) if pattern else None
+        key = (
+            volume_feature.volume_target_key(str(pattern), keys=keys)
+            if pattern else None
+        )
         rows.append({
             "index": index,
             "item": item,
@@ -2304,7 +2328,7 @@ def apply_from_store(
     if not enabled:
         return tuple(items), (), {"enabled": False}
 
-    rows = _budget_rows(context, items)
+    rows = _budget_rows(context, items, keys=cfg.pattern_volume_keys)
     same_date = not store.sessions(start=for_date, end=for_date).empty
     data = report_from_store(
         store, for_date, config=cfg, session_type=session_type,

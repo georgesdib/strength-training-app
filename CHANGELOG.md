@@ -36,10 +36,9 @@
   classification — the volume-budget cap floor and stimulus rubric no longer fall back to
   `main_lift`. Optional accessories are structural `choose_one` groups selected jointly in
   Python; the programme review groups by volume key and shows the `choose_one` structure.
-  Five accessory collections are widened by adding patterns (row +rear-delt pull, pull-up
-  +lat isolation, vertical press +shoulder abduction/isolation, split squat +knee
-  extension, unilateral hinge +hinge/hip extension); main/support collections are
-  unchanged. Rust input schema `18` (candidate/previous-choice `lift_group_family`
+  Accessory collections remain as in stage 1; the proposed five accessory-pattern
+  widenings were reverted because each duplicated an existing accessory slot or optional
+  group. Rust input schema `18` (candidate/previous-choice `lift_group_family`
   removed), role-quality snapshot `role-quality-v4`, prescription inputs
   `prescription-inputs-v11`. Accepted consequence: optional pushups/kettlebell swings may
   be judged covered by main horizontal-push/hinge work.

@@ -1959,6 +1959,7 @@ def _budget_config(conn, for_date: str, config: ConfigBundle) -> volume_budget_m
         config.volume_indirect,
         profile_budget=settings_profile.budget_overrides(conn, for_date),
         profile_top_up=settings_profile.top_up_overrides(conn, for_date),
+        patterns_document=config.patterns,
     )
 
 

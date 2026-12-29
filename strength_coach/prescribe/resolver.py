@@ -88,12 +88,12 @@ def _minimum_required_patterns(
         ):
             # Dropped, not an integrity error: a retained multi-pattern
             # collection slot can survive on another pattern while every
-            # candidate covering this requirement is ineligible (issue
-            # #113 stage 2 widened accessory collections make this
-            # reachable, e.g. the row slot surviving on rear-delt work
-            # while horizontal-pull candidates are blocked). The caller
-            # records the pattern in omitted_required_patterns, so the
-            # degraded shape is never silent.
+            # candidate covering this requirement is ineligible (for
+            # example the knee-flexion collection can survive on a
+            # hamstring-eccentric candidate when the knee-flexion
+            # candidates are blocked). The caller records the pattern in
+            # omitted_required_patterns, so the degraded shape is never
+            # silent.
             dropped.append(pattern)
         else:
             raise ResolverBuildError(
