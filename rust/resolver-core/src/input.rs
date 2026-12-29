@@ -4,7 +4,7 @@
 //! catalogue, taxonomy, settings and YAML policy into this document;
 //! the core's `prepare` pass derives the policy facts it owns
 //! (calendar/DUP/competition, schema v18; safety, schema v19;
-//! training history, schema v21). The
+//! training history, schema v22). The
 //! core never reads YAML, SQLite or the clock. Missing data is
 //! explicit (`None` / `Unknown`), never an optimistic default.
 //!
@@ -22,7 +22,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 21;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 22;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -63,9 +63,10 @@ pub struct ResolverInput {
     /// Raw training-history rows and resolved history policy
     /// (schema v21, issue #98 PR 3): bounded set/day/override
     /// records per derivation plus the YAML policy each derivation
-    /// judges from. The core derives dwell/last-used, the e1RM
-    /// basis and decay, load facts, per-lift components and the
-    /// continuity calibration in `prepare`.
+    /// judges from. The core consumes the supplied dwell counter
+    /// (`history.dwell_counts`, schema v22) and derives the last-used
+    /// date, the e1RM basis and decay, load facts, per-lift
+    /// components and the continuity calibration in `prepare`.
     pub history: HistoryInput,
     /// DUP (weekly undulation) policy and raw calendar inputs; the core
     /// derives the cycle week, plan and per-slot scheme (schema v18,
@@ -1205,7 +1206,9 @@ pub struct Candidate {
     /// Demand level per dimension (`axial_spinal`, `trunk_stability`,
     /// `technical`, `local_muscular`, ...). Unrated dimensions are `Unknown`.
     pub demands: BTreeMap<String, DemandLevel>,
-    /// Dwell counter: completions since this exercise last rotated out.
+    /// Dwell counter supplied by the adapter from the mutable host
+    /// state (raw counter, not modulo the target); zero when the
+    /// host has no row. See `history.dwell_counts`.
     #[serde(skip)]
     pub dwell_count: u32,
     /// Taxonomy boolean properties that hold for this exercise
@@ -2149,14 +2152,17 @@ pub struct PatternPolicy {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Raw training-history rows and resolved history policy (schema
-/// v21, issue #98 PR 3).
+/// v21, issue #98 PR 3; the adapter-supplied dwell counter is schema
+/// v22).
 ///
 /// Each derivation reads its own bounded row list, complete for
 /// that derivation, so no derivation silently judges a subset
 /// another derivation happened to ship:
 ///
 /// * `candidate_days`: distinct working days strictly before the
-///   session, per pool candidate (dwell count and last-used date);
+///   session, per pool candidate (last-used date);
+/// * `dwell_counts`: the host's current mutable dwell counter per
+///   candidate, raw and not reduced modulo the target; absent = 0;
 /// * `e1rm_sets`: working sets of pool candidates and their
 ///   history equivalents inside the e1RM window (basis/decay);
 /// * `load_sets`: every set of the last `window_sessions`
@@ -2182,6 +2188,9 @@ pub struct PatternPolicy {
 /// hash and diagnostics, not these rows.
 pub struct HistoryInput {
     pub candidate_days: BTreeMap<String, Vec<String>>,
+    /// Adapter-supplied current dwell counter per candidate, from
+    /// the mutable host state. Raw value (no modulo); absent = 0.
+    pub dwell_counts: BTreeMap<String, u32>,
     /// History equivalents per pool candidate, taxonomy order:
     /// exercises whose history counts as the candidate's.
     pub equivalents: BTreeMap<String, Vec<String>>,

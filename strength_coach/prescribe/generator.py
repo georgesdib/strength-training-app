@@ -1,11 +1,14 @@
-"""Deterministic resolver core (Step 2).
+"""Resolver candidate pools and the reference generator (Step 2).
 
 This module chooses exercises for the four canonical session types. It does not build a
 prescription, persist a session, choose a top set or apply the volume budget; those are later
 steps. When the resolver flag is off, the fixed blueprint remains in use.
 
-The selection is deterministic: the same policy, settings, athlete state and history produce
-the same result. No LLM and no randomness participate.
+Candidate ordering is algorithm-owned and seeded (issue #113 stage 3): the same policy,
+settings, athlete state, history and session seed produce the same pools and result. The
+seed is resolved once per prescription (override, stored snapshot, or fresh entropy) and
+stored in the snapshot; direct diagnostic callers pin it. No LLM and no global RNG
+participate.
 """
 
 from __future__ import annotations
@@ -23,13 +26,13 @@ from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import dwell as dwell_feature
 from strength_coach.features import (
-    injury_preference,
     injury_signal,
     recent_stress,
     volume,
 )
 from strength_coach.prescribe import resolver_policy, templates
 from strength_coach.prescribe.resolver_settings import ResolverSettings
+from strength_coach.prescribe.seed import PINNED_SEED
 from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import RuleContext
 from strength_coach.rules import loader as rules_loader
@@ -41,6 +44,14 @@ from strength_coach.utils import exercises, pattern_registry
 # small real exposure let a recently trained lift outrank an idle one (DEC-RESOLVER-10 note).
 STRESS_MISSING = 1.0
 COVERAGE_FACTORS = {"balanced": 0.15, "under_target": 0.25, "strict": 0.35}
+
+# The reference generator is a test/diagnostic path; its former settings
+# profile knobs are retired. These frozen values preserve its default score
+# arithmetic without exposing dead configuration.
+REFERENCE_WEIGHTS = {"fatigue": 0.1, "spinal": 0.15, "injury": 0.15, "dwell": 0.1}
+REFERENCE_COVERAGE_PRIORITY = "balanced"
+REFERENCE_UNDER_TARGET_WEIGHT = 1.0
+REFERENCE_OVER_TARGET_WEIGHT = 1.0
 
 
 class GenerationError(ValueError):
@@ -113,6 +124,12 @@ class CandidatePools:
     #: The registry these pools were filtered with. Later integrity checks validate the
     #: assignment against this snapshot instead of re-reading config/patterns.v1.yaml.
     pattern_registry: pattern_registry.PatternRegistry | None = None
+    #: Session seed the pool ordering drew from (issue #113 stage 3).
+    seed: int = PINNED_SEED
+    #: Per-slot dwell ordering diagnostics (weight/draw key/rank), snapshot-bound.
+    dwell_ordering: tuple[Mapping[str, Any], ...] = ()
+    #: Exercises with known performance history, for choose-one ordering.
+    known_history: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -163,6 +180,7 @@ class _GenerationState:
     vetoed: set[str]
     registry: pattern_registry.PatternRegistry
     dwell_counts: Any
+    seed: int = PINNED_SEED
 
 
 
@@ -196,6 +214,7 @@ def _prepare_generation(
     context: RuleContext | None,
     runtime: settings_profile.FeatureSettings | None,
     templates_body: str | None = None,
+    seed: int = PINNED_SEED,
 ) -> _GenerationState:
     """Load every input the slot decisions share, once per session.
 
@@ -292,27 +311,43 @@ def _prepare_generation(
         vetoed=vetoed,
         registry=registry,
         dwell_counts=dwell_counts,
+        seed=int(seed),
     )
 
 
 def _best_choose_one_candidate(
     ranked_by_slot: Mapping[str, Sequence[_Candidate]],
+    *,
+    seed: int = PINNED_SEED,
+    group: str = "choose_one",
 ) -> tuple[str, _Candidate] | None:
     """The joint choose_one winner: highest-ranked candidate across alternatives.
 
     `_rank` is best-first and a higher score is better (`_rank_key` sorts
     by `-score`), so the winner is the alternative whose head candidate
-    has the highest score; ties keep config (mapping) order. Issue #113
-    stage 2 regression: an inverted comparison here would pick the
-    worst alternative.
+    has the highest score. Issue #113 stage 2 regression: an inverted
+    comparison here would pick the worst alternative. An exact score tie
+    breaks by the seeded assignment key for the (slot, exercise) pair
+    (stage 3), then canonical ids — never by config/mapping order.
     """
-    best: tuple[str, _Candidate] | None = None
-    for slot_id, ranked in ranked_by_slot.items():
-        if not ranked:
-            continue
-        if best is None or ranked[0].score > best[1].score:
-            best = (slot_id, ranked[0])
-    return best
+    heads = [
+        (slot_id, ranked[0])
+        for slot_id, ranked in ranked_by_slot.items()
+        if ranked
+    ]
+    if not heads:
+        return None
+    return min(
+        heads,
+        key=lambda item: (
+            -item[1].score,
+            dwell_feature.assignment_tie_key(
+                seed=seed, assignment=((item[0], item[1].exercise_id),)
+            ),
+            item[0],
+            item[1].exercise_id,
+        ),
+    )
 
 
 def _select_slots(
@@ -399,14 +434,24 @@ def _select_slots(
                     f"{slot.id}: every candidate is at or above the dwell target "
                     f"{settings.dwell_target}; used the best remaining"
                 )
+        # Reference path only: the production pool folds the last choice's
+        # weight continuously (features.dwell.order_pool); this diagnostic
+        # generator keeps its exclusion shape but draws from the same
+        # candidate-stable seeded unit, never from date/session type.
         rotation_draw = (
-            dwell_feature.rotation_value(
-                for_date=for_date, session_type=session_type, slot_id=slot.id
+            dwell_feature.candidate_unit(
+                seed=state.seed, unit_id=slot.id, exercise_id=last_id
             )
             if last_id is not None
             else 1.0
         )
-        rotate = bool(last_id is not None and rotation_draw < settings.dwell_probability)
+        rotate = bool(
+            last_id is not None
+            and (
+                settings.dwell_probability >= 1.0
+                or rotation_draw < settings.dwell_probability
+            )
+        )
         candidates = [c for c in auto if not (rotate and c == last_id)]
         if auto and not candidates:
             candidates = list(auto)
@@ -449,7 +494,9 @@ def _select_slots(
                 if ranked:
                     ranked_by_slot[alt_id] = ranked
                     rotation_notes[alt_id] = rotation_note
-            best = _best_choose_one_candidate(ranked_by_slot)
+            best = _best_choose_one_candidate(
+                ranked_by_slot, seed=state.seed, group=group
+            )
             if best is None:
                 warnings.append(
                     f"choose_one {group}: skipped; no usable alternative"
@@ -463,7 +510,7 @@ def _select_slots(
                 reasons = (rotation_note,) + reasons
             runners_up = sorted(
                 (
-                    candidate
+                    (alt_id, candidate)
                     for alt_id, ranked in ranked_by_slot.items()
                     for candidate in ranked
                     if not (
@@ -471,8 +518,17 @@ def _select_slots(
                         and candidate.exercise_id == chosen_candidate.exercise_id
                     )
                 ),
-                key=lambda candidate: -candidate.score,
+                key=lambda item: (
+                    -item[1].score,
+                    dwell_feature.assignment_tie_key(
+                        seed=state.seed,
+                        assignment=((item[0], item[1].exercise_id),),
+                    ),
+                    item[0],
+                    item[1].exercise_id,
+                ),
             )
+            runners_up = [candidate for _alt_id, candidate in runners_up]
             selected[best_alt] = chosen_candidate.exercise_id
             choices[best_alt] = _SlotChoice(
                 exercise_id=chosen_candidate.exercise_id,
@@ -561,7 +617,7 @@ def _assemble_generated_session(
         template, main_slot, pools, selected, choices, policy, suitability, dwell_counts,
         vetoed, active_linked, taxonomy, settings, accounting, injury,
         stress, stress_config, volume_config, rule, current_spinal, spinal_cap, session_type,
-        week_start, week_end, registry=state.registry,
+        week_start, week_end, registry=state.registry, seed=state.seed,
     )
     warnings.extend(repair_warnings)
     _validate_spinal(
@@ -618,6 +674,7 @@ def generate(
     context: RuleContext | None = None,
     runtime: settings_profile.FeatureSettings | None = None,
     templates_body: str | None = None,
+    seed: int = PINNED_SEED,
 ) -> GeneratedSession:
     """Choose a complete exercise list for one session.
 
@@ -635,6 +692,7 @@ def generate(
         context=context,
         runtime=runtime,
         templates_body=templates_body,
+        seed=seed,
     )
     selected, choices, warnings, suggestions = _select_slots(
         state, session_type, for_date
@@ -646,87 +704,60 @@ def generate(
 def _dwell_ordered_pool(
     candidates: Sequence[str],
     *,
-    for_date: str,
-    session_type: str,
     slot_id: str,
     patterns: Mapping[str, str | None],
     counts: Mapping[str, int],
     last_used: Mapping[str, str],
     settings: ResolverSettings,
+    seed: int = PINNED_SEED,
     last_choice_hint: str | None = None,
     variant: str = "full",
 ) -> list[str]:
-    """Order one eligible pool by the bounded dwell rule.
+    """Order one eligible pool by the seeded dwell rule (issue #113 stage 3).
 
-    Precedence is structural class (classes with a known-history candidate first), factor,
-    known-history-first tie, canonical exercise id and finally the draw. The factor only
-    reorders candidates that share a pattern, so it cannot move a lift across a structural
-    class or override coverage; the draw demotes the slot's last choice to the end of its
-    class instead of removing it, keeping the fallback available.
+    Production precedence is structural class (classes with a known-history
+    candidate first, then pattern name), then the seeded weighted draw within
+    the class: weight ``exploration_floor + f(count)``, the slot's last choice
+    folded by ``1 - probability``, Efraimidis-Spirakis keys keyed by
+    (seed, slot id, exercise id). The draw never crosses a structural class
+    or overrides eligibility/coverage, and input pool order is irrelevant.
+
+    The non-production variants exist only for the dwell A/B comparison:
+    ``cap`` is canonical-id order with no dwell ordering, ``cap_draw`` is the
+    seeded draw with the factor removed (floor weight only), and
+    ``pure_factor`` is the rejected factor-only order that crosses classes.
     """
     if variant not in {"cap", "cap_draw", "full", "pure_factor"}:
         raise ValueError(f"unknown dwell variant {variant!r}")
-    catalogue_order = {exercise_id: index for index, exercise_id in enumerate(candidates)}
     if variant == "cap":
-        return list(candidates)
+        return sorted(dict.fromkeys(candidates))
     if variant == "pure_factor":
         return sorted(
-            candidates,
+            dict.fromkeys(candidates),
             key=lambda exercise_id: (
                 -dwell_feature.factor(
                     int(counts.get(exercise_id, 0)), settings.dwell_tau
                 ),
-                catalogue_order[exercise_id],
+                exercise_id,
             ),
         )
-    classes: dict[str, list[str]] = {}
-    class_order: list[str] = []
-    for exercise_id in candidates:
-        key = patterns.get(exercise_id) or ""
-        if key not in classes:
-            classes[key] = []
-            class_order.append(key)
-        classes[key].append(exercise_id)
-    if variant == "full":
-        history_order = {
-            exercise_id: (0 if exercise_id in last_used else 1, exercise_id)
-            for exercise_id in candidates
-        }
-        for key in class_order:
-            classes[key].sort(
-                key=lambda exercise_id: (
-                    -dwell_feature.factor(
-                        int(counts.get(exercise_id, 0)), settings.dwell_tau
-                    ),
-                    history_order[exercise_id],
-                )
-            )
-        # Prefer structural classes that contain a lift with usable history, so
-        # beam truncation does not crowd out every executable option with
-        # zero-history alternatives from another class.
-        class_order.sort(
-            key=lambda key: (
-                0 if any(ex in last_used for ex in classes[key]) else 1,
-                key,
-            )
-        )
-    last_choice = None
-    if last_used:
-        available = [c for c in candidates if c in last_used]
-        if available:
-            last_choice = max(available, key=lambda c: (last_used[c], -catalogue_order[c]))
-    if last_choice is None and last_choice_hint in catalogue_order:
-        last_choice = last_choice_hint
-    draw = dwell_feature.rotation_value(
-        for_date=for_date, session_type=session_type, slot_id=slot_id
+    effective_counts = (
+        {exercise_id: 0 for exercise_id in candidates}
+        if variant == "cap_draw"
+        else counts
     )
-    if last_choice is not None and draw < settings.dwell_probability:
-        key = patterns.get(last_choice) or ""
-        values = classes.get(key, [])
-        if last_choice in values and len(values) > 1:
-            values.remove(last_choice)
-            values.append(last_choice)
-    return [exercise_id for key in class_order for exercise_id in classes[key]]
+    return dwell_feature.order_pool(
+        candidates,
+        seed=int(seed),
+        unit_id=slot_id,
+        patterns=patterns,
+        counts=effective_counts,
+        last_used=last_used,
+        tau=settings.dwell_tau,
+        exploration_floor=settings.dwell_exploration_floor,
+        probability=settings.dwell_probability,
+        last_choice_hint=last_choice_hint,
+    )
 
 
 def _order_candidate_pools(
@@ -748,48 +779,61 @@ def _order_candidate_pools(
     for_date: str,
     session_type: str,
     dwell_variant: str,
-    injury_preference_config=None,
     registry=None,
-) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]], dict[str, Mapping[str, Any]]]:
+    seed: int = PINNED_SEED,
+) -> tuple[
+    dict[str, tuple[str, ...]],
+    dict[str, tuple[str, ...]],
+    dict[str, Mapping[str, Any]],
+    tuple[Mapping[str, Any], ...],
+]:
     """Order each slot's eligible candidates and record suggestions and empty-pool causes.
 
-    Ordering is the bounded dwell rule: under an active region the lower-load candidates are
-    placed first so a safer lift survives beam pruning; otherwise the dwell factor reorders
-    within a structural class. A slot left with no ordered candidate records an omission
-    diagnostic so a fallback can name why, instead of appearing as a silent empty pool.
+    Ordering is the seeded dwell rule (structural class, then weighted draw);
+    injury load is an evaluator hierarchy component, not a pool sort key. A
+    slot left with no ordered candidate records an omission diagnostic so a
+    fallback can name why, instead of appearing as a silent empty pool.
     """
     ordered: dict[str, tuple[str, ...]] = {}
     suggestions_by_slot: dict[str, tuple[str, ...]] = {}
     omission: dict[str, Mapping[str, Any]] = {}
-    injury_risks: Mapping[str, tuple[float, str | None]] = {}
-    if settings.injury_preference_enabled:
-        injury_risks = injury_preference.exercise_risk(
-            sorted({exercise_id for ids in auto_by_slot.values() for exercise_id in ids}),
-            signal=injury.as_dict(),
-            config=injury_preference_config,
-        )
+    dwell_ordering: list[Mapping[str, Any]] = []
     for index, slot in enumerate(template.slots):
         auto = list(auto_by_slot[slot.id])
-        if injury_risks:
-            auto.sort(key=lambda exercise_id: injury_risks.get(exercise_id, (0.0, None))[0])
         role = _slot_role(slot, main_slot)
         permitted = _permitted_patterns(slot, role, policy, main_slot, taxonomy)
         hint, _sessions_since_change = _last_choice(choice_history, index)
+        patterns = {
+            exercise_id: _pattern_key(exercise_id, taxonomy, registry)
+            for exercise_id in auto
+        }
         ordered[slot.id] = tuple(_dwell_ordered_pool(
             auto,
-            for_date=for_date,
-            session_type=session_type,
             slot_id=slot.id,
-            patterns={
-                exercise_id: _pattern_key(exercise_id, taxonomy, registry)
-                for exercise_id in auto
-            },
+            patterns=patterns,
             counts=dwell_counts,
             last_used=last_used,
             settings=settings,
+            seed=seed,
             last_choice_hint=hint,
             variant=dwell_variant,
         ))
+        dwell_ordering.append({
+            "slot_id": slot.id,
+            "seed_used": int(seed),
+            "entries": dwell_feature.ordering_entries(
+                ordered[slot.id],
+                seed=int(seed),
+                unit_id=slot.id,
+                patterns=patterns,
+                counts=dwell_counts,
+                last_used=last_used,
+                tau=settings.dwell_tau,
+                exploration_floor=settings.dwell_exploration_floor,
+                probability=settings.dwell_probability,
+                last_choice_hint=hint,
+            ),
+        })
         _auto_check, suggestions, exclusions = _classify_candidates(
             raw_pools[slot.id],
             permitted,
@@ -806,7 +850,7 @@ def _order_candidate_pools(
                 raw_pools[slot.id], permitted, vetoed, active_linked, suitability,
                 settings, taxonomy, exclusions, registry,
             )
-    return ordered, suggestions_by_slot, omission
+    return ordered, suggestions_by_slot, omission, tuple(dwell_ordering)
 
 
 def candidate_pools(
@@ -827,6 +871,7 @@ def candidate_pools(
     allow_empty_slots: bool = False,
     templates_body: str | None = None,
     store: StoreView | DocumentView | None = None,
+    seed: int = PINNED_SEED,
 ) -> CandidatePools:
     """Return eligible candidate pools for the joint beam.
 
@@ -849,6 +894,7 @@ def candidate_pools(
         dwell_variant=dwell_variant,
         allow_empty_slots=allow_empty_slots,
         templates_body=templates_body,
+        seed=seed,
     )
 
 
@@ -865,19 +911,6 @@ def _policy_for_store(store, policy=None):
             patterns_document=store.config.patterns,
         )
     return resolver_policy.ResolverPolicy.load()
-
-
-def _injury_preference_for(store):
-    """The injury-preference config from the build's documents, or None when absent."""
-    config = store.config
-    if config.injury_preference is None:
-        return None
-    injuries = injury_signal.InjuryConfig.from_document(
-        config.injuries, taxonomy=store.taxonomy
-    )
-    return injury_preference.InjuryPreferenceConfig.from_document(
-        config.injury_preference, injuries=injuries
-    )
 
 
 def candidate_pools_from_store(
@@ -897,17 +930,20 @@ def candidate_pools_from_store(
     dwell_variant: str = "full",
     allow_empty_slots: bool = False,
     templates_body: str | None = None,
+    seed: int = PINNED_SEED,
 ) -> CandidatePools:
     """Return eligible candidate pools for the joint beam.
 
     Only candidates that pass the same hard eligibility, injury, suitability, can_do and dwell
-    rules as generate() are returned. The pool order is derived collection order; the
-    dwell factor is a score, not a reordering, and a slot whose candidates are all at or above
-    the dwell target keeps them (the generator then picks the best remainder).
+    rules as generate() are returned. Pool order is the seeded dwell ordering
+    (structural class, then weighted draw keyed by seed/slot/exercise); a slot
+    whose candidates are all at or above the dwell target keeps them. Direct
+    callers pin ``seed`` by default; production resolves override/stored/entropy
+    once per prescription and passes it in.
 
     Step 2's independent _score/_rank ordering is intentionally not applied here. Step 4's joint
-    evaluator is authoritative for assignment quality; candidate order only supplies deterministic
-    beam rank cost/tie-breaking. No Step 2 objective is double-counted.
+    evaluator is authoritative for assignment quality; candidate order supplies beam rank
+    cost and the seeded final tie-break. No Step 2 objective is double-counted.
 
     Eligibility reads exactly one dated field from the rule context: the ramp week. A caller
     that has no context pays only for that field (dated_state), never for the whole-history
@@ -977,7 +1013,7 @@ def candidate_pools_from_store(
             f"{session_type}: {reason}", session_type=session_type
         )
 
-    ordered, suggestions_by_slot, omission = _order_candidate_pools(
+    ordered, suggestions_by_slot, omission, dwell_ordering = _order_candidate_pools(
         template,
         main_slot=main_slot,
         auto_by_slot=auto_by_slot,
@@ -995,8 +1031,8 @@ def candidate_pools_from_store(
         for_date=for_date,
         session_type=session_type,
         dwell_variant=dwell_variant,
-        injury_preference_config=_injury_preference_for(store),
         registry=registry,
+        seed=seed,
     )
     # Slots emptied solely by pattern disablement are skipped with a warning,
     # not a build failure: prune them from the template the beam searches.
@@ -1018,6 +1054,10 @@ def candidate_pools_from_store(
     if len(kept_slots) != len(template.slots):
         template = template.pruned({slot.id for slot in kept_slots})
         ordered = {slot.id: ordered[slot.id] for slot in kept_slots}
+        kept_ids = {slot.id for slot in kept_slots}
+        dwell_ordering = tuple(
+            row for row in dwell_ordering if row["slot_id"] in kept_ids
+        )
 
     return CandidatePools(
         template=template,
@@ -1037,6 +1077,9 @@ def candidate_pools_from_store(
         omission=omission,
         warnings=tuple(pool_warnings),
         pattern_registry=registry,
+        seed=int(seed),
+        dwell_ordering=dwell_ordering,
+        known_history=frozenset(last_used),
     )
 
 
@@ -1861,7 +1904,6 @@ def _coverage_component(
     completed: Counter[str],
     assigned: Counter[str],
     volume_config: Any,
-    settings: ResolverSettings,
 ) -> float:
     targets = getattr(volume_config, "targets", None) or {}
     if not targets:
@@ -1878,7 +1920,8 @@ def _coverage_component(
         1.0, sum(max(1.0, float(low)) for low, _high in targets.values())
     )
     raw = 1.0 - (
-        settings.under_target_weight * under + settings.over_target_weight * over
+        REFERENCE_UNDER_TARGET_WEIGHT * under
+        + REFERENCE_OVER_TARGET_WEIGHT * over
     ) / denominator
     return _clamp(raw)
 
@@ -1965,7 +2008,7 @@ def _score(
     completed = _completed_pattern_sets(
         accounting, week_start, week_end, taxonomy, volume_keys
     )
-    coverage = _coverage_component(completed, assigned, volume_config, settings)
+    coverage = _coverage_component(completed, assigned, volume_config)
     redundancy = _redundancy_penalty(template, selected, slot, exercise_id, policy, taxonomy)
     components = (
         ("fatigue", stress_value),
@@ -1973,14 +2016,14 @@ def _score(
         ("injury", injury_value),
         ("dwell", dwell_value),
     )
-    weights = {key: float(settings.weights.get(key, 0.0)) for key, _value in components}
+    weights = {key: float(REFERENCE_WEIGHTS.get(key, 0.0)) for key, _value in components}
     total_weight = sum(weights.values())
     weighted = (
         sum(weights[key] * value for key, value in components) / total_weight
         if total_weight > 0
         else 0.0
     )
-    factor = COVERAGE_FACTORS.get(settings.coverage_priority, 0.15)
+    factor = COVERAGE_FACTORS.get(REFERENCE_COVERAGE_PRIORITY, 0.15)
     score = _clamp(weighted + factor * (coverage - 0.5) - redundancy)
     parts: list[str] = []
     for key, value in components:
@@ -2009,14 +2052,13 @@ def _score(
 
 def _rank_key(
     candidate: _Candidate,
-    candidates: Sequence[str],
     stress: Mapping[str, recent_stress.StressEntry],
-    tie_break: str,
 ) -> tuple:
-    if tie_break == "canonical":
-        return (-candidate.score, candidate.exercise_id)
-    if tie_break == "blueprint":
-        return (-candidate.score, candidates.index(candidate.exercise_id))
+    """Reference-generator score tie-break; production ordering is seeded dwell.
+
+    The former ``resolver.tie_break`` setting is retired: this test/diagnostic
+    path keeps its historical ``least_recent`` tie-break, then canonical id.
+    """
     entry = stress.get(candidate.exercise_id)
     last_date = entry.last_date if entry is not None else "0000-00-00"
     return (-candidate.score, last_date, candidate.exercise_id)
@@ -2058,7 +2100,7 @@ def _rank(
         )
         for exercise_id in candidates
     ]
-    scored.sort(key=lambda item: _rank_key(item, candidates, stress, settings.tie_break))
+    scored.sort(key=lambda item: _rank_key(item, stress))
     return tuple(scored)
 
 
@@ -2163,6 +2205,7 @@ def _repair_required(
     week_start: str,
     week_end: str,
     registry=None,
+    seed: int = PINNED_SEED,
 ) -> tuple[dict[str, str], dict[str, _SlotChoice], list[str]]:
     """Reassign accessory slots until the policy's required patterns are covered.
 

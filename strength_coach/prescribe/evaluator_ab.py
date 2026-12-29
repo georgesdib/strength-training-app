@@ -362,6 +362,7 @@ def _run_case(name: str) -> dict:
                 store.connection, for_date=case.get("for_date", "2024-01-15"),
                 session_type=case.get("session_type", "squat"),
                 inputs=EvaluationInputs(top_set_intent=case["intent"]),
+                seed=42,
             )
         feasible = [item for item in resolved.beam.evaluated if item.feasible]
         classic = min(feasible, key=lambda item: item.classic_score_key) if feasible else None

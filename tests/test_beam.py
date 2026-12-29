@@ -330,3 +330,64 @@ def test_beam_config_rejects_impossible_limits() -> None:
             pass
         else:
             raise AssertionError(f"BeamConfig should reject {kwargs}")
+
+
+def test_beam_exact_tie_uses_seeded_assignment_key_not_pool_order() -> None:
+    from strength_coach.features import dwell
+
+    feasible = {("a_one", "b_two"), ("a_two", "b_one")}
+
+    def fake(conn, *, assignment, **kwargs):
+        return SimpleNamespace(
+            assignment=tuple(assignment.items()),
+            score=0.0,
+            feasible=(assignment["first"], assignment["second"]) in feasible,
+            prescription=None,
+        )
+
+    result = beam.search(
+        None,
+        for_date="2026-11-01",
+        base_template=_structural_fixture(),
+        candidates={"first": ("a_one", "a_two"), "second": ("b_one", "b_two")},
+        evaluator=fake,
+        seed=42,
+    )
+    expected = min(
+        feasible,
+        key=lambda pair: dwell.assignment_tie_key(
+            seed=42, assignment=(("first", pair[0]), ("second", pair[1]))
+        ),
+    )
+    assert dict(result.best.assignment) == {
+        "first": expected[0],
+        "second": expected[1],
+    }
+
+
+def test_candidate_cap_reserve_is_canonical_not_pool_order() -> None:
+    def fake(conn, *, assignment, **kwargs):
+        return SimpleNamespace(
+            assignment=tuple(assignment.items()),
+            score=0.0,
+            feasible=assignment["first"].endswith("_y"),
+            prescription=None,
+        )
+
+    result = beam.search(
+        None,
+        for_date="2026-11-01",
+        base_template=_structural_fixture(),
+        candidates={"first": ("z_x", "b_y", "a_y"), "second": ("b_x",)},
+        structure=beam.BeamStructure(
+            required_patterns=("x", "y"),
+            patterns_by_slot={
+                "first": {"z_x": "x", "b_y": "y", "a_y": "y"},
+                "second": {"b_x": "x"},
+            },
+        ),
+        config=beam.BeamConfig(max_candidates_per_slot=1),
+        evaluator=fake,
+        seed=42,
+    )
+    assert dict(result.best.assignment)["first"] == "a_y"

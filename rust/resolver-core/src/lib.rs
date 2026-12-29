@@ -22,13 +22,14 @@
 //! `prepare` to the safety facts: injury/flare/back-flare state,
 //! eligibility/veto/suitability/injury facts and the per-lift ceiling,
 //! derived from raw dated rows and resolved policy. Issue #98 PR 3
-//! extends it to training history ([`history`]): dwell/last-used, the
+//! extends it to training history ([`history`]): last-used, the
 //! e1RM basis and decay, load facts, per-lift components and the
-//! continuity calibration, derived from bounded raw history rows.
+//! continuity calibration, derived from bounded raw history rows;
+//! schema v22 supplies the adapter's mutable dwell counter.
 //!
 //! # Document contract
 //!
-//! The input document ([`input::ResolverInput`], schema v21) carries raw
+//! The input document ([`input::ResolverInput`], schema v22) carries raw
 //! dated facts and resolved YAML policy: session and session-type mapping,
 //! calendar facts, raw undulation/scheme policy, raw safety rows/policy,
 //! slots with finite raw candidate pools, choose-one groups, constraints
@@ -669,9 +670,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 21);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 22);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 21);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 22);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

@@ -310,7 +310,7 @@ def test_dwell_factor_keeps_the_lift_and_rotation_changes_it() -> None:
         store.close()
 
 
-def test_candidate_pools_order_by_dwell_factor_and_demote_the_last_choice() -> None:
+def test_candidate_pools_seeded_draw_and_last_choice_fold() -> None:
     store = db.Store(":memory:")
     try:
         _rate_defaults(store.connection, "squat")
@@ -342,8 +342,7 @@ def test_dwell_variants_show_cap_draw_and_factor_order() -> None:
     patterns = {"ssb_squat": "squat", "competition_squat": "squat"}
     counts = {"ssb_squat": 0, "competition_squat": 2}
     common = dict(
-        for_date="2026-11-01",
-        session_type="squat",
+        seed=42,
         slot_id="squat_main",
         patterns=patterns,
         counts=counts,
@@ -365,9 +364,12 @@ def test_dwell_variants_show_cap_draw_and_factor_order() -> None:
         base, settings=_settings(**{"resolver.dwell.probability": 0.0}),
         variant="pure_factor", **common,
     )
-    assert cap == base
-    assert drawn[0] == "competition_squat"
-    assert full[0] == "competition_squat"
+    assert cap == sorted(base)  # canonical, never input order
+    # Known-history ssb_squat precedes never-done competition_squat in
+    # both seeded variants; only the rejected pure-factor order puts
+    # the higher-count fresh lift first.
+    assert drawn[0] == "ssb_squat"
+    assert full[0] == "ssb_squat"
     assert pure[0] == "competition_squat"
     assert pure[-1] == "ssb_squat"
 
@@ -1137,7 +1139,7 @@ def test_registry_dwell_defaults_are_shipped() -> None:
     assert snapshot.get("resolver.dwell.target") == 7
     assert snapshot.get("resolver.dwell.tau") == pytest.approx(0.5)
     assert snapshot.get("resolver.dwell.probability") == pytest.approx(0.1)
-    assert snapshot.get("resolver.weights.dwell") == pytest.approx(0.1)
+    assert "resolver.weights.dwell" not in snapshot.values
 
 
 def test_choose_one_joint_choice_takes_the_highest_ranked_candidate() -> None:

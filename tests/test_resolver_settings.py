@@ -32,13 +32,17 @@ def test_resolver_defaults_are_registered_and_neutral() -> None:
     assert snapshot.get("resolver.top_set.fallback_above_rir") == 2
     assert snapshot.get("resolver.top_set.max_absorbed_rir_bump") == 1
     assert snapshot.get("resolver.competition.peak_weeks") == 4
-    weights = [
-        snapshot.get("resolver.weights.fatigue"),
-        snapshot.get("resolver.weights.spinal"),
-        snapshot.get("resolver.weights.injury"),
-        snapshot.get("resolver.weights.dwell"),
-    ]
-    assert abs(sum(weights) - 0.50) < 1e-9
+    for retired in (
+        "resolver.weights.fatigue",
+        "resolver.weights.spinal",
+        "resolver.weights.injury",
+        "resolver.weights.dwell",
+        "resolver.coverage.priority",
+        "resolver.coverage.under_target_weight",
+        "resolver.coverage.over_target_weight",
+        "resolver.tie_break",
+    ):
+        assert retired not in snapshot.values
 
 
 def test_resolver_enable_requires_shared_confirmation() -> None:
@@ -96,17 +100,17 @@ def test_resolver_guarded_keys_need_confirmation() -> None:
         with pytest.raises(ValueError, match="guarded settings require confirmation"):
             settings_profile.save(
                 store.connection,
-                set_values={"resolver.weights.spinal": 0.2},
+                set_values={"resolver.top_set.backoff_percent": 0.9},
                 effective_from="2026-11-01",
             )
         state = settings_profile.save(
             store.connection,
-            set_values={"resolver.weights.spinal": 0.2},
+            set_values={"resolver.top_set.backoff_percent": 0.9},
             effective_from="2026-11-01",
             guard_confirmed=True,
             reason="resolver step 1 test",
         )
-        assert state["resolved"]["resolver.weights.spinal"] == 0.2
+        assert state["resolved"]["resolver.top_set.backoff_percent"] == 0.9
     finally:
         store.close()
 

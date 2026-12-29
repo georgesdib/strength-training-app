@@ -4,6 +4,24 @@
 
 ### Changed
 
+- **Seeded dwell ordering on both resolver paths (issue #113 stage 3).** Candidate ordering
+  is algorithm-owned: structural class (known history first), then a candidate-stable seeded
+  weighted draw; collection and catalogue order no longer rank candidates. One session seed
+  is shared by the Python resolver and Rust core (`rust_resolver.seed_override`, then the
+  stored snapshot seed on regeneration, then fresh entropy), stored and reused, and included
+  in the `prescription-input-v8` fingerprint. Final comparisons keep the role-quality
+  hierarchy, then rank cost (Python sums each chosen option's position in its unit's ordered
+  list; Rust sums candidate dwell ranks), then the seeded assignment key, then canonical
+  order. The Python beam escalates a truncated search with no feasible finalist (up to two
+  retries: width x4, evaluation budget x4, candidate cap x2) and records the configured and
+  actually used beam limits plus the attempt count. Reference-generator-only score settings
+  (`resolver.tie_break`, `resolver.coverage.*`, `resolver.weights.*`) are retired; the
+  test-only reference path uses frozen defaults, and the seed override moves to the Resolver
+  settings group. Rust input schema v22 supplies the host's mutable
+  `exercise_dwell_state` count in `history.dwell_counts` (raw, no modulo), so dwell counts
+  match Python and imported history does not enter the counter. Decisions `DEC-RESOLVER-52`,
+  `DEC-RESOLVER-53` and `DEC-RESOLVER-54`.
+
 - **The generic injury ceiling now skips the back-flare owner automatically.** `load_ceiling.excluded_regions` is removed from `config/injuries.v1.yaml`, from the profile settings/UI and from the Rust input document. The Rust core skips `safety.flare_policy.back_region` when deriving the per-lift injury ceiling, and the Python load guard skips the effective back-flare region, so changing the Back-flare region moves the ceiling exclusion with it; double treatment and an exclusion with no owner are no longer representable. The old YAML and settings keys fail fast, and no compatibility shim is kept for the removed wire field. Flag-off Python keeps its fixed `low_back` back-flare semantics. Decision `DEC-RESOLVER-51`.
 
 - **Resolver collections replace slot-keyed candidate maps (issue #113 stage 1).** Template

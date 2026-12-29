@@ -39,24 +39,17 @@ defaults:
   resolver.dwell.target: 7
   resolver.dwell.tau: 0.5
   resolver.dwell.probability: 0.1
-  # Rust dwell draw weight floor: weight = exploration_floor + f(count).
-  # Distinct from dwell.probability (last-choice demotion chance); the
-  # equal 0.1 values are coincidence, not one knob.
+  # Dwell draw weight floor on both resolver paths (issue #113 stage 3):
+  # weight = exploration_floor + f(count), last choice folded by
+  # 1 - dwell.probability. Distinct knobs; the equal 0.1 values are
+  # coincidence, not one knob.
   resolver.dwell.exploration_floor: 0.1
   resolver.eligibility.auto_requires_can_do: false
   resolver.eligibility.unrated_mode: 'confirm'
   resolver.eligibility.will_do_blocks: true
   resolver.eligibility.feels_bad_blocks: true
   resolver.injury_preference.enabled: true
-  resolver.coverage.priority: 'balanced'
-  resolver.coverage.under_target_weight: 1.0
-  resolver.coverage.over_target_weight: 1.0
-  resolver.weights.fatigue: 0.1
-  resolver.weights.spinal: 0.15
-  resolver.weights.injury: 0.15
-  resolver.weights.dwell: 0.1
   resolver.full_evaluations: 4
-  resolver.tie_break: 'least_recent'
   resolver.top_set.mode: 'off'
   resolver.top_set.eligible: 'session_main'
   resolver.top_set.backoff_percent: 0.85
@@ -86,6 +79,8 @@ defaults:
   # `cargo build --release` in rust/ on the host.
   rust_resolver.cli_path: 'rust/target/release/resolver-cli'
   rust_resolver.timeout_seconds: 30
-  # -1 draws entropy per fresh prescribe (seed stored in the snapshot);
-  # any other value pins the dwell seed for debugging.
+  # Session seed override for both resolver paths (issue #113 stage 3;
+  # key name is historical). -1 draws entropy per fresh prescribe (seed
+  # stored in the snapshot, reused on regeneration); any other value pins
+  # the seeded ordering/tie-breaks for debugging and replay.
   rust_resolver.seed_override: -1

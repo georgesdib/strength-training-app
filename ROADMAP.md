@@ -7,7 +7,7 @@ this file first, then [`AGENTS.md`](AGENTS.md) for the rules of the codebase.
 [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md); work that was retired or decided against lives in
 [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md). Do not add completed or retired material here.
 
-Last updated: 2026-12-28 · forward work only. The v1.x releases, the resolver structure
+Last updated: 2026-12-29 · forward work only. The v1.x releases, the resolver structure
 WP0–WP9, the read-only Training Intelligence layer, AFC-2–AFC-4 and the closed Phase 5A
 validation are recorded in [`ROADMAP-DONE.md`](docs/archive/ROADMAP-DONE.md); withdrawn or retired work,
 including Phase 5B, is in [`ROADMAP-RETIRED.md`](docs/archive/ROADMAP-RETIRED.md).
@@ -44,7 +44,6 @@ Only open and future work is listed. Released versions and completed phases are 
 
 | # | Work | Status | Gate / next action | Where |
 |---|---|---|---|---|
-| #113 | Resolver collections / grouping / seeded ordering | **stage 1 merged (#114); stage 2 merged (#117) (volume-key grouping, four accessory widenings, joint `choose_one`); stage 3 not started** | stage 3: seeded ordering/tie-breaks in a separate PR | issue #113, `DEC-CATALOGUE-06`, `DEC-RESOLVER-50` |
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | AFC-5 evidence-gated prescription adaptation | **5a pre-registration draft; rolling-gate monitor implemented; approval pending; not run; 5b/5c gated** | owner approval at first trigger; separate decision and evidence for 5b/5c | §4.33a |
 

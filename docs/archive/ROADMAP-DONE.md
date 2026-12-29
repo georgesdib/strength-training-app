@@ -1920,3 +1920,29 @@ monitoring and exposure values remain locked), and the review follow-up is due o
 recording the decision in the Today follow-up remains the owner's action. P1 (measured tests for
 e1RM calibration) remained open at this gate and was retired on 2026-12-25 (`DEC-TEST-02`,
 `DEC-E1RM-CAL-03`).
+
+## 2026-12-29 — Resolver collections, grouping and seeded ordering (issue #113)
+
+**Outcome.** Issue #113 is complete across three merged stages: stage 1 in PR #114, stage 2
+in PR #117 and stage 3 in PR #122. Candidate membership is collection-derived and template
+slots reference collections; volume-key role-quality grouping replaces `LIFT_GROUPS`;
+optional accessories are joint `choose_one` groups; and both resolver paths use
+algorithm-owned, seeded dwell ordering and seeded assignment tie-breaks. The
+reference-generator-only score, coverage and tie-break settings are retired (registry
+178 → 170), the seed override is a Resolver setting, and Rust input schema v22 carries the
+host's mutable `exercise_dwell_state` counter raw (`history.dwell_counts`) with
+`candidate_days` feeding only last-used. Python escalates a truncated search with no
+feasible finalist and records the configured and actually used beam limits plus the attempt
+count.
+
+**Decisions.** `DEC-CATALOGUE-06`, `DEC-RESOLVER-50`, `DEC-RESOLVER-52`, `DEC-RESOLVER-53`,
+`DEC-RESOLVER-54`.
+
+**Evidence.** PR #122 code head `51d41085`: 140 Rust core, 6 property and 3 CLI tests;
+targeted Python suites for history export/validity, resolver wiring, settings, reference
+generator, Rust prescriber/corpus, docs/generation and dwell/seed/beam; catalogue,
+programme-summary, generation and register-index tools; ruff and rustfmt. A real-database
+36-session corpus and production Python profile measured at pre-fix `d7a5eb02` (Rust
+median/p95 7.988/10.265 s; node-budget binding 12/16; validity 0) are recorded in PR #122;
+the owner accepted those measurements and waived a rerun after the schema-v22
+dwell-counter follow-up.

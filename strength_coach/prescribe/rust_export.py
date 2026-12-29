@@ -160,7 +160,8 @@ Known stubs (also in rust/README.md):
   reject. Warm-ups state their kind in the output document
   (`"warm_up"`); the stored RIR 6 sentinel (DEC-RIR-01/05) is
   stamped downstream at the storage boundary only.
-* Training history (schema v21, issue #98 PR 3): the `history`
+* Training history (schema v21, issue #98 PR 3; dwell counters are
+  adapter-supplied from schema v22): the `history`
   block carries bounded raw rows per derivation — candidate working
   days/equivalents, e1RM-window sets, progression-window sets plus
   the latest-load carry-in, per-lift last-day/prior-window sets,
@@ -169,7 +170,7 @@ Known stubs (also in rust/README.md):
   overrides/withdrawals — plus the resolved e1RM/decay, progression,
   lift, VBT and continuity policy. Extraction resolves record
   identity only (voided/superseded rows excluded, effective velocity
-  resolved); the core derives dwell/last-used, basis/decay, load
+  resolved); the core derives last-used, basis/decay, load
   facts, per-lift components and both calibration fits, and applies
   calibrated-else-fixed continuity per candidate gap. The document
   stays in memory; snapshots store its hash/diagnostics, not rows.
@@ -242,7 +243,7 @@ from strength_coach.rules import registry as rules_registry
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -601,19 +602,23 @@ def _history_document(
     rir_windows: Mapping[str, Mapping[str, Any] | None],
     for_date: str,
 ) -> dict[str, Any]:
-    """Bounded raw training history + resolved policy (schema v21).
+    """Bounded raw training history + resolved policy (schema v22).
 
-    Issue #98 PR 3: dwell/last-used, the e1RM basis/decay, load
-    facts, per-lift components and the continuity calibration are
-    derived by the core from these rows; the exporter only bounds
+    Issue #98 PR 3: last-used, the e1RM basis/decay, load facts,
+    per-lift components and the continuity calibration are derived by
+    the core from these rows. The dwell counter is host mutable state
+    (schema v22): the exporter supplies the current
+    `exercise_dwell_state` value raw, without applying the history
+    modulo; the exporter only bounds
     each list to what its derivation reads and states the policy
     it resolved (thresholds, profile feature settings, the
     PRG-DP-001 rule params — all fail-fast, never defaulted):
 
     * `candidate_days`: distinct working days strictly before the
-      session per candidate (dwell modulo the target and the
-      last-used date are core-derived; voided/superseded rows do
-      not count, for last-used exactly as for dwell);
+      session per candidate (the last-used date is core-derived;
+      voided/superseded rows do not count);
+    * `dwell_counts`: the current `exercise_dwell_state` counter per
+      candidate, supplied raw (no modulo; an absent row is 0);
     * `e1rm_sets`: working sets of candidates and their history
       equivalents inside the e1RM window;
     * `load_sets`: every set from the last `window_sessions`
@@ -637,6 +642,7 @@ def _history_document(
     are snapshotted (issue #98 owner decision 1); no row is
     persisted by the resolver.
     """
+    state_dwell_counts = view.dwell_counts()
     equivalents_of: dict[str, list[str]] = {}
     for candidate, props in taxonomy.items():
         target = props.get("history_equivalent_of")
@@ -819,6 +825,10 @@ def _history_document(
     continuity = view.features.continuity
     return {
         "candidate_days": candidate_days,
+        "dwell_counts": {
+            exercise_id: int(state_dwell_counts.get(exercise_id, 0))
+            for exercise_id in exercise_ids
+        },
         "equivalents": {
             exercise_id: list(equivalents_of.get(exercise_id, ()))
             for exercise_id in exercise_ids

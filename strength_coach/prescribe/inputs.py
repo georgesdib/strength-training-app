@@ -184,7 +184,7 @@ class ProfileInputs:
     """The athlete profile row and the resolved settings registry values for one date.
 
     `values` is the flattened registry key/value mapping (`resolver.enabled`,
-    `resolver.weights.fatigue`, …) that `settings_profile.resolved_registry` produces. Holding
+    `resolver.dwell.target`, …) that `settings_profile.resolved_registry` produces. Holding
     the flattened form rather than the raw overrides means the core never has to know how
     defaults and overrides merge.
     """

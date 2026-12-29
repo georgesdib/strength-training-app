@@ -1,36 +1,52 @@
 //! Dwell: repetition/variation ordering of each eligible pool.
 //!
 //! Dwell owns repetition and variation; nothing downstream re-scores
-//! dwell counts or last choice. Per `docs/technical/methodology/RESOLVER-ALGORITHM.md` and
-//! `RUST-RESOLVER-AS-IMPLEMENTED.md`, dwell is one seeded weighted draw:
+//! dwell counts or last choice. Per
+//! `docs/technical/methodology/RESOLVER-ALGORITHM.md` and
+//! `DWELL-AND-ROTATION.md`, ordering is algorithm-owned and seeded
+//! (issue #113 stage 3):
 //!
 //! 1. **Cap.** Candidates at or above `settings.dwell.target` rotate
 //!    out (`dwell_cap` exclusion). If *every* eligible candidate is at
 //!    the cap, the pool is kept whole, `all_at_cap` is set and the
 //!    caller warns — an empty pool would be a worse failure than
 //!    repeating a lift.
-//! 2. **Weighted ordering within pattern class.** Pattern classes keep
-//!    first-appearance (catalogue) order and the draw never moves a
-//!    candidate across a class, so dwell cannot override structure or
-//!    coverage. Within a class, candidates are sampled without
-//!    replacement with weight `floor + f(count)`, where
-//!    `f(c) = 1 - exp(-c / tau)` is the bounded dwell factor (an
+//! 2. **Structural class, then weighted ordering within it.** Classes
+//!    with a known-history candidate come first, then pattern name;
+//!    the draw never moves a candidate across a class, so dwell cannot
+//!    override structure or coverage. Within a class, known-history
+//!    candidates precede never-done ones (a structural feasibility
+//!    guard: a binding node budget must reach loadable, evaluable
+//!    assignments before exploring unknown lifts), then candidates are
+//!    sampled without replacement with weight `floor + f(count)`,
+//!    where `f(c) = 1 - exp(-c / tau)` is the bounded dwell factor (an
 //!    incumbent in its cycle is sticky; a never-done lift is
 //!    unattractive but reachable through the exploration floor).
 //! 3. **Last choice folded into the weighting.** The slot's last
 //!    choice (most recent `last_choice_date` among eligible
-//!    candidates, else the previous choice when it is in the pool) has
-//!    its weight multiplied by `1 - probability`, a continuous fold rather than occasional demotion-to-end. It is
-//!    retained as a fallback, never removed by the fold.
+//!    candidates, canonical-smallest id on a date tie, else the
+//!    previous choice when it is in the pool) has its weight
+//!    multiplied by `1 - probability`, a continuous fold rather than
+//!    occasional demotion-to-end. It is retained as a fallback, never
+//!    removed by the fold.
 //!
-//! Sampling uses Efraimidis–Spirakis keys (`u^(1/weight)`, higher
-//! first), so the whole ordering — weights, keys, ranks — is recorded
-//! in diagnostics and reconstructible. Non-determinism is acceptable
-//! (owner decision): with no pinned seed the base seed is drawn freely
-//! and *reported* in diagnostics, so any ordering can be reproduced
-//! after the fact by pinning `settings.dwell.seed` to it. With a
-//! pinned seed the ordering is exactly reproducible, which is what
-//! tests rely on.
+//! Each candidate's draw is keyed only by (session seed, slot id,
+//! exercise id): adding or removing a collection member never
+//! reshuffles surviving candidates, and input pool order is
+//! irrelevant. Canonical exercise id is only the final exact-tie
+//! fallback. Sampling uses Efraimidis–Spirakis keys
+//! (`u^(1/weight)`, higher first), so the whole ordering — weights,
+//! keys, ranks — is recorded in diagnostics and reconstructible.
+//! Non-determinism is acceptable (owner decision): with no pinned
+//! seed the base seed is drawn freely and *reported* in diagnostics,
+//! so any ordering can be reproduced after the fact by pinning
+//! `settings.dwell.seed` to it. With a pinned seed the ordering is
+//! exactly reproducible, which is what tests rely on. The hash
+//! construction below is the shared seeded-ordering mechanism, stated
+//! once here and once in `strength_coach/features/dwell.py`; it is
+//! deliberately not supplied policy, because a configurable hash
+//! would let config change arithmetic identity without changing any
+//! policy value.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -45,7 +61,7 @@ pub struct SlotDwell {
     pub ordered: Vec<usize>,
     /// Diagnostics entry for this slot.
     pub ordering: DwellOrdering,
-    /// `dwell_cap` exclusions, catalogue order.
+    /// `dwell_cap` exclusions, canonical exercise-id order.
     pub exclusions: Vec<Exclusion>,
     /// `dwell_all_at_cap` warning when the pool was kept whole.
     pub warning: Option<Warning>,
@@ -65,61 +81,74 @@ pub fn factor(count: u32, tau: f64) -> f64 {
     (1.0 - (-f64::from(count) / tau).exp()).clamp(0.0, 1.0)
 }
 
-/// `SplitMix64`: a tiny deterministic generator, enough for a weighted
-/// draw and free of external dependencies (the core stays serde-only).
-#[derive(Debug, Clone)]
-pub struct Rng(u64);
-
-impl Rng {
-    #[must_use]
-    pub fn new(seed: u64) -> Self {
-        Self(seed)
+/// FNV-1a over the framed parts, finished with the `SplitMix64`
+/// finaliser. Framing is unambiguous: the domain tag, the seed as
+/// eight little-endian bytes, then each part NUL-terminated, so no
+/// two distinct (domain, seed, parts) tuples frame alike.
+fn hash64(domain: &str, seed: u64, parts: &[&str]) -> u64 {
+    let mut state = 0xcbf2_9ce4_8422_2325_u64;
+    let mut feed = |bytes: &[u8]| {
+        for &byte in bytes {
+            state ^= u64::from(byte);
+            state = state.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    feed(domain.as_bytes());
+    feed(&[0]);
+    feed(&seed.to_le_bytes());
+    for part in parts {
+        feed(part.as_bytes());
+        feed(&[0]);
     }
-
-    fn next_u64(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// Uniform in `(0, 1]`: never zero, so `u^(1/weight)` is finite.
-    fn next_unit(&mut self) -> f64 {
-        // 53 random bits, shifted so the value is in (0, 1].
-        let bits = self.next_u64() >> 11;
-        #[allow(clippy::cast_precision_loss)]
-        let unit = (bits + 1) as f64 / (1_u64 << 53) as f64;
-        unit.min(1.0)
-    }
+    // SplitMix64 finaliser: avalanches the FNV state so nearby ids
+    // and seeds draw independently.
+    let mut z = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
 }
 
-/// Mix a base seed with a slot id, so each slot draws independently
-/// while the whole document stays reproducible from the base seed.
-fn slot_seed(base_seed: u64, slot_id: &str) -> u64 {
-    // FNV-1a over the slot id, then a SplitMix64 finaliser.
-    let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ base_seed;
-    for byte in slot_id.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    let mut rng = Rng::new(hash);
-    rng.next_u64()
+/// Candidate-stable seeded draw in `(0, 1]` for one candidate of one
+/// unit, keyed only by (seed, unit id, exercise id).
+#[must_use]
+pub fn candidate_unit(seed: u64, unit_id: &str, exercise_id: &str) -> f64 {
+    let bits = hash64("dwell-draw-v1", seed, &[unit_id, exercise_id]) >> 11;
+    #[allow(clippy::cast_precision_loss)]
+    let unit = (bits + 1) as f64 / (1_u64 << 53) as f64;
+    unit.min(1.0)
+}
+
+/// Seeded tie-break key for one assignment: hash of the seed and the
+/// canonical assignment signature (`slot=exercise` pairs sorted by
+/// slot, then exercise). Smaller wins; canonical assignment order is
+/// only the fallback after an exact hash tie.
+#[must_use]
+pub fn assignment_tie_key(seed: u64, assignment: &[(&str, &str)]) -> u64 {
+    let mut pairs: Vec<(&str, &str)> = assignment.to_vec();
+    pairs.sort_unstable();
+    let signature = pairs
+        .iter()
+        .map(|(slot, exercise)| format!("{slot}={exercise}"))
+        .collect::<Vec<_>>()
+        .join("\u{1f}");
+    hash64("assignment-tie-v1", seed, &[&signature])
 }
 
 /// A free base seed for unpinned draws. `RandomState` keys are
 /// process-random, which is exactly the sanctioned non-determinism:
 /// no clock, no I/O, and the seed used is reported in diagnostics.
+/// Masked to the JSON-safe seed range every consumer round-trips.
 #[must_use]
 pub fn free_seed() -> u64 {
     let mut hasher = RandomState::new().build_hasher();
     hasher.write_u64(0x80);
-    hasher.finish()
+    hasher.finish() & ((1_u64 << 53) - 1)
 }
 
 /// The slot's last choice among `eligible`: most recent
-/// `last_choice_date` (ISO dates order lexicographically; ties keep
-/// catalogue order), else the previous choice if it is in the pool.
+/// `last_choice_date` (ISO dates order lexicographically; a date tie
+/// keeps the canonical-smallest exercise id), else the previous
+/// choice if it is in the pool.
 fn last_choice(slot: &SlotInput, eligible: &[usize]) -> Option<usize> {
     let dated = eligible
         .iter()
@@ -129,9 +158,13 @@ fn last_choice(slot: &SlotInput, eligible: &[usize]) -> Option<usize> {
             slot.candidates[a]
                 .last_choice_date
                 .cmp(&slot.candidates[b].last_choice_date)
-                // max_by returns the last maximum; invert the index
-                // comparison so ties keep the catalogue-earliest.
-                .then(b.cmp(&a))
+                // max_by returns the last maximum; invert the id
+                // comparison so a date tie keeps the smallest id.
+                .then(
+                    slot.candidates[b]
+                        .exercise_id
+                        .cmp(&slot.candidates[a].exercise_id),
+                )
         });
     dated.or_else(|| {
         let previous = slot.previous_choice.as_ref()?;
@@ -155,7 +188,7 @@ fn cap_pool(
         .filter(|&index| slot.candidates[index].dwell_count < target)
         .collect();
     let all_at_cap = !eligible.is_empty() && under_cap.is_empty();
-    let (pool, exclusions, warning) = if all_at_cap {
+    let (pool, mut exclusions, warning) = if all_at_cap {
         (
             eligible.to_vec(),
             Vec::new(),
@@ -185,11 +218,13 @@ fn cap_pool(
             .collect();
         (under_cap, exclusions, None)
     };
+    exclusions.sort_by(|a, b| a.exercise_id.cmp(&b.exercise_id));
 
     (pool, exclusions, warning, all_at_cap)
 }
 
-/// Apply the dwell cap and weighted ordering to one slot's eligible pool.
+/// Apply the dwell cap and seeded weighted ordering to one slot's
+/// eligible pool. Input pool order is irrelevant.
 #[must_use]
 pub fn order_slot(
     slot: &SlotInput,
@@ -200,11 +235,9 @@ pub fn order_slot(
     let (pool, exclusions, warning, all_at_cap) = cap_pool(slot, eligible, settings.target);
     let last = last_choice(slot, &pool);
     let probability = settings.probability.clamp(0.0, 1.0);
-    let mut rng = Rng::new(slot_seed(base_seed, &slot.id));
 
-    // Draw one key per pool candidate in catalogue order, so the draw
-    // sequence does not depend on class grouping.
-    let mut keyed: Vec<(usize, f64, f64)> = pool
+    // One candidate-stable key per pool candidate.
+    let keyed: Vec<(usize, f64, f64)> = pool
         .iter()
         .map(|&index| {
             let candidate = &slot.candidates[index];
@@ -214,18 +247,18 @@ pub fn order_slot(
                 weight *= 1.0 - probability;
             }
             let key = if weight > 0.0 {
-                rng.next_unit().powf(1.0 / weight)
+                candidate_unit(base_seed, &slot.id, &candidate.exercise_id).powf(1.0 / weight)
             } else {
                 // Probability 1 folds the last choice to weight 0: it
                 // ranks last in its class but is retained.
-                let _ = rng.next_unit();
                 0.0
             };
             (index, weight, key)
         })
         .collect();
 
-    // Pattern classes in first-appearance order; sort only within one.
+    // Structural classes: known-history classes first, then pattern
+    // name; sort only within one class.
     let mut class_order: Vec<Option<String>> = Vec::new();
     for &index in &pool {
         let pattern = slot.candidates[index].pattern.clone();
@@ -233,6 +266,17 @@ pub fn order_slot(
             class_order.push(pattern);
         }
     }
+    class_order.sort_by(|a, b| {
+        let has_history = |pattern: &Option<String>| {
+            pool.iter().any(|&index| {
+                &slot.candidates[index].pattern == pattern
+                    && slot.candidates[index].last_choice_date.is_some()
+            })
+        };
+        has_history(b)
+            .cmp(&has_history(a))
+            .then_with(|| a.as_deref().unwrap_or("").cmp(b.as_deref().unwrap_or("")))
+    });
     let mut ordered: Vec<(usize, f64, f64)> = Vec::with_capacity(keyed.len());
     for pattern in &class_order {
         let mut class: Vec<(usize, f64, f64)> = keyed
@@ -241,13 +285,19 @@ pub fn order_slot(
             .filter(|(index, _, _)| &slot.candidates[*index].pattern == pattern)
             .collect();
         class.sort_by(|a, b| {
-            b.2.partial_cmp(&a.2)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.0.cmp(&b.0))
+            slot.candidates[b.0]
+                .last_choice_date
+                .is_some()
+                .cmp(&slot.candidates[a.0].last_choice_date.is_some())
+                .then_with(|| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal))
+                .then(
+                    slot.candidates[a.0]
+                        .exercise_id
+                        .cmp(&slot.candidates[b.0].exercise_id),
+                )
         });
         ordered.extend(class);
     }
-    keyed.clear();
 
     let entries: Vec<DwellEntry> = ordered
         .iter()
@@ -329,8 +379,10 @@ mod tests {
 
     #[test]
     fn ordering_never_crosses_pattern_class() {
-        // Hinge candidates have huge dwell; squat class still first
-        // because it appears first in the catalogue.
+        // Hinge candidates have huge dwell, but the draw never crosses
+        // a structural class: with no known history either side,
+        // classes order by pattern name (hinge before squat) whatever
+        // the input pool order.
         let mut squat = candidate("squat_a", "squat");
         squat.dwell_count = 0;
         let mut hinge = candidate("hinge_a", "hinge");
@@ -346,7 +398,7 @@ mod tests {
                 .iter()
                 .map(|e| e.pattern.as_deref())
                 .collect();
-            assert_eq!(patterns, vec![Some("squat"), Some("squat"), Some("hinge")]);
+            assert_eq!(patterns, vec![Some("hinge"), Some("squat"), Some("squat")]);
         }
     }
 
@@ -431,5 +483,50 @@ mod tests {
         assert!(factor(1, 0.5) > 0.86 && factor(1, 0.5) < 0.87);
         assert!(factor(6, 0.5) > 0.999);
         assert_eq!(factor(1, 0.0), 1.0);
+    }
+
+    #[test]
+    fn draw_is_candidate_stable_and_pool_order_independent() {
+        let mut a = candidate("a_lift", "squat");
+        a.dwell_count = 2;
+        let mut b = candidate("b_lift", "squat");
+        b.dwell_count = 1;
+        let mut c = candidate("c_lift", "squat");
+        c.dwell_count = 3;
+        let s = slot("main", Role::Main, true, vec![a, b, c]);
+        let keys = |result: &SlotDwell| {
+            result
+                .ordering
+                .entries
+                .iter()
+                .map(|e| (e.exercise_id.clone(), e.draw_key))
+                .collect::<Vec<_>>()
+        };
+        let full = order_slot(&s, &[0, 1, 2], &settings(), 42);
+        let permuted = order_slot(&s, &[2, 0, 1], &settings(), 42);
+        assert_eq!(keys(&full), keys(&permuted));
+        // Removing b_lift must not reshuffle the survivors' keys or
+        // their relative order.
+        let reduced = order_slot(&s, &[2, 0], &settings(), 42);
+        let survivors: Vec<_> = keys(&full)
+            .into_iter()
+            .filter(|(id, _)| id != "b_lift")
+            .collect();
+        assert_eq!(keys(&reduced), survivors);
+    }
+
+    #[test]
+    fn hash_vectors_match_the_shared_construction() {
+        let unit = candidate_unit(42, "squat_main", "ssb_squat");
+        assert!((unit - 0.6988792696882836).abs() < 1e-15, "{unit}");
+        assert_eq!(
+            assignment_tie_key(42, &[("b", "y"), ("a", "x")]),
+            379_076_026_991_564_259
+        );
+        // Signature is canonical: pair order does not matter.
+        assert_eq!(
+            assignment_tie_key(42, &[("a", "x"), ("b", "y")]),
+            assignment_tie_key(42, &[("b", "y"), ("a", "x")])
+        );
     }
 }

@@ -652,13 +652,16 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            minimum=0.05, maximum=10.0),
         _d("resolver.dwell.probability", "Resolver", "Exploration probability per session", "float",
            _profile_default("resolver.dwell.probability"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Chance that a slot explores its best alternative instead of keeping its last "
-           "choice. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
+           "Last-choice fold in the seeded dwell draw: the slot's last choice keeps "
+           "1 - probability of its weight (0 = no fold, 1 = ranks last in its class "
+           "but stays reachable). Both resolver paths. See "
+           "docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
         _d("resolver.dwell.exploration_floor", "Resolver", "Dwell exploration floor", "float",
            _profile_default("resolver.dwell.exploration_floor"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Weight floor in the Rust dwell draw (weight = floor + f(count)); distinct from "
-           "dwell probability (last-choice demotion).",
+           "Weight floor in the seeded dwell draw on both resolver paths "
+           "(weight = floor + f(count)); distinct from dwell probability "
+           "(the last-choice fold).",
            minimum=0.0, maximum=1.0),
         _d("resolver.eligibility.auto_requires_can_do", "Resolver", "Require can_do", "bool", _profile_default("resolver.eligibility.auto_requires_can_do"),
            "settings-defaults.v1.yaml", "prescription_policy",
@@ -678,44 +681,12 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            _profile_default("resolver.injury_preference.enabled"), "settings-defaults.v1.yaml", "prescription_policy",
            "Penalise lifts that load an active region; soft only, never a hard exclusion or an "
            "injury boost. See docs/plans/INJURY-AWARE-SELECTION.md."),
-        _d("resolver.coverage.priority", "Resolver", "Coverage priority", "str", _profile_default("resolver.coverage.priority"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "balanced, under_target or strict pattern-coverage preference.",
-           choices=("balanced", "under_target", "strict")),
-        _d("resolver.coverage.under_target_weight", "Resolver", "Under-target weight", "float",
-           _profile_default("resolver.coverage.under_target_weight"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Relative weight for reducing an under-target pattern gap.",
-           minimum=0.0, maximum=10.0),
-        _d("resolver.coverage.over_target_weight", "Resolver", "Over-target weight", "float",
-           _profile_default("resolver.coverage.over_target_weight"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Relative weight for avoiding an over-target or MRV breach.",
-           minimum=0.0, maximum=10.0),
-        _d("resolver.weights.fatigue", "Resolver", "Weight: fatigue", "float", _profile_default("resolver.weights.fatigue"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Recent-stress penalty weight.", minimum=0.0, maximum=1.0),
-        _d("resolver.weights.spinal", "Resolver", "Weight: spinal load", "float", _profile_default("resolver.weights.spinal"),
-           "settings-defaults.v1.yaml", "guarded_safety",
-           "Guarded spinal-cost penalty weight; higher values avoid axial work.",
-           minimum=0.0, maximum=1.0),
-        _d("resolver.weights.injury", "Resolver", "Weight: injury", "float", _profile_default("resolver.weights.injury"),
-           "settings-defaults.v1.yaml", "guarded_safety",
-           "Guarded injury penalty weight; injury still excludes linked exercises.",
-           minimum=0.0, maximum=1.0),
-        _d("resolver.weights.dwell", "Resolver", "Weight: dwell", "float", _profile_default("resolver.weights.dwell"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Weight of the dwell factor f(c) = 1 - exp(-c / tau). Higher values make the "
-           "current lift stickier; see docs/technical/methodology/DWELL-AND-ROTATION.md.",
-           minimum=0.0, maximum=1.0),
         _d("resolver.full_evaluations", "Resolver", "Full evaluations (1–4)", "int", _profile_default("resolver.full_evaluations"),
            "settings-defaults.v1.yaml", "prescription_policy",
            "Whole number between 1 and 4. Beam finalists that get a complete prescription before "
            "the winner is chosen. Lowering it is faster and can change which exercises are "
            "prescribed; the evaluation budget in force is recorded on every prescription.",
            minimum=1, maximum=4),
-        _d("resolver.tie_break", "Resolver", "Tie break", "str", _profile_default("resolver.tie_break"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Deterministic final ordering after the score.",
-           choices=("least_recent", "canonical", "blueprint")),
         # Rust resolver (issue #80): its own section in the web UI. The
         # flag switches server-side generation to export -> Rust CLI ->
         # validity check -> conversion; a Rust failure then fails the
@@ -750,13 +721,14 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Hard bound on one Rust CLI run. A timeout fails the "
            "prescribe; it never falls back to the Python resolver.",
            minimum=1, maximum=300),
-        _d("rust_resolver.seed_override", "Rust resolver", "Seed override (-1 = entropy)",
+        _d("rust_resolver.seed_override", "Resolver", "Resolver seed override (-1 = entropy)",
            "int", _profile_default("rust_resolver.seed_override"),
            "settings-defaults.v1.yaml", "prescription_policy",
-           "Debugging: -1 draws a fresh entropy seed per prescribe "
-           "(stored in the prescription snapshot); any other value pins "
-           "the dwell seed so the same inputs reproduce the same "
-           "selection.",
+           "Both resolver paths (key name is historical): -1 draws a fresh "
+           "entropy seed per prescribe (stored in the prescription snapshot "
+           "and reused on regeneration); any other value pins the seeded "
+           "dwell ordering and assignment tie-breaks so the same inputs "
+           "reproduce the same selection.",
            minimum=-1, maximum=9007199254740991),
         _d("resolver.top_set.mode", "Resolver", "Top-set intent", "str", _profile_default("resolver.top_set.mode"),
            "settings-defaults.v1.yaml", "prescription_policy",

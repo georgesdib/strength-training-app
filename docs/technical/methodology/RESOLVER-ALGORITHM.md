@@ -48,17 +48,21 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
 3. generator.candidate_pools builds each slot's raw pool and applies hard eligibility.
 4. The dwell cap removes candidates at or above the target; if all are at the cap, the pool is
    kept with a warning.
-5. The dwell order puts structural classes with a performance-history candidate first and
-   applies the bounded factor within each pattern; ties prefer candidates with performance
-   history and then canonical exercise id, and the deterministic draw demotes the last choice
-   within its class.
+5. The dwell order is algorithm-owned and seeded (issue #113 stage 3): structural classes
+   with a known-history candidate first, then pattern name; within a class a seeded weighted
+   draw (weight = exploration floor + bounded factor, last choice folded by
+   1 - probability) keyed only by (session seed, slot id, exercise id). Canonical id is only
+   the exact-tie fallback; collection/catalogue order never ranks candidates.
 6. beam.search explores complete assignments. It keeps at most width = 4 partials, at most 6
    candidates per slot, and fully evaluates at most 4 finalists.
 7. evaluator.evaluate_assignment builds each finalist through the normal prescription pipeline
    with use_resolver=False, apply_drop=False and returns hard feasibility, components and the
    role-quality snapshot. The finalist describes its own assignment; the drop branch is decided
    before dispatch, so it must not rename the session inside an evaluation.
-8. The beam compares finalists by the lexicographic quality_key, then rank cost, then assignment.
+8. The beam compares finalists by the lexicographic quality_key, then rank cost (Python
+   sums each chosen option's position in its unit's ordered list, with the merged option
+   order for a choose-one group; Rust sums each candidate's dwell rank), then the seeded
+   assignment tie key, then canonical assignment.
 9. The winning prescription is final; it is not rebuilt. Structural violations and ownership are
    checked again.
 10. The input fingerprint and generated-session snapshot are attached to the plan notes.
@@ -86,7 +90,7 @@ Hard exclusions happen before ranking:
 
 Suggestion-only candidates may appear in a preview but do not enter an automatic assignment.
 
-## 4. Dwell ordering (WP7a)
+## 4. Dwell ordering (WP7a; seeded ordering, issue #113 stage 3)
 
 The cap is unchanged: a candidate with done_count >= resolver.dwell.target is excluded. When
 every candidate is at the cap the pool is returned unchanged with a warning.
@@ -96,21 +100,25 @@ The bounded factor is:
     f(c) = 1 - exp(-c / tau)
 
 with c = done_count, tau = resolver.dwell.tau (default 0.5). f(0) = 0 and f saturates below 1.
-The factor orders candidates only inside the same structural pattern. It never crosses a pattern,
-never overrides eligibility or the cap, and never becomes a final score.
+The factor is a draw weight, not an ordering: weight = resolver.dwell.exploration_floor +
+f(c), and the slot's last choice keeps 1 - resolver.dwell.probability of its weight
+(probability 1 ranks it last in its class but retains it). Within a structural pattern class
+candidates order by Efraimidis–Spirakis keys u^(1/weight), higher first, where u in (0, 1]
+is keyed only by (session seed, slot id, exercise id) — candidate-stable, so adding or
+removing a collection member never reshuffles survivors, and input pool order is irrelevant.
+Classes with a known-history candidate come first, then pattern name; within a class
+known-history candidates precede never-done ones (bounded-beam feasibility guard); the draw
+never crosses
+a pattern, never overrides eligibility or the cap, and never becomes a final score. The last
+choice is the most recent working date for an exercise in clean_set (canonical-smallest id
+on a date tie), so a shaped template that renumbers slots keeps the same key.
 
-The exploration draw is deterministic:
-
-    u = first 64 bits of SHA-256(date + separator + session_type + separator + slot_id)
-        divided by 2^64
-
-If u < resolver.dwell.probability, the slot's last choice is demoted to the end of its pattern
-class. It is retained as a fallback, not removed. The last choice is the most recent working date
-for an exercise in clean_set, so a shaped template that renumbers slots keeps the same key.
-
-Precedence in the pool is: structural pattern, factor within pattern, draw demotion within the
-class, derived collection order. Required-pattern coverage is not a pool sort key; it is enforced by the
-beam's structural reserve before truncation.
+Seed precedence (both paths): UI seed override, then the stored snapshot seed on
+regeneration, then fresh entropy stored in the snapshot. See
+[DWELL-AND-ROTATION.md](DWELL-AND-ROTATION.md) §2.1 for the hash construction, diagnostics
+and tie-break rules. Required-pattern coverage is not a pool sort key; it is enforced by the
+beam's structural reserve before truncation (the reserve keeps the canonical-smallest
+covering candidate — a structural guarantee, not a preference).
 
 ## 5. Beam search
 
@@ -120,8 +128,18 @@ The beam is a bounded best-first search over complete assignments.
 - max_candidates_per_slot = 6;
 - max_full_evaluations = 4.
 
-Partial order cost is the sum of candidate ranks in the pool. Required-pattern candidates are
-reserved before truncation, so a pattern that only one candidate covers is not lost to position.
+Partial order cost is the sum of candidate positions in the seeded option list; exact
+partial ties use the seeded assignment key, then canonical assignment. Choose-one options
+order by rank, known history, then the
+seeded candidate draw keyed by group and exercise, then canonical ids. Required-pattern
+candidates are reserved before truncation, so a pattern that only one candidate covers is not
+lost to position. Seeded pool order also decides which finalists a binding width/evaluation
+budget keeps. At a fixed seed, the exhaustive winner only changes on exact
+hierarchy/rank-cost ties; because rank cost derives from the seeded ordering, a
+different seed can change the winner when all components above rank cost tie. A
+truncated search with no feasible finalist is retried wider (same seed/pools, width and
+evaluation budget x4, candidate cap x2, up to two escalations) before failing; an
+exhaustive infeasible result is final.
 An evaluated finalist records whether the search was exhaustive, pruned, candidate-capped or
 evaluation-budget-capped.
 
@@ -147,16 +165,18 @@ Finalist comparison is lexicographic:
 5. Recovery/practicality: time over the planned target, then the active-region injury load,
    then warnings.
 6. The old additive score is retained only as a transparent fallback in the key.
-7. Rank cost, then stable assignment order.
+7. Rank cost (Python: sum of each chosen option's position in its unit's ordered list,
+   with the merged option order for choose-one; Rust: sum of candidate dwell ranks), then
+   the seeded assignment tie key, then canonical assignment order after an exact hash tie.
 
 The active-region injury load is the highest per-region weighted demand over the session's
 working sets, normalised 0-1 (`features/injury_preference.py`). It applies only when a region is
 `active`; the reviewed region-to-demand weights live in `config/injury-preference.v1.yaml`, and
 unknown demand is neutral. It is a soft penalty, never a feasibility term or a candidate filter,
-and `resolver.injury_preference.enabled` can switch it off. Because the beam explores by candidate
-rank, an active region also pre-orders each candidate pool by the same per-exercise risk (stable,
-lower first) before dwell ordering; otherwise the safer lift can be pruned before evaluation. See
-`DEC-RESOLVER-40` and the [plan](../../plans/INJURY-AWARE-SELECTION.md).
+and `resolver.injury_preference.enabled` can switch it off. Injury load is not a pool sort
+key: pool order is the seeded dwell rule only (the earlier risk pre-sort was discarded by the
+dwell ordering and is removed; see `DEC-RESOLVER-52`). See `DEC-RESOLVER-40` and the
+[plan](../../plans/INJURY-AWARE-SELECTION.md).
 
 The role-quality snapshot is response-only. It records each role's slots, exercise and class
 values, plus the flattened vector and limitations. It is not a training target.
@@ -339,10 +359,10 @@ is not_applicable by design.
 
 ## 11. Fingerprint and generated snapshot
 
-prescription-input-v7 fingerprints the material inputs: date, session type, assignment, template
+prescription-input-v8 fingerprints the material inputs: date, session type, assignment, template
 and policy digests, catalogue digest, a digest of the derived stimulus ratings, resolved
-settings, resolver settings, candidate pools, beam config, evaluator version and role-quality
-config digest. The stimulus digest moves when a taxonomy compound flag or demand level changes,
+settings, resolver settings, candidate pools, beam config, evaluator version, role-quality
+config digest and the session seed. The stimulus digest moves when a taxonomy compound flag or demand level changes,
 even though the rating is no longer stored in the role-quality file. Each component is
 canonicalised once and the envelope holds its content digest, so the document-sized inputs are
 not walked a second time. The content digest keeps the canonical tags for non-frame structure
@@ -352,6 +372,8 @@ provenance; nothing recomputes it against a stored value.
 
 The generated_session snapshot carries:
 - assignment and slot specs;
+- session seed and seed source, plus per-slot dwell ordering diagnostics
+  (weight, draw key, last-choice flag, rank);
 - template/policy/catalogue digests;
 - candidate pools and beam result;
 - evaluator snapshot (including quality);
@@ -401,7 +423,8 @@ dual logging is not supported: one owner_device_id per session.
 | Dispatch | prescribe/engine.py | build_prescription |
 | Resolver entry | prescribe/resolver.py | build_resolved, _build_resolved, prescription_input_fingerprint |
 | Pools | prescribe/generator.py | candidate_pools, _dwell_ordered_pool, _last_used, _apply_dwell_exclusion |
-| Dwell | features/dwell.py | factor, rotation_value, counts, record_completion |
+| Dwell | features/dwell.py | factor, candidate_unit, order_pool, assignment_tie_key, counts, record_completion |
+| Seed | prescribe/seed.py | resolve_seed, validate_seed, PINNED_SEED |
 | Beam | prescribe/beam.py | search, BeamConfig, BeamResult |
 | Evaluator | prescribe/evaluator.py | evaluate_assignment, score_components, _components |
 | Role quality | prescribe/role_quality.py | snapshot, RoleQualityConfig, ClassScale |

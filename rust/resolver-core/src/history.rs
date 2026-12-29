@@ -1,11 +1,12 @@
 //! Core derivation of training-history facts from raw rows
-//! (schema v21, issue #98 PR 3).
+//! (schema v21, issue #98 PR 3; dwell counters are supplied by the
+//! adapter at schema v22).
 //!
 //! The adapter extracts bounded raw records per derivation (see
 //! [`HistoryInput`]) and supplies the resolved YAML policy; this
-//! pass derives the dwell counter and last-used date, the e1RM
-//! basis and its decay factor, the typed load fact with the
-//! PRG-DP-001 progression decision, the per-lift performance
+//! pass consumes the supplied dwell counter and derives the last-used
+//! date, the e1RM basis and its decay factor, the typed load fact with
+//! the PRG-DP-001 progression decision, the per-lift performance
 //! components (including the VBT calibration median they judge
 //! velocity against) and the continuity calibration fit, before
 //! selection runs. No derived history fact is on the wire.
@@ -1556,7 +1557,7 @@ fn derive_continuity(out: &ResolverInput, session_date: Date) -> ContinuityCalib
 }
 
 /// Derive every training-history fact into the prepared
-/// document: dwell/last-used, e1RM basis/decay, load facts,
+/// document: last-used (the dwell counter is supplied), e1RM basis/decay, load facts,
 /// per-lift components and the continuity calibration.
 ///
 /// # Errors
@@ -1590,7 +1591,6 @@ pub fn prepare_history(out: &mut ResolverInput) -> Result<(), ResolveError> {
             derive_lift(out, session_date, exercise_id, &vbt),
         );
     }
-    let dwell_target = out.settings.dwell.target.max(1);
     for slot in &mut out.slots {
         // The slot shape the load fact judges, cloned so the
         // candidate loop can mutate candidates.
@@ -1619,7 +1619,12 @@ pub fn prepare_history(out: &mut ResolverInput) -> Result<(), ResolveError> {
                         })
                         .collect()
                 });
-            candidate.dwell_count = u32::try_from(days.len()).unwrap_or(u32::MAX) % dwell_target;
+            candidate.dwell_count = out
+                .history
+                .dwell_counts
+                .get(&candidate.exercise_id)
+                .copied()
+                .unwrap_or(0);
             candidate.last_choice_date = days.iter().max().map(|day| (*day).to_string());
             if let Some(facts) = basis_by_exercise.get(&candidate.exercise_id) {
                 candidate.e1rm_basis = facts.basis.clone();
@@ -1660,7 +1665,7 @@ mod tests {
     }
 
     #[test]
-    fn dwell_wraps_modulo_target_and_last_used_is_strictly_before() {
+    fn supplied_dwell_count_is_used_raw_and_last_used_is_strictly_before() {
         let mut doc = input();
         doc.history.candidate_days.insert(
             "a".to_string(),
@@ -1675,10 +1680,11 @@ mod tests {
                 "2027-01-04".to_string(),
             ],
         );
+        doc.history.dwell_counts.insert("a".to_string(), 8);
         let out = prepared(&doc);
-        // Seven distinct days before the session wrap to 0 at
-        // the target of 7; the session day itself never counts.
-        assert_eq!(candidate(&out, "a").dwell_count, 0);
+        // The host counter is used raw (not reduced modulo the target);
+        // the session day itself never counts for the last-used date.
+        assert_eq!(candidate(&out, "a").dwell_count, 8);
         assert_eq!(
             candidate(&out, "a").last_choice_date.as_deref(),
             Some("2026-12-31")

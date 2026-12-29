@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from types import MappingProxyType
 from typing import Any
 
 from strength_coach import settings_profile
@@ -30,11 +29,6 @@ class ResolverSettings:
     will_do_blocks: bool
     feels_bad_blocks: bool
     injury_preference_enabled: bool
-    coverage_priority: str
-    under_target_weight: float
-    over_target_weight: float
-    weights: Mapping[str, float]
-    tie_break: str
     top_set_mode: str
     top_set_eligible: str
     top_set_backoff_percent: float
@@ -65,10 +59,6 @@ class ResolverSettings:
     @classmethod
     def from_values(cls, values: Mapping[str, Any]) -> ResolverSettings:
         """Build settings from the flattened key/value pairs stored in the athlete profile."""
-        weights = {
-            key: float(values[f"resolver.weights.{key}"])
-            for key in ("fatigue", "spinal", "injury", "dwell")
-        }
         return cls(
             enabled=bool(values["resolver.enabled"]),
             dwell_target=int(values["resolver.dwell.target"]),
@@ -83,11 +73,6 @@ class ResolverSettings:
             injury_preference_enabled=bool(
                 values["resolver.injury_preference.enabled"]
             ),
-            coverage_priority=str(values["resolver.coverage.priority"]),
-            under_target_weight=float(values["resolver.coverage.under_target_weight"]),
-            over_target_weight=float(values["resolver.coverage.over_target_weight"]),
-            weights=MappingProxyType(weights),
-            tie_break=str(values["resolver.tie_break"]),
             top_set_mode=str(values["resolver.top_set.mode"]),
             top_set_eligible=str(values["resolver.top_set.eligible"]),
             top_set_backoff_percent=float(values["resolver.top_set.backoff_percent"]),

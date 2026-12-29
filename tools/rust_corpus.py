@@ -225,7 +225,7 @@ def run_rust_cli(
     }
 
 
-def run_python(conn: sqlite3.Connection, *, for_date: str, session_type: str) -> dict[str, Any]:
+def run_python(conn: sqlite3.Connection, *, for_date: str, session_type: str, seed: int = 42) -> dict[str, Any]:
     """Re-run the production build as-of, timed, persisting nothing.
 
     ``pending=[]`` is the calibration sink: the build computes its VBT
@@ -238,7 +238,8 @@ def run_python(conn: sqlite3.Connection, *, for_date: str, session_type: str) ->
     started = time.perf_counter()
     try:
         prescription = engine.build_prescription(
-            conn, for_date=for_date, session_type=session_type, pending=[]
+            conn, for_date=for_date, session_type=session_type, pending=[],
+            rust_seed=seed,
         )
     except Exception as exc:
         return {
@@ -599,7 +600,8 @@ def run_session(
     }
 
     python = run_python(
-        conn, for_date=session["date"], session_type=session["session_type"]
+        conn, for_date=session["date"], session_type=session["session_type"],
+        seed=seed,
     )
     record["python"] = python
     record.update(classify(document, rust, violations, python))

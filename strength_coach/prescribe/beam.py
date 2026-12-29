@@ -1,8 +1,10 @@
-"""Deterministic bounded beam over complete exercise assignments.
+"""Seeded bounded beam over complete exercise assignments.
 
-Step 4B is the search layer only. Candidate pools are supplied by the caller (later, the
-generator); this module keeps partial assignments by a cheap deterministic candidate-rank order,
-then runs the real read-only evaluator only on the final beam. The final build remains Step 4C.
+Step 4B is the search layer only. Candidate pools are supplied by the caller in seeded
+dwell order (issue #113 stage 3); this module keeps partial assignments by candidate-rank
+cost, then runs the real read-only evaluator only on the final beam. Exact ties break by
+the seeded assignment key, then canonical ids — never by pool/list order beyond the
+seeded ranks themselves. The final build remains Step 4C.
 
 This is not a globally optimal search and does not score partial prescriptions. When structural
 metadata is supplied, partial expansion tracks required-pattern coverage and prunes only branches
@@ -16,6 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from strength_coach.features import dwell as dwell_feature
 from strength_coach.prescribe.evaluator import (
     AssignmentEvaluation,
     EvaluationInputs,
@@ -23,6 +26,7 @@ from strength_coach.prescribe.evaluator import (
     evaluate_assignment,
 )
 from strength_coach.prescribe.generator import patterns_assignable
+from strength_coach.prescribe.seed import PINNED_SEED
 
 DEFAULT_BEAM_WIDTH = 4
 DEFAULT_CANDIDATE_CAP = 6
@@ -83,6 +87,10 @@ class BeamResult:
     final_assignments_pruned: int
     exhaustive: bool
     reason: str
+    #: Number of search attempts made by an escalation loop (1 = no retry).
+    search_attempts: int = 1
+    #: Beam limits of the attempt that produced this result.
+    beam_config_used: BeamConfig | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -100,6 +108,16 @@ class BeamResult:
             "truncated": self.truncated,
             "exhaustive": self.exhaustive,
             "reason": self.reason,
+            "search_attempts": self.search_attempts,
+            "beam_config_used": (
+                {
+                    "width": self.beam_config_used.width,
+                    "max_candidates_per_slot": self.beam_config_used.max_candidates_per_slot,
+                    "max_full_evaluations": self.beam_config_used.max_full_evaluations,
+                }
+                if self.beam_config_used is not None
+                else None
+            ),
         }
 
 
@@ -113,6 +131,9 @@ class BeamStructure:
 
     required_patterns: tuple[str, ...]
     patterns_by_slot: Mapping[str, Mapping[str, str | None]]
+    #: Exercises with known history; choose-one options prefer them at
+    #: equal rank (structural feasibility guard, as in pool ordering).
+    known_history: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -150,10 +171,16 @@ def _slot_candidates(
         for pattern in structure.required_patterns:
             if any(patterns.get(unique[index]) == pattern for index in selected_indices):
                 continue
-            for index, exercise_id in enumerate(unique):
-                if patterns.get(exercise_id) == pattern:
-                    selected_indices.add(index)
-                    break
+            # Reserve the canonical-smallest covering candidate: the reserve
+            # is a structural guarantee, not a preference, so it must not
+            # depend on where the seeded draw placed the covering lifts.
+            covering = [
+                index
+                for index, exercise_id in enumerate(unique)
+                if patterns.get(exercise_id) == pattern
+            ]
+            if covering:
+                selected_indices.add(min(covering, key=lambda index: unique[index]))
     selected = [unique[index] for index in sorted(selected_indices)]
     return (
         tuple(selected),
@@ -167,6 +194,7 @@ def _prepare_slot_specs(
     candidates: Mapping[str, Sequence[str]],
     config: BeamConfig,
     structure: BeamStructure | None,
+    seed: int = PINNED_SEED,
 ) -> tuple[list, dict[str, set[str]], dict[str, dict[str, str | None]], int, bool, tuple]:
     """Truncate each slot's pool and precompute the patterns the beam may still assign.
 
@@ -198,8 +226,10 @@ def _prepare_slot_specs(
                 continue
             emitted_groups.add(group)
             # One spec per group: candidates encoded "slot_id:exercise_id",
-            # interleaved by within-alternative rank then alternative order,
-            # capped per alternative so every alternative stays reachable.
+            # ordered by within-alternative rank, known history, then the
+            # seeded draw keyed by (seed, group id, exercise id), then
+            # canonical ids; capped per alternative so every alternative
+            # stays reachable.
             per_alt = []
             for alt_id in alternatives:
                 alt_slot = next(s for s in base_template.slots if s.id == alt_id)
@@ -212,11 +242,27 @@ def _prepare_slot_specs(
                 candidate_ids_removed += removed
                 candidate_cap_applied = candidate_cap_applied or capped
                 per_alt.append((alt_id, alt_candidates))
-            encoded = []
-            for rank in range(max((len(c) for _a, c in per_alt), default=0)):
-                for alt_id, alt_candidates in per_alt:
-                    if rank < len(alt_candidates):
-                        encoded.append(f"{alt_id}:{alt_candidates[rank]}")
+            ranked_options = [
+                (rank, alt_id, exercise_id)
+                for alt_id, alt_candidates in per_alt
+                for rank, exercise_id in enumerate(alt_candidates)
+            ]
+            known = structure.known_history if structure is not None else frozenset()
+            ranked_options.sort(
+                key=lambda item: (
+                    item[0],
+                    0 if item[2] in known else 1,
+                    -dwell_feature.candidate_unit(
+                        seed=seed, unit_id=group, exercise_id=item[2]
+                    ),
+                    item[1],
+                    item[2],
+                )
+            )
+            encoded = [
+                f"{alt_id}:{exercise_id}"
+                for _rank, alt_id, exercise_id in ranked_options
+            ]
             slot_specs.append((slot, tuple(encoded)))
             continue
         slot_candidates, removed, capped = _slot_candidates(
@@ -264,12 +310,14 @@ def _run_beam(
     capped_patterns: dict[str, set[str]],
     capped_lookup: dict[str, dict[str, str | None]],
     required: tuple,
+    seed: int = PINNED_SEED,
 ) -> tuple[list[_Partial], int, int]:
     """Expand and prune complete-assignment beam levels, one template slot at a time.
 
-    The cheap order cost is the sum of each candidate's rank in its supplied pool, so callers
-    must pass candidates in their preferred deterministic order. A structural filter removes
-    partial assignments whose remaining slots cannot cover the required patterns; the width
+    The cheap order cost is the sum of each candidate's position in its seeded
+    dwell-ordered option list (the merged option list for a choose-one group). A
+    structural filter removes partial assignments whose remaining slots cannot cover the
+    required patterns; the width
     truncation happens after that filter so it never discards the only viable branch.
     """
     beam: list[_Partial] = [_Partial((), 0, (), frozenset())]
@@ -320,8 +368,16 @@ def _run_beam(
                 else:
                     structural_pruned += 1
             expanded = viable
+        # Order cost (rank sum), then the seeded assignment key, then
+        # canonical assignment: template slot order never decides a tie.
         expanded.sort(
-            key=lambda item: (item.order_cost, item.ranks, item.assignment)
+            key=lambda item: (
+                item.order_cost,
+                dwell_feature.assignment_tie_key(
+                    seed=seed, assignment=item.assignment
+                ),
+                tuple(sorted(item.assignment)),
+            )
         )
         pruned += max(0, len(expanded) - config.width)
         beam = expanded[: config.width]
@@ -383,23 +439,27 @@ def search(
     inputs: EvaluationInputs | None = None,
     evaluator: Callable[..., AssignmentEvaluation] = evaluate_assignment,
     evaluator_kwargs: Mapping[str, Any] | None = None,
+    seed: int = PINNED_SEED,
 ) -> BeamResult:
     """Search complete assignments and evaluate the final beam only.
 
-    The cheap partial order is the sum of each candidate's position in its supplied slot pool.
-    Callers must therefore pass candidates in their preferred deterministic order. The full
-    evaluator sees only complete assignments and makes the final choice by post-pipeline score.
-    No wall-clock, random element, or blueprint fallback is used.
+    The cheap partial order is the sum of each candidate's position in its seeded
+    dwell-ordered option list (the merged option list for a choose-one group). The
+    full evaluator sees only complete assignments and
+    makes the final choice by the lexicographic quality hierarchy, rank cost,
+    then the seeded assignment tie-break (canonical ids only after an exact
+    hash tie). No wall-clock, global RNG, or blueprint fallback is used;
+    direct callers pin ``seed`` by default.
     """
     cfg = config or BeamConfig()
     working = evaluator_kwargs or {}
     (
         slot_specs, capped_patterns, capped_lookup, candidate_ids_removed,
         candidate_cap_applied, _required,
-    ) = _prepare_slot_specs(base_template, candidates, cfg, structure)
+    ) = _prepare_slot_specs(base_template, candidates, cfg, structure, seed=seed)
     beam, pruned, structural_pruned = _run_beam(
         base_template, slot_specs, cfg, structure, capped_patterns, capped_lookup,
-        _required,
+        _required, seed=seed,
     )
     final_assignments_pruned = max(0, len(beam) - cfg.max_full_evaluations)
     evaluation_budget_applied = final_assignments_pruned > 0
@@ -418,21 +478,24 @@ def search(
         raise BeamError("beam produced no complete assignment to evaluate")
 
     def result_key(result: AssignmentEvaluation) -> tuple:
-        # WP6: compare the lexicographic role-quality hierarchy, not the old composite score.
-        # Rank cost is the deterministic tie-break; the assignment itself is the final key.
+        # WP6: compare the lexicographic role-quality hierarchy, not the old
+        # composite score. Rank cost follows; the final tie-break is the
+        # seeded assignment key (issue #113 stage 3), canonical assignment
+        # only after an exact hash tie.
+        seeded_tie = dwell_feature.assignment_tie_key(
+            seed=seed, assignment=result.assignment
+        )
+        # Rank cost is the sum of each chosen option's position in its
+        # seeded option list (merged option order for a choose-one group),
+        # not the per-slot rank tuple: a tuple would let template slot
+        # order decide exact ties before the seeded key.
+        rank_cost = sum(ranks_by_assignment.get(tuple(result.assignment), (99,)))
+        canonical = tuple(sorted(result.assignment))
         quality = getattr(result, "quality_key", None)
         if quality is None:
             # Test doubles and older callers may not carry the snapshot.
-            return (
-                result.score,
-                ranks_by_assignment.get(tuple(result.assignment), (99,)),
-                result.assignment,
-            )
-        return (
-            *quality[:-1],
-            ranks_by_assignment.get(tuple(result.assignment), (99,)),
-            result.assignment,
-        )
+            return (result.score, rank_cost, seeded_tie, canonical)
+        return (*quality[:-1], rank_cost, seeded_tie, canonical)
 
     feasible = [result for result in evaluated if result.feasible]
     best = min(feasible, key=result_key) if feasible else None
@@ -486,4 +549,5 @@ def search(
         final_assignments_pruned=final_assignments_pruned,
         exhaustive=exhaustive,
         reason=reason,
+        beam_config_used=cfg,
     )

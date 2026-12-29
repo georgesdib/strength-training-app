@@ -26,7 +26,7 @@ bugs.
 | Input | Reads DB/config directly | Exporter resolves DB/config/history into one JSON document; core is pure (no I/O, clock, files, history) |
 | Search | Beam/additive stages | Exhaustive-first search, node budget (default 250k, web-UI configurable), typed lexicographic quality key |
 | Failure | Python errors | Fail, no fallback: missing binary/timeout/invalid output/typed infeasibility fails the prescribe |
-| Determinism | Deterministic | Non-deterministic allowed; entropy seed stored in snapshot, regeneration reuses it |
+| Determinism | Seeded: entropy per fresh prescribe, stored in snapshot, regeneration reuses it; pinned in tests/benchmarks | Same seed model and hash construction; entropy seed stored in snapshot, regeneration reuses it |
 | Loads | Solved in pipeline, reps-mid | Solved once for the winning assignment, at reps-low (~5% lighter mains, owner-confirmed) |
 | Substitution | Python re-resolution | Forced single-slot Rust re-resolution for e1RM, bodyweight, power/quality-stop, double-progression, time-based, not-loadable, latest-load and explicit-unknown shapes via typed load facts; invalid facts fail clearly (409 on amendment), no hybrid |
 | No eligible main lift | Python accessory-only fallback shape | Rust accessory-only rescue inside the requested template: essential slots omitted with warning/notes, accessory fill toward the YAML target within per-slot/volume/MRV/spinal caps, diagnostics/snapshot/preview explicit; infeasible rescue fails clearly, no Python fallback |
@@ -43,12 +43,15 @@ injury ceiling into the core from raw safety rows/policy (schema
 v19), and deleted the substitution pre-validation duplicate: the
 core's typed exclusion is the refusal reason (a veto is now a
 hard-exclude constraint only, so cannot-do reports `cannot_do` — owner accepted 2026-12-29, eligibility unchanged).
-Issue #98 PR 3 moved dwell/last-used, the e1RM basis/decay, load
+Issue #98 PR 3 moved last-used, the e1RM basis/decay, load
 facts/progression evidence, per-lift components and the
 continuity/VBT calibration fits into the core from bounded raw
-history rows/policy (schema v21). Still adapter-side: deload
-decision and history-derived volume/trim facts (including the
-under-MEV injury-blocked group fact) (PR 4-5 of [#98](https://github.com/georgesdib/strength-training-app/issues/98)).
+history rows/policy (schema v21). The dwell counter stays an adapter
+fact: schema v22 supplies the mutable `exercise_dwell_state` value in
+`history.dwell_counts` (raw, no modulo), matching the Python path.
+Still adapter-side: deload decision and history-derived volume/trim
+facts (including the under-MEV injury-blocked group fact) (PR 4-5 of
+[#98](https://github.com/georgesdib/strength-training-app/issues/98)).
 The field-by-field ownership ledger is
 [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
 cross-repository host-adapter contract is
@@ -209,7 +212,9 @@ let search evade the programme.
 
 ## 4. What to expect when enabling the flag
 
-- Accessory choices will differ (dwell exploration); mains and loads
+- Accessory choices will differ (search shape and hierarchy detail, not
+  the dwell draw — seed semantics and candidate draws are aligned);
+  mains and loads
   should look sane, loads ~5% lighter (reps-low).
 - Bench-type sessions can be infeasible on both resolvers while a
   shoulder flare empties the pool — that is correct behaviour.

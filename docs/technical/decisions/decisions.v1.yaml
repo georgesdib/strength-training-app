@@ -644,6 +644,9 @@ decisions:
     - kind: superseded
       by: DEC-SETTINGS-03
       clause: "historical-profiles-keep-loading clause only"
+    - kind: superseded
+      by: DEC-RESOLVER-52
+      clause: "date-keyed draw/demotion clauses only"
   DEC-RESOLVER-16:
     status: archived
   DEC-RESOLVER-17:
@@ -683,6 +686,10 @@ decisions:
     status: archived
   DEC-RESOLVER-29:
     status: archived
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-52
+      clause: "date-keyed draw/demotion clauses only"
   DEC-RESOLVER-30:
     status: archived
     changes:
@@ -735,6 +742,10 @@ decisions:
     status: archived
   DEC-RESOLVER-40:
     status: archived
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-52
+      clause: "pool pre-order clause only"
   DEC-RESOLVER-41:
     status: archived
   DEC-RESOLVER-42:
@@ -764,6 +775,12 @@ decisions:
   DEC-RESOLVER-50:
     status: active
   DEC-RESOLVER-51:
+    status: active
+  DEC-RESOLVER-52:
+    status: active
+  DEC-RESOLVER-53:
+    status: active
+  DEC-RESOLVER-54:
     status: active
   DEC-REVIEW-01:
     status: archived

@@ -936,6 +936,8 @@ def _cmd_resolver(args) -> int:
                             "policy_digest": parts["policy_digest"],
                             "catalogue_digest": parts["catalogue_digest"],
                             "input_hash": parts["input_hash"],
+                            "seed": parts.get("seed"),
+                            "seed_source": parts.get("seed_source"),
                             "for_date": prescription.for_date,
                             "session_type": prescription.session_type,
                             "top_set": prescription.notes.get("top_set"),
@@ -952,11 +954,18 @@ def _cmd_resolver(args) -> int:
                         f"input {str(parts['input_hash'])[:12]}"
                     )
                     return 0
+                from strength_coach.prescribe import rust_prescriber
+
                 resolved = resolver.build_resolved(
                     conn,
                     for_date=for_date,
                     session_type=session_type,
                     inputs=EvaluationInputs(top_set_intent=args.top_set_intent),
+                    # Preview of a stored plan stays on its draw; a fresh
+                    # preview draws entropy and reports the seed.
+                    seed=rust_prescriber.stored_seed_for(
+                        conn, for_date=for_date, session_type=session_type
+                    ),
                 )
             except resolver.ResolverBuildError as exc:
                 if args.json:
@@ -990,6 +999,8 @@ def _cmd_resolver(args) -> int:
                     "policy_digest": resolved.policy_digest,
                     "catalogue_digest": resolved.catalogue_digest,
                     "input_hash": resolved.input_hash,
+                    "seed": resolved.seed,
+                    "seed_source": resolved.seed_source,
                     "for_date": prescription.for_date,
                     "session_type": prescription.session_type,
                     "top_set": prescription.notes.get("top_set"),

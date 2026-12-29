@@ -605,6 +605,9 @@ pub fn history() -> HistoryInput {
     let mut candidate_days = BTreeMap::new();
     candidate_days.insert("a".to_string(), vec!["2027-01-03".to_string()]);
     candidate_days.insert("b".to_string(), vec!["2027-01-03".to_string()]);
+    let mut dwell_counts = BTreeMap::new();
+    dwell_counts.insert("a".to_string(), 1);
+    dwell_counts.insert("b".to_string(), 1);
     let mut equivalents = BTreeMap::new();
     equivalents.insert("a".to_string(), Vec::new());
     equivalents.insert("b".to_string(), Vec::new());
@@ -629,6 +632,7 @@ pub fn history() -> HistoryInput {
     rep_range_top_by_exercise.insert("b".to_string(), None);
     HistoryInput {
         candidate_days,
+        dwell_counts,
         equivalents,
         e1rm_applicable,
         e1rm_sets: Vec::new(),

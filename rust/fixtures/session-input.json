@@ -1,5 +1,5 @@
 {
-  "schema_version": 21,
+  "schema_version": 22,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -1960,6 +1960,22 @@
       "factor_floor": 0.85,
       "allow_relax_fixed": true,
       "seed": 20261020
+    },
+    "dwell_counts": {
+      "synthetic_ab_wheel": 0,
+      "synthetic_belt_squat": 0,
+      "synthetic_box_jump": 0,
+      "synthetic_cable_row": 0,
+      "synthetic_dumbbell_row": 4,
+      "synthetic_floor_press": 1,
+      "synthetic_front_squat": 0,
+      "synthetic_lat_pulldown": 0,
+      "synthetic_narrow_bench": 2,
+      "synthetic_paused_bench": 0,
+      "synthetic_paused_squat": 0,
+      "synthetic_plank": 0,
+      "synthetic_squat_to_box": 0,
+      "synthetic_ssb_squat": 3
     }
   }
 }
