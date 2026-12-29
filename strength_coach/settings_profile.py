@@ -470,6 +470,15 @@ def _vbt_settings(values: Mapping[str, Any]) -> vbt_settings_feature.VbtSettings
         load_median_fallback_fraction=float(values["vbt.load_median_fallback_fraction"]),
         max_extrapolated_band_mps=float(values["vbt.max_extrapolated_band_mps"]),
         interpolated_rir_high=int(values["vbt.interpolated_rir_high"]),
+        reps_min=int(values["vbt.reps_min"]),
+        reps_max=int(values["vbt.reps_max"]),
+        fit_rir_low=int(values["vbt.fit_rir_low"]),
+        fit_rir_high=int(values["vbt.fit_rir_high"]),
+        outlier_k=float(values["vbt.outlier_k"]),
+        outlier_min_group=int(values["vbt.outlier_min_group"]),
+        outlier_passes=int(values["vbt.outlier_passes"]),
+        pooled_min_sets_per_rep=int(values["vbt.pooled_min_sets_per_rep"]),
+        min_distinct_reps=int(values["vbt.min_distinct_reps"]),
     )
 
 
@@ -653,6 +662,8 @@ def features_from_documents(
         e1rm_window_days=int(values["e1rm.window_days"]),
         e1rm_source=str(values["e1rm.source"]),
         e1rm_robust_window_days=int(values["e1rm.robust_window_days"]),
+        e1rm_max_reliable_reps=int(values["e1rm.max_reliable_reps"]),
+        e1rm_max_usable_reps=int(values["e1rm.max_usable_reps"]),
         plausibility_enabled=bool(values["e1rm.plausibility.enabled"]),
         plausibility_reference_days=int(values["e1rm.plausibility.reference_days"]),
         plausibility_min_sets=int(values["e1rm.plausibility.min_sets"]),
@@ -661,6 +672,10 @@ def features_from_documents(
         ),
         load_adjustment=_load_adjustment_from_values(values),
     )
+    if thresholds.e1rm_max_reliable_reps > thresholds.e1rm_max_usable_reps:
+        raise ValueError(
+            "e1rm.max_reliable_reps must not exceed e1rm.max_usable_reps"
+        )
 
     # --- velocity-based training and load decay ---
     vbt = _vbt_settings(values)

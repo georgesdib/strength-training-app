@@ -542,7 +542,8 @@ def _summary_load_bases(
             source=thresholds.e1rm_source,
             override=queries.e1rm_override(conn, exercise_id, for_date),
             decay_factor=lambda age: (
-                1.0 if context.gap_days is not None and context.gap_days >= 28
+                1.0 if context.gap_days is not None
+                and context.gap_days >= thresholds.continuity_medium_days
                 else e1rm_decay_feature.factor(age)
             ),
             history_equivalents=exercises.history_equivalents(exercise_id),

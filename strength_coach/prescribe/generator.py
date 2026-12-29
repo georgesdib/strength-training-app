@@ -23,7 +23,6 @@ from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.features import dwell as dwell_feature
 from strength_coach.features import (
-    e1rm_decay,
     injury_preference,
     injury_signal,
     recent_stress,
@@ -224,7 +223,11 @@ def _prepare_generation(
             spinal_cap=runtime.spinal_cap,
             spinal_costs=runtime.spinal_costs,
             entities=store.taxonomy.entities if store.taxonomy is not None else None,
-            decay=e1rm_decay.DecayConfig.from_document(store.config.decay),
+            decay=runtime.decay,
+            e1rm_rep_caps=(
+                runtime.thresholds.e1rm_max_reliable_reps,
+                runtime.thresholds.e1rm_max_usable_reps,
+            ),
         )
     template = _template_for_store(store, session_type, templates_body)
     catalogue_digest = _collections_for(store).digest()

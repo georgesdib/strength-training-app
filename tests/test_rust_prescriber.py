@@ -406,28 +406,41 @@ def test_env_is_clean():
 
 
 def _triggered_lift_and_ceiling(monkeypatch, ceiling):
-    """Inject facts at the exporter seam (schema v7, #96 PR A).
+    """Inject facts at the exporter seam (schema v21, #98 PR 3).
 
-    The core derives adjustment/trigger/factor from the exported
-    component scores and ceiling; the test supplies a corroborated
-    -0.2 adjustment for bench_press and the given ceiling.
+    The core derives the per-lift components from raw history rows
+    and adjustment/trigger/factor from them; the test supplies
+    bench_press rows scoring e1rm 0.3 / rir 0.3 (a corroborated
+    -0.2 adjustment) and the given ceiling.
     """
-    from strength_coach.features.lift_adjustment import LiftComponents
     from strength_coach.prescribe import rust_export
 
-    monkeypatch.setattr(
-        rust_export.lift_adjustment,
-        "components_for",
-        lambda sets, ids, date, calibration=None, entities=None, config=None: {
-            exercise_id: LiftComponents(
-                exercise_id,
-                {"e1rm": 0.3, "rir": 0.3} if exercise_id == "bench_press" else {},
-                9 if exercise_id == "bench_press" else 0,
-                "2026-09-01" if exercise_id == "bench_press" else None,
-            )
-            for exercise_id in ids
-        },
-    )
+    real_history = rust_export._history_document
+
+    def history_with_lift_rows(*args, **kwargs):
+        document = real_history(*args, **kwargs)
+
+        def row(set_id, date, load):
+            return {
+                "set_id": set_id, "session_id": f"synthetic-{date}",
+                "exercise_id": "bench_press", "date": date,
+                "load_kg": load, "load_basis": "external", "reps": 5.0,
+                "rir": 1.0, "is_working_set": True, "flags": [],
+                "velocity_mps": None,
+            }
+
+        # Prior baseline 100 kg, last day 96 kg (e1RM ratio 0.96 ->
+        # component 0.3 at tolerance 0.10); mean RIR 1.0 against the
+        # 2.0 reference -> component 0.3.
+        document["lift_sets"] = [
+            row(999_101, "2026-08-25", 100.0),
+            row(999_102, "2026-09-01", 96.0),
+            row(999_103, "2026-09-01", 96.0),
+            row(999_104, "2026-09-01", 96.0),
+        ]
+        return document
+
+    monkeypatch.setattr(rust_export, "_history_document", history_with_lift_rows)
     # The ceiling is core-derived from raw safety rows (schema
     # v19): inject a synthetic active region indirect-linking
     # bench_press at the given ceiling value.
@@ -1016,7 +1029,9 @@ def test_exporter_forced_slot_facts_and_generation_unchanged(synthetic):
         row["exercise_id"] == "pull_up"
         for row in document["safety"]["suitability_rows"]
     )
-    assert "e1rm_basis" in candidate and "taxonomy_flags" in candidate
+    assert "taxonomy_flags" in candidate
+    assert "e1rm_basis" not in candidate
+    assert "pull_up" in document["history"]["candidate_days"]
     assert "vetoed" not in candidate
     assert "injury_excluded" not in candidate
 
@@ -1951,19 +1966,23 @@ def test_checker_rederives_load_fact_and_accessory_fill():
     )
     assert rust_validity.validate_output(document, output) == []
 
+    # Tampering with the raw history the fact derives from
+    # (override withdrawn, a prior load instead) re-derives a
+    # different fact and the output no longer validates.
     tampered = copy.deepcopy(document)
-    candidate = tampered["slots"][1]["candidates"][0]
-    candidate["load_fact"] = {
-        "kind": "latest_load",
-        "base_load_kg": 999.0,
-        "prior_load_kg": 80.0,
-        "decision": None,
-        "evidence_ref": "set:2027-01-01/1",
-        "unknown_reason": None,
-    }
-    candidate["e1rm_basis"] = None
+    tampered["history"]["overrides"] = [
+        row for row in tampered["history"]["overrides"]
+        if row["exercise_id"] != "synthetic_ssb_squat"
+    ]
+    tampered["history"]["load_sets"] = [{
+        "set_id": 1, "session_id": "s1",
+        "exercise_id": "synthetic_ssb_squat", "date": "2027-01-01",
+        "load_kg": 80.0, "load_basis": "total", "reps": 5.0,
+        "rir": 2.0, "is_working_set": True, "flags": [],
+        "velocity_mps": None,
+    }]
     codes = {v.code for v in rust_validity.validate_output(tampered, output)}
-    assert "load_fact_invalid" in codes
+    assert codes & {"load_fact_invalid", "load_inconsistent"}, codes
 
     tampered_output = copy.deepcopy(output)
     tampered_output["assignment"][0]["accessory_fill_sets"] = 3
@@ -1983,23 +2002,26 @@ def test_checker_rederives_load_fact_and_accessory_fill():
 @requires_cli
 def test_invalid_load_fact_amendment_fails_409(synthetic, monkeypatch):
     """An inconsistent load fact refuses as 409, never hybrid."""
-    from strength_coach.prescribe import rust_export
     from strength_coach.web import plan_amendments
 
     conn = synthetic.connection
     _enable(conn, RUST_CLI)
-    monkeypatch.setattr(
-        rust_export,
-        "_load_fact",
-        lambda **_kwargs: {
-            "kind": "latest_load",
-            "base_load_kg": 999.0,
-            "prior_load_kg": 80.0,
-            "decision": None,
-            "evidence_ref": "set:2026-09-01/1",
-            "unknown_reason": None,
-        },
-    )
+    # The load fact is core-derived (schema v21); simulate the
+    # core's invalid-fact refusal at the CLI boundary.
+    from strength_coach.prescribe import rust_prescriber
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    def refuse(*_args, **_kwargs):
+        raise ResolverBuildError(
+            "assignment_search",
+            "rust resolver rejected the input document",
+            details={
+                "rust_failure": "invalid_input",
+                "error_detail": "invalid load fact for bench_press",
+            },
+        )
+
+    monkeypatch.setattr(rust_prescriber, "run_rust_cli", refuse)
     with pytest.raises(plan_amendments.PlanAmendmentError) as excinfo:
         plan_amendments._build_replacement_item(
             conn,

@@ -43,10 +43,12 @@ injury ceiling into the core from raw safety rows/policy (schema
 v19), and deleted the substitution pre-validation duplicate: the
 core's typed exclusion is the refusal reason (a veto is now a
 hard-exclude constraint only, so cannot-do reports `cannot_do` — owner accepted 2026-12-29, eligibility unchanged).
-Still adapter-side: deload decision, e1RM basis/dwell history,
-per-lift components, history-derived volume/trim facts (including
-the under-MEV injury-blocked group fact) and continuity/VBT
-calibration fits (PR 3-5 of [#98](https://github.com/georgesdib/strength-training-app/issues/98)).
+Issue #98 PR 3 moved dwell/last-used, the e1RM basis/decay, load
+facts/progression evidence, per-lift components and the
+continuity/VBT calibration fits into the core from bounded raw
+history rows/policy (schema v21). Still adapter-side: deload
+decision and history-derived volume/trim facts (including the
+under-MEV injury-blocked group fact) (PR 4-5 of [#98](https://github.com/georgesdib/strength-training-app/issues/98)).
 The field-by-field ownership ledger is
 [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
 cross-repository host-adapter contract is

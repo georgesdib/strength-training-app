@@ -21,6 +21,19 @@ defaults:
   vbt.load_median_fallback_fraction: 0.25
   vbt.max_extrapolated_band_mps: 0.15
   vbt.interpolated_rir_high: 4
+  # Calibration fit shape (issue #98 PR 3): the rep/RIR band a set may
+  # calibrate from, velocity-outlier rejection, and the pooled-fit gates.
+  # The Rust core derives the per-lift VBT component from these same
+  # values; a missing key fails the export, never a code default.
+  vbt.reps_min: 1
+  vbt.reps_max: 8
+  vbt.fit_rir_low: 0
+  vbt.fit_rir_high: 4
+  vbt.outlier_k: 4.0
+  vbt.outlier_min_group: 5
+  vbt.outlier_passes: 2
+  vbt.pooled_min_sets_per_rep: 3
+  vbt.min_distinct_reps: 2
   # Resolver
   resolver.enabled: true
   resolver.dwell.target: 7

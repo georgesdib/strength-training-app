@@ -113,28 +113,66 @@ def test_missing_config_key_fails_fast(tmp_path):
 
 
 def test_relax_blocked_and_equals_fixed_are_distinct_statuses():
-    # The exporter stamps these typed statuses (schema v14): a
-    # median above fixed with relaxation off is relax_blocked; a
-    # median at fixed is equals_fixed. Neither applies a factor.
-    from strength_coach.prescribe.rust_export import _continuity_band_fact
+    # The core/checker stamp these typed statuses (schema v21):
+    # a median above fixed with relaxation off is relax_blocked;
+    # a median at fixed is equals_fixed. Neither applies a factor.
+    import copy
+    import json
+    from pathlib import Path
 
-    above = compute(frame([(28, 0.99)] * 3), config(
-        min_returns_per_band=3, min_total_returns=3, allow_relax_fixed=False,
-    )).bands["medium"]
-    assert above.applied is False and above.status == "ok"
-    fact = _continuity_band_fact(above, config(allow_relax_fixed=False))
+    from strength_coach.prescribe import rust_validity
+
+    fixture = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "rust" / "fixtures" / "session-input.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    def band(ratio: float, *, allow_relax: bool) -> dict:
+        document = copy.deepcopy(fixture)
+        rows = []
+        set_id = 1
+        for index in range(3):
+            exercise = f"synthetic_return_{index}"
+            document["history"]["e1rm_applicable"][exercise] = True
+            for date, load in (("2026-01-05", 100.0), ("2026-02-09", 100.0 * ratio)):
+                rows.append({
+                    "set_id": set_id, "session_id": f"s{set_id}",
+                    "exercise_id": exercise, "date": date,
+                    "load_kg": load, "load_basis": "total", "reps": 5.0,
+                    "rir": 2.0, "is_working_set": True, "flags": "",
+                    "velocity_mps": None,
+                })
+                set_id += 1
+        document["history"]["continuity_sets"] = rows
+        policy = document["history"]["continuity_policy"]
+        policy["min_returns_per_band"] = 3
+        policy["min_total_returns"] = 3
+        policy["allow_relax_fixed"] = allow_relax
+        prepared = rust_validity.prepare_document(document)
+        return prepared["modifiers"]["continuity_calibration"]["bands"]["medium"]
+
+    fact = band(0.99, allow_relax=False)
     assert fact["status"] == "relax_blocked" and fact["factor"] is None
 
-    at_fixed = compute(frame([(28, 0.95)] * 3), config(
-        min_returns_per_band=3, min_total_returns=3,
-    )).bands["medium"]
-    assert at_fixed.applied is False and at_fixed.status == "ok"
-    fact = _continuity_band_fact(at_fixed, config())
+    fact = band(0.95, allow_relax=True)
     assert fact["status"] == "equals_fixed" and fact["factor"] is None
 
-    applied = compute(frame([(28, 0.98)] * 3), config(
-        min_returns_per_band=3, min_total_returns=3,
-    )).bands["medium"]
-    fact = _continuity_band_fact(applied, config())
+    fact = band(0.98, allow_relax=True)
     assert fact["status"] == "applied" and fact["factor"] == 0.98
     assert fact["n"] == 3 and fact["median"] == pytest.approx(0.98)
+
+
+def test_bootstrap_interval_is_deterministic_for_a_seed():
+    # SplitMix64 bootstrap (issue #98 PR 3): same seed, same interval,
+    # in every implementation that restates the generator.
+    returns = [(28, r) for r in (0.90, 0.92, 0.94, 0.96, 0.98, 1.00)]
+    first = compute(frame(returns), config(min_returns_per_band=3, min_total_returns=3))
+    second = compute(frame(returns), config(min_returns_per_band=3, min_total_returns=3))
+    band = first.bands["medium"]
+    assert (band.low, band.high) == (
+        second.bands["medium"].low,
+        second.bands["medium"].high,
+    )
+    assert band.low is not None and band.low <= band.median <= band.high

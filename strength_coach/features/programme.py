@@ -87,13 +87,20 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
     # The past does not change across a forward horizon, so load it once. Rebuilding the
     # enriched history and the VBT calibration for every projected session made a four-week
     # forecast take over two minutes; the date-dependent inputs are still derived per date.
-    history = History.load(conn, end=dates[-1].isoformat())
+    first_settings = settings_profile.feature_settings(conn, dates[0].isoformat())
+    history = History.load(
+        conn,
+        end=dates[-1].isoformat(),
+        e1rm_rep_caps=(
+            first_settings.thresholds.e1rm_max_reliable_reps,
+            first_settings.thresholds.e1rm_max_usable_reps,
+        ),
+    )
     document = load_document()
     session_types = {name: templates.SessionTemplate.load(name)
                      for name in templates.SESSION_TYPES}
     # No history means no calibration to reuse; `calibrate` expects enriched columns that an
     # empty frame does not have, and the engine already reports VBT as unavailable.
-    first_settings = settings_profile.feature_settings(conn, dates[0].isoformat())
     vbt = (
         vbt_calibration.calibrate_recent(
             history.sets,

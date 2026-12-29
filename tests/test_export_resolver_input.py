@@ -66,7 +66,17 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 20
+    assert document["schema_version"] == 21
+    # e1RM rep caps travel as supplied policy (thresholds YAML via
+    # the profile), never as a core/checker constant.
+    assert document["history"]["e1rm_policy"]["max_reliable_reps"] == 10
+    assert document["history"]["e1rm_policy"]["max_usable_reps"] == 20
+    # History flags travel as a typed name list, not stored text.
+    for rows in document["history"].values():
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict) and "flags" in row:
+                    assert isinstance(row["flags"], list)
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -127,9 +137,10 @@ def test_exports_full_document_for_synthetic_session() -> None:
         "exposure", "top_set_would_apply", "top_set_lift_ineligible", "continuity",
         "suitability", "vetoed", "veto_reason", "injury_excluded",
         "pattern_disabled", "injury_regions", "back_flare_policy",
+        "dwell_count", "last_choice_date", "e1rm_basis",
+        "load_adjustment", "decay_factor", "load_fact",
     ):
         assert field not in ssb
-    assert "injury_ceiling" not in ssb["load_adjustment"]
     prepared_ssb = next(
         c for c in prepared_main["candidates"] if c["exercise_id"] == "ssb_squat"
     )
@@ -137,13 +148,14 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert main["previous_choice"] is None
     assert ssb["selection_tax"]["axial"] == 2
     assert ssb["demands"]["axial_spinal"] == "high"
-    assert ssb["dwell_count"] == 0
-    assert ssb["last_choice_date"] is None
+    assert prepared_ssb["dwell_count"] == 0
+    assert prepared_ssb["last_choice_date"] is None
+    assert document["history"]["candidate_days"]["ssb_squat"] == []
     assert prepared_ssb["suitability"] == {
         "can_do": True, "will_do": True, "feels_bad": False,
     }
     # No synthetic history: the e1RM basis is unknown, never invented.
-    assert ssb["e1rm_basis"] is None
+    assert prepared_ssb["e1rm_basis"] is None
     assert ssb["load_increment_kg"] is not None
     # Stub fields removed (issue #105): the schema carries neither.
     assert "equipment" not in ssb
@@ -193,13 +205,13 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert document["deload"]["config"]["load_multiplier"] == 0.9
     assert document["deload"]["config"]["primary_rir_cap"] == 4
     assert prepared_ssb["load_adjustment"]["injury_ceiling"] == 1.0
-    assert ssb["load_adjustment"]["lift_components"] == {}
+    assert prepared_ssb["load_adjustment"]["lift_components"] == {}
     # Typed load facts (schema v15): no history/basis is an
     # explicit unknown; power work states its quality-stop shape;
     # no separate accessory-fallback length exists in the document.
-    assert ssb["load_fact"]["kind"] == "unknown"
-    assert ssb["load_fact"]["unknown_reason"] == "no_e1rm_basis"
-    power = _slot(document, "power")
+    assert prepared_ssb["load_fact"]["kind"] == "unknown"
+    assert prepared_ssb["load_fact"]["unknown_reason"] == "no_e1rm_basis"
+    power = _slot(prepared, "power")
     assert power["candidates"][0]["load_fact"]["kind"] == "power_quality"
     assert document["session_fit"]["accessory_fallback_enabled"] is True
     assert "accessory_fallback_target_minutes" not in document["session_fit"]["config"]
@@ -239,7 +251,8 @@ def test_exports_full_document_for_synthetic_session() -> None:
         region["region"] == "shoulder" and region["irritants"]["exercises"]
         for region in safety["injury_regions"]
     )
-    calibration = document["modifiers"]["continuity_calibration"]
+    assert document["modifiers"] == {}
+    calibration = prepared["modifiers"]["continuity_calibration"]
     assert calibration["n_total"] == 0
     assert calibration["confidence"] == 0.95
     assert calibration["min_returns_per_band"] == 5
@@ -291,7 +304,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert prepared["back_flare"] is None
     assert prepared_ssb["back_flare_policy"] == "none"
     assert ssb["bodyweight"] is False
-    assert ssb["decay_factor"] == 1.0
+    assert prepared_ssb["decay_factor"] == 1.0
     assert settings["modifiers"]["automatic_load_stack_floor"] == 0.80
     trims = document["trims"]
     assert trims["exposure"]["enabled"] is False
@@ -319,7 +332,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     )
     assert fit["config"]["targets_minutes"] == [30, 45, 60]
     assert fit["config"]["warmup_set_seconds"] == 30
-    assert ssb["load_fact"]["kind"] in {
+    assert prepared_ssb["load_fact"]["kind"] in {
         "e1rm", "bodyweight", "power_quality", "double_progression",
         "time_based", "not_loadable", "latest_load", "unknown",
     }
@@ -495,38 +508,43 @@ def test_node_budget_default_comes_from_settings_yaml() -> None:
     assert document["settings"]["node_budget"] == 250_000
 
 
-def test_dwell_counts_reconstructed_as_of() -> None:
-    import sqlite3
-
-    conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
-    conn.executescript(
-        """
-        CREATE TABLE session (session_id TEXT, voided INTEGER);
-        CREATE TABLE clean_set (
-            set_id INTEGER, session_id TEXT, exercise_id TEXT,
-            occurred_on TEXT, is_working_set INTEGER, voided INTEGER,
-            supersedes_id INTEGER
-        );
-        INSERT INTO session VALUES ('s1', 0), ('s2', 0), ('s3', 1);
-        INSERT INTO clean_set VALUES
-            (1, 's1', 'bench_press', '2026-10-01', 1, 0, NULL),
-            (2, 's1', 'bench_press', '2026-10-01', 1, 0, NULL),
-            (3, 's2', 'bench_press', '2026-10-08', 1, 0, NULL),
-            (4, 's2', 'bench_press', '2026-12-01', 1, 0, NULL),
-            (5, 's3', 'bench_press', '2026-10-15', 1, 0, NULL);
-        """
+def test_candidate_days_reconstructed_as_of() -> None:
+    """Schema v21: distinct clean working days travel raw; the
+    core/checker derive dwell (modulo target) and last-used.
+    Voided sessions and later days do not vote."""
+    store = _synthetic_store()
+    try:
+        _insert_performed_set(
+            store, session_id="synthetic-d1", date="2026-10-01",
+            exercise_id="ssb_squat", load=100.0,
+        )
+        _insert_performed_set(
+            store, session_id="synthetic-d2", date="2026-10-08",
+            exercise_id="ssb_squat", load=100.0,
+        )
+        _insert_performed_set(
+            store, session_id="synthetic-voided", date="2026-10-15",
+            exercise_id="ssb_squat", load=100.0,
+        )
+        store.connection.execute(
+            "UPDATE session SET voided = 1 WHERE session_id = 'synthetic-voided'"
+        )
+        store.connection.commit()
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    assert document["history"]["candidate_days"]["ssb_squat"] == [
+        "2026-10-01", "2026-10-08",
+    ]
+    prepared = rust_validity.prepare_document(document)
+    ssb = next(
+        c for c in _slot(prepared, "squat_main")["candidates"]
+        if c["exercise_id"] == "ssb_squat"
     )
-    counts = exporter._dwell_counts_as_of(
-        conn, before_date="2026-11-02", target=7
-    )
-    # Two training days before the date; the December day and the
-    # voided session do not vote.
-    assert counts == {"bench_press": 2}
-    wrapped = exporter._dwell_counts_as_of(
-        conn, before_date="2026-11-02", target=2
-    )
-    assert wrapped == {"bench_press": 0}
+    assert ssb["dwell_count"] == 2
+    assert ssb["last_choice_date"] == "2026-10-08"
 
 
 def test_repeated_builds_identical_and_see_new_rows() -> None:
@@ -562,13 +580,20 @@ def test_repeated_builds_identical_and_see_new_rows() -> None:
         third = exporter.build_document(
             store.connection, for_date=FOR_DATE, session_type="squat", seed=42
         )
-        main = _slot(third, "squat_main")
         rating = next(
             row for row in third["safety"]["suitability_rows"]
             if row["exercise_id"] == "front_squat"
         )
         assert rating["can_do"] is True
-        ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
+        assert any(
+            row["exercise_id"] == "ssb_squat"
+            for row in third["history"]["overrides"]
+        )
+        prepared_third = rust_validity.prepare_document(third)
+        ssb = next(
+            c for c in _slot(prepared_third, "squat_main")["candidates"]
+            if c["exercise_id"] == "ssb_squat"
+        )
         assert ssb["e1rm_basis"]["selector"] == "override"
         assert ssb["e1rm_basis"]["kg"] > 0
 
@@ -582,7 +607,9 @@ def test_repeated_builds_identical_and_see_new_rows() -> None:
         fourth = exporter.build_document(
             store.connection, for_date=FOR_DATE, session_type="squat", seed=42
         )
-        ssb = next(c for c in _slot(fourth, "squat_main")["candidates"]
+        assert fourth["history"]["withdrawals"]
+        prepared_fourth = rust_validity.prepare_document(fourth)
+        ssb = next(c for c in _slot(prepared_fourth, "squat_main")["candidates"]
                    if c["exercise_id"] == "ssb_squat")
         assert ssb["e1rm_basis"] is None
     finally:
@@ -634,7 +661,14 @@ def test_e1rm_basis_uses_window_not_whole_history() -> None:
         )
     finally:
         store.close()
-    basis = next(c for c in _slot(document, "squat_main")["candidates"]
+    # The old set is outside the e1RM window bound and does not
+    # travel in e1rm_sets at all.
+    assert all(
+        row["date"] >= "2026-08-10"
+        for row in document["history"]["e1rm_sets"]
+    )
+    prepared = rust_validity.prepare_document(document)
+    basis = next(c for c in _slot(prepared, "squat_main")["candidates"]
                  if c["exercise_id"] == "ssb_squat")["e1rm_basis"]
     assert basis is not None
     assert basis["age_days"] == 7
@@ -1054,86 +1088,106 @@ def test_back_flare_facts_export_from_dated_state() -> None:
     assert any(c["back_flare_policy"] == "hold" for c in main["candidates"])
 
 
-def test_load_fact_shapes_from_evidence() -> None:
-    """Schema v15 fact derivation: every shape, forced hold, unknowns."""
-    from types import SimpleNamespace
+def test_load_fact_shapes_derived_from_history() -> None:
+    """Schema v21 fact derivation: every shape, forced hold,
+    unknowns — re-derived by the checker from the raw history
+    rows exactly as the core derives them."""
+    import copy
 
-    from strength_coach.prescribe import rust_export as exporter
-
-    def slot(load_source, power=False):
-        return SimpleNamespace(load_source=load_source, power=power)
-
-    evidence = {
-        "prior_load_kg": 47.5,
-        "evidence_ref": "set:2026-11-01/7",
-        "decision": "add_increment",
-    }
-    entity = {"bodyweight_type": False, "loadable": True, "time_based": False}
-    fact = exporter._load_fact(
-        slot=slot("double_progression"), entity=entity, e1rm_basis=None,
-        evidence=evidence, increment_kg=2.5, forced_hold=False,
+    fixture = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-input.json").read_text(
+            encoding="utf-8"
+        )
     )
+
+    def derived(mutate) -> dict:
+        document = copy.deepcopy(fixture)
+        slot = _slot(document, "squat_main")
+        candidate = next(
+            c for c in slot["candidates"]
+            if c["exercise_id"] == "synthetic_ssb_squat"
+        )
+        document["history"]["overrides"] = []
+        candidate["load_increment_kg"] = 2.5
+        document["history"]["load_sets"] = [{
+            "set_id": 7, "session_id": "s1",
+            "exercise_id": "synthetic_ssb_squat", "date": "2026-11-01",
+            "load_kg": 47.5, "load_basis": "total", "reps": 12.0,
+            "rir": 2.0, "is_working_set": True, "flags": [],
+            "velocity_mps": None,
+        }]
+        document["history"]["progression_policy"][
+            "scoped_exercise_ids"
+        ] = ["synthetic_ssb_squat"]
+        document["history"]["progression_policy"][
+            "rep_range_top_by_exercise"
+        ]["synthetic_ssb_squat"] = 12
+        mutate(slot, candidate, document)
+        prepared = rust_validity.prepare_document(document)
+        return next(
+            c for c in _slot(prepared, "squat_main")["candidates"]
+            if c["exercise_id"] == "synthetic_ssb_squat"
+        )["load_fact"]
+
+    def double_progression(slot, candidate, document):
+        slot["scheme"]["load_source"] = "double_progression"
+
+    fact = derived(double_progression)
     assert fact["kind"] == "double_progression"
     assert fact["decision"] == "add_increment"
     assert fact["base_load_kg"] == 50.0
-    # An amendment's forced pick holds, never progresses.
-    held = exporter._load_fact(
-        slot=slot("double_progression"), entity=entity, e1rm_basis=None,
-        evidence=evidence, increment_kg=2.5, forced_hold=True,
-    )
+    assert fact["evidence_ref"] == "set:2026-11-01/7"
+
+    def forced(slot, candidate, document):
+        double_progression(slot, candidate, document)
+        slot["allow_top_set"] = False
+
+    held = derived(forced)
     assert held["decision"] == "hold_load"
     assert held["base_load_kg"] == 47.5
-    # Latest-load reuse, time-based, not-loadable, bodyweight,
-    # power and explicit unknown shapes.
-    latest = exporter._load_fact(
-        slot=slot("e1rm"), entity=entity, e1rm_basis=None,
-        evidence=evidence, increment_kg=2.5, forced_hold=False,
-    )
-    assert latest["kind"] == "latest_load" and latest["base_load_kg"] == 47.5
-    timed = exporter._load_fact(
-        slot=slot("e1rm"), entity={**entity, "time_based": True},
-        e1rm_basis=None, evidence=evidence, increment_kg=2.5,
-        forced_hold=False,
-    )
-    assert timed["kind"] == "time_based"
-    not_loadable = exporter._load_fact(
-        slot=slot("double_progression"),
-        entity={**entity, "loadable": False}, e1rm_basis=None,
-        evidence=evidence, increment_kg=2.5, forced_hold=False,
-    )
-    assert not_loadable["kind"] == "not_loadable"
-    bodyweight = exporter._load_fact(
-        slot=slot("bodyweight"), entity={**entity, "bodyweight_type": True},
-        e1rm_basis=None, evidence=evidence, increment_kg=2.5,
-        forced_hold=False,
-    )
-    assert bodyweight["kind"] == "bodyweight"
-    assert bodyweight["base_load_kg"] == 0.0
-    bodyweight_e1rm = exporter._load_fact(
-        slot=slot("e1rm"),
-        entity={**entity, "bodyweight_type": True, "loadable": False},
-        e1rm_basis=None,
-        evidence=evidence,
-        increment_kg=2.5,
-        forced_hold=False,
-    )
-    assert bodyweight_e1rm["kind"] == "bodyweight"
-    assert bodyweight_e1rm["base_load_kg"] == 0.0
-    power = exporter._load_fact(
-        slot=slot("bodyweight", power=True), entity=entity,
-        e1rm_basis=None, evidence=evidence, increment_kg=2.5,
-        forced_hold=False,
-    )
-    assert power["kind"] == "power_quality"
-    assert power["unknown_reason"] == "power_quality_stop_no_load_target"
-    unknown = exporter._load_fact(
-        slot=slot("e1rm"), entity=entity, e1rm_basis=None,
-        evidence={"prior_load_kg": None, "evidence_ref": None,
-                  "decision": "hold_load"},
-        increment_kg=2.5, forced_hold=False,
-    )
-    assert unknown["kind"] == "unknown"
-    assert unknown["unknown_reason"] == "no_e1rm_basis"
+
+    latest = derived(lambda slot, candidate, document: None)
+    assert latest["kind"] == "latest_load"
+    assert latest["base_load_kg"] == 47.5
+
+    def timed(slot, candidate, document):
+        candidate["time_based"] = True
+
+    assert derived(timed)["kind"] == "time_based"
+
+    def not_loadable(slot, candidate, document):
+        double_progression(slot, candidate, document)
+        candidate["loadable"] = False
+
+    assert derived(not_loadable)["kind"] == "not_loadable"
+
+    def bodyweight(slot, candidate, document):
+        slot["scheme"]["load_source"] = "bodyweight"
+        candidate["bodyweight"] = True
+
+    fact = derived(bodyweight)
+    assert fact["kind"] == "bodyweight" and fact["base_load_kg"] == 0.0
+
+    def bodyweight_e1rm(slot, candidate, document):
+        candidate["bodyweight"] = True
+        candidate["loadable"] = False
+
+    fact = derived(bodyweight_e1rm)
+    assert fact["kind"] == "bodyweight" and fact["base_load_kg"] == 0.0
+
+    def power(slot, candidate, document):
+        slot["scheme"]["power"] = True
+
+    fact = derived(power)
+    assert fact["kind"] == "power_quality"
+    assert fact["unknown_reason"] == "power_quality_stop_no_load_target"
+
+    def unknown(slot, candidate, document):
+        document["history"]["load_sets"] = []
+
+    fact = derived(unknown)
+    assert fact["kind"] == "unknown"
+    assert fact["unknown_reason"] == "no_e1rm_basis"
 
 
 def test_safety_symptom_rows_are_bounded_with_carry_ins() -> None:
@@ -1237,3 +1291,17 @@ def test_injury_safety_yaml_missing_keys_fail_fast() -> None:
         mutate(mutated)
         with pytest.raises(injury_signal.InjuryConfigError):
             injury_signal.InjuryConfig.from_document(mutated)
+
+
+def test_history_flags_parse_stored_list_and_fail_fast() -> None:
+    from strength_coach.ingest.clean import FLAG_REPS_TYPO
+    from strength_coach.prescribe import rust_export
+
+    assert rust_export._history_flags('["REPS_TYPO", "FUTURE_FLAG"]', 1) == [
+        FLAG_REPS_TYPO,
+        "FUTURE_FLAG",
+    ]
+    assert rust_export._history_flags("", 1) == []
+    assert rust_export._history_flags(None, 1) == []
+    with pytest.raises(ValueError, match="not a stored JSON list"):
+        rust_export._history_flags("REPS_TYPO", 1)

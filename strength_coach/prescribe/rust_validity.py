@@ -26,7 +26,12 @@ top-set eligibility, exposure inputs and continuity anchor. Schema v19
 (issue #98 PR 2) safety facts are likewise re-derived from the raw
 `safety` rows/policy: known-as-of injury/modifier-flare state, dated
 back-flare state/treatment, suitability, constraint veto, injury
-exclusion/regions and the per-lift ceiling.
+exclusion/regions and the per-lift ceiling. Schema v21 (issue #98
+PR 3) history facts are likewise re-derived from the raw `history`
+rows/policy: dwell/last-used, e1RM basis/decay, load
+facts/progression evidence, per-lift components (including the VBT
+calibration median) and the continuity calibration fit; supplied
+derived fields are never trusted because they are not on the wire.
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -57,7 +62,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 20
+SUPPORTED_SCHEMA_VERSION = 21
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -420,6 +425,1239 @@ def _prepared_candidate_facts(
 
 
 
+# --- Training-history derivation (schema v21, issue #98 PR 3) ---
+#
+# Independent restatement of the README history contract: dwell/
+# last-used, e1RM basis/decay, load evidence/fact, per-lift
+# components with the VBT calibration median, and the continuity
+# calibration fit, all from the raw bounded rows and supplied
+# policy in the `history` block. The e1RM rep caps arrive in
+# `history.e1rm_policy` (thresholds YAML, profile-resolved) and
+# are read from the document, never compiled in; the MAD scale
+# and the SplitMix64 bootstrap generator are methodology
+# definitions restated from the README, not policy.
+#
+# The reps-typo flag name, restated from the README: this checker
+# imports nothing from the package (see module docstring), so the
+# name is defined once here rather than imported from its single
+# host definition in `ingest.clean` (`FLAG_REPS_TYPO`). A rename
+# must move both, the core's `SetFlag::RepsTypo` and the README.
+FLAG_REPS_TYPO = "REPS_TYPO"
+_MAD_TO_SIGMA = 1.4826
+
+
+def _median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2 == 1:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def _mad(values: list[float]) -> float | None:
+    centre = _median(values)
+    if centre is None:
+        return None
+    raw = _median([abs(value - centre) for value in values])
+    return None if raw is None else raw * _MAD_TO_SIGMA
+
+
+def _round4(value: float) -> float:
+    return round(value * 10000.0) / 10000.0
+
+
+def _effort_rir(value: Any) -> int | None:
+    number = _num(value)
+    if number is None or not math.isfinite(number):
+        return None
+    rounded = round(number)
+    return rounded if 0 <= rounded <= MAX_WORKING_RIR else None
+
+
+def _rir_within(value: Any, low: int, high: int) -> bool:
+    effort = _effort_rir(value)
+    return effort is not None and low <= effort <= high
+
+
+def _set_e1rm(
+    row: Mapping[str, Any],
+    applicable: bool,
+    max_reliable_reps: float,
+    max_usable_reps: float,
+) -> tuple[float, str] | None:
+    if not applicable:
+        return None
+    load = _num(row.get("load_kg"))
+    reps = _num(row.get("reps"))
+    if (
+        load is None
+        or reps is None
+        or not math.isfinite(load)
+        or load <= 0
+        or not math.isfinite(reps)
+        or reps <= 0
+        or reps > max_usable_reps
+    ):
+        return None
+    raw_rir = _num(row.get("rir"))
+    rir = (
+        raw_rir
+        if raw_rir is not None
+        and _effort_rir(raw_rir) is not None
+        and 0.0 <= raw_rir <= MAX_WORKING_RIR
+        else 0.0
+    )
+    kg = load * (1.0 + (reps + rir) / 30.0)
+    return kg, "ok" if reps <= max_reliable_reps else "degraded"
+
+
+def _prepare_history(prepared: dict[str, Any]) -> None:
+    """Re-derive the v21 history facts from the raw rows/policy.
+
+    Malformed history policy or rows raise, exactly as a document
+    the core would reject.
+    """
+    history = prepared.get("history")
+    if not isinstance(history, Mapping):
+        raise ValueError("input history must be an object")
+    session = prepared.get("session") or {}
+    session_date = _parse_iso_date(session.get("date"))
+    if session_date is None:
+        raise ValueError("session.date is not an ISO date")
+    session_text = str(session.get("date"))[:10]
+    settings = prepared.get("settings") or {}
+    modifiers = settings.get("modifiers") or {}
+    load_adjustment_settings = settings.get("load_adjustment") or {}
+
+    def policy(name: str) -> Mapping[str, Any]:
+        value = history.get(name)
+        if not isinstance(value, Mapping):
+            raise ValueError(f"history.{name} must be an object")
+        return value
+
+    e1rm_policy = policy("e1rm_policy")
+    if e1rm_policy.get("source") not in ("best_usable", "median", "most_recent"):
+        raise ValueError(
+            "history.e1rm_policy.source must name a set selector, not override"
+        )
+    window_days = e1rm_policy.get("window_days")
+    robust_days = e1rm_policy.get("robust_window_days")
+    if (
+        not isinstance(window_days, int)
+        or isinstance(window_days, bool)
+        or not isinstance(robust_days, int)
+        or isinstance(robust_days, bool)
+        or window_days == 0
+        or robust_days > window_days
+    ):
+        raise ValueError(
+            "history.e1rm_policy windows must be positive with robust within window"
+        )
+    max_reliable_reps = e1rm_policy.get("max_reliable_reps")
+    max_usable_reps = e1rm_policy.get("max_usable_reps")
+    if (
+        not isinstance(max_reliable_reps, int)
+        or isinstance(max_reliable_reps, bool)
+        or not isinstance(max_usable_reps, int)
+        or isinstance(max_usable_reps, bool)
+        or max_reliable_reps <= 0
+        or max_reliable_reps > max_usable_reps
+    ):
+        raise ValueError(
+            "history.e1rm_policy rep caps must be positive with "
+            "reliable within usable"
+        )
+    decay_policy = e1rm_policy.get("decay")
+    if not isinstance(decay_policy, Mapping):
+        raise ValueError("history.e1rm_policy.decay must be an object")
+    grace = _num(decay_policy.get("grace_days"))
+    weekly = _num(decay_policy.get("weekly_decay"))
+    max_decay = _num(decay_policy.get("max_decay"))
+    if (
+        grace is None
+        or not math.isfinite(grace)
+        or grace < 0
+        or weekly is None
+        or not math.isfinite(weekly)
+        or weekly < 0
+        or max_decay is None
+        or not math.isfinite(max_decay)
+        or not 0.0 <= max_decay <= 1.0
+    ):
+        raise ValueError("history.e1rm_policy.decay is out of range")
+    progression = policy("progression_policy")
+    if not progression.get("window_sessions"):
+        raise ValueError(
+            "history.progression_policy.window_sessions must be positive"
+        )
+    vbt_policy = policy("vbt_policy")
+
+    def vbt_int(name: str) -> int:
+        value = vbt_policy.get(name)
+        return value if isinstance(value, int) and not isinstance(value, bool) else -1
+
+    outlier_k = _num(vbt_policy.get("outlier_k"))
+    min_span = _num(vbt_policy.get("min_load_span"))
+    min_fraction = _num(vbt_policy.get("min_load_fraction"))
+    if (
+        vbt_int("reps_min") == 0
+        or vbt_int("reps_min") > vbt_int("reps_max")
+        or vbt_int("fit_rir_low") > vbt_int("fit_rir_high")
+        or vbt_int("fit_rir_high") > MAX_WORKING_RIR
+        or vbt_int("min_sets_lift") == 0
+        or vbt_int("min_sessions_lift") == 0
+        or vbt_int("min_sets_family") == 0
+        or vbt_int("min_distinct_loads") == 0
+        or vbt_int("outlier_min_group") == 0
+        or vbt_int("pooled_min_sets_per_rep") == 0
+        or vbt_int("min_distinct_reps") == 0
+        or outlier_k is None
+        or not math.isfinite(outlier_k)
+        or outlier_k <= 0
+        or min_span is None
+        or not math.isfinite(min_span)
+        or not 0.0 <= min_span <= 1.0
+        or min_fraction is None
+        or not math.isfinite(min_fraction)
+        or not 0.0 <= min_fraction <= 1.0
+    ):
+        raise ValueError("history.vbt_policy is out of range")
+    continuity_policy = policy("continuity_policy")
+    confidence = _num(continuity_policy.get("confidence"))
+    max_ci = _num(continuity_policy.get("max_ci_width"))
+    floor = _num(continuity_policy.get("factor_floor"))
+    min_ratio = _num(continuity_policy.get("min_ratio"))
+    max_ratio = _num(continuity_policy.get("max_ratio"))
+    if (
+        confidence is None
+        or not math.isfinite(confidence)
+        or not 0.0 < confidence < 1.0
+        or max_ci is None
+        or not math.isfinite(max_ci)
+        or max_ci < 0
+        or floor is None
+        or not math.isfinite(floor)
+        or not 0.0 <= floor <= 1.0
+        or min_ratio is None
+        or not math.isfinite(min_ratio)
+        or max_ratio is None
+        or not math.isfinite(max_ratio)
+        or min_ratio > max_ratio
+    ):
+        raise ValueError("history.continuity_policy is out of range")
+    for name in ("lift_e1rm_tolerance", "lift_velocity_tolerance"):
+        value = _num(load_adjustment_settings.get(name))
+        if value is None or not math.isfinite(value) or value <= 0:
+            raise ValueError(
+                "settings.load_adjustment lift component policy is out of range"
+            )
+    if _num(load_adjustment_settings.get("lift_rir_reference")) is None:
+        raise ValueError(
+            "settings.load_adjustment lift component policy is out of range"
+        )
+
+    candidate_days = history.get("candidate_days") or {}
+    if not isinstance(candidate_days, Mapping):
+        raise ValueError("history.candidate_days must be an object")
+    for exercise_id, days in candidate_days.items():
+        for day in days or []:
+            if _parse_iso_date(day) is None:
+                raise ValueError(
+                    f"history candidate_days[{exercise_id}] date {day!r} "
+                    "is not an ISO date"
+                )
+
+    def rows(name: str) -> list[Mapping[str, Any]]:
+        values = history.get(name) or []
+        if not isinstance(values, list):
+            raise ValueError(f"history.{name} must be a list")
+        seen: set[Any] = set()
+        for row in values:
+            if not isinstance(row, Mapping):
+                raise ValueError(f"history.{name} entries must be objects")
+            if row.get("set_id") in seen:
+                raise ValueError(
+                    f"history.{name} repeats set_id {row.get('set_id')}"
+                )
+            seen.add(row.get("set_id"))
+            if _parse_iso_date(row.get("date")) is None:
+                raise ValueError(f"history {name} date is not an ISO date")
+            for field in ("load_kg", "reps", "rir", "velocity_mps"):
+                value = row.get(field)
+                if value is not None and (
+                    _num(value) is None or not math.isfinite(float(value))
+                ):
+                    raise ValueError(
+                        f"history.{name} set {row.get('set_id')} {field} "
+                        "is not finite"
+                    )
+        return values
+
+    e1rm_sets = rows("e1rm_sets")
+    load_sets = rows("load_sets")
+    lift_sets = rows("lift_sets")
+    vbt_sets = rows("vbt_sets")
+    continuity_sets = rows("continuity_sets")
+    overrides = history.get("overrides") or []
+    for row in overrides:
+        if _parse_iso_date(row.get("effective_from")) is None or (
+            row.get("expires_on") is not None
+            and _parse_iso_date(row.get("expires_on")) is None
+        ):
+            raise ValueError("history overrides date is not an ISO date")
+        kg = _num(row.get("e1rm_kg"))
+        if kg is None or not math.isfinite(kg) or kg <= 0:
+            raise ValueError(
+                f"history override {row.get('override_id')} e1rm_kg "
+                "must be finite and positive"
+            )
+    withdrawals = history.get("withdrawals") or []
+    for row in withdrawals:
+        if _parse_iso_date(row.get("effective_from")) is None:
+            raise ValueError("history withdrawals date is not an ISO date")
+
+    equivalents = history.get("equivalents") or {}
+    applicable_map = history.get("e1rm_applicable") or {}
+
+    def applicable(exercise_id: str) -> bool:
+        return bool(applicable_map.get(exercise_id, False))
+
+    def in_group(candidate: str, exercise_id: str) -> bool:
+        return exercise_id == candidate or exercise_id in (
+            equivalents.get(candidate) or []
+        )
+
+    calendar = prepared.get("calendar") or {}
+    last_session = _parse_iso_date(calendar.get("last_session_date"))
+
+    def decay_factor(age_days: float) -> float:
+        # A gap reaching the continuity medium band suspends
+        # decay: continuity owns that absence.
+        medium_gap = modifiers.get("continuity_medium_gap_days")
+        if (
+            last_session is not None
+            and isinstance(medium_gap, int)
+            and (session_date - last_session).days >= medium_gap
+        ):
+            return 1.0
+        if not decay_policy.get("apply") or age_days <= float(grace or 0.0):
+            return 1.0
+        weeks = (age_days - float(grace or 0.0)) / 7.0
+        return max(
+            1.0 - float(weekly or 0.0) * weeks, 1.0 - float(max_decay or 0.0)
+        )
+
+    def derive_basis(exercise_id: str) -> tuple[dict[str, Any] | None, float]:
+        in_force = [
+            row
+            for row in overrides
+            if row.get("exercise_id") == exercise_id
+            and str(row.get("effective_from"))[:10] <= session_text
+            and (
+                row.get("expires_on") is None
+                or str(row.get("expires_on"))[:10] >= session_text
+            )
+        ]
+        if in_force:
+            row = max(
+                in_force,
+                key=lambda item: (
+                    str(item.get("effective_from")),
+                    int(item.get("override_id") or 0),
+                ),
+            )
+            past = [
+                item
+                for item in withdrawals
+                if item.get("exercise_id") == exercise_id
+                and str(item.get("effective_from"))[:10] <= session_text
+            ]
+            withdrawn = False
+            if past:
+                latest = max(
+                    past,
+                    key=lambda item: (
+                        str(item.get("effective_from")),
+                        int(item.get("withdrawal_id") or 0),
+                    ),
+                )
+                withdrawn = (
+                    str(latest.get("effective_from")),
+                    str(latest.get("created_at")),
+                ) >= (
+                    str(row.get("effective_from")),
+                    str(row.get("created_at")),
+                )
+            if not withdrawn:
+                effective = _parse_iso_date(row.get("effective_from"))
+                age = (session_date - effective).days if effective else 0
+                decay = decay_factor(float(age))
+                return (
+                    {
+                        "kg": float(row["e1rm_kg"]) * decay,
+                        "quality": "ok",
+                        "age_days": age,
+                        "selector": "override",
+                    },
+                    decay if decay != 1.0 else 1.0,
+                )
+        cutoff = session_date - dt.timedelta(days=int(window_days))
+        usable: list[dict[str, Any]] = []
+        for row in e1rm_sets:
+            if not row.get("is_working_set") or not in_group(
+                exercise_id, str(row.get("exercise_id"))
+            ):
+                continue
+            day = _parse_iso_date(row.get("date"))
+            if day is None or day < cutoff or day > session_date:
+                continue
+            estimate = _set_e1rm(
+            row,
+            applicable(str(row.get("exercise_id"))),
+            float(max_reliable_reps),
+            float(max_usable_reps),
+        )
+            if estimate is None:
+                continue
+            e1rm, quality = estimate
+            decay = decay_factor(float((session_date - day).days))
+            usable.append(
+                {
+                    "row": row,
+                    "date": day,
+                    "e1rm": e1rm,
+                    "quality": quality,
+                    "decay": decay,
+                    "effective": e1rm * decay,
+                }
+            )
+        if not usable:
+            return None, 1.0
+        source = str(e1rm_policy.get("source"))
+        if source == "median":
+            robust_start = session_date - dt.timedelta(days=int(robust_days))
+            pool = [item for item in usable if item["date"] >= robust_start]
+            if not pool:
+                pool = usable
+            raw = _median([item["e1rm"] for item in pool]) or 0.0
+            effective = _median([item["effective"] for item in pool]) or 0.0
+            decay = effective / raw if raw > 0 else 1.0
+            quality = (
+                "degraded"
+                if any(item["quality"] == "degraded" for item in pool)
+                else "ok"
+            )
+            latest = max(
+                pool, key=lambda item: (item["date"], int(item["row"]["set_id"]))
+            )
+            age = (session_date - latest["date"]).days
+            decayed = decay < 1.0 - 1e-9
+            kg = effective
+        elif source == "most_recent":
+            item = max(
+                usable,
+                key=lambda entry: (entry["date"], int(entry["row"]["set_id"])),
+            )
+            kg, quality, decay = item["effective"], item["quality"], item["decay"]
+            age = (session_date - item["date"]).days
+            decayed = decay != 1.0
+        else:
+            item = max(
+                usable,
+                key=lambda entry: (
+                    entry["effective"],
+                    entry["date"],
+                    int(entry["row"]["set_id"]),
+                ),
+            )
+            kg, quality, decay = item["effective"], item["quality"], item["decay"]
+            age = (session_date - item["date"]).days
+            decayed = decay != 1.0
+        return (
+            {"kg": kg, "quality": quality, "age_days": age, "selector": source},
+            decay if decayed else 1.0,
+        )
+
+    def derive_evidence(exercise_id: str) -> dict[str, Any]:
+        group = sorted(
+            (
+                row
+                for row in load_sets
+                if in_group(exercise_id, str(row.get("exercise_id")))
+                and (_parse_iso_date(row.get("date")) or session_date)
+                <= session_date
+            ),
+            key=lambda row: (str(row.get("date")), int(row["set_id"])),
+        )
+        loaded = [
+            row
+            for row in group
+            if row.get("is_working_set") and row.get("load_kg") is not None
+        ]
+        latest = (
+            max(loaded, key=lambda row: (str(row.get("date")), int(row["set_id"])))
+            if loaded
+            else None
+        )
+        decision = "hold_load"
+        rep_top = (progression.get("rep_range_top_by_exercise") or {}).get(
+            exercise_id
+        )
+        if (
+            exercise_id in (progression.get("scoped_exercise_ids") or [])
+            and rep_top is not None
+            and group
+        ):
+            order = list(dict.fromkeys(str(row.get("session_id")) for row in group))
+            recent = set(order[-int(progression["window_sessions"]) :])
+            comparable = [
+                row
+                for row in group
+                if str(row.get("session_id")) in recent
+                and row.get("is_working_set")
+                and row.get("reps") is not None
+                and row.get("rir") is not None
+                and FLAG_REPS_TYPO not in (row.get("flags") or [])
+            ]
+            if comparable and all(
+                float(row["reps"]) >= float(rep_top)
+                and float(row["rir"]) >= float(progression["min_rir_at_top"])
+                for row in comparable
+            ):
+                decision = "add_increment"
+        return {
+            "prior_load_kg": (
+                None if latest is None else float(latest["load_kg"])
+            ),
+            "evidence_ref": (
+                None
+                if latest is None
+                else f"set:{latest.get('date')}/{latest.get('set_id')}"
+            ),
+            "decision": decision,
+        }
+
+    def derive_load_fact(
+        slot: Mapping[str, Any],
+        candidate: Mapping[str, Any],
+        evidence: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        scheme = slot.get("scheme") or {}
+        prior = evidence.get("prior_load_kg")
+        increment = _num(candidate.get("load_increment_kg"))
+        if increment is None or increment <= 0:
+            increment = _num(candidate.get("rounding_increment_kg"))
+        if increment is None or increment <= 0:
+            increment = UNKNOWN_INCREMENT_KG
+
+        def fact(
+            kind: str,
+            base: float | None,
+            *,
+            decision: str | None = None,
+            unknown_reason: str | None = None,
+            with_prior: bool = True,
+        ) -> dict[str, Any]:
+            return {
+                "kind": kind,
+                "base_load_kg": base,
+                "prior_load_kg": prior if with_prior else None,
+                "decision": decision,
+                "evidence_ref": (
+                    evidence.get("evidence_ref")
+                    if with_prior and prior is not None
+                    else None
+                ),
+                "unknown_reason": unknown_reason,
+            }
+
+        bodyweight = bool(candidate.get("bodyweight"))
+        loadable = bool(candidate.get("loadable"))
+        if scheme.get("power"):
+            if bodyweight:
+                return fact("power_quality", 0.0)
+            return fact(
+                "power_quality",
+                None,
+                unknown_reason="power_quality_stop_no_load_target",
+            )
+        if candidate.get("time_based"):
+            if bodyweight:
+                return fact("time_based", 0.0)
+            if prior is not None:
+                return fact("time_based", _round_down(float(prior), increment))
+            return fact("time_based", None, unknown_reason="no_working_history")
+        source = str(scheme.get("load_source"))
+        if source == "bodyweight":
+            if bodyweight:
+                return fact("bodyweight", 0.0)
+            return fact(
+                "unknown",
+                None,
+                unknown_reason="bodyweight_source_mismatch",
+                with_prior=False,
+            )
+        if source == "e1rm":
+            if loadable and candidate.get("e1rm_basis") is not None:
+                return fact("e1rm", None, with_prior=False)
+            if not loadable:
+                if bodyweight:
+                    return fact("bodyweight", 0.0)
+                if prior is not None:
+                    return fact(
+                        "not_loadable", _round_down(float(prior), increment)
+                    )
+                return fact(
+                    "not_loadable", None, unknown_reason="no_working_history"
+                )
+            if prior is not None:
+                return fact("latest_load", _round_down(float(prior), increment))
+            return fact(
+                "unknown", None, unknown_reason="no_e1rm_basis", with_prior=False
+            )
+        if not loadable and not bodyweight:
+            if prior is not None:
+                return fact("not_loadable", _round_down(float(prior), increment))
+            return fact("not_loadable", None, unknown_reason="no_working_history")
+        # A slot that does not allow top-set structure is the
+        # amendment shape: the forced pick holds its prior load.
+        decision = (
+            str(evidence.get("decision") or "hold_load")
+            if slot.get("allow_top_set")
+            else "hold_load"
+        )
+        if prior is None:
+            if bodyweight:
+                return fact("double_progression", 0.0, decision=decision)
+            return fact(
+                "double_progression",
+                None,
+                decision=decision,
+                unknown_reason="no_working_history",
+            )
+        if bodyweight and float(prior) == 0.0:
+            return fact("double_progression", 0.0, decision=decision)
+        raw = float(prior) + increment if decision == "add_increment" else float(prior)
+        return fact(
+            "double_progression", _round_down(raw, increment), decision=decision
+        )
+
+    # --- VBT calibration medians (lift, then family, then pooled) ---
+    family_by_exercise = vbt_policy.get("family_by_exercise") or {}
+    target_rir = vbt_policy.get("target_rir_by_exercise") or {}
+
+    def vbt_frame(
+        source_rows: list[Mapping[str, Any]],
+    ) -> list[dict[str, Any]]:
+        frame: list[dict[str, Any]] = []
+        for row in source_rows:
+            family = family_by_exercise.get(str(row.get("exercise_id")))
+            velocity = _num(row.get("velocity_mps"))
+            reps = _num(row.get("reps"))
+            if (
+                not family
+                or not row.get("is_working_set")
+                or velocity is None
+                or velocity <= 0
+                or not _rir_within(
+                    row.get("rir"),
+                    vbt_int("fit_rir_low"),
+                    vbt_int("fit_rir_high"),
+                )
+                or row.get("load_basis") == "unknown"
+                or FLAG_REPS_TYPO in (row.get("flags") or [])
+                or reps is None
+                or reps < vbt_int("reps_min")
+                or reps > vbt_int("reps_max")
+            ):
+                continue
+            frame.append(
+                {"row": row, "family": str(family), "reps": int(reps)}
+            )
+        best: dict[str, float] = {}
+        for entry in frame:
+            estimate = _set_e1rm(
+                entry["row"],
+                applicable(str(entry["row"].get("exercise_id"))),
+                float(max_reliable_reps),
+                float(max_usable_reps),
+            )
+            if estimate is not None:
+                exercise_id = str(entry["row"].get("exercise_id"))
+                best[exercise_id] = max(best.get(exercise_id, estimate[0]), estimate[0])
+        kept: list[dict[str, Any]] = []
+        for entry in frame:
+            estimate = _set_e1rm(
+                entry["row"],
+                applicable(str(entry["row"].get("exercise_id"))),
+                float(max_reliable_reps),
+                float(max_usable_reps),
+            )
+            ceiling = best.get(str(entry["row"].get("exercise_id")))
+            if (
+                estimate is not None
+                and ceiling is not None
+                and estimate[0] < ceiling * float(min_fraction or 0.0)
+            ):
+                continue
+            kept.append(entry)
+        frame = kept
+        for _ in range(max(vbt_int("outlier_passes"), 0)):
+            groups: dict[tuple[str, int], list[float]] = {}
+            for entry in frame:
+                groups.setdefault(
+                    (str(entry["row"].get("exercise_id")), entry["reps"]), []
+                ).append(float(entry["row"]["velocity_mps"]))
+            centres: dict[tuple[str, int], tuple[float, float]] = {}
+            for key, velocities in groups.items():
+                if len(velocities) < vbt_int("outlier_min_group"):
+                    continue
+                centre = _median(velocities)
+                spread = _mad(velocities) or 0.0
+                if centre is not None and spread > 0:
+                    centres[key] = (centre, spread)
+            before = len(frame)
+            frame = [
+                entry
+                for entry in frame
+                if (str(entry["row"].get("exercise_id")), entry["reps"])
+                not in centres
+                or abs(
+                    float(entry["row"]["velocity_mps"])
+                    - centres[
+                        (str(entry["row"].get("exercise_id")), entry["reps"])
+                    ][0]
+                )
+                <= float(outlier_k or 0.0)
+                * centres[(str(entry["row"].get("exercise_id")), entry["reps"])][1]
+            ]
+            if len(frame) == before:
+                break
+        return frame
+
+    def group_median(
+        exercise_id: str, group: list[dict[str, Any]]
+    ) -> float | None:
+        band = target_rir.get(exercise_id)
+        if not isinstance(band, Mapping):
+            return None
+        in_band = [
+            float(entry["row"]["velocity_mps"])
+            for entry in group
+            if _rir_within(
+                entry["row"].get("rir"), int(band["min"]), int(band["max"])
+            )
+        ]
+        sample = in_band or [
+            float(entry["row"]["velocity_mps"]) for entry in group
+        ]
+        median = _median(sample)
+        return None if median is None else _round4(median)
+
+    def solve_linear(
+        matrix: list[list[float]], rhs: list[float]
+    ) -> list[float] | None:
+        size = len(rhs)
+        rows = [list(row) for row in matrix]
+        values = list(rhs)
+        for column in range(size):
+            pivot = max(
+                range(column, size), key=lambda index: abs(rows[index][column])
+            )
+            if abs(rows[pivot][column]) < 1e-12:
+                return None
+            rows[column], rows[pivot] = rows[pivot], rows[column]
+            values[column], values[pivot] = values[pivot], values[column]
+            divisor = rows[column][column]
+            for index in range(size):
+                if index == column:
+                    continue
+                factor = rows[index][column] / divisor
+                if factor == 0.0:
+                    continue
+                for entry in range(column, size):
+                    rows[index][entry] -= factor * rows[column][entry]
+                values[index] -= factor * values[column]
+        return [values[index] / rows[index][index] for index in range(size)]
+
+    def pooled_fit(group: list[dict[str, Any]]) -> dict[str, float | None] | None:
+        counts: dict[int, int] = {}
+        for entry in group:
+            counts[entry["reps"]] = counts.get(entry["reps"], 0) + 1
+        kept_reps = sorted(
+            reps
+            for reps, count in counts.items()
+            if count >= vbt_int("pooled_min_sets_per_rep")
+        )
+        if len(kept_reps) < max(2, vbt_int("min_distinct_reps")):
+            return None
+        frame = [entry for entry in group if entry["reps"] in kept_reps]
+        if len(frame) < vbt_int("min_sets_lift"):
+            return None
+        loads = [_num(entry["row"].get("load_kg")) for entry in frame]
+        if any(load is None for load in loads):
+            return None
+        load_values = [float(load) for load in loads if load is not None]
+        if len(set(load_values)) < vbt_int("min_distinct_loads"):
+            return None
+        top, bottom = max(load_values), min(load_values)
+        if top <= 0 or (top - bottom) / top < float(min_span or 0.0):
+            return None
+        rirs = [float(entry["row"].get("rir") or 0.0) for entry in frame]
+        has_rir = any(value != rirs[0] for value in rirs)
+        width = 2 + (1 if has_rir else 0) + (len(kept_reps) - 1)
+        normal = [[0.0] * width for _ in range(width)]
+        rhs = [0.0] * width
+        for index, entry in enumerate(frame):
+            design = [1.0, load_values[index]]
+            if has_rir:
+                design.append(rirs[index])
+            design.extend(
+                1.0 if entry["reps"] == reps else 0.0
+                for reps in kept_reps[1:]
+            )
+            velocity = float(entry["row"]["velocity_mps"])
+            for i in range(width):
+                rhs[i] += design[i] * velocity
+                for j in range(width):
+                    normal[i][j] += design[i] * design[j]
+        beta = solve_linear(normal, rhs)
+        if beta is None:
+            return None
+        slope = beta[1]
+        if not math.isfinite(slope) or slope >= 0:
+            return None
+        index = 2
+        rir_coef: float | None = None
+        if has_rir:
+            rir_coef = beta[index]
+            index += 1
+        per_rep = [(float(kept_reps[0]), beta[0])]
+        for offset, reps in enumerate(kept_reps[1:]):
+            per_rep.append((float(reps), beta[0] + beta[index + offset]))
+        weights = [float(counts[reps]) for reps in kept_reps]
+        total = sum(weights)
+        x_bar = sum(x * w for (x, _), w in zip(per_rep, weights, strict=True)) / total
+        y_bar = sum(y * w for (_, y), w in zip(per_rep, weights, strict=True)) / total
+        denominator = sum(
+            w * (x - x_bar) ** 2
+            for (x, _), w in zip(per_rep, weights, strict=True)
+        )
+        if denominator <= 0:
+            return None
+        rep_coef = (
+            sum(
+                w * (x - x_bar) * (y - y_bar)
+                for (x, y), w in zip(per_rep, weights, strict=True)
+            )
+            / denominator
+        )
+        if not math.isfinite(rep_coef) or rep_coef >= 0:
+            return None
+        intercept = y_bar - rep_coef * x_bar
+        residuals = [
+            float(entry["row"]["velocity_mps"])
+            - (
+                intercept
+                + rep_coef * entry["reps"]
+                + slope * load_values[position]
+                + (rir_coef or 0.0) * rirs[position]
+            )
+            for position, entry in enumerate(frame)
+        ]
+        spread = _mad(residuals)
+        if spread is None or not math.isfinite(spread):
+            return None
+        reference = _median(load_values)
+        if reference is None:
+            return None
+        return {
+            "slope": slope,
+            "intercept": intercept,
+            "rep_coef": rep_coef,
+            "rir_coef": rir_coef,
+            "reference_load": reference,
+        }
+
+    def calibrate(
+        frame: list[dict[str, Any]],
+    ) -> dict[tuple[str, int], float]:
+        targets: dict[tuple[str, int], float] = {}
+        lift_groups: dict[tuple[str, int], list[dict[str, Any]]] = {}
+        for entry in frame:
+            lift_groups.setdefault(
+                (str(entry["row"].get("exercise_id")), entry["reps"]), []
+            ).append(entry)
+        for (exercise_id, reps), group in lift_groups.items():
+            if exercise_id not in target_rir or len(group) < vbt_int(
+                "min_sets_lift"
+            ):
+                continue
+            sessions = {str(entry["row"].get("date")) for entry in group}
+            if len(sessions) < vbt_int("min_sessions_lift"):
+                continue
+            median = group_median(exercise_id, group)
+            if median is not None:
+                targets[(exercise_id, reps)] = median
+        family_groups: dict[tuple[str, int], list[dict[str, Any]]] = {}
+        for entry in frame:
+            family_groups.setdefault((entry["family"], entry["reps"]), []).append(
+                entry
+            )
+        for (_, reps), group in family_groups.items():
+            if len(group) < vbt_int("min_sets_family"):
+                continue
+            for exercise_id in {
+                str(entry["row"].get("exercise_id")) for entry in group
+            }:
+                if exercise_id not in target_rir or (exercise_id, reps) in targets:
+                    continue
+                median = group_median(exercise_id, group)
+                if median is not None:
+                    targets[(exercise_id, reps)] = median
+        for exercise_id in target_rir:
+            group = [
+                entry
+                for entry in frame
+                if str(entry["row"].get("exercise_id")) == exercise_id
+            ]
+            if not group:
+                continue
+            pooled = pooled_fit(group)
+            if pooled is None:
+                continue
+            band = target_rir[exercise_id]
+            rir_mid = (float(band["min"]) + float(band["max"])) / 2.0
+            for reps in range(
+                max(1, vbt_int("reps_min")), vbt_int("reps_max") + 1
+            ):
+                if (exercise_id, reps) in targets:
+                    continue
+                value = (
+                    float(pooled["intercept"] or 0.0)
+                    + float(pooled["slope"] or 0.0)
+                    * float(pooled["reference_load"] or 0.0)
+                    + float(pooled["rep_coef"] or 0.0) * reps
+                    + float(pooled["rir_coef"] or 0.0) * rir_mid
+                )
+                if math.isfinite(value) and value > 0:
+                    targets[(exercise_id, reps)] = _round4(value)
+        return targets
+
+    dated_vbt = [
+        row
+        for row in vbt_sets
+        if (_parse_iso_date(row.get("date")) or session_date) <= session_date
+    ]
+    cutoff = session_date - dt.timedelta(days=vbt_int("window_days"))
+    recent_vbt = [
+        row
+        for row in dated_vbt
+        if (_parse_iso_date(row.get("date")) or session_date) >= cutoff
+    ]
+    full_targets = calibrate(vbt_frame(dated_vbt))
+    recent_targets = (
+        {}
+        if not recent_vbt or len(recent_vbt) == len(dated_vbt)
+        else calibrate(vbt_frame(recent_vbt))
+    )
+
+    def vbt_lookup(exercise_id: str, reps: int) -> float | None:
+        return recent_targets.get(
+            (exercise_id, reps), full_targets.get((exercise_id, reps))
+        )
+
+    def ratio_score(ratio: float, tolerance: float) -> float:
+        return min(1.0, max(0.0, 0.5 + (ratio - 1.0) / (2.0 * tolerance)))
+
+    def derive_lift(
+        exercise_id: str,
+    ) -> tuple[dict[str, float], int, str | None]:
+        lift_policy = history.get("lift_policy") or {}
+        if not lift_policy.get("enabled"):
+            return {}, 0, None
+        group = [
+            row
+            for row in lift_sets
+            if row.get("is_working_set")
+            and in_group(exercise_id, str(row.get("exercise_id")))
+            and (_parse_iso_date(row.get("date")) or session_date)
+            <= session_date
+        ]
+        if not group:
+            return {}, 0, None
+        last_date = max(str(row.get("date")) for row in group)
+        last = [row for row in group if str(row.get("date")) == last_date]
+        components: dict[str, float] = {}
+        estimates = [
+            estimate[0]
+            for row in last
+            if (
+                estimate := _set_e1rm(
+                    row,
+                    applicable(str(row.get("exercise_id"))),
+                    float(max_reliable_reps),
+                    float(max_usable_reps),
+                )
+            )
+            is not None
+        ]
+        if estimates:
+            last_day = _parse_iso_date(last_date) or session_date
+            prior_start = last_day - dt.timedelta(
+                days=int(load_adjustment_settings.get("lift_prior_window_days") or 0)
+            )
+            prior = [
+                estimate[0]
+                for row in group
+                if prior_start
+                <= (_parse_iso_date(row.get("date")) or session_date)
+                < last_day
+                and (
+                    estimate := _set_e1rm(
+                        row,
+                        applicable(str(row.get("exercise_id"))),
+                        float(max_reliable_reps),
+                        float(max_usable_reps),
+                    )
+                )
+                is not None
+            ]
+            baseline = _median(prior)
+            if baseline is not None and baseline > 0:
+                components["e1rm"] = ratio_score(
+                    max(estimates) / baseline,
+                    float(load_adjustment_settings["lift_e1rm_tolerance"]),
+                )
+        rirs = [
+            float(row["rir"]) for row in last if row.get("rir") is not None
+        ]
+        if rirs:
+            mean = sum(rirs) / len(rirs)
+            components["rir"] = min(
+                1.0,
+                max(
+                    0.0,
+                    0.5
+                    + (
+                        mean
+                        - float(load_adjustment_settings["lift_rir_reference"])
+                    )
+                    / 5.0,
+                ),
+            )
+        ratios: list[float] = []
+        for row in last:
+            velocity = _num(row.get("velocity_mps"))
+            reps = _num(row.get("reps"))
+            if velocity is None or velocity <= 0 or reps is None:
+                continue
+            target = vbt_lookup(exercise_id, int(reps))
+            if target:
+                ratios.append(velocity / target)
+        if ratios:
+            components["vbt"] = ratio_score(
+                sum(ratios) / len(ratios),
+                float(load_adjustment_settings["lift_velocity_tolerance"]),
+            )
+        return components, len(last), last_date
+
+    # --- Continuity calibration fit ---
+    days: dict[str, dict[dt.date, float]] = {}
+    for row in continuity_sets:
+        if not row.get("is_working_set"):
+            continue
+        day = _parse_iso_date(row.get("date"))
+        if day is None or day > session_date:
+            continue
+        estimate = _set_e1rm(
+            row,
+            applicable(str(row.get("exercise_id"))),
+            float(max_reliable_reps),
+            float(max_usable_reps),
+        )
+        if estimate is None:
+            continue
+        exercise_days = days.setdefault(str(row.get("exercise_id")), {})
+        exercise_days[day] = max(exercise_days.get(day, estimate[0]), estimate[0])
+    returns: list[list[float]] = [[], [], []]
+    short_gap = int(modifiers.get("continuity_short_gap_days") or 0)
+    medium_gap = int(modifiers.get("continuity_medium_gap_days") or 0)
+    long_gap = int(modifiers.get("continuity_long_gap_days") or 0)
+    for exercise_id in sorted(days):
+        sessions = sorted(days[exercise_id].items())
+        for (previous_day, before), (current_day, after) in zip(
+            sessions, sessions[1:], strict=False
+        ):
+            gap = (current_day - previous_day).days
+            if (
+                gap < short_gap
+                or gap > int(continuity_policy.get("max_gap_days") or 0)
+                or before <= 0
+            ):
+                continue
+            band = 2 if gap >= long_gap else 1 if gap >= medium_gap else 0
+            ratio = after / before
+            if float(min_ratio or 0.0) <= ratio <= float(max_ratio or 0.0):
+                returns[band].append(ratio)
+    n_total = sum(len(values) for values in returns)
+    state = int(continuity_policy.get("seed") or 0) & ((1 << 64) - 1)
+
+    def next_index(size: int) -> int:
+        nonlocal state
+        state = (state + 0x9E3779B97F4A7C15) & ((1 << 64) - 1)
+        value = state
+        value = ((value ^ (value >> 30)) * 0xBF58476D1CE4E5B9) & ((1 << 64) - 1)
+        value = ((value ^ (value >> 27)) * 0x94D049BB133111EB) & ((1 << 64) - 1)
+        return (value ^ (value >> 31)) % size
+
+    def quantile(ordered: list[float], q: float) -> float:
+        if len(ordered) == 1:
+            return ordered[0]
+        position = q * (len(ordered) - 1)
+        low = int(position)
+        fraction = position - low
+        if low + 1 >= len(ordered):
+            return ordered[-1]
+        return ordered[low] + fraction * (ordered[low + 1] - ordered[low])
+
+    fixed = [
+        1.0,
+        float(modifiers.get("continuity_medium_multiplier") or 0.0),
+        float(modifiers.get("continuity_long_multiplier") or 0.0),
+    ]
+    bands: dict[str, dict[str, Any]] = {}
+    for band, name in enumerate(("short", "medium", "long")):
+        values = returns[band]
+        count = len(values)
+        median = _median(values)
+        samples = int(continuity_policy.get("bootstrap_samples") or 0)
+        if count > 0 and samples > 0:
+            estimates = sorted(
+                _median([values[next_index(count)] for _ in range(count)]) or 0.0
+                for _ in range(samples)
+            )
+            alpha = (1.0 - float(confidence or 0.0)) / 2.0
+            low = quantile(estimates, alpha)
+            high = quantile(estimates, 1.0 - alpha)
+        else:
+            low = high = None
+        min_band = int(continuity_policy.get("min_returns_per_band") or 0)
+        min_total = int(continuity_policy.get("min_total_returns") or 0)
+        if count < min_band or n_total < min_total:
+            status = "insufficient"
+            reason = (
+                f"{count} return(s) in this band, {n_total} total; "
+                f"need {min_band}/{min_total}; fixed rule kept"
+            )
+        elif low is None or high is None or high - low > float(max_ci or 0.0):
+            status = "uncertain"
+            reason = "bootstrap interval is too wide; fixed rule kept"
+        elif not continuity_policy.get("enabled"):
+            status = "disabled"
+            reason = "calibration disabled; fixed rule kept"
+        elif not continuity_policy.get("apply"):
+            status = "report_only"
+            reason = "calibration report only; fixed rule kept"
+        else:
+            status = "applied"
+            reason = ""
+        factor: float | None = None
+        if status == "applied":
+            median_value = median if median is not None else fixed[band]
+            candidate = (
+                median_value
+                if continuity_policy.get("allow_relax_fixed")
+                else min(median_value, fixed[band])
+            )
+            clamped = min(1.0, max(float(floor or 0.0), candidate))
+            if (
+                not continuity_policy.get("allow_relax_fixed")
+                and median_value > fixed[band]
+            ):
+                status = "relax_blocked"
+                reason = (
+                    "model suggests less reduction than the fixed rule; "
+                    "fixed rule kept"
+                )
+            elif abs(clamped - fixed[band]) < 1e-9:
+                status = "equals_fixed"
+                reason = "calibrated factor equals the fixed rule"
+            else:
+                reason = (
+                    f"calibrated from {count} return(s); "
+                    f"CI {low or 0.0:.3f}-{high or 0.0:.3f}"
+                )
+                factor = _round4(clamped)
+        bands[name] = {
+            "status": status,
+            "factor": factor,
+            "n": count,
+            "median": median,
+            "ci_low": low,
+            "ci_high": high,
+            "reason": reason,
+        }
+    prepared.setdefault("modifiers", {})["continuity_calibration"] = {
+        "bands": bands,
+        "n_total": n_total,
+        "confidence": float(confidence or 0.0),
+        "enabled": bool(continuity_policy.get("enabled")),
+        "apply": bool(continuity_policy.get("apply")),
+        "min_returns_per_band": int(
+            continuity_policy.get("min_returns_per_band") or 0
+        ),
+        "min_total_returns": int(continuity_policy.get("min_total_returns") or 0),
+        "max_ci_width": float(max_ci or 0.0),
+        "factor_floor": float(floor or 0.0),
+        "allow_relax_fixed": bool(continuity_policy.get("allow_relax_fixed")),
+    }
+
+    exercise_ids = sorted(
+        {
+            str(candidate.get("exercise_id"))
+            for slot in prepared.get("slots") or []
+            if isinstance(slot, Mapping)
+            for candidate in slot.get("candidates") or []
+            if isinstance(candidate, Mapping)
+        }
+    )
+    basis_by_exercise = {eid: derive_basis(eid) for eid in exercise_ids}
+    evidence_by_exercise = {eid: derive_evidence(eid) for eid in exercise_ids}
+    lift_by_exercise = {eid: derive_lift(eid) for eid in exercise_ids}
+    dwell_target = max(1, int((settings.get("dwell") or {}).get("target") or 1))
+    for slot in prepared.get("slots") or []:
+        if not isinstance(slot, dict):
+            continue
+        for candidate in slot.get("candidates") or []:
+            if not isinstance(candidate, dict):
+                continue
+            exercise_id = str(candidate.get("exercise_id"))
+            days_before = sorted(
+                {
+                    str(day)[:10]
+                    for day in candidate_days.get(exercise_id) or []
+                    if (_parse_iso_date(day) or session_date) < session_date
+                }
+            )
+            candidate["dwell_count"] = len(days_before) % dwell_target
+            candidate["last_choice_date"] = days_before[-1] if days_before else None
+            basis, decay = basis_by_exercise[exercise_id]
+            candidate["e1rm_basis"] = basis
+            candidate["decay_factor"] = decay
+            components, n_sets, last_date = lift_by_exercise[exercise_id]
+            load_adjustment = candidate.setdefault("load_adjustment", {})
+            if isinstance(load_adjustment, dict):
+                load_adjustment["lift_components"] = components
+                load_adjustment["lift_n_sets"] = n_sets
+                load_adjustment["lift_last_date"] = last_date
+            candidate["load_fact"] = derive_load_fact(
+                slot, candidate, evidence_by_exercise[exercise_id]
+            )
+
+
 def _prepare_safety(prepared: dict[str, Any]) -> None:
     """Re-derive the v19 safety facts from the raw rows/policy.
 
@@ -759,6 +1997,7 @@ def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
     prepared["undulation"] = (
         {"cycle_week": cycle_week, "plan": plan} if plan is not None else None
     )
+    _prepare_history(prepared)
     _prepare_safety(prepared)
     for slot in prepared.get("slots") or []:
         if not isinstance(slot, dict):
@@ -795,6 +2034,17 @@ LOAD_UNKNOWN_REASONS = {
 
 
 def _fact_increment(candidate: Mapping[str, Any]) -> float:
+    # Equipment increment a load fact's base rounds to: the load
+    # increment when stated, else the rounding increment stated
+    # for every candidate (schema v21).
+    increment = _num(candidate.get("load_increment_kg"))
+    if increment is None or increment <= 0:
+        increment = _num(candidate.get("rounding_increment_kg"))
+    return increment if increment is not None and increment > 0 else UNKNOWN_INCREMENT_KG
+
+
+def _solve_increment(candidate: Mapping[str, Any]) -> float:
+    # Increment the solved/scaled load rounds to in the core.
     increment = _num(candidate.get("load_increment_kg"))
     return increment if increment is not None and increment > 0 else UNKNOWN_INCREMENT_KG
 
@@ -1839,7 +3089,7 @@ def _expected_load(
         return expected
     fact = candidate.get("load_fact") or {}
     kind = fact.get("kind")
-    increment = _fact_increment(candidate)
+    increment = _solve_increment(candidate)
     if kind == "e1rm":
         if adjusted is None:
             expected["load_unknown_reason"] = "no_e1rm_basis"
@@ -3903,16 +5153,13 @@ def validate_output(
     spinal_diag = (
         trims_diag.get("spinal") if isinstance(trims_diag, Mapping) else None
     )
-    removed_claimed = list(
-        (spinal_diag.get("removed_slots") if isinstance(spinal_diag, Mapping) else None)
-        or []
-    )
+    def removed_rows(diag: Any) -> list[Any]:
+        rows = diag.get("removed_slots") if isinstance(diag, Mapping) else None
+        return rows if isinstance(rows, list) else []
+
+    removed_claimed = removed_rows(spinal_diag)
     for field in ("minimum", "time_fit"):
-        field_diag = diagnostics.get(field)
-        removed_claimed.extend(
-            (field_diag.get("removed_slots") if isinstance(field_diag, Mapping) else None)
-            or []
-        )
+        removed_claimed.extend(removed_rows(diagnostics.get(field)))
     pretrim_chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = list(chosen)
     removed_slot_ids: list[str] = []
     for row in removed_claimed:

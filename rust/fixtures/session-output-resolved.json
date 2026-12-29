@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 20,
+  "schema_version": 21,
   "assignment": [
     {
       "slot_id": "power",
@@ -64,7 +64,7 @@
         "injury_ceiling": 0.6,
         "factor": 0.9,
         "rir_bump": 1,
-        "lift_adjustment": -0.4000000000000001,
+        "lift_adjustment": -0.40000000000000024,
         "lift_triggered": true,
         "deload_applied": false,
         "deload_load_ratio": 1.0,
@@ -326,12 +326,6 @@
     "exclusions": [
       {
         "slot_id": "squat_main",
-        "exercise_id": "synthetic_front_squat",
-        "reason": "dwell_cap",
-        "detail": "dwell count 7 at or above target 7"
-      },
-      {
-        "slot_id": "squat_main",
         "exercise_id": "synthetic_paused_squat",
         "reason": "cannot_do",
         "detail": null
@@ -391,13 +385,22 @@
             "rank": 0
           },
           {
-            "exercise_id": "synthetic_belt_squat",
+            "exercise_id": "synthetic_front_squat",
             "pattern": "squat",
             "dwell_count": 0,
             "weight": 0.1,
             "draw_key": 0.006019723506615728,
             "last_choice": false,
             "rank": 1
+          },
+          {
+            "exercise_id": "synthetic_belt_squat",
+            "pattern": "squat",
+            "dwell_count": 0,
+            "weight": 0.1,
+            "draw_key": 8.69161537920951e-07,
+            "last_choice": false,
+            "rank": 2
           }
         ],
         "seed_used": 42,
@@ -478,14 +481,14 @@
       }
     ],
     "search": {
-      "nodes_visited": 11,
-      "assignments_evaluated": 4,
+      "nodes_visited": 21,
+      "assignments_evaluated": 12,
       "node_budget": 250000,
       "budget_bound": false,
       "exhaustive": true,
       "pruned_spinal": 0,
       "pruned_required_pattern": 0,
-      "pruned_bound": 1
+      "pruned_bound": 0
     },
     "quality_key": {
       "band_inside": true,
@@ -587,9 +590,9 @@
     "search_order": [
       "power",
       "bench_support",
-      "squat_main",
       "accessory_row",
-      "core"
+      "core",
+      "squat_main"
     ],
     "undulation": {
       "cycle_week": 3,
@@ -786,13 +789,13 @@
           "band": "medium",
           "n": 12,
           "median": 0.98,
-          "ci_low": 0.94,
-          "ci_high": 1.0,
+          "ci_low": 0.98,
+          "ci_high": 0.98,
           "fixed": 0.95,
           "factor": 0.98,
           "status": "applied",
           "applied": true,
-          "reason": "calibrated from 12 return(s); CI 0.940-1.000"
+          "reason": "calibrated from 12 return(s); CI 0.980-0.980"
         },
         "long": {
           "band": "long",

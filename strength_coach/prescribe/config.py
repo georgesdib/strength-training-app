@@ -52,6 +52,10 @@ class Thresholds:
     core_max_factor: float
     automatic_load_stack_floor: float
     e1rm_robust_window_days: int
+    # Set-level e1RM rep caps (thresholds YAML load block, profile-
+    # overridable): reliable = full quality, usable = accepted at all.
+    e1rm_max_reliable_reps: int
+    e1rm_max_usable_reps: int
     # Advisory only: these never alter a load, so they are grouped and named explicitly rather
     # than sitting among the load arithmetic (DEC-E1RM-PLAUS-01).
     plausibility_enabled: bool
@@ -106,6 +110,13 @@ class Thresholds:
                 f"e1rm_robust_window_days ({robust_window_days}) must not exceed "
                 f"e1rm_window_days ({e1rm_window_days})"
             )
+        max_reliable_reps = int(req(load, "e1rm_max_reliable_reps", "load.e1rm_max_reliable_reps"))
+        max_usable_reps = int(req(load, "e1rm_max_usable_reps", "load.e1rm_max_usable_reps"))
+        if max_reliable_reps <= 0 or max_reliable_reps > max_usable_reps:
+            raise ValueError(
+                "load.e1rm_max_reliable_reps must be positive and not exceed "
+                "load.e1rm_max_usable_reps"
+            )
         req(load, "rounding", "load.rounding")
         if not e1rm_source:
             req(load, "e1rm_source", "load.e1rm_source")
@@ -125,6 +136,8 @@ class Thresholds:
             e1rm_window_days=e1rm_window_days,
             e1rm_source=e1rm_source,
             e1rm_robust_window_days=robust_window_days,
+            e1rm_max_reliable_reps=max_reliable_reps,
+            e1rm_max_usable_reps=max_usable_reps,
             plausibility_enabled=bool(req(plausibility, "enabled", "plausibility.enabled")),
             plausibility_reference_days=int(req(plausibility, "reference_days", "plausibility.reference_days")),
             plausibility_min_sets=max(1, int(req(plausibility, "min_sets", "plausibility.min_sets"))),
@@ -175,6 +188,8 @@ def as_dict(thresholds: Thresholds) -> dict[str, Any]:
         "e1rm_window_days": thresholds.e1rm_window_days,
         "e1rm_source": thresholds.e1rm_source,
         "e1rm_robust_window_days": thresholds.e1rm_robust_window_days,
+        "e1rm_max_reliable_reps": thresholds.e1rm_max_reliable_reps,
+        "e1rm_max_usable_reps": thresholds.e1rm_max_usable_reps,
         "plausibility_enabled": thresholds.plausibility_enabled,
         "plausibility_reference_days": thresholds.plausibility_reference_days,
         "plausibility_min_sets": thresholds.plausibility_min_sets,

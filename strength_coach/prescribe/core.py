@@ -58,7 +58,13 @@ def document_for(
     from strength_coach.prescribe.store_view import StoreView
 
     view = StoreView.from_connection(conn, for_date)
-    history = gather.history_inputs(conn)
+    history = gather.history_inputs(
+        conn,
+        e1rm_rep_caps=(
+            view.features.thresholds.e1rm_max_reliable_reps,
+            view.features.thresholds.e1rm_max_usable_reps,
+        ),
+    )
     return PrescriptionInputs(
         schema_version=SCHEMA_VERSION,
         for_date=for_date,

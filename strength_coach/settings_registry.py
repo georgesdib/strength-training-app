@@ -209,6 +209,9 @@ def _definitions() -> tuple[SettingDefinition, ...]:
     # loaders (issue #96 PR A keys, registered for the settings panel):
     # no literal default, and a missing YAML key fails fast here.
     load_adjustment = _load_adjustment_values(LoadAdjustmentConfig.load())
+    # e1RM rep-cap defaults derive from the thresholds YAML loader:
+    # no literal default, a missing key fails fast here.
+    thresholds_defaults = Thresholds.load()
     injury_config = InjuryConfig.load()
     injury_ceiling = _injury_values(injury_config)
     items = [
@@ -305,6 +308,19 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("e1rm.robust_window_days", "e1RM", "Robust window days", "int", 28,
            "thresholds.v1.yaml", "prescription_policy", "Median window.",
            minimum=7, maximum=365),
+        _d("e1rm.max_reliable_reps", "e1RM", "e1RM reliable rep cap", "int",
+           thresholds_defaults.e1rm_max_reliable_reps,
+           "thresholds.v1.yaml", "prescription_policy",
+           "Highest reps whose set e1RM is full quality; beyond it the "
+           "estimate is marked degraded. Used by both Python and Rust paths.",
+           minimum=1, maximum=50),
+        _d("e1rm.max_usable_reps", "e1RM", "e1RM usable rep cap", "int",
+           thresholds_defaults.e1rm_max_usable_reps,
+           "thresholds.v1.yaml", "prescription_policy",
+           "Highest reps a set e1RM accepts at all; a higher-rep set is not "
+           "a strength measurement. Must be at least the reliable cap. "
+           "Used by both Python and Rust paths.",
+           minimum=1, maximum=100),
         _d("e1rm.plausibility.enabled", "e1RM", "Plausibility advisory", "bool", True,
            "thresholds.v1.yaml", "display", "Show the e1RM plausibility warning."),
         _d("e1rm.plausibility.reference_days", "e1RM", "Plausibility window", "int", 28,
@@ -492,6 +508,58 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            _profile_default("vbt.interpolated_rir_high"), "settings-defaults.v1.yaml",
            "display", "Highest RIR a fitted target may interpolate.",
            minimum=0, maximum=6),
+        _d("vbt.reps_min", "VBT", "Calibration reps minimum", "int",
+           _profile_default("vbt.reps_min"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Shortest set (reps) that may calibrate a velocity target; "
+           "also bounds the core's per-lift VBT component.",
+           minimum=1, maximum=20),
+        _d("vbt.reps_max", "VBT", "Calibration reps maximum", "int",
+           _profile_default("vbt.reps_max"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Longest set (reps) that may calibrate a velocity target: "
+           "velocity targets are only meaningful for short sets.",
+           minimum=1, maximum=30),
+        _d("vbt.fit_rir_low", "VBT", "Calibration fit RIR low", "int",
+           _profile_default("vbt.fit_rir_low"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Lowest RIR a set may carry and still calibrate. The fit band "
+           "is wider than the 2-3 target band because the fit carries RIR.",
+           minimum=0, maximum=5),
+        _d("vbt.fit_rir_high", "VBT", "Calibration fit RIR high", "int",
+           _profile_default("vbt.fit_rir_high"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Highest RIR a set may carry and still calibrate.",
+           minimum=0, maximum=5),
+        _d("vbt.outlier_k", "VBT", "Velocity outlier width", "float",
+           _profile_default("vbt.outlier_k"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "A set whose velocity is more than this many scaled MADs from "
+           "its lift/rep group centre is dropped as a device glitch.",
+           minimum=0.5, maximum=20.0),
+        _d("vbt.outlier_min_group", "VBT", "Velocity outlier group floor", "int",
+           _profile_default("vbt.outlier_min_group"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Lift/rep groups smaller than this keep every set: too few to "
+           "judge an outlier against.",
+           minimum=1, maximum=50),
+        _d("vbt.outlier_passes", "VBT", "Velocity outlier passes", "int",
+           _profile_default("vbt.outlier_passes"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Iterative outlier-rejection passes (0 disables rejection).",
+           minimum=0, maximum=10),
+        _d("vbt.pooled_min_sets_per_rep", "VBT", "Pooled fit sets per rep count", "int",
+           _profile_default("vbt.pooled_min_sets_per_rep"),
+           "settings-defaults.v1.yaml", "prescription_policy",
+           "Sets a rep count needs before the pooled load-velocity fit "
+           "uses it to estimate the rep effect.",
+           minimum=1, maximum=50),
+        _d("vbt.min_distinct_reps", "VBT", "Pooled fit rep counts", "int",
+           _profile_default("vbt.min_distinct_reps"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "Distinct rep counts the pooled fit needs to estimate the "
+           "rep term (never fewer than two in the fit itself).",
+           minimum=1, maximum=10),
         _d("continuity.enabled", "Continuity", "Continuity calibration", "bool", True,
            "continuity-calibration.v1.yaml", "prescription_policy",
            "Master switch for calibrated return factors."),
@@ -868,6 +936,8 @@ def _snapshot_values() -> dict[str, Any]:
         "e1rm.window_days": int(thresholds.e1rm_window_days),
         "e1rm.source": str(thresholds.e1rm_source),
         "e1rm.robust_window_days": int(thresholds.e1rm_robust_window_days),
+        "e1rm.max_reliable_reps": int(thresholds.e1rm_max_reliable_reps),
+        "e1rm.max_usable_reps": int(thresholds.e1rm_max_usable_reps),
         "e1rm.plausibility.enabled": bool(thresholds.plausibility_enabled),
         "e1rm.plausibility.reference_days": int(thresholds.plausibility_reference_days),
         "e1rm.plausibility.min_sets": int(thresholds.plausibility_min_sets),

@@ -311,6 +311,48 @@ def test_stale_e1rm_falls_back_to_the_last_working_load():
     assert any("no e1RM" in warning for warning in prescription.warnings)
 
 
+def test_profile_e1rm_rep_caps_reach_flag_off_build():
+    """The profile caps judge the flag-off basis frame, not only the Rust document."""
+    rows = [
+        {"Date": "2024-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
+         "RIR": "2", "Reps_Done": "8"},
+        {"Date": "2024-01-01", "Exercise": "Competition Bench Press", "Weight_Used": "90",
+         "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2024-01-01", "Exercise": "Bench Press (narrow grip)", "Weight_Used": "90",
+         "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2024-01-01", "Exercise": "Lateral Raise", "Weight_Used": "12.5",
+         "RIR": "2", "Reps_Done": "10"},
+        {"Date": "2024-01-07", "Exercise": "Dumbbell Row", "Weight_Used": "30",
+         "RIR": "2", "Reps_Done": "10"},
+        {"Date": "2024-01-07", "Exercise": "Seated Cable Leg Curl", "Weight_Used": "30",
+         "RIR": "2", "Reps_Done": "10"},
+        {"Date": "2024-01-07", "Exercise": "Competition Bench Press", "Weight_Used": "90",
+         "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2024-01-07", "Exercise": "Dumbell Curl (alternating)", "Weight_Used": "12",
+         "RIR": "2", "Reps_Done": "10"},
+    ]
+    with store_with(rows) as store:
+        before = build_prescription(
+            store.connection, for_date="2024-01-08", session_type="squat"
+        )
+        settings_profile.save(
+            store.connection,
+            set_values={"e1rm.max_reliable_reps": 5, "e1rm.max_usable_reps": 5},
+            effective_from="2024-01-02",
+        )
+        after = build_prescription(
+            store.connection, for_date="2024-01-08", session_type="squat"
+        )
+
+    before_squat = next(item for item in before.items if item.exercise_id == "ssb_squat")
+    after_squat = next(item for item in after.items if item.exercise_id == "ssb_squat")
+    assert before_squat.e1rm_quality == "ok"
+    assert before_squat.load_kg is not None and before_squat.load_kg > 100.0
+    assert after_squat.e1rm_quality is None
+    assert after_squat.load_kg == 100.0
+    assert any("no e1RM" in warning for warning in after.warnings)
+
+
 def test_bodyweight_work_without_history_starts_at_bodyweight():
     rows = [
         {"Date": "2024-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "100",

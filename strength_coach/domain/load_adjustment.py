@@ -259,6 +259,13 @@ class LoadAdjustmentConfig:
             "lift_weights": dict(self.lift_weights),
             "lift_trigger_threshold": self.lift_trigger_threshold,
             "lift_corroborating": list(self.lift_corroborating),
+            # Component-derivation policy (issue #98 PR 3): the core
+            # derives e1RM/RIR/VBT components from raw history rows
+            # with the same YAML values the flag-off compute reads.
+            "lift_rir_reference": self.lift_rir_reference,
+            "lift_e1rm_tolerance": self.lift_e1rm_tolerance,
+            "lift_velocity_tolerance": self.lift_velocity_tolerance,
+            "lift_prior_window_days": self.lift_prior_window_days,
         }
 
 

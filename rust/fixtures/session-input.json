@@ -1,5 +1,5 @@
 {
-  "schema_version": 20,
+  "schema_version": 21,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -48,26 +48,9 @@
           "demands": {
             "technical": "moderate"
           },
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": null,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "power_quality",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": "power_quality_stop_no_load_target"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -132,34 +115,9 @@
             "technical": "high",
             "local_muscular": "high"
           },
-          "dwell_count": 3,
-          "last_choice_date": "2026-12-28",
-          "e1rm_basis": {
-            "kg": 140.0,
-            "quality": "ok",
-            "age_days": 7,
-            "selector": "best_usable"
-          },
           "load_increment_kg": 0.5,
           "stimulus_rating": 3,
-          "load_adjustment": {
-            "lift_components": {
-              "e1rm": 0.1,
-              "rir": 0.1
-            },
-            "lift_n_sets": 3,
-            "lift_last_date": "2026-12-28"
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "e1rm",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": null
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -188,31 +146,9 @@
             "axial_spinal": "moderate",
             "technical": "high"
           },
-          "dwell_count": 7,
-          "last_choice_date": "2026-11-30",
-          "e1rm_basis": {
-            "kg": 110.0,
-            "quality": "ok",
-            "age_days": 21,
-            "selector": "best_usable"
-          },
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "e1rm",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": null
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -240,26 +176,9 @@
           "demands": {
             "axial_spinal": "low"
           },
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "unknown",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": "no_e1rm_basis"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -279,26 +198,9 @@
           "spinal_cost": 1.0,
           "selection_tax": null,
           "demands": {},
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "unknown",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": "no_e1rm_basis"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -319,26 +221,9 @@
           "spinal_cost": 1.0,
           "selection_tax": null,
           "demands": {},
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "unknown",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": "no_e1rm_basis"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -398,31 +283,9 @@
           "demands": {
             "local_muscular": "high"
           },
-          "dwell_count": 2,
-          "last_choice_date": "2026-12-28",
-          "e1rm_basis": {
-            "kg": 95.0,
-            "quality": "ok",
-            "age_days": 7,
-            "selector": "best_usable"
-          },
           "load_increment_kg": 2.5,
           "stimulus_rating": 3,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "e1rm",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": null
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -448,26 +311,9 @@
             "rom": 2
           },
           "demands": {},
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "unknown",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": "no_e1rm_basis"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -492,26 +338,9 @@
             "rom": 1
           },
           "demands": {},
-          "dwell_count": 1,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "unknown",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": "no_e1rm_basis"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -564,26 +393,9 @@
           "demands": {
             "local_muscular": "moderate"
           },
-          "dwell_count": 4,
-          "last_choice_date": "2026-12-21",
-          "e1rm_basis": null,
           "load_increment_kg": 2.0,
           "stimulus_rating": 1,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "double_progression",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": "hold_load",
-            "evidence_ref": null,
-            "unknown_reason": "no_working_history"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -608,26 +420,9 @@
             "rom": 2
           },
           "demands": {},
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "double_progression",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": "hold_load",
-            "evidence_ref": null,
-            "unknown_reason": "no_working_history"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -652,26 +447,9 @@
             "rom": 2
           },
           "demands": {},
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "double_progression",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": "hold_load",
-            "evidence_ref": null,
-            "unknown_reason": "no_working_history"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -720,26 +498,9 @@
             "rom": 1
           },
           "demands": {},
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": null,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "unknown",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": "bodyweight_source_mismatch"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -783,26 +544,9 @@
           "spinal_cost": 0.0,
           "selection_tax": null,
           "demands": {},
-          "dwell_count": 0,
-          "last_choice_date": null,
-          "e1rm_basis": null,
           "load_increment_kg": null,
           "stimulus_rating": null,
-          "load_adjustment": {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": null
-          },
           "bodyweight": false,
-          "decay_factor": 1.0,
-          "load_fact": {
-            "kind": "time_based",
-            "base_load_kg": null,
-            "prior_load_kg": null,
-            "decision": null,
-            "evidence_ref": null,
-            "unknown_reason": "no_working_history"
-          },
           "direct_erector": false,
           "rir_window": null,
           "rounding_increment_kg": 2.5,
@@ -902,48 +646,7 @@
       "default_rir": 2
     }
   },
-  "modifiers": {
-    "continuity_calibration": {
-      "bands": {
-        "short": {
-          "status": "insufficient",
-          "factor": null,
-          "n": 0,
-          "median": null,
-          "ci_low": null,
-          "ci_high": null,
-          "reason": "0 return(s) in this band, 12 total; need 5/12; fixed rule kept"
-        },
-        "medium": {
-          "status": "applied",
-          "factor": 0.98,
-          "n": 12,
-          "median": 0.98,
-          "ci_low": 0.94,
-          "ci_high": 1.0,
-          "reason": "calibrated from 12 return(s); CI 0.940-1.000"
-        },
-        "long": {
-          "status": "insufficient",
-          "factor": null,
-          "n": 0,
-          "median": null,
-          "ci_low": null,
-          "ci_high": null,
-          "reason": "0 return(s) in this band, 12 total; need 5/12; fixed rule kept"
-        }
-      },
-      "n_total": 12,
-      "confidence": 0.95,
-      "enabled": true,
-      "apply": true,
-      "min_returns_per_band": 5,
-      "min_total_returns": 12,
-      "max_ci_width": 0.15,
-      "factor_floor": 0.85,
-      "allow_relax_fixed": true
-    }
-  },
+  "modifiers": {},
   "undulation": {
     "enabled": true,
     "cycle_weeks": 4,
@@ -1290,7 +993,11 @@
       "lift_corroborating": [
         "e1rm",
         "vbt"
-      ]
+      ],
+      "lift_rir_reference": 2.0,
+      "lift_e1rm_tolerance": 0.1,
+      "lift_velocity_tolerance": 0.1,
+      "lift_prior_window_days": 28
     },
     "competition": {
       "override_enabled": true,
@@ -1627,6 +1334,632 @@
         "enabled": true,
         "power": false
       }
+    }
+  },
+  "history": {
+    "candidate_days": {
+      "synthetic_box_jump": [],
+      "synthetic_ssb_squat": [
+        "2026-12-14",
+        "2026-12-21",
+        "2026-12-28"
+      ],
+      "synthetic_front_squat": [
+        "2026-10-19",
+        "2026-10-26",
+        "2026-11-02",
+        "2026-11-09",
+        "2026-11-16",
+        "2026-11-23",
+        "2026-11-30"
+      ],
+      "synthetic_belt_squat": [],
+      "synthetic_paused_squat": [],
+      "synthetic_squat_to_box": [],
+      "synthetic_narrow_bench": [
+        "2026-12-21",
+        "2026-12-28"
+      ],
+      "synthetic_paused_bench": [],
+      "synthetic_floor_press": [
+        "2026-12-20"
+      ],
+      "synthetic_dumbbell_row": [
+        "2026-11-30",
+        "2026-12-07",
+        "2026-12-14",
+        "2026-12-21"
+      ],
+      "synthetic_cable_row": [],
+      "synthetic_lat_pulldown": [],
+      "synthetic_ab_wheel": [],
+      "synthetic_plank": []
+    },
+    "equivalents": {
+      "synthetic_box_jump": [],
+      "synthetic_ssb_squat": [],
+      "synthetic_front_squat": [],
+      "synthetic_belt_squat": [],
+      "synthetic_paused_squat": [],
+      "synthetic_squat_to_box": [],
+      "synthetic_narrow_bench": [],
+      "synthetic_paused_bench": [],
+      "synthetic_floor_press": [],
+      "synthetic_dumbbell_row": [],
+      "synthetic_cable_row": [],
+      "synthetic_lat_pulldown": [],
+      "synthetic_ab_wheel": [],
+      "synthetic_plank": []
+    },
+    "e1rm_applicable": {
+      "synthetic_box_jump": false,
+      "synthetic_ssb_squat": true,
+      "synthetic_front_squat": true,
+      "synthetic_belt_squat": true,
+      "synthetic_paused_squat": true,
+      "synthetic_squat_to_box": true,
+      "synthetic_narrow_bench": true,
+      "synthetic_paused_bench": true,
+      "synthetic_floor_press": true,
+      "synthetic_dumbbell_row": true,
+      "synthetic_cable_row": true,
+      "synthetic_lat_pulldown": true,
+      "synthetic_ab_wheel": false,
+      "synthetic_plank": false,
+      "synthetic_return_lift_01": true,
+      "synthetic_return_lift_02": true,
+      "synthetic_return_lift_03": true,
+      "synthetic_return_lift_04": true,
+      "synthetic_return_lift_05": true,
+      "synthetic_return_lift_06": true,
+      "synthetic_return_lift_07": true,
+      "synthetic_return_lift_08": true,
+      "synthetic_return_lift_09": true,
+      "synthetic_return_lift_10": true,
+      "synthetic_return_lift_11": true,
+      "synthetic_return_lift_12": true
+    },
+    "e1rm_sets": [],
+    "load_sets": [],
+    "lift_sets": [
+      {
+        "set_id": 1,
+        "session_id": "s-2026-12-14-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-14",
+        "load_kg": 108.69565217391305,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 0.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 2,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 0.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 3,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 90.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 0.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 4,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 80.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 0.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      }
+    ],
+    "vbt_sets": [],
+    "continuity_sets": [
+      {
+        "set_id": 100,
+        "session_id": "s-2026-01-05-synthetic_return_lift_01",
+        "exercise_id": "synthetic_return_lift_01",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 101,
+        "session_id": "s-2026-02-09-synthetic_return_lift_01",
+        "exercise_id": "synthetic_return_lift_01",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 102,
+        "session_id": "s-2026-01-05-synthetic_return_lift_02",
+        "exercise_id": "synthetic_return_lift_02",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 103,
+        "session_id": "s-2026-02-09-synthetic_return_lift_02",
+        "exercise_id": "synthetic_return_lift_02",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 104,
+        "session_id": "s-2026-01-05-synthetic_return_lift_03",
+        "exercise_id": "synthetic_return_lift_03",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 105,
+        "session_id": "s-2026-02-09-synthetic_return_lift_03",
+        "exercise_id": "synthetic_return_lift_03",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 106,
+        "session_id": "s-2026-01-05-synthetic_return_lift_04",
+        "exercise_id": "synthetic_return_lift_04",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 107,
+        "session_id": "s-2026-02-09-synthetic_return_lift_04",
+        "exercise_id": "synthetic_return_lift_04",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 108,
+        "session_id": "s-2026-01-05-synthetic_return_lift_05",
+        "exercise_id": "synthetic_return_lift_05",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 109,
+        "session_id": "s-2026-02-09-synthetic_return_lift_05",
+        "exercise_id": "synthetic_return_lift_05",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 110,
+        "session_id": "s-2026-01-05-synthetic_return_lift_06",
+        "exercise_id": "synthetic_return_lift_06",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 111,
+        "session_id": "s-2026-02-09-synthetic_return_lift_06",
+        "exercise_id": "synthetic_return_lift_06",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 112,
+        "session_id": "s-2026-01-05-synthetic_return_lift_07",
+        "exercise_id": "synthetic_return_lift_07",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 113,
+        "session_id": "s-2026-02-09-synthetic_return_lift_07",
+        "exercise_id": "synthetic_return_lift_07",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 114,
+        "session_id": "s-2026-01-05-synthetic_return_lift_08",
+        "exercise_id": "synthetic_return_lift_08",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 115,
+        "session_id": "s-2026-02-09-synthetic_return_lift_08",
+        "exercise_id": "synthetic_return_lift_08",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 116,
+        "session_id": "s-2026-01-05-synthetic_return_lift_09",
+        "exercise_id": "synthetic_return_lift_09",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 117,
+        "session_id": "s-2026-02-09-synthetic_return_lift_09",
+        "exercise_id": "synthetic_return_lift_09",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 118,
+        "session_id": "s-2026-01-05-synthetic_return_lift_10",
+        "exercise_id": "synthetic_return_lift_10",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 119,
+        "session_id": "s-2026-02-09-synthetic_return_lift_10",
+        "exercise_id": "synthetic_return_lift_10",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 120,
+        "session_id": "s-2026-01-05-synthetic_return_lift_11",
+        "exercise_id": "synthetic_return_lift_11",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 121,
+        "session_id": "s-2026-02-09-synthetic_return_lift_11",
+        "exercise_id": "synthetic_return_lift_11",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 122,
+        "session_id": "s-2026-01-05-synthetic_return_lift_12",
+        "exercise_id": "synthetic_return_lift_12",
+        "date": "2026-01-05",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 123,
+        "session_id": "s-2026-02-09-synthetic_return_lift_12",
+        "exercise_id": "synthetic_return_lift_12",
+        "date": "2026-02-09",
+        "load_kg": 98.0,
+        "load_basis": "total",
+        "reps": 5.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      }
+    ],
+    "overrides": [
+      {
+        "override_id": 1,
+        "exercise_id": "synthetic_ssb_squat",
+        "e1rm_kg": 140.0,
+        "effective_from": "2026-12-28",
+        "expires_on": null,
+        "created_at": "2026-12-28"
+      },
+      {
+        "override_id": 2,
+        "exercise_id": "synthetic_front_squat",
+        "e1rm_kg": 110.0,
+        "effective_from": "2026-12-14",
+        "expires_on": null,
+        "created_at": "2026-12-14"
+      },
+      {
+        "override_id": 3,
+        "exercise_id": "synthetic_narrow_bench",
+        "e1rm_kg": 95.0,
+        "effective_from": "2026-12-28",
+        "expires_on": null,
+        "created_at": "2026-12-28"
+      }
+    ],
+    "withdrawals": [],
+    "e1rm_policy": {
+      "window_days": 84,
+      "robust_window_days": 28,
+      "source": "best_usable",
+      "decay": {
+        "apply": true,
+        "grace_days": 21.0,
+        "weekly_decay": 0.01,
+        "max_decay": 0.1
+      },
+      "max_reliable_reps": 10,
+      "max_usable_reps": 20
+    },
+    "progression_policy": {
+      "min_rir_at_top": 1,
+      "window_sessions": 2,
+      "scoped_exercise_ids": [],
+      "rep_range_top_by_exercise": {
+        "synthetic_box_jump": null,
+        "synthetic_ssb_squat": null,
+        "synthetic_front_squat": null,
+        "synthetic_belt_squat": null,
+        "synthetic_paused_squat": null,
+        "synthetic_squat_to_box": null,
+        "synthetic_narrow_bench": null,
+        "synthetic_paused_bench": null,
+        "synthetic_floor_press": null,
+        "synthetic_dumbbell_row": null,
+        "synthetic_cable_row": null,
+        "synthetic_lat_pulldown": null,
+        "synthetic_ab_wheel": null,
+        "synthetic_plank": null
+      }
+    },
+    "lift_policy": {
+      "enabled": true
+    },
+    "vbt_policy": {
+      "window_days": 84,
+      "min_sets_lift": 12,
+      "min_sessions_lift": 3,
+      "min_sets_family": 24,
+      "min_distinct_loads": 3,
+      "min_load_span": 0.1,
+      "min_load_fraction": 0.6,
+      "reps_min": 1,
+      "reps_max": 8,
+      "fit_rir_low": 0,
+      "fit_rir_high": 4,
+      "outlier_k": 4.0,
+      "outlier_min_group": 5,
+      "outlier_passes": 2,
+      "pooled_min_sets_per_rep": 3,
+      "min_distinct_reps": 2,
+      "family_by_exercise": {
+        "synthetic_box_jump": null,
+        "synthetic_ssb_squat": null,
+        "synthetic_front_squat": null,
+        "synthetic_belt_squat": null,
+        "synthetic_paused_squat": null,
+        "synthetic_squat_to_box": null,
+        "synthetic_narrow_bench": null,
+        "synthetic_paused_bench": null,
+        "synthetic_floor_press": null,
+        "synthetic_dumbbell_row": null,
+        "synthetic_cable_row": null,
+        "synthetic_lat_pulldown": null,
+        "synthetic_ab_wheel": null,
+        "synthetic_plank": null
+      },
+      "target_rir_by_exercise": {
+        "synthetic_box_jump": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_ssb_squat": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_front_squat": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_belt_squat": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_paused_squat": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_squat_to_box": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_narrow_bench": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_paused_bench": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_floor_press": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_dumbbell_row": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_cable_row": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_lat_pulldown": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_ab_wheel": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_plank": {
+          "min": 2,
+          "max": 3
+        }
+      }
+    },
+    "continuity_policy": {
+      "enabled": true,
+      "apply": true,
+      "min_returns_per_band": 5,
+      "min_total_returns": 12,
+      "max_gap_days": 365,
+      "min_ratio": 0.5,
+      "max_ratio": 1.5,
+      "bootstrap_samples": 1000,
+      "confidence": 0.95,
+      "max_ci_width": 0.15,
+      "factor_floor": 0.85,
+      "allow_relax_fixed": true,
+      "seed": 20261020
     }
   }
 }
