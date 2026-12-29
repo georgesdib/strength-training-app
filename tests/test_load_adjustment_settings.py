@@ -5,7 +5,9 @@ The YAML blocks (`thresholds.v1.yaml` `load_adjustment`,
 registry so the web UI panel can override them per profile, and an
 override must reach both prescription paths: flag-off through
 `features_from_documents` (thresholds + injury ceilings) and flag-on
-through the Rust exporter's document. Synthetic data only.
+through the Rust exporter's document. The issue #98 PR 2 structural
+injury overrides (flare boundary, back-flare region) are Rust-core-only;
+flag-off keeps the YAML structural values. Synthetic data only.
 """
 
 from __future__ import annotations
@@ -299,22 +301,63 @@ def test_structural_injury_keys_registered_with_yaml_defaults() -> None:
     ) == set(injury.regions)
 
 
-def test_structural_injury_override_reaches_effective_config() -> None:
-    """An override moves the config both prescription paths build."""
+def test_structural_injury_override_is_rust_core_only() -> None:
+    """The structural overrides reach the Rust core, not flag-off Python."""
     bundle = load_config_bundle()
     features = settings_profile.features_from_documents(
         settings_profile.resolved_registry(STRUCTURAL_OVERRIDES),
         STRUCTURAL_OVERRIDES,
         bundle,
     )
-    config = features.injury_config(injury_signal.InjuryConfig.load())
-    assert config.ceiling_excluded_regions == ("low_back", "knee")
-    assert config.flare_mild_max_level == 2
-    assert config.flare_full_min_level == 3
-    assert config.back_flare_region == "shoulder"
+    base = injury_signal.InjuryConfig.load()
+    flag_off = features.injury_config(base)
+    # The excluded-region override is shared; the flare boundary and
+    # back-flare region stay at YAML values for the flag-off path.
+    assert flag_off.ceiling_excluded_regions == ("low_back", "knee")
+    assert flag_off.flare_mild_max_level == base.flare_mild_max_level
+    assert flag_off.flare_full_min_level == base.flare_full_min_level
+    assert flag_off.back_flare_region == base.back_flare_region
     assert [
-        name for name, rule in config.regions.items() if rule.back_flare_enabled
+        name for name, rule in flag_off.regions.items() if rule.back_flare_enabled
+    ] == [base.back_flare_region]
+
+    core = features.injury_config(base, include_structural_overrides=True)
+    assert core.ceiling_excluded_regions == ("low_back", "knee")
+    assert core.flare_mild_max_level == 2
+    assert core.flare_full_min_level == 3
+    assert core.back_flare_region == "shoulder"
+    assert [
+        name for name, rule in core.regions.items() if rule.back_flare_enabled
     ] == ["shoulder"]
+
+
+def test_structural_injury_override_reaches_rust_export() -> None:
+    """Flag-on: the exporter's safety policy carries the overrides."""
+    store = db.Store(":memory:")
+    try:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn, effective_from="2026-01-01", max_session_minutes=90
+        )
+        settings_profile.save(
+            conn,
+            set_values=STRUCTURAL_OVERRIDES,
+            effective_from="2026-01-01",
+            guard_confirmed=True,
+            reason="synthetic structural override",
+        )
+        document = rust_export.build_document(
+            conn, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    policy = document["safety"]["flare_policy"]
+    assert policy["mild_max_level"] == 2
+    assert policy["full_min_level"] == 3
+    assert policy["back_region"] == "shoulder"
+    assert document["safety"]["load_ceiling"]["excluded_regions"] == [
+        "low_back", "knee"
+    ]
 
 
 def test_structural_injury_save_validation() -> None:

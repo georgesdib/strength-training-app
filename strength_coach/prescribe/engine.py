@@ -2378,12 +2378,14 @@ def _build_on_store(
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
     features = store.features
-    # Region/link table from the bundle document; ceiling values
-    # from the resolved profile (YAML snapshot when unoverridden),
-    # so a settings override moves the flag-off load guard. A
-    # bundle without the injuries document (old saved inputs) falls
-    # back to the file the load guard itself would have read, still
-    # with the profile ceilings applied.
+    # Region/link table from the bundle document; ceiling values and
+    # excluded regions come from the resolved profile, so those
+    # overrides move the flag-off load guard. The structural injury
+    # policy (flare boundary, back-flare region) is Rust-core-only;
+    # flag-off keeps the YAML boundary and low_back semantics
+    # (issue #98 PR 2). A bundle without the injuries document (old
+    # saved inputs) falls back to the file the load guard itself
+    # would have read, still with the profile ceilings applied.
     injury_config = features.injury_config(
         injury_signal_mod.InjuryConfig.from_document(
             config.injuries, taxonomy=store.taxonomy

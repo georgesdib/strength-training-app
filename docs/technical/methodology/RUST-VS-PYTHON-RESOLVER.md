@@ -183,18 +183,24 @@ let search evade the programme.
   continuity stage raises RIR and scales the load factor without
   re-solving the load at the higher RIR (its short-gap test keeps
   the load).
-- **Injury/flare:** typed severity facts judged adapter-side
-  (`none|mild|full`), ceilings and dose in core. No magic level
-  literals or float sentinels in the core.
+- **Injury/flare:** severity derived in the core from the supplied
+  mild/full boundary (`none|mild|full`), ceilings and dose in core.
+  No magic level literals or float sentinels in the core. The
+  structural profile overrides (flare boundary, back-flare region) are
+  Rust-core-only; flag-off Python keeps the YAML boundary and its
+  fixed `low_back` back-flare semantics.
 - **RIR:** typed `WorkingRir` 0–5 or `WarmUp`; numeric 6 (the old
   warm-up sentinel) is rejected at decode. Effective RIR saturates
   at 5.
 - **Config:** policy constants live in YAML, fail-fast on missing
   keys, no code defaults, both paths; new keys are web-UI
-  configurable with help. Athlete-profile DB settings (competition
-  date, max session minutes, block start, exposure trim, settings
-  overrides) are resolved by the exporter into the document — except
-  the volume-budget keys in §2, which only drive the dropped stage.
+  configurable with help. Load-ceiling and load-adjustment profile
+  overrides reach both paths; the structural injury overrides (flare
+  boundary, back-flare region) are Rust-core-only, as above.
+  Athlete-profile DB settings (competition date, max session minutes,
+  block start, exposure trim, settings overrides) are resolved by the
+  exporter into the document — except the volume-budget keys in §2,
+  which only drive the dropped stage.
 - **Spinal accounting:** both use the scaled set/intensity unit
   (issue #105 item 2, fixed in #106); the earlier flat per-exposure
   Rust unit is gone.
@@ -207,6 +213,9 @@ let search evade the programme.
   shoulder flare empties the pool — that is correct behaviour.
 - Volume-budget profile settings will have no effect; under-MEV,
   band preference and trims do the within-session volume work.
+- The structural injury profile overrides (flare boundary, back-flare
+  region) affect the Rust resolver only; with the flag off, Python
+  keeps the YAML boundary and its fixed `low_back` semantics.
 - Any Rust failure fails the prescribe. Turning the flag off is the
   way back; there is no silent Python fallback (owner decision
   2026-12-27, #105 item 3c.4). The weekly volume-drop/volume-fill

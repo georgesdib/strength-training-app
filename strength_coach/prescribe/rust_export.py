@@ -1820,15 +1820,17 @@ def build_document(
     # frame with the profile VBT calibration — the same calibration
     # the flag-off injury stage builds. One grouped pass for every
     # pool candidate; the core derives adjustment/trigger/factor.
-    # Link table from the bundle; ceiling values profile-resolved
-    # (YAML snapshot when unoverridden), matching the flag-off
-    # engine's load guard.
+    # Link table from the bundle; profile-resolved ceiling values and
+    # structural injury policy (flare boundary, back-flare region)
+    # reach the Rust core. Flag-off deliberately keeps the YAML
+    # boundary and low_back semantics (issue #98 PR 2).
     injury_config = view.features.injury_config(
         injury_signal.InjuryConfig.from_document(
             view.config.injuries, taxonomy=view.taxonomy
         )
         if view.config.injuries
-        else injury_signal.InjuryConfig.load()
+        else injury_signal.InjuryConfig.load(),
+        include_structural_overrides=True,
     )
     vbt_cal = vbt_calibration.calibrate_recent(
         context.sets,

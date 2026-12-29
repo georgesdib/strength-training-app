@@ -502,8 +502,11 @@ class FeatureSettings:
     # are profile policy.
     injury_ceiling_direct: float
     injury_ceiling_indirect: float
-    # Structural injury policy (issue #98 PR 2), profile-overridable
-    # from the web UI; YAML defaults via the registry snapshot.
+    # Structural injury policy (issue #98 PR 2). The excluded-region
+    # override reaches both prescription paths; the flare boundary
+    # and back-flare region overrides are Rust-core-only (flag-off
+    # keeps the YAML boundary and low_back semantics). YAML defaults
+    # via the registry snapshot.
     injury_ceiling_excluded_regions: tuple[str, ...]
     injury_flare_mild_max_level: int
     injury_flare_full_min_level: int
@@ -518,16 +521,21 @@ class FeatureSettings:
     budget: Any
 
     def injury_config(
-        self, base: injury_signal_feature.InjuryConfig,
+        self,
+        base: injury_signal_feature.InjuryConfig,
+        *,
+        include_structural_overrides: bool = False,
     ) -> injury_signal_feature.InjuryConfig:
-        """`base` (region/link table from the bundle) with the
-        profile-resolved ceiling values applied.
+        """`base` (YAML region/link table) with profile injury policy applied.
 
-        Both prescription paths build their InjuryConfig from the
-        config bundle and pass it through here, so an override moves
-        the flag-off load guard and the flag-on exporter's ceiling
-        facts together; the YAML values apply when no override is
-        stored because the registry snapshot carries them.
+        Ceiling values and `load_ceiling.excluded_regions` are
+        profile-overridable on both prescription paths. The structural
+        policy (`flare_severity` boundary and `policy.back_flare_region`)
+        is Rust-core-only (`include_structural_overrides`): flag-off
+        Python keeps the YAML boundary and its low_back back-flare
+        semantics, an explicitly documented divergence (issue #98 PR 2).
+        YAML remains the default for every value when no override is
+        stored because the registry snapshot carries it.
         """
         _validate_injury_values({
             "injuries.load_ceiling.excluded_regions": list(
@@ -541,13 +549,20 @@ class FeatureSettings:
             ),
             "injuries.policy.back_flare_region": self.injury_back_flare_region,
         }, base.regions)
-        regions = {
-            name: replace(
-                rule,
-                back_flare_enabled=name == self.injury_back_flare_region,
-            )
-            for name, rule in base.regions.items()
-        }
+        if include_structural_overrides:
+            regions = {
+                name: replace(
+                    rule,
+                    back_flare_enabled=name == self.injury_back_flare_region,
+                )
+                for name, rule in base.regions.items()
+            }
+            flare_mild = int(self.injury_flare_mild_max_level)
+            flare_full = int(self.injury_flare_full_min_level)
+        else:
+            regions = dict(base.regions)
+            flare_mild = base.flare_mild_max_level
+            flare_full = base.flare_full_min_level
         return replace(
             base,
             regions=MappingProxyType(regions),
@@ -556,8 +571,8 @@ class FeatureSettings:
             ceiling_excluded_regions=tuple(
                 self.injury_ceiling_excluded_regions
             ),
-            flare_mild_max_level=int(self.injury_flare_mild_max_level),
-            flare_full_min_level=int(self.injury_flare_full_min_level),
+            flare_mild_max_level=flare_mild,
+            flare_full_min_level=flare_full,
         )
 
 

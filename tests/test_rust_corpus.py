@@ -1061,3 +1061,11 @@ def test_validity_safety_rederivation_catches_tampered_rows() -> None:
     tampered["safety"]["flare_policy"]["full_min_level"] = 3
     codes = [v.code for v in validity.validate_output(tampered, output)]
     assert "malformed_input" in codes
+    tampered = copy.deepcopy(document)
+    tampered["safety"]["flare_policy"]["back_region"] = "not_a_region"
+    codes = [v.code for v in validity.validate_output(tampered, output)]
+    assert "malformed_input" in codes
+    tampered = copy.deepcopy(document)
+    tampered["safety"]["load_ceiling"]["excluded_regions"] = ["not_a_region"]
+    codes = [v.code for v in validity.validate_output(tampered, output)]
+    assert "malformed_input" in codes

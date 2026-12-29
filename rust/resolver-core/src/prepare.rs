@@ -417,6 +417,19 @@ fn validate_safety(safety: &SafetyInput, session_date: &str) -> Result<Date, Res
             )));
         }
     }
+    if !regions.contains(policy.back_region.as_str()) {
+        return Err(invalid(format!(
+            "safety.flare_policy.back_region {:?} is not a configured injury region",
+            policy.back_region
+        )));
+    }
+    for region in &safety.load_ceiling.excluded_regions {
+        if !regions.contains(region.as_str()) {
+            return Err(invalid(format!(
+                "safety.load_ceiling.excluded_regions names unknown region {region:?}"
+            )));
+        }
+    }
     let mut log_ids: BTreeSet<u64> = BTreeSet::new();
     for row in &safety.symptom_rows {
         if !log_ids.insert(row.log_id) {
@@ -1199,6 +1212,15 @@ mod tests {
         doc.safety
             .symptom_rows
             .push(doc.safety.symptom_rows[0].clone());
+        assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
+        let mut doc = input();
+        doc.safety.flare_policy.back_region = "not_a_region".to_string();
+        assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
+        let mut doc = input();
+        doc.safety
+            .load_ceiling
+            .excluded_regions
+            .push("not_a_region".to_string());
         assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
     }
 }

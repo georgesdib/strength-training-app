@@ -158,7 +158,10 @@ def _injury_values(config: InjuryConfig) -> dict[str, Any]:
     while the definitions/snapshot are built (issue #96, #98 PR 2).
     The structural keys (excluded regions, flare boundary, back-flare
     region) are profile-overridable from the web UI at the owner's
-    request; YAML remains the default source.
+    request; YAML remains the default source. Ceiling values and
+    excluded regions reach both prescription paths; the flare
+    boundary and back-flare region overrides are Rust-core-only
+    (flag-off Python keeps the YAML boundary and low_back semantics).
     """
     if config.ceiling_direct is None or config.ceiling_indirect is None:
         raise ValueError(
@@ -331,8 +334,9 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         # flaring region cuts a load, so they are guarded safety;
         # the per-lift prior weights/threshold are prescription
         # policy. Defaults above derive from injuries.v1.yaml /
-        # thresholds.v1.yaml via their loaders; a profile override
-        # reaches both prescription paths through settings_profile.
+        # thresholds.v1.yaml via their loaders; the load-ceiling and
+        # load-adjustment overrides reach both prescription paths
+        # through settings_profile.
         _d("injuries.load_ceiling.direct", "Load adjustment",
            "Injury ceiling: direct link", "float",
            injury_ceiling["injuries.load_ceiling.direct"],
@@ -364,7 +368,8 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "flare: effort hold and direct links excluded. Must sit "
            "immediately below the full-flare minimum with no gap; "
            "changing it redefines what a recorded level means. "
-           "Applies to both prescription paths.",
+           "Applied by the Rust resolver path only; flag-off Python "
+           "uses the YAML value.",
            minimum=1, maximum=2),
         _d("injuries.flare_severity.full_min_level", "Injuries",
            "Full flare minimum level", "int",
@@ -372,8 +377,8 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "injuries.v1.yaml", "guarded_safety",
            "Lowest symptom level (0-3 scale) treated as a full flare: "
            "load/RIR response and every linked lift excluded. Must be "
-           "exactly one above the mild maximum. Applies to both "
-           "prescription paths.",
+           "exactly one above the mild maximum. Applied by the Rust "
+           "resolver path only; flag-off Python uses the YAML value.",
            minimum=2, maximum=3),
         _d("injuries.policy.back_flare_region", "Injuries",
            "Back-flare region", "str",
@@ -382,8 +387,8 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "The one region whose readings drive the back-flare "
            "effort hold and erector dose ceiling (MOD-BACK-001, "
            "policy.back_flare in YAML). Exactly one region carries "
-           "it; choosing another moves the whole stage. Applies to "
-           "both prescription paths.",
+           "it; choosing another moves the whole stage in the Rust "
+           "resolver. Flag-off Python keeps its low_back behavior.",
            choices=tuple(injury_config.regions)),
         _d("load_adjustment.factor_bands", "Load adjustment",
            "Ceiling factor bands", "list",

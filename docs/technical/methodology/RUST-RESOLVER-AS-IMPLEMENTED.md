@@ -109,7 +109,8 @@ flag-off path. This covers, among others:
 | Under-MEV window/add/ceiling/landmarks | `config/volume.v1.yaml` | `under_mev` multi-week landmark facts (§7) |
 | Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
 | Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` (profile-overridable, Load adjustment settings group) | `settings.load_adjustment` (§6); missing key fails fast |
-| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded) | resolved into per-candidate `load_adjustment.injury_ceiling` |
+| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded, both paths) | resolved into per-candidate `load_adjustment.injury_ceiling` |
+| Structural injury policy (flare boundary, back-flare region) | `config/injuries.v1.yaml` (profile-overridable for the Rust resolver only; flag-off keeps the YAML boundary and `low_back`) | `safety.flare_policy` |
 | Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`power_patterns`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; adapter rebuilds read the registry directly |
 | Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
 | Injury-preference level values incl. neutral `unknown` | `config/injury-preference.v1.yaml` `levels:` | `settings.injury_preference.level_values` |
@@ -441,8 +442,7 @@ One owner per stage; nothing runs twice. The full table is in
   rows: severity is derived from the supplied mild/full boundary,
   never a compiled level, and the three as-of semantics stay
   distinct (known-as-of injury/modifier flare, dated back-flare).
-  and derived blockers (deload, full flare) are not restamped
-  as flags. Remaining compiled constants are mechanism, named
+  Derived blockers (deload, full flare) are not restamped as flags. Remaining compiled constants are mechanism, named
   with rationale: one float `EPSILON`, the Epley divisor,
   unknown-increment precision, the component-scale neutral point,
   scale bounds and structural counts. The DEC-RESOLVER-14

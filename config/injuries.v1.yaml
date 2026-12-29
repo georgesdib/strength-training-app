@@ -47,11 +47,12 @@ load_ceiling:
 # Flare severity boundary on the 0..=3 symptom scale (DEC-SYMPTOM-08):
 # level 1 is a mild flare (effort hold, direct links excluded), levels
 # 2-3 a full flare (load/RIR response, every linked lift excluded).
-# The boundary is policy, so it lives here and is supplied to every
-# consumer -- the Python paths and the Rust core alike -- never
-# compiled into either. Structural policy, editable in the web UI
-# (Settings -> Injuries): changing it redefines what a recorded
-# level means.
+# The boundary is policy, so it lives here and is supplied to both
+# paths -- the Rust core receives the resolved value -- never compiled
+# into either. Structural policy, editable in the web UI
+# (Settings -> Injuries) as a Rust-resolver-only profile override;
+# flag-off Python uses this YAML value. Changing it redefines what a
+# recorded level means.
 flare_severity:
   mild_max_level: 1
   full_min_level: 2
@@ -98,7 +99,8 @@ regions:
     label: "Low back"
     # Joins the injury signal; `back_flare: true` marks the one region
     # the back-flare stage (MOD-BACK-001) reads. Exactly one region
-    # may carry it. A local deload on top of it
+    # may carry it. The profile override is Rust-resolver-only;
+    # flag-off Python keeps its fixed low_back behavior. A local deload on top of it
     # cannot double the load cut: the reducer compares against the factor already applied.
     policy: {signal: true, deload: true, back_flare: true}
     links:

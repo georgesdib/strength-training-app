@@ -520,6 +520,10 @@ def _prepare_safety(prepared: dict[str, Any]) -> None:
     preference["active_regions"] = [str(region["region"]) for region, _ in active]
 
     back_region = str(policy["back_region"])
+    if back_region not in seen_regions:
+        raise ValueError(
+            f"safety.flare_policy.back_region {back_region!r} is not a configured injury region"
+        )
     known_back = latest_symptom(back_region, known_as_of=True)
     modifiers = prepared.setdefault("modifiers", {})
     modifiers["flare"] = (
@@ -601,6 +605,12 @@ def _prepare_safety(prepared: dict[str, Any]) -> None:
 
     patterns = safety.get("patterns") or {}
     excluded_regions = set(ceiling_policy.get("excluded_regions") or [])
+    unknown_excluded = sorted(excluded_regions - seen_regions)
+    if unknown_excluded:
+        raise ValueError(
+            "safety.load_ceiling.excluded_regions names unknown regions "
+            f"{unknown_excluded}"
+        )
 
     def link_matches(clause: Any, candidate: Mapping[str, Any]) -> bool:
         clause = clause or {}
