@@ -223,6 +223,18 @@ def build_accessory_template(
     seen: set[tuple[str, ...]] = set()
     seen_patterns: set[str] = set()
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
+    # Patterns another accessory slot already represents by its default:
+    # a widened collection member of such a pattern (face pull in the
+    # row collection, leg extension in split squat) must not also enter
+    # this slot's truncated pool, or the slot survives shaping on a
+    # candidate with no load history and the fallback becomes
+    # infeasible instead of omitting the slot (issue #113 stage 2).
+    default_patterns = {
+        str((taxonomy.get(slot.default_exercise or "") or {}).get("pattern"))
+        for source in documents.values()
+        for slot in source.slots
+        if not slot.essential and slot.default_exercise
+    }
     for session_type, source in documents.items():
         for slot in source.slots:
             if slot.essential:
@@ -248,6 +260,7 @@ def build_accessory_template(
                 member for member in slot.members
                 if member != default
                 and (taxonomy.get(member) or {}).get("pattern") != default_pattern
+                and (taxonomy.get(member) or {}).get("pattern") not in default_patterns
             ))[:3]
             slots.append(replace(
                 slot, id=f"acc_{session_type}_{slot.id}", members=members,

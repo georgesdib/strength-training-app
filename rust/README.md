@@ -156,7 +156,7 @@ Three layers, one dependency direction:
 
 1. **`resolver-core`** — pure, no I/O, no clock, no filesystem, no
    database. The adapter supplies raw dated facts and resolved YAML; the
-   core's `prepare` pass derives the core-owned policy facts (schema v20,
+   core's `prepare` pass derives the core-owned policy facts (schema v21,
    issue #98 PRs 1-3) before selection, and one call returns one output
    document (`resolve` = prepare + selection; `resolve::resolve_document`
    expects prepared input). Modules: `prepare`, `history`, `dates`, `eligibility`,
@@ -362,19 +362,19 @@ named limitation (`code:slot_id` in `diagnostics.limitations` and
 Role classes (§6.1; class values and thresholds supplied from
 `resolver-role-quality.v1.yaml`):
 
-- **Main specificity:** same lift 3, same lift-group family 2, same
-  pattern 1, another permitted pattern 0; unknown previous choice
+- **Main specificity:** same lift 3, same pattern 1, another
+  permitted pattern 0; unknown previous choice
   neutral 2. **Exposure:** intensity ≥ 0.80 with `ok` e1RM quality
   aged ≤ 14d is 2, partial (age ≤ 45d) 1, missing 1, below band 0.
   **Suitability:** explicit positive 3, unrated 2, caution 1.
 - **Secondary complementarity** vs the main lift actually selected:
-  same pattern / volume-target key / lift-group family 1, different
+  same pattern / volume-target key 1, different
   pattern 3, missing taxonomy 2. **Volume usefulness:** deficit
   filled within 15% tolerance 3, already at target 1, filled past
   tolerance 2, missing 2. **Redundancy** vs main + other selected
-  non-power work: duplicate pattern/key/family (or same exercise) 1,
+  non-power work: duplicate pattern/key (or same exercise) 1,
   shared primary muscle 2, complementary 3, missing 2.
-- **Accessory coverage:** pattern/family already supplied by other
+- **Accessory coverage:** pattern/volume-target key already supplied by other
   selected work 1, uncovered 3, missing 2 (own slot excluded,
   symmetric across accessories). **Productive volume:** same deficit
   rule as volume usefulness. **Stimulus-to-fatigue:** supplied
@@ -421,7 +421,7 @@ ceiling and the per-candidate back-flare treatment — from the raw
 training-history facts — dwell/last-used, e1RM basis/decay, load
 facts/progression evidence, per-lift components (including the VBT
 calibration median) and continuity calibration — from the bounded raw
-`history` rows and resolved policy (schema v20, issue #98 PR 3), before
+`history` rows and resolved policy (schema v21, issue #98 PR 3), before
 selection; those derived fields are internal and not on the wire. The
 remaining derivation moves (PR 4-5) are tracked field by field in
 [docs/technical/reference/RUST-INPUT-OWNERSHIP.md](../docs/technical/reference/RUST-INPUT-OWNERSHIP.md);
@@ -432,14 +432,14 @@ the cross-repository host-adapter contract is
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `20`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `21`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `calendar` | object | Raw calendar facts: block anchor, last session, block-window session/measured-override dates, active break intervals, competition date and the long-break threshold. The core derives the block week and competition window from these (schema v18, issue #98 PR 1). |
 | `slots` | array | Slots in template order. |
 | `choose_one_groups` | array (required, schema v10) | Alternative slot groups; exactly one per group emitted. |
 | `constraints` | object | Hard constraints and targets for this session/week. |
-| `modifiers` | object | Empty object (schema v20): the flare reading is core-derived from `safety` symptom rows (schema v19) and the continuity calibration from `history` rows (schema v20). Readiness is retired; taper is structure-only. |
-| `history` | object | Bounded raw training-history rows + resolved policy (schema v20, issue #98 PR 3): per-candidate `candidate_days`/`equivalents`, the `e1rm_applicable` taxonomy projection, `e1rm_sets`/`load_sets`/`lift_sets`/`vbt_sets`/`continuity_sets` row lists (each bounded to its derivation; VBT and continuity read full relevant history), candidate `overrides`/`withdrawals`, and `e1rm_policy`/`progression_policy`/`lift_policy`/`vbt_policy`/`continuity_policy`. Extraction resolves record identity only (voided/superseded excluded, effective velocity resolved); the core derives dwell/last-used, basis/decay, load facts, per-lift components and both calibrations. Rows stay in memory; snapshots store the document hash/diagnostics, not rows. |
+| `modifiers` | object | Empty object (schema v21): the flare reading is core-derived from `safety` symptom rows (schema v19) and the continuity calibration from `history` rows (schema v21). Readiness is retired; taper is structure-only. |
+| `history` | object | Bounded raw training-history rows + resolved policy (schema v21, issue #98 PR 3): per-candidate `candidate_days`/`equivalents`, the `e1rm_applicable` taxonomy projection, `e1rm_sets`/`load_sets`/`lift_sets`/`vbt_sets`/`continuity_sets` row lists (each bounded to its derivation; VBT and continuity read full relevant history), candidate `overrides`/`withdrawals`, and `e1rm_policy`/`progression_policy`/`lift_policy`/`vbt_policy`/`continuity_policy`. Extraction resolves record identity only (voided/superseded excluded, effective velocity resolved); the core derives dwell/last-used, basis/decay, load facts, per-lift components and both calibrations. Rows stay in memory; snapshots store the document hash/diagnostics, not rows. `e1rm_policy.max_reliable_reps`/`max_usable_reps` are the YAML rep caps (thresholds `load.e1rm_max_*_reps`, profile-resolved, web-UI editable; reliable must not exceed usable). Each row's `flags` is a list of stored flag names typed in the core as `SetFlag` (`REPS_TYPO` is `SetFlag::RepsTypo`, defined host-side once as `ingest.clean.FLAG_REPS_TYPO`; unknown names are preserved and not judged). `vbt_policy.fit_rir_low/high` are working-RIR integers (0..=5; above the scale is malformed at decode). |
 | `deload` | object | Deload facts (schema v7, issue #96 PR A): `applied` decision fact or null, `suggestion` fact or null, and `config` prescription arithmetic from profile-resolved `deload.v1.yaml`. The adapter computes scheduled/reactive/scope/acceptance and stamps the decision; the core owns the arithmetic (derivation in core is issue #98). |
 | `undulation` | object | Raw DUP policy (schema v18, issue #98 PR 1): enabled, cycle weeks, per-cycle-week layer plans, named schemes (reps + exclusions), main-only schemes, fallback scheme names, maximal-hinge scheme/allowlist/warning patterns. The core derives the block week, cycle week, session plan and per-slot scheme/fallback/exclusion/override/warning facts; `null` is not on the wire. |
 | `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `allow_main_top_up`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
@@ -467,7 +467,7 @@ the cross-repository host-adapter contract is
 | `allow_top_set` | bool | Whether this slot may take top-set structure and main-candidate exposure inputs; false for forced amendment slots. The core still owns the top-set eligibility decision (schema v18). |
 | `flare_override` | enum \| null | Raw template flare override (`hold_effort` \| `erector_dose`), or `null` for the derived back-flare treatment (schema v19). |
 | `permitted_patterns` | array of string | Patterns allowed to fill this slot. Hard eligibility (`pattern_not_permitted`). |
-| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `lift_group_family`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
+| `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
 | `candidates` | array | Finite explicit pool in catalogue order (final tie-break). **Raw:** ineligible candidates stay in with excluding facts, so core owns eligibility and diagnostics name every exclusion. Nothing outside may be chosen. |
 
 The core derives per-slot DUP facts (layer, scheme/fallback reps, exclusions,
@@ -494,13 +494,12 @@ safety facts: suitability, veto, injury exclusion/regions, pattern
 disablement, injury ceiling, back-flare treatment, and the history
 facts: dwell/last-used, e1RM basis/decay, load fact, per-lift
 components) are prepared internally from raw facts and are not on the
-wire (schema v20, issue #98).
+wire (schema v21, issue #98).
 
 | Field | Type | Semantics |
 |---|---|---|
 | `exercise_id` | string | Canonical id; history keys off it. |
 | `pattern` | string \| null | Fine taxonomy pattern; `null` unclassified, eligibility decides. |
-| `lift_group_family` | string \| null | Lift-group family (`summary.LIFT_GROUPS` label) — the family specificity/complementarity/redundancy/coverage compare. |
 | `volume_target_key` | string \| null | Materialised volume-target key: weekly ledger group its sets count towards and required-pattern coverage key. `null` (no pattern) counts towards no group. |
 | `primary_muscles` | array of string | Feeds complementarity/redundancy. |
 | `main_lift` / `primary_compound` | bool | Taxonomy flags. |
@@ -654,7 +653,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[19]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[21]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -667,7 +666,16 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `20`.
+- One integer `schema_version` for input and output; currently `21`.
+  Schema v21: bounded raw history rows/policy for core-owned
+  dwell/last-used, e1RM basis/decay (rep caps supplied in
+  `e1rm_policy` from thresholds YAML), load facts/progression,
+  per-lift components and continuity/VBT calibration; set flags
+  are a typed name list (`SetFlag`, unknown names preserved) and
+  the VBT fit RIR band is `WorkingRir`-typed (issue #98 PR 3;
+  clean-slate, no shim).
+  Schema v20: candidate/previous-choice `lift_group_family` removed;
+  role-quality grouping is the volume-target key (issue #113 stage 2).
   Schema v19: raw safety rows + resolved safety policy for core-owned
   injury/flare/back-flare state, eligibility/veto/suitability/injury
   facts, per-lift injury ceiling and back-flare treatment (issue #98
@@ -743,8 +751,9 @@ Resolves facts through the production paths: template/policy/catalogue/registry/
 pools from `prescribe.generator`; dwell/last-used/previous choices via
 `StoreView`; raw safety rows (bounded symptom/suitability/constraint
 records) and resolved safety policy in the `safety` block (schema v19);
-P1 facts (lift-group family, stimulus rating) from production taxonomy/role-quality/
-policy paths; spinal cap from feature settings with spent in scaled
+candidate/previous-choice facts (materialised volume-target key from the
+configured pattern mapping, primary muscles, stimulus rating) from production
+taxonomy/role-quality/policy paths; spinal cap from feature settings with spent in scaled
 units and band factors supplied; volume from weekly panel; e1RM basis
 from the production load-base selector. Under-MEV landmark status is
 judged over the configured multi-week window (history frame widened to
@@ -806,8 +815,8 @@ aggregate timings only):
   (gap days) comes from its own queries.
 - Sets/overrides/withdrawals grouped by exercise once; the selector
   receives only the candidate's history-equivalent rows, in frame
-  order. History-equivalents and lift-group family are single-pass
-  indexes instead of per-candidate scans.
+  order. History-equivalents are a single-pass index instead of
+  per-candidate scans.
 - Fully-injected resolver-policy parses cached by a digest of every
   input document (policy, taxonomy, templates, catalogue, patterns):
   any edit changes the digest and re-parses, validation errors are
@@ -1051,9 +1060,9 @@ a test asserts flag-off keys are a subset of flag-on.
 | Flare modifier (load/RIR floor) | (a) Rust core (schema v19, #98 PR 2) | The known-as-of flare reading and its severity are core-derived from `safety` symptom rows and the supplied boundary. |
 | Competition taper/peak | (a) Rust core (schema v18, #98 PR 1) | Core derives none/peak/taper from the calendar competition date and supplied settings; taper blocks top-set only (no load multiplier), peak pins top RIR 1. |
 | Readiness | — | Retired (DEC-READINESS-25); no field anywhere in the schema. |
-| Continuity (gap scaling, anchor cap, calibration) | (a) Rust core (schema v14; gap/anchor derivation schema v18, #98 PR 1; calibration fit schema v20, #98 PR 3) | Core derives the gap/anchor from the session date, the candidate's last-used date and basis, then applies the per-exercise gap band (short RIR-only at fixed identity, medium/long fixed multiplier), calibrated factor replacing/relaxing the fixed multiplier when the core-fitted band estimate applied one, RIR bump on every band, anchor cap medium/long, bodyweight set loss (one set, floor one) when the factor reduces and no load can be shed, supplied-base load facts scaled by the factor. The core fits calibration from the raw `history.continuity_sets` rows and YAML gates (schema v20, issue #98 PR 3). Trigger remains the per-exercise gap; the cross-resolver trigger and note-shape differences are recorded in `RUST-VS-PYTHON-RESOLVER.md`. `continuity_calibration` note carries band rows + amended items; `MOD-GAP-001` warning names calibrated returns. |
+| Continuity (gap scaling, anchor cap, calibration) | (a) Rust core (schema v14; gap/anchor derivation schema v18, #98 PR 1; calibration fit schema v21, #98 PR 3) | Core derives the gap/anchor from the session date, the candidate's last-used date and basis, then applies the per-exercise gap band (short RIR-only at fixed identity, medium/long fixed multiplier), calibrated factor replacing/relaxing the fixed multiplier when the core-fitted band estimate applied one, RIR bump on every band, anchor cap medium/long, bodyweight set loss (one set, floor one) when the factor reduces and no load can be shed, supplied-base load facts scaled by the factor. The core fits calibration from the raw `history.continuity_sets` rows and YAML gates (schema v21, issue #98 PR 3). Trigger remains the per-exercise gap; the cross-resolver trigger and note-shape differences are recorded in `RUST-VS-PYTHON-RESOLVER.md`. `continuity_calibration` note carries band rows + amended items; `MOD-GAP-001` warning names calibrated returns. |
 | Top-set structure | (a) Rust core | Eligibility and the outside-policy classification are core-derived from raw candidate/slot facts (schema v18, #98 PR 1); structure is gated on blockers, an `e1rm` load fact and the derived eligibility fact. The injury-preference safety override is derived after the final session fit from the final prescribed sets: active injury load + outside policy + an ineligible primary becomes `fallback`/`safety_override` under either intent (`RESOLVER-ALGORITHM.md` §8.2, `DEC-RESOLVER-40`); other blockers keep their existing statuses. |
-| Injury ceiling + per-lift adjustment | (a) Rust core (ceiling derivation schema v19, #98 PR 2) | Exporter supplies raw safety/history rows/policy and YAML bands/weights; the core derives the per-lift ceiling and component scores (schema v20, #98 PR 3); core derives factor/bump/trigger, steps one band down on a corroborated trigger, shapes top-set groups (bump 1 raises top/back-off RIR, bump ≥2 withholds structure). Supplied-base load facts scale by `supplied_load_ratio` in the core. |
+| Injury ceiling + per-lift adjustment | (a) Rust core (ceiling derivation schema v19, #98 PR 2) | Exporter supplies raw safety/history rows/policy and YAML bands/weights; the core derives the per-lift ceiling and component scores (schema v21, #98 PR 3); core derives factor/bump/trigger, steps one band down on a corroborated trigger, shapes top-set groups (bump 1 raises top/back-off RIR, bump ≥2 withholds structure). Supplied-base load facts scale by `supplied_load_ratio` in the core. |
 | Back-flare effort hold + erector dose | (a) Rust core (derivation schema v19, #98 PR 2) | Dated back-flare state and per-candidate treatment are core-derived from raw symptom rows, slot override, taxonomy flags and YAML dose policy; hold is max-floor/review, dose ceiling exempt from stack raise, raised main hold blocks top-set. |
 | Automatic load-stack cap | (a) Rust core (#96 PR B) | YAML floor supplied; cumulative factor incl. flare/continuity, injury/lift, deload, supplied-load decay. Conversion stamps only real loads. |
 | Weekly volume budget / compensation | (c) Dropped | Core only *selects* among fixed-set slots so done+session total lands in the weekly band (symmetric closeness); it does not move/add/trim sets per group, project remaining sessions, add a compensation exercise, or run the drop template. Enabled flags + not-applied status in notes. |

@@ -1049,10 +1049,11 @@ async function loadPatterns() {
   try {
     const data = await api("/api/patterns");
     patternRows = data.patterns || [];
-    host.innerHTML = "<table><thead><tr><th>Pattern</th><th>Power <span class='muted'>policy</span></th><th>Enabled</th><th>Reachable</th></tr></thead><tbody>" +
+    host.innerHTML = "<table><thead><tr><th>Pattern</th><th>Power <span class='muted'>policy</span></th><th>Enabled</th><th>Volume key</th><th>Reachable</th></tr></thead><tbody>" +
       patternRows.map((row) => `<tr><td>${esc(row.pattern)}</td>` +
         `<td>${row.power ? "yes" : "—"}</td>` +
         `<td><input type="checkbox" data-pattern-enabled="${esc(row.pattern)}"${row.enabled ? " checked" : ""}></td>` +
+        `<td><input type="text" data-pattern-volume-key="${esc(row.pattern)}" value="${esc(row.volume_key || "")}" aria-label="Volume key for ${esc(row.pattern)}"></td>` +
         `<td>${row.reachable ? "yes" : "<strong>unreachable</strong>"}</td></tr>`).join("") +
       "</tbody></table>" +
       ((data.unreachable || []).length
@@ -1067,6 +1068,7 @@ async function savePatterns() {
   for (const row of patternRows) {
     updates[row.pattern] = {
       enabled: Boolean(document.querySelector(`[data-pattern-enabled="${row.pattern}"]`)?.checked),
+      volume_key: document.querySelector(`[data-pattern-volume-key="${row.pattern}"]`)?.value?.trim() || "",
     };
   }
   try {

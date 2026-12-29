@@ -36,12 +36,14 @@ def test_role_quality_config_records_the_wp0_decisions() -> None:
         "coverage", "productive_volume", "stimulus_to_fatigue",
     ]
     assert "continuity" not in raw
+    # Issue #113 stage 2: no lift-group family class between the exact
+    # lift and the same pattern.
     assert raw["specificity"]["classes"] == {
         "same_lift": 3,
-        "same_lift_group": 2,
         "same_pattern": 1,
         "other_permitted_pattern": 0,
     }
+    assert "family_source" not in CONFIG.read_text(encoding="utf-8")
     assert raw["exposure"]["heavy_band"] == 0.80
     assert raw["exposure"]["e1rm_age_days"] == {"full": 14, "partial": 45}
     assert raw["suitability"]["unrated"] == 2
@@ -55,15 +57,13 @@ def test_role_quality_config_documents_the_wired_criteria() -> None:
     assert "unwired" not in text
     assert "WP6 wires it" not in text
 
+    # Pattern or volume target key duplicate is the same class; the
+    # volume key is the configured pattern -> volume_key mapping.
     assert raw["complementarity"]["classes"] == {
         "same_pattern": 1,
-        "same_family": 1,
         "complementary": 3,
     }
     assert raw["complementarity"]["missing"] == 2
-    assert raw["complementarity"]["key_source"] == (
-        "strength_coach.features.volume.volume_target_key"
-    )
 
     for name in ("volume_usefulness", "productive_volume"):
         assert raw[name]["tolerance"] == 0.15
@@ -143,7 +143,9 @@ def test_stimulus_rating_is_derived_from_demand_and_current_compound_flags() -> 
 
     assert rating("ranked_compound") == 3
     assert rating("ranked_isolation") == 2
-    assert rating("main_lift_only") == 3
+    # main_lift alone is not compound (issue #113 stage 2): only
+    # primary_compound classifies the stimulus rubric.
+    assert rating("main_lift_only") == 2
     assert rating("moderate_compound") == 2
     assert rating("moderate_isolation") == 1
     assert rating("low_compound") == 1

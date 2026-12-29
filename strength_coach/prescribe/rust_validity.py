@@ -26,7 +26,7 @@ top-set eligibility, exposure inputs and continuity anchor. Schema v19
 (issue #98 PR 2) safety facts are likewise re-derived from the raw
 `safety` rows/policy: known-as-of injury/modifier-flare state, dated
 back-flare state/treatment, suitability, constraint veto, injury
-exclusion/regions and the per-lift ceiling. Schema v20 (issue #98
+exclusion/regions and the per-lift ceiling. Schema v21 (issue #98
 PR 3) history facts are likewise re-derived from the raw `history`
 rows/policy: dwell/last-used, e1RM basis/decay, load
 facts/progression evidence, per-lift components (including the VBT
@@ -62,7 +62,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 20
+SUPPORTED_SCHEMA_VERSION = 21
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -425,18 +425,24 @@ def _prepared_candidate_facts(
 
 
 
-# --- Training-history derivation (schema v20, issue #98 PR 3) ---
+# --- Training-history derivation (schema v21, issue #98 PR 3) ---
 #
 # Independent restatement of the README history contract: dwell/
 # last-used, e1RM basis/decay, load evidence/fact, per-lift
 # components with the VBT calibration median, and the continuity
 # calibration fit, all from the raw bounded rows and supplied
-# policy in the `history` block. The e1RM rep caps (10 reliable /
-# 20 usable), the MAD scale and the SplitMix64 bootstrap generator
-# are methodology definitions restated from the README, not policy.
-
-_MAX_RELIABLE_REPS = 10.0
-_MAX_USABLE_REPS = 20.0
+# policy in the `history` block. The e1RM rep caps arrive in
+# `history.e1rm_policy` (thresholds YAML, profile-resolved) and
+# are read from the document, never compiled in; the MAD scale
+# and the SplitMix64 bootstrap generator are methodology
+# definitions restated from the README, not policy.
+#
+# The reps-typo flag name, restated from the README: this checker
+# imports nothing from the package (see module docstring), so the
+# name is defined once here rather than imported from its single
+# host definition in `ingest.clean` (`FLAG_REPS_TYPO`). A rename
+# must move both, the core's `SetFlag::RepsTypo` and the README.
+FLAG_REPS_TYPO = "REPS_TYPO"
 _MAD_TO_SIGMA = 1.4826
 
 
@@ -475,7 +481,12 @@ def _rir_within(value: Any, low: int, high: int) -> bool:
     return effort is not None and low <= effort <= high
 
 
-def _set_e1rm(row: Mapping[str, Any], applicable: bool) -> tuple[float, str] | None:
+def _set_e1rm(
+    row: Mapping[str, Any],
+    applicable: bool,
+    max_reliable_reps: float,
+    max_usable_reps: float,
+) -> tuple[float, str] | None:
     if not applicable:
         return None
     load = _num(row.get("load_kg"))
@@ -487,7 +498,7 @@ def _set_e1rm(row: Mapping[str, Any], applicable: bool) -> tuple[float, str] | N
         or load <= 0
         or not math.isfinite(reps)
         or reps <= 0
-        or reps > _MAX_USABLE_REPS
+        or reps > max_usable_reps
     ):
         return None
     raw_rir = _num(row.get("rir"))
@@ -495,15 +506,15 @@ def _set_e1rm(row: Mapping[str, Any], applicable: bool) -> tuple[float, str] | N
         raw_rir
         if raw_rir is not None
         and _effort_rir(raw_rir) is not None
-        and 0.0 <= raw_rir <= 5.0
+        and 0.0 <= raw_rir <= MAX_WORKING_RIR
         else 0.0
     )
     kg = load * (1.0 + (reps + rir) / 30.0)
-    return kg, "ok" if reps <= _MAX_RELIABLE_REPS else "degraded"
+    return kg, "ok" if reps <= max_reliable_reps else "degraded"
 
 
 def _prepare_history(prepared: dict[str, Any]) -> None:
-    """Re-derive the v20 history facts from the raw rows/policy.
+    """Re-derive the v21 history facts from the raw rows/policy.
 
     Malformed history policy or rows raise, exactly as a document
     the core would reject.
@@ -543,6 +554,20 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
     ):
         raise ValueError(
             "history.e1rm_policy windows must be positive with robust within window"
+        )
+    max_reliable_reps = e1rm_policy.get("max_reliable_reps")
+    max_usable_reps = e1rm_policy.get("max_usable_reps")
+    if (
+        not isinstance(max_reliable_reps, int)
+        or isinstance(max_reliable_reps, bool)
+        or not isinstance(max_usable_reps, int)
+        or isinstance(max_usable_reps, bool)
+        or max_reliable_reps <= 0
+        or max_reliable_reps > max_usable_reps
+    ):
+        raise ValueError(
+            "history.e1rm_policy rep caps must be positive with "
+            "reliable within usable"
         )
     decay_policy = e1rm_policy.get("decay")
     if not isinstance(decay_policy, Mapping):
@@ -788,7 +813,12 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
             day = _parse_iso_date(row.get("date"))
             if day is None or day < cutoff or day > session_date:
                 continue
-            estimate = _set_e1rm(row, applicable(str(row.get("exercise_id"))))
+            estimate = _set_e1rm(
+            row,
+            applicable(str(row.get("exercise_id"))),
+            float(max_reliable_reps),
+            float(max_usable_reps),
+        )
             if estimate is None:
                 continue
             e1rm, quality = estimate
@@ -889,7 +919,7 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
                 and row.get("is_working_set")
                 and row.get("reps") is not None
                 and row.get("rir") is not None
-                and "REPS_TYPO" not in str(row.get("flags") or "")
+                and FLAG_REPS_TYPO not in (row.get("flags") or [])
             ]
             if comparable and all(
                 float(row["reps"]) >= float(rep_top)
@@ -1037,7 +1067,7 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
                     vbt_int("fit_rir_high"),
                 )
                 or row.get("load_basis") == "unknown"
-                or "REPS_TYPO" in str(row.get("flags") or "")
+                or FLAG_REPS_TYPO in (row.get("flags") or [])
                 or reps is None
                 or reps < vbt_int("reps_min")
                 or reps > vbt_int("reps_max")
@@ -1049,7 +1079,10 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
         best: dict[str, float] = {}
         for entry in frame:
             estimate = _set_e1rm(
-                entry["row"], applicable(str(entry["row"].get("exercise_id")))
+                entry["row"],
+                applicable(str(entry["row"].get("exercise_id"))),
+                float(max_reliable_reps),
+                float(max_usable_reps),
             )
             if estimate is not None:
                 exercise_id = str(entry["row"].get("exercise_id"))
@@ -1057,7 +1090,10 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
         kept: list[dict[str, Any]] = []
         for entry in frame:
             estimate = _set_e1rm(
-                entry["row"], applicable(str(entry["row"].get("exercise_id")))
+                entry["row"],
+                applicable(str(entry["row"].get("exercise_id"))),
+                float(max_reliable_reps),
+                float(max_usable_reps),
             )
             ceiling = best.get(str(entry["row"].get("exercise_id")))
             if (
@@ -1360,7 +1396,10 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
             for row in last
             if (
                 estimate := _set_e1rm(
-                    row, applicable(str(row.get("exercise_id")))
+                    row,
+                    applicable(str(row.get("exercise_id"))),
+                    float(max_reliable_reps),
+                    float(max_usable_reps),
                 )
             )
             is not None
@@ -1378,7 +1417,10 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
                 < last_day
                 and (
                     estimate := _set_e1rm(
-                        row, applicable(str(row.get("exercise_id")))
+                        row,
+                        applicable(str(row.get("exercise_id"))),
+                        float(max_reliable_reps),
+                        float(max_usable_reps),
                     )
                 )
                 is not None
@@ -1430,7 +1472,12 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
         day = _parse_iso_date(row.get("date"))
         if day is None or day > session_date:
             continue
-        estimate = _set_e1rm(row, applicable(str(row.get("exercise_id"))))
+        estimate = _set_e1rm(
+            row,
+            applicable(str(row.get("exercise_id"))),
+            float(max_reliable_reps),
+            float(max_usable_reps),
+        )
         if estimate is None:
             continue
         exercise_days = days.setdefault(str(row.get("exercise_id")), {})
@@ -1991,7 +2038,7 @@ LOAD_UNKNOWN_REASONS = {
 def _fact_increment(candidate: Mapping[str, Any]) -> float:
     # Equipment increment a load fact's base rounds to: the load
     # increment when stated, else the rounding increment stated
-    # for every candidate (schema v20).
+    # for every candidate (schema v21).
     increment = _num(candidate.get("load_increment_kg"))
     if increment is None or increment <= 0:
         increment = _num(candidate.get("rounding_increment_kg"))

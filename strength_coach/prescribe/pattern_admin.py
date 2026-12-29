@@ -68,6 +68,7 @@ def state(path: str | Path | None = None) -> dict[str, Any]:
             "pattern": entry.pattern,
             "power": entry.power,
             "enabled": entry.enabled,
+            "volume_key": entry.volume_key,
             "reachable": entry.pattern in reachable,
         }
         for entry in sorted(registry.entries.values(), key=lambda e: e.pattern)
@@ -84,7 +85,11 @@ def save(
     path: str | Path | None = None,
     backups: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Apply {pattern: {enabled}} updates after full validation.
+    """Apply {pattern: {enabled, volume_key}} updates after full validation.
+
+    A partial update preserves the pattern's other fields: toggling
+    enablement never drops the configured `volume_key`, and editing the
+    volume key never flips enablement.
 
     The whole document is re-validated before anything is written; an invalid
     save leaves the file untouched.
@@ -99,12 +104,15 @@ def save(
                 raise pattern_registry.PatternRegistryError(
                     f"patterns.{pattern}: entry must be a mapping"
                 )
-            extra = sorted(set(entry) - {"enabled"})
+            extra = sorted(set(entry) - {"enabled", "volume_key"})
             if extra:
                 raise pattern_registry.PatternRegistryError(
-                    f"patterns.{pattern}: unknown keys {extra}; the panel edits enabled only"
+                    f"patterns.{pattern}: unknown keys {extra}; "
+                    "the panel edits enabled and volume_key only"
                 )
-            body[str(pattern)] = {"enabled": entry.get("enabled")}
+            merged = dict(body.get(str(pattern)) or {})
+            merged.update(entry)
+            body[str(pattern)] = merged
         document["patterns"] = body
         document.setdefault("schema_version", "2.0.0")
         pattern_registry.PatternRegistry.from_document(document)

@@ -56,6 +56,9 @@ def add_e1rm_inputs(
 def add_e1rm(
     frame: pd.DataFrame,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    max_reliable_reps: int = e1rm_mod.MAX_RELIABLE_REPS,
+    max_usable_reps: int = e1rm_mod.MAX_USABLE_REPS,
 ) -> pd.DataFrame:
     """Vectorised e1RM via `domain.e1rm.epley_denominator`, with its rep caps.
 
@@ -70,7 +73,7 @@ def add_e1rm(
     rir_usable = out["rir_class"].eq("effort") & rir.between(0, 5)
     valid = (
         load.notna() & (load > 0)
-        & reps.notna() & (reps > 0) & (reps <= e1rm_mod.MAX_USABLE_REPS)
+        & reps.notna() & (reps > 0) & (reps <= max_usable_reps)
         & out["e1rm_applicable"].fillna(False).astype(bool)
     )
 
@@ -84,7 +87,7 @@ def add_e1rm(
         valid & rir_usable, "epley_plus_rir", np.where(valid, "epley", cast(Any, None))
     )
     out["e1rm_quality"] = np.where(
-        valid, np.where(reps <= e1rm_mod.MAX_RELIABLE_REPS, "ok", "degraded"), cast(Any, None)
+        valid, np.where(reps <= max_reliable_reps, "ok", "degraded"), cast(Any, None)
     )
     return out
 
@@ -140,9 +143,23 @@ def add_effort_fields(
 def enrich(
     clean_sets: pd.DataFrame,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    max_reliable_reps: int = e1rm_mod.MAX_RELIABLE_REPS,
+    max_usable_reps: int = e1rm_mod.MAX_USABLE_REPS,
 ) -> pd.DataFrame:
-    """Apply every per-set derived metric, in dependency order."""
-    out = add_e1rm(clean_sets, entities)
+    """Apply every per-set derived metric, in dependency order.
+
+    The rep caps default to the thresholds-YAML values
+    (`domain.e1rm`); a prescription caller with profile-resolved
+    thresholds passes its caps so a UI override judges the
+    flag-off basis frame exactly as the Rust document states.
+    """
+    out = add_e1rm(
+        clean_sets,
+        entities,
+        max_reliable_reps=max_reliable_reps,
+        max_usable_reps=max_usable_reps,
+    )
     out = add_velocity_flags(out)
     out = add_effort_fields(out, entities)
     return out

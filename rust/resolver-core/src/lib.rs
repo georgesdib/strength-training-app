@@ -28,7 +28,7 @@
 //!
 //! # Document contract
 //!
-//! The input document ([`input::ResolverInput`], schema v20) carries raw
+//! The input document ([`input::ResolverInput`], schema v21) carries raw
 //! dated facts and resolved YAML policy: session and session-type mapping,
 //! calendar facts, raw undulation/scheme policy, raw safety rows/policy,
 //! slots with finite raw candidate pools, choose-one groups, constraints
@@ -78,7 +78,7 @@ mod test_support;
 
 use serde::{Deserialize, Serialize};
 
-pub use input::{ResolverInput, SUPPORTED_SCHEMA_VERSION};
+pub use input::{ResolverInput, SetFlag, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
 pub use rir::{Rir, WorkingRir};
 
@@ -609,7 +609,6 @@ mod tests {
         for field in [
             "exercise_id",
             "pattern",
-            "lift_group_family",
             "volume_target_key",
             "primary_muscles",
             "spinal_cost",
@@ -670,9 +669,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 20);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 21);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 20);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 21);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

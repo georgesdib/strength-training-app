@@ -18,10 +18,12 @@ block week, DUP cycle/scheme, competition/top-set, exposure and
 continuity, schema v18; issue #98 PR 2: raw safety rows/policy with
 core-derived injury/flare/back-flare state, eligibility/veto/
 suitability/injury facts and per-lift ceiling, forced substitution
-core-first with no adapter pre-validation, schema v19; issue #98
-PR 3: bounded raw history rows/policy with core-derived
-dwell/last-used, e1RM basis/decay, load facts/progression evidence,
-per-lift components and continuity/VBT calibration, schema v20). It is the "what actually runs"
+core-first with no adapter pre-validation, schema v19;
+`lift_group_family` removal and volume-key role-quality grouping,
+schema v20, issue #113 stage 2; issue #98 PR 3: bounded raw
+history rows/policy with core-derived dwell/last-used, e1RM
+basis/decay, load facts/progression evidence, per-lift components
+and continuity/VBT calibration, schema v21). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -42,7 +44,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v20)
+export (adapter) → input document (JSON, schema v21)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -144,7 +146,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 17) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 20) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
@@ -370,7 +372,7 @@ One owner per stage; nothing runs twice. The full table is in
   exporter supplies raw symptom rows, the YAML link table/
   `load_ceiling` policy (excluded regions from YAML) and bounded raw
   history rows; the core derives the ceiling and the per-lift
-  component scores (schema v20, issue #98 PR 3); the core reads the YAML factor
+  component scores (schema v21, issue #98 PR 3); the core reads the YAML factor
   bands/weights from the document, steps one band down on a
   corroborated trigger, and shapes top-set groups (a bump up to
   the supplied DEC-RESOLVER-14 absorbed limit,
@@ -447,11 +449,18 @@ One owner per stage; nothing runs twice. The full table is in
   rows: severity is derived from the supplied mild/full boundary,
   never a compiled level, and the three as-of semantics stay
   distinct (known-as-of injury/modifier flare, dated back-flare).
-  Schema v20 (issue #98 PR 3) extends it to bounded raw history
-  rows: dwell/last-used, basis/decay, load facts, per-lift
-  components and both calibration fits are core-derived; the
-  compiled methodology definitions are the Epley divisor, the e1RM
-  rep caps (10 reliable / 20 usable) and the MAD scale.
+  Schema v21 (issue #98 PR 3, on the schema-v20 volume-key
+  grouping of issue #113 stage 2) extends it to bounded raw
+  history rows: dwell/last-used, basis/decay, load facts,
+  per-lift components and both calibration fits are
+  core-derived. The e1RM rep caps are supplied policy
+  (`history.e1rm_policy.max_reliable_reps`/`max_usable_reps`,
+  thresholds YAML, web-UI editable, profile-resolved; the same
+  YAML feeds the Python estimate), the VBT fit RIR band is
+  `WorkingRir`-typed, and set flags arrive as a typed name list
+  (`SetFlag`; unknown names preserved, only known ones judged).
+  The compiled methodology definitions are the Epley divisor
+  and the MAD scale.
   Derived blockers (deload, full flare) are not restamped as flags. Remaining compiled constants are mechanism, named
   with rationale: one float `EPSILON`, the Epley divisor,
   unknown-increment precision, the component-scale neutral point,

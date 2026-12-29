@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from conftest import make_training
@@ -594,7 +595,9 @@ def test_reduce_caps_every_item_of_a_filled_group_accessories_first():
         rows, completed={"squat": 10}, effective={"squat": 10},
         config=volume_budget.BudgetConfig(), policy="reduce",
         entities={
-            "ssb_squat": {"main_lift": True},
+            # primary_compound is the compound classification (#113
+            # stage 2); the row's main_lift flag alone floors nothing.
+            "ssb_squat": {"main_lift": True, "primary_compound": True},
             "box_jump": {},
             "split_squat": {"primary_compound": True},
         },
@@ -1143,3 +1146,53 @@ def test_report_uses_the_actual_accessory_session_rows():
             session_items=[{"exercise_id": "ab_wheel", "sets": 2}],
         )
     assert data["today"]["sets"]["core"] == 2
+
+
+def test_main_lift_flag_alone_does_not_floor_the_cap():
+    # Issue #113 stage 2: primary_compound is the only compound
+    # classification for the cap floor; a main_lift-only row trims to
+    # the accessory floor.
+    rows = [
+        {"exercise_id": "tracked_only", "sets": 5, "essential": True,
+         "main_lift": True, "key": "squat", "rest_s": 180},
+    ]
+    result = volume_budget.cap_session_sets(
+        rows, completed={"squat": 10}, effective={"squat": 10},
+        config=volume_budget.BudgetConfig(), policy="reduce",
+        entities={"tracked_only": {"main_lift": True}},
+    )
+    assert [row["sets"] for row in result["rows"]] == [1]
+
+
+def test_budget_rows_use_the_gathered_volume_key_mapping(monkeypatch):
+    """A budget row resolves its key from the supplied mapping, not the shipped registry."""
+    from strength_coach.features import volume as volume_feature
+
+    class Context:
+        def entity(self, exercise_id: str) -> dict:
+            return {"pattern": "squat_unilateral"}
+
+    item = SimpleNamespace(
+        exercise_id="split_squat", sets=3, essential=False, rest_s=90,
+    )
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("the shipped pattern registry was read")
+
+    monkeypatch.setattr(volume_feature, "_shipped_registry", forbidden)
+    rows = volume_budget._budget_rows(
+        Context(), [item], keys={"squat_unilateral": "squat"},
+    )
+    assert rows[0]["key"] == "squat"
+
+
+def test_store_view_budget_carries_the_pattern_volume_keys():
+    """The adapter view carries the gathered pattern -> volume-key mapping."""
+    from strength_coach.prescribe.store_view import StoreView
+
+    store = store_with()
+    try:
+        view = StoreView.from_connection(store.connection, TODAY)
+        assert view.budget.pattern_volume_keys.get("squat_unilateral") == "squat"
+    finally:
+        store.close()

@@ -113,7 +113,7 @@ def test_missing_config_key_fails_fast(tmp_path):
 
 
 def test_relax_blocked_and_equals_fixed_are_distinct_statuses():
-    # The core/checker stamp these typed statuses (schema v20):
+    # The core/checker stamp these typed statuses (schema v21):
     # a median above fixed with relaxation off is relax_blocked;
     # a median at fixed is equals_fixed. Neither applies a factor.
     import copy

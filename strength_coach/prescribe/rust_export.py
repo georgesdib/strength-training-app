@@ -28,9 +28,10 @@ would see:
   engine's continuity-aware decay restated (gap >= 28 days: no decay, the
   continuity modifier owns that absence instead);
 * P1 selection facts are resolved the same way: previous choice with its
-  taxonomy facts, lift-group family (`summary.LIFT_GROUPS`), materialised
-  volume-target key and primary muscles. Exposure inputs, top-set
-  eligibility facts and the continuity gap/anchor are core-derived
+  taxonomy facts, materialised volume-target key (from the pattern
+  registry's configured `volume_key`), primary muscles and provisional
+  stimulus rating (`role_quality.stimulus_rating`). Exposure inputs,
+  top-set eligibility facts and the continuity gap/anchor are core-derived
   (issue #98 PR 1) from raw facts; suitability/veto/injury/pattern/
   back-flare facts and the per-lift ceiling are core-derived
   (issue #98 PR 2) from the raw `safety` rows/policy.
@@ -93,7 +94,7 @@ Known stubs (also in rust/README.md):
   competition taper/peak (taper blocks top-set structure only, peak sets
   top RIR 1 — Python has no taper load multiplier).
 * Load reduction (schema v7, issue #96 PR A; derivation schema
-  v19/v20, issue #98 PRs 2-3): raw safety rows/policy and bounded raw
+  v19/v21, issue #98 PRs 2-3): raw safety rows/policy and bounded raw
   history rows are exported; the core derives the injury ceiling and
   per-lift component scores (including the VBT calibration median).
   The factor bands/weights/threshold/component policy travel in
@@ -159,7 +160,7 @@ Known stubs (also in rust/README.md):
   reject. Warm-ups state their kind in the output document
   (`"warm_up"`); the stored RIR 6 sentinel (DEC-RIR-01/05) is
   stamped downstream at the storage boundary only.
-* Training history (schema v20, issue #98 PR 3): the `history`
+* Training history (schema v21, issue #98 PR 3): the `history`
   block carries bounded raw rows per derivation — candidate working
   days/equivalents, e1RM-window sets, progression-window sets plus
   the latest-load carry-in, per-lift last-day/prior-window sets,
@@ -219,7 +220,6 @@ from strength_coach.prescribe import (
     generator,
     role_quality,
     selection_tax,
-    summary,
     templates,
     volume_budget,
 )
@@ -242,7 +242,7 @@ from strength_coach.rules import registry as rules_registry
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -286,15 +286,6 @@ class ForcedSlot:
     @property
     def slot_id(self) -> str:
         return f"swap-{int(self.order_index)}"
-
-
-# First-match index over the code constant `summary.LIFT_GROUPS`, built
-# once at import: the constant cannot change inside a process, so there
-# is nothing to invalidate (a code change is a process restart).
-_LIFT_GROUP_FAMILY: dict[str, str] = {}
-for _label, _members in summary.LIFT_GROUPS:
-    for _member in _members:
-        _LIFT_GROUP_FAMILY.setdefault(_member, _label)
 
 
 def _scale_document(scale: Any) -> dict[str, Any]:
@@ -368,11 +359,6 @@ def _role_quality_settings(config: Any) -> dict[str, Any]:
     }
 
 
-def _lift_group_family(exercise_id: str) -> str | None:
-    """Lift-group family label (`summary.LIFT_GROUPS`), if grouped."""
-    return _LIFT_GROUP_FAMILY.get(exercise_id)
-
-
 def _previous_choice(
     exercise_id: str | None, *, taxonomy: Mapping[str, Any], registry: Any
 ) -> dict[str, Any] | None:
@@ -385,8 +371,9 @@ def _previous_choice(
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
-        "lift_group_family": _lift_group_family(exercise_id),
-        "volume_target_key": volume.volume_target_key(pattern) if pattern else None,
+        "volume_target_key": (
+            volume.volume_target_key(pattern, registry=registry) if pattern else None
+        ),
         "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
     }
 
@@ -507,8 +494,40 @@ def _spinal_base_cost(
 
 
 
+def _history_flags(raw: Any, set_id: Any) -> list[str]:
+    """Stored set flags as a typed name list for the wire (schema v21).
+
+    Storage keeps the flags as a JSON list of names; extraction
+    parses it here so the core matches on its `SetFlag` type,
+    never on a substring of the stored text. The known names are
+    defined once in `ingest.clean` (`FLAG_REPS_TYPO` and friends)
+    and typed once in the core (`SetFlag`);
+    an unrecognised name is preserved verbatim (the core carries
+    it as an unknown flag and judges only the ones it knows).
+    A malformed stored value fails the export: silently dropping
+    it could drop the reps-typo exclusion with it.
+    """
+    if raw is None or raw == "":
+        return []
+    if isinstance(raw, (list, tuple)):
+        return [str(flag) for flag in raw]
+    try:
+        parsed = json.loads(str(raw))
+    except ValueError as exc:
+        raise ValueError(
+            f"history set {set_id} flags are not a stored JSON list: {raw!r}"
+        ) from exc
+    if not isinstance(parsed, list) or not all(
+        isinstance(flag, str) for flag in parsed
+    ):
+        raise ValueError(
+            f"history set {set_id} flags are not a stored JSON list: {raw!r}"
+        )
+    return list(parsed)
+
+
 def _history_row(row: Mapping[str, Any]) -> dict[str, Any]:
-    """One raw clean-set row for the history block (schema v20).
+    """One raw clean-set row for the history block (schema v21).
 
     Extraction resolves only record identity — voided/superseded
     rows never reach the document and velocity is the effective
@@ -538,7 +557,7 @@ def _history_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "reps": num("reps"),
         "rir": num("rir"),
         "is_working_set": bool(row["is_working_set"]),
-        "flags": str(row.get("flags") or ""),
+        "flags": _history_flags(row.get("flags"), row.get("set_id")),
         "velocity_mps": velocity,
     }
 
@@ -582,7 +601,7 @@ def _history_document(
     rir_windows: Mapping[str, Mapping[str, Any] | None],
     for_date: str,
 ) -> dict[str, Any]:
-    """Bounded raw training history + resolved policy (schema v20).
+    """Bounded raw training history + resolved policy (schema v21).
 
     Issue #98 PR 3: dwell/last-used, the e1RM basis/decay, load
     facts, per-lift components and the continuity calibration are
@@ -823,6 +842,8 @@ def _history_document(
             "window_days": int(thresholds.e1rm_window_days),
             "robust_window_days": int(thresholds.e1rm_robust_window_days),
             "source": str(thresholds.e1rm_source),
+            "max_reliable_reps": int(thresholds.e1rm_max_reliable_reps),
+            "max_usable_reps": int(thresholds.e1rm_max_usable_reps),
             "decay": {
                 "apply": bool(decay.apply),
                 "grace_days": float(decay.grace_days),
@@ -925,12 +946,13 @@ def _candidate(
     tax = tax_config.for_exercise(exercise_id)
     # Dwell/last-used, e1RM basis/decay, load fact and per-lift
     # components are core-derived from the history block
-    # (schema v20); the candidate carries taxonomy/request facts.
+    # (schema v21); the candidate carries taxonomy/request facts.
     return {
         "exercise_id": exercise_id,
         "pattern": pattern,
-        "lift_group_family": _lift_group_family(exercise_id),
-        "volume_target_key": volume.volume_target_key(pattern) if pattern else None,
+        "volume_target_key": (
+            volume.volume_target_key(pattern, registry=registry) if pattern else None
+        ),
         "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
         "main_lift": bool(entity.get("main_lift")),
         "primary_compound": bool(entity.get("primary_compound")),
@@ -1123,10 +1145,17 @@ def _under_mev_facts(
         ),
         entities=taxonomy,
     )
-    blocked = volume_budget.active_injury_volume_keys(injury, taxonomy)
+    blocked = volume_budget.active_injury_volume_keys(
+        injury, taxonomy, cfg.pattern_volume_keys
+    )
     groups: dict[str, dict[str, Any]] = {}
     for row in report.get("patterns") or []:
-        group = str(row.get("group") or volume.volume_target_key(str(row["pattern"])))
+        group = str(
+            row.get("group")
+            or volume.volume_target_key(
+                str(row["pattern"]), keys=cfg.pattern_volume_keys
+            )
+        )
         if group in groups:
             continue
         groups[group] = {
@@ -1192,7 +1221,8 @@ def _trim_facts(
         "floor_sets": int(exposure_cfg.trim_floor_sets),
     }
     volume_cfg = volume.VolumeConfig.from_document(
-        view.config.volume, view.config.volume_indirect
+        view.config.volume, view.config.volume_indirect,
+        patterns_document=view.config.patterns,
     )
     # Prior counts exactly as the Python cap judged them: working
     # sets in the 7 days before the session date (same-date work is
@@ -1211,7 +1241,9 @@ def _trim_facts(
         for exercise_id in rows["exercise_id"]:
             pattern = taxonomy.get(str(exercise_id), {}).get("pattern")
             if pattern:
-                key = volume.volume_target_key(str(pattern))
+                key = volume.volume_target_key(
+                    str(pattern), keys=volume_cfg.pattern_volume_keys
+                )
                 prior_counts[key] = prior_counts.get(key, 0) + 1
     mrv = {
         "enabled": bool(volume_cfg.apply_mrv_cap),
@@ -1894,7 +1926,7 @@ def build_document(
             },
         },
         # Flare (schema v19) and the continuity calibration
-        # (schema v20) are both core-derived; no modifier fact
+        # (schema v21) are both core-derived; no modifier fact
         # travels on the wire.
         "modifiers": {},
         "history": history,

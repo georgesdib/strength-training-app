@@ -6,11 +6,13 @@ single-leg RDL after `DEC-SPINE-05` replaced it with a sumo deadlift. This modul
 factual tables from `session-types.v1.yaml`, the exercise taxonomy, the volume config and the
 spinal rule, so a template change either updates the document or fails its test.
 
-Display grouping is deliberate. The weekly table groups exercise ids into the lift groups a
-reader thinks in (squat, bench, trap-bar, sumo, ...), not the raw taxonomy patterns: split
-squat belongs to the squat pattern for the volume ledger, but the review reports it on its own
-line. Every template exercise must belong to exactly one group; an unknown id raises rather
-than being silently dropped.
+Display grouping is the volume target key (issue #113 stage 2): the weekly
+table groups the emitted defaults by the configured `volume_key` of their
+pattern, the same grouping the ledger, landmarks and role-quality
+comparisons use. Optional accessories are structural `choose_one` groups,
+not a lift family; the review names the group structure and counts the
+first alternative's sets under its volume key. An unknown exercise or
+pattern raises rather than being silently dropped.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
+from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import templates
 from strength_coach.rules import load_document, registry
 from strength_coach.utils import config_io, exercises
@@ -27,29 +30,6 @@ END = "<!-- END GENERATED PROGRAMME SUMMARY -->"
 
 # The documented balanced six-session cycle: two squat, two hinge, two bench emphasis.
 CYCLE: tuple[str, ...] = ("squat", "hinge", "bench_squat", "squat", "hinge", "bench_hinge")
-
-# One display group per exercise a template may prescribe. The label is the review's row name.
-LIFT_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("squat (SSB main + competition support)", ("ssb_squat", "competition_squat")),
-    ("bench (main + support)", ("bench_press", "bench_press_narrow", "bench_press_pause")),
-    ("trap-bar deadlift", ("trap_bar_deadlift",)),
-    ("sumo deadlift", ("sumo_deadlift",)),
-    ("back extension", ("back_extension", "hyperextension")),
-    ("horizontal row", ("dumbbell_row",)),
-    ("vertical pull", ("pull_up", "lat_pulldown")),
-    ("overhead press", ("overhead_press_seated",)),
-    ("split squat", ("split_squat",)),
-    ("single-leg RDL", ("single_leg_db_rdl",)),
-    ("hip extension", ("hip_thrust",)),
-    ("knee-flexion hamstrings", ("lying_leg_curls", "nordic_curl", "seated_cable_leg_curl")),
-    ("core", ("ab_wheel", "hanging_leg_raise", "plank", "side_plank", "bird_dog",
-              "pallof_press", "flat_bench_sit_ups", "high_to_low_cable_chop",
-              "incline_sit_ups", "carry")),
-    ("optional accessory", ("dumbell_curl_alternating", "lateral_raise",
-                            "barbell_calf_raises", "face_pull", "leg_extension",
-                            "pushups_chest_emphasis", "kettlebell_swing")),
-    ("power", ("box_jump", "broad_jump", "medicine_ball_chest_pass")),
-)
 
 class SummaryError(ValueError):
     """The configuration cannot be summarised without guessing."""
@@ -155,24 +135,51 @@ def session_rows() -> list[SessionRow]:
 
 
 def group_for(exercise_id: str) -> str | None:
-    for label, members in LIFT_GROUPS:
-        if exercise_id in members:
-            return label
-    return None
+    """The volume target key of an exercise's pattern, or None if unknown."""
+    entity = exercises.taxonomy().entities.get(exercise_id, {})
+    pattern = entity.get("pattern")
+    if not pattern:
+        return None
+    return volume_feature.volume_target_key(str(pattern))
 
 
 def weekly_sets() -> dict[str, float]:
-    """Sets per week per display group over the six-session cycle."""
-    totals: dict[str, float] = {label: 0.0 for label, _members in LIFT_GROUPS}
+    """Sets per week per volume target key over the six-session cycle.
+
+    Emitted slots only: the first alternative of each `choose_one` group
+    stands for the group, and its sets count under its own volume key.
+    Keys are ordered by first appearance in the cycle.
+    """
+    totals: dict[str, float] = {}
     for session_type in CYCLE:
         template = templates.SessionTemplate.load(session_type)
         for slot in _emitted_slots(template):
             exercise_id = _exercise_id(slot)
             label = group_for(exercise_id)
             if label is None:
-                raise SummaryError(f"{exercise_id}: no display group for the programme summary")
-            totals[label] += float(slot.sets)
+                raise SummaryError(
+                    f"{exercise_id}: no volume target key for the programme summary"
+                )
+            totals[label] = totals.get(label, 0.0) + float(slot.sets)
     return {label: sets / 2.0 for label, sets in totals.items()}
+
+
+def choose_one_structure() -> list[str]:
+    """Display rows for the structural choose_one groups, derived from templates.
+
+    The resolver treats each group as one joint search unit over its
+    alternative collections; this row is display only.
+    """
+    groups: dict[tuple[str, tuple[str, ...]], list[str]] = {}
+    for session_type in templates.SESSION_TYPES:
+        template = templates.SessionTemplate.load(session_type)
+        for group, alternatives in template.choose_one:
+            groups.setdefault((group, alternatives), []).append(session_type)
+    return [
+        f"`{group}` choose_one in {', '.join(sessions)}: "
+        f"{' | '.join(alternatives)}"
+        for (group, alternatives), sessions in sorted(groups.items())
+    ]
 
 
 def _format_sets(value: float) -> str:
@@ -182,7 +189,10 @@ def _format_sets(value: float) -> str:
 def source_digest() -> str:
     """A stable fingerprint of every config input the summary reads."""
     return config_io.source_digest(
-        ("session_types", "catalogue", "taxonomy", "volume", "programme_rules")
+        (
+            "session_types", "catalogue", "taxonomy", "volume",
+            "programme_rules", "patterns",
+        )
     )
 
 
@@ -215,12 +225,19 @@ def render() -> str:
         "Over six sessions (two weeks): squat, hinge, bench+squat, squat, hinge, bench+hinge.",
         f"Planned average is **{_format_sets(total_sets)} working sets/week** across three sessions.",
         "",
-        "| lift group | sets/week |",
+        "| volume key | sets/week |",
         "|---|---:|",
     ])
-    for label, _members in LIFT_GROUPS:
-        lines.append(f"| {label} | {_format_sets(totals[label])} |")
+    for label, sets in totals.items():
+        lines.append(f"| {label} | {_format_sets(sets)} |")
     lines.append(f"| **total** | **{_format_sets(total_sets)}** |")
+    lines.extend([
+        "",
+        "Slot structure: each `choose_one` group emits exactly one alternative "
+        "(the first is shown in the session table and counted under its volume "
+        "key above).",
+    ])
+    lines.extend(f"- {row}" for row in choose_one_structure())
     lines.extend([
         "",
         f"Counted spinal cost: **{week_costs[0]:g}** for the first week "

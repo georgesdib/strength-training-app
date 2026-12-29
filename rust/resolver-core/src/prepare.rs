@@ -921,7 +921,7 @@ mod tests {
         let mut candidate = candidate("a", "squat");
         candidate.primary_compound = true;
         doc.slots[0].candidates = vec![candidate];
-        // The basis arrives as a raw override row (schema v20);
+        // The basis arrives as a raw override row (schema v21);
         // prepare derives basis and load fact from it.
         doc.history.overrides.push(crate::input::E1rmOverrideRow {
             override_id: 1,

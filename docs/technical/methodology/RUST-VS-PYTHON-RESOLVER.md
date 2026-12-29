@@ -46,7 +46,7 @@ hard-exclude constraint only, so cannot-do reports `cannot_do` — owner accepte
 Issue #98 PR 3 moved dwell/last-used, the e1RM basis/decay, load
 facts/progression evidence, per-lift components and the
 continuity/VBT calibration fits into the core from bounded raw
-history rows/policy (schema v20). Still adapter-side: deload
+history rows/policy (schema v21). Still adapter-side: deload
 decision and history-derived volume/trim facts (including the
 under-MEV injury-blocked group fact) (PR 4-5 of [#98](https://github.com/georgesdib/strength-training-app/issues/98)).
 The field-by-field ownership ledger is

@@ -4,7 +4,7 @@
 //! catalogue, taxonomy, settings and YAML policy into this document;
 //! the core's `prepare` pass derives the policy facts it owns
 //! (calendar/DUP/competition, schema v18; safety, schema v19;
-//! training history, schema v20). The
+//! training history, schema v21). The
 //! core never reads YAML, SQLite or the clock. Missing data is
 //! explicit (`None` / `Unknown`), never an optimistic default.
 //!
@@ -22,7 +22,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 20;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 21;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -61,7 +61,7 @@ pub struct ResolverInput {
     /// The core derives every safety fact from these in `prepare`.
     pub safety: SafetyInput,
     /// Raw training-history rows and resolved history policy
-    /// (schema v20, issue #98 PR 3): bounded set/day/override
+    /// (schema v21, issue #98 PR 3): bounded set/day/override
     /// records per derivation plus the YAML policy each derivation
     /// judges from. The core derives dwell/last-used, the e1RM
     /// basis and decay, load facts, per-lift components and the
@@ -230,7 +230,7 @@ pub struct ChooseOneGroup {
 #[serde(deny_unknown_fields)]
 /// The previous performed choice for a slot, resolved to the facts the
 /// main-lift specificity class compares against (same lift, same
-/// lift-group family, same pattern, another permitted pattern). Carrying
+/// pattern, another permitted pattern). Carrying
 /// the facts, not just the id, keeps the core free of taxonomy lookups:
 /// a previous exercise outside today's pool still classifies correctly.
 pub struct PreviousChoice {
@@ -238,8 +238,6 @@ pub struct PreviousChoice {
     pub exercise_id: String,
     /// Its taxonomy pattern, if classified.
     pub pattern: Option<String>,
-    /// Its lift-group family (`summary.LIFT_GROUPS` label), if grouped.
-    pub lift_group_family: Option<String>,
     /// Its materialised volume-target key, if it has a pattern.
     pub volume_target_key: Option<String>,
     /// Its primary muscles.
@@ -780,7 +778,7 @@ impl LoadUnknownReason {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// One candidate's load fact, derived in prepare from the raw
-/// history rows (schema v20); never on the wire.
+/// history rows (schema v21); never on the wire.
 ///
 /// `base_load_kg` is the pre-modifier load the evidence supports;
 /// the core recomputes it from `prior_load_kg`/`decision` and the
@@ -1052,7 +1050,7 @@ pub struct LoadAdjustmentSettings {
     pub lift_corroborating: Vec<String>,
     /// Neutral mean RIR of the last session (thresholds YAML
     /// `load_adjustment.lift.rir_reference`): the RIR component is
-    /// 0.5 at this value. Supplied since schema v20, when the
+    /// 0.5 at this value. Supplied since schema v21, when the
     /// components themselves became core-derived.
     pub lift_rir_reference: f64,
     /// e1RM trend tolerance: a latest/prior ratio this far from 1
@@ -1148,7 +1146,7 @@ impl E1rmSelector {
     }
 }
 
-/// Core-derived load basis (schema v20, issue #98 PR 3). `None`
+/// Core-derived load basis (schema v21, issue #98 PR 3). `None`
 /// on the candidate means unknown: a load must never be invented
 /// from it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1177,11 +1175,8 @@ pub struct Candidate {
     /// Taxonomy movement pattern; `None` when unclassified (neutral, not permitted
     /// by default: eligibility decides).
     pub pattern: Option<String>,
-    /// Lift-group family (`summary.LIFT_GROUPS` label), if grouped. This
-    /// is the family specificity/complementarity/redundancy/coverage
-    /// compare.
-    pub lift_group_family: Option<String>,
-    /// Materialised volume-target key (`volume_target_key(pattern)`):
+    /// Materialised volume-target key (the pattern registry's configured
+    /// `volume_key` for the candidate's pattern):
     /// the weekly ledger group this exercise's sets count towards, and
     /// the key required-pattern coverage matches. `None` when the
     /// candidate has no pattern; its sets then count towards no group.
@@ -1461,7 +1456,7 @@ pub struct ModifierInputs {
     #[serde(skip)]
     pub flare: Option<FlareReading>,
     /// Return-to-training calibration fitted in prepare from the raw
-    /// history rows (schema v20).
+    /// history rows (schema v21).
     /// completed return sessions (schema v14, issues #104/#105):
     /// per gap band, the calibrated load factor when the band is
     /// sufficiently observed, else the typed reason the fixed
@@ -1849,14 +1844,14 @@ pub struct RoleQualitySettings {
     pub role_priority: Vec<String>,
     /// Criterion order per role.
     pub criteria: RoleQualityCriteria,
-    /// Specificity scale (`same_lift`/`same_lift_group`/`same_pattern`/
+    /// Specificity scale (`same_lift`/`same_pattern`/
     /// `other_permitted_pattern` + missing).
     pub specificity: ClassScale,
     /// Exposure band settings.
     pub exposure: ExposureSettings,
     /// Suitability classes.
     pub suitability: SuitabilityClasses,
-    /// Complementarity scale (`same_pattern`/`same_family`/`complementary`).
+    /// Complementarity scale (`same_pattern`/`complementary`).
     pub complementarity: ClassScale,
     /// Volume-usefulness scale + tolerance.
     pub volume_usefulness: ClassScale,
@@ -2155,7 +2150,7 @@ pub struct PatternPolicy {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Raw training-history rows and resolved history policy (schema
-/// v20, issue #98 PR 3).
+/// v21, issue #98 PR 3).
 ///
 /// Each derivation reads its own bounded row list, complete for
 /// that derivation, so no derivation silently judges a subset
@@ -2212,6 +2207,70 @@ pub struct HistoryInput {
     pub continuity_policy: ContinuityPolicy,
 }
 
+/// One recorded data-quality flag on a history set.
+///
+/// The wire form is the stored flag name. The known names are
+/// variants, so a derivation matches on the type, never on a
+/// string literal a rename could silently break: renaming a
+/// stored flag means renaming it here and at its single
+/// definition in the host's ingestion layer together. An
+/// unrecognised name is preserved as [`SetFlag::Other`] rather
+/// than rejected: a flag this core does not judge must not make
+/// the whole document malformed, and it round-trips unchanged.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum SetFlag {
+    Warmup,
+    RepsTypo,
+    SecondsNotReps,
+    LoadBasisUnknown,
+    NoRir,
+    SuspectRir,
+    Other(String),
+}
+
+impl SetFlag {
+    /// The stored/wire name of this flag.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Warmup => "WARMUP",
+            Self::RepsTypo => "REPS_TYPO",
+            Self::SecondsNotReps => "SECONDS_NOT_REPS",
+            Self::LoadBasisUnknown => "LOAD_BASIS_UNKNOWN",
+            Self::NoRir => "NO_RIR",
+            Self::SuspectRir => "SUSPECT_RIR",
+            Self::Other(name) => name,
+        }
+    }
+}
+
+impl From<&str> for SetFlag {
+    fn from(name: &str) -> Self {
+        match name {
+            "WARMUP" => Self::Warmup,
+            "REPS_TYPO" => Self::RepsTypo,
+            "SECONDS_NOT_REPS" => Self::SecondsNotReps,
+            "LOAD_BASIS_UNKNOWN" => Self::LoadBasisUnknown,
+            "NO_RIR" => Self::NoRir,
+            "SUSPECT_RIR" => Self::SuspectRir,
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
+impl Serialize for SetFlag {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for SetFlag {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Ok(Self::from(name.as_str()))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// One raw clean set record. Absent measurements are explicit
@@ -2232,8 +2291,9 @@ pub struct HistorySet {
     /// missing classification is derived, never pre-judged.
     pub rir: Option<f64>,
     pub is_working_set: bool,
-    /// Recorded data-quality flags, as stored.
-    pub flags: String,
+    /// Recorded data-quality flags, typed at extraction from the
+    /// stored flag list (see [`SetFlag`]).
+    pub flags: Vec<SetFlag>,
     /// Effective mean velocity, when measured.
     pub velocity_mps: Option<f64>,
 }
@@ -2270,6 +2330,13 @@ pub struct E1rmWithdrawalRow {
 pub struct E1rmPolicy {
     pub window_days: u32,
     pub robust_window_days: u32,
+    /// Highest reps whose estimate is full quality; beyond it the
+    /// estimate is `degraded` (thresholds YAML
+    /// `load.e1rm_max_reliable_reps`, profile-resolved).
+    pub max_reliable_reps: u32,
+    /// Highest reps an estimate accepts at all (thresholds YAML
+    /// `load.e1rm_max_usable_reps`, profile-resolved).
+    pub max_usable_reps: u32,
     /// Selector for set-derived bases; `override` is not a
     /// selector and is rejected in `prepare`.
     pub source: E1rmSelector,
@@ -2335,8 +2402,8 @@ pub struct VbtPolicy {
     pub min_load_fraction: f64,
     pub reps_min: u32,
     pub reps_max: u32,
-    pub fit_rir_low: u32,
-    pub fit_rir_high: u32,
+    pub fit_rir_low: WorkingRir,
+    pub fit_rir_high: WorkingRir,
     pub outlier_k: f64,
     pub outlier_min_group: u32,
     pub outlier_passes: u32,

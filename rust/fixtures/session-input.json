@@ -1,5 +1,5 @@
 {
-  "schema_version": 20,
+  "schema_version": 21,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -34,7 +34,6 @@
         {
           "exercise_id": "synthetic_box_jump",
           "pattern": "power_jump",
-          "lift_group_family": null,
           "volume_target_key": null,
           "primary_muscles": [
             "quadriceps",
@@ -82,7 +81,6 @@
       "previous_choice": {
         "exercise_id": "synthetic_ssb_squat",
         "pattern": "squat",
-        "lift_group_family": "squat",
         "volume_target_key": "squat",
         "primary_muscles": [
           "erectors",
@@ -94,7 +92,6 @@
         {
           "exercise_id": "synthetic_ssb_squat",
           "pattern": "squat",
-          "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
             "erectors",
@@ -129,7 +126,6 @@
         {
           "exercise_id": "synthetic_front_squat",
           "pattern": "squat",
-          "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
             "quadriceps",
@@ -161,7 +157,6 @@
         {
           "exercise_id": "synthetic_belt_squat",
           "pattern": "squat",
-          "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
             "quadriceps",
@@ -192,7 +187,6 @@
         {
           "exercise_id": "synthetic_paused_squat",
           "pattern": "squat",
-          "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
             "quadriceps"
@@ -215,7 +209,6 @@
         {
           "exercise_id": "synthetic_squat_to_box",
           "pattern": "squat",
-          "lift_group_family": "squat",
           "volume_target_key": "squat",
           "primary_muscles": [
             "glutes",
@@ -261,7 +254,6 @@
       "previous_choice": {
         "exercise_id": "synthetic_narrow_bench",
         "pattern": "horizontal_push",
-        "lift_group_family": "bench",
         "volume_target_key": "horizontal_push",
         "primary_muscles": [
           "triceps",
@@ -272,7 +264,6 @@
         {
           "exercise_id": "synthetic_narrow_bench",
           "pattern": "horizontal_push",
-          "lift_group_family": "bench",
           "volume_target_key": "horizontal_push",
           "primary_muscles": [
             "triceps",
@@ -303,7 +294,6 @@
         {
           "exercise_id": "synthetic_paused_bench",
           "pattern": "horizontal_push",
-          "lift_group_family": "bench",
           "volume_target_key": "horizontal_push",
           "primary_muscles": [
             "pectorals",
@@ -332,7 +322,6 @@
         {
           "exercise_id": "synthetic_floor_press",
           "pattern": "horizontal_push",
-          "lift_group_family": "bench",
           "volume_target_key": "horizontal_push",
           "primary_muscles": [
             "pectorals"
@@ -385,7 +374,6 @@
         {
           "exercise_id": "synthetic_dumbbell_row",
           "pattern": "horizontal_pull",
-          "lift_group_family": "horizontal row",
           "volume_target_key": "horizontal_pull",
           "primary_muscles": [
             "lats",
@@ -416,7 +404,6 @@
         {
           "exercise_id": "synthetic_cable_row",
           "pattern": "horizontal_pull",
-          "lift_group_family": "horizontal row",
           "volume_target_key": "horizontal_pull",
           "primary_muscles": [
             "lats"
@@ -444,7 +431,6 @@
         {
           "exercise_id": "synthetic_lat_pulldown",
           "pattern": "vertical_pull",
-          "lift_group_family": "vertical pull",
           "volume_target_key": "vertical_pull",
           "primary_muscles": [
             "lats"
@@ -496,7 +482,6 @@
         {
           "exercise_id": "synthetic_ab_wheel",
           "pattern": "core_anti_extension",
-          "lift_group_family": "core",
           "volume_target_key": "core",
           "primary_muscles": [
             "abdominals"
@@ -548,7 +533,6 @@
         {
           "exercise_id": "synthetic_plank",
           "pattern": "core_isometric",
-          "lift_group_family": "core",
           "volume_target_key": "core",
           "primary_muscles": [
             "abdominals"
@@ -829,7 +813,6 @@
       "specificity": {
         "classes": {
           "same_lift": 3,
-          "same_lift_group": 2,
           "same_pattern": 1,
           "other_permitted_pattern": 0
         },
@@ -853,7 +836,6 @@
       "complementarity": {
         "classes": {
           "same_pattern": 1,
-          "same_family": 1,
           "complementary": 3
         },
         "missing": 2,
@@ -1453,7 +1435,7 @@
         "reps": 5.0,
         "rir": 0.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1466,7 +1448,7 @@
         "reps": 5.0,
         "rir": 0.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1479,7 +1461,7 @@
         "reps": 5.0,
         "rir": 0.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1492,7 +1474,7 @@
         "reps": 5.0,
         "rir": 0.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       }
     ],
@@ -1508,7 +1490,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1521,7 +1503,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1534,7 +1516,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1547,7 +1529,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1560,7 +1542,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1573,7 +1555,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1586,7 +1568,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1599,7 +1581,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1612,7 +1594,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1625,7 +1607,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1638,7 +1620,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1651,7 +1633,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1664,7 +1646,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1677,7 +1659,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1690,7 +1672,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1703,7 +1685,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1716,7 +1698,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1729,7 +1711,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1742,7 +1724,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1755,7 +1737,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1768,7 +1750,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1781,7 +1763,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1794,7 +1776,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       },
       {
@@ -1807,7 +1789,7 @@
         "reps": 5.0,
         "rir": 2.0,
         "is_working_set": true,
-        "flags": "",
+        "flags": [],
         "velocity_mps": null
       }
     ],
@@ -1847,7 +1829,9 @@
         "grace_days": 21.0,
         "weekly_decay": 0.01,
         "max_decay": 0.1
-      }
+      },
+      "max_reliable_reps": 10,
+      "max_usable_reps": 20
     },
     "progression_policy": {
       "min_rir_at_top": 1,

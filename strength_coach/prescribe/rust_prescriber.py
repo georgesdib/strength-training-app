@@ -919,7 +919,7 @@ def convert(
     slots = {str(slot["id"]): slot for slot in document.get("slots") or []}
     # Core-derived facts (suitability, injury exclusion, veto,
     # pattern disablement, dwell/basis/load fact/components) are
-    # not on the wire (schemas v19/v20); the checker's independent
+    # not on the wire (schemas v19/v21); the checker's independent
     # re-derivation supplies them for conversion provenance and
     # diagnostics, so the adapter carries no second derivation.
     prepared = rust_validity.prepare_document(dict(document))
@@ -1785,7 +1785,7 @@ def _prune_to_forced_slot(
     deload["applied"] = None
     deload["suggestion"] = None
     # Per-lift components are core-derived from the history rows
-    # (schema v20), so neutralising them states the lift policy
+    # (schema v21), so neutralising them states the lift policy
     # disabled; the rows stay for basis/load-fact derivation.
     document.setdefault("history", {}).setdefault("lift_policy", {})[
         "enabled"
@@ -2035,7 +2035,7 @@ def resolve_forced_exercise(
         )
     candidate = slot["candidates"][0]
     document = _prune_to_forced_slot(document, forced.slot_id)
-    # The load fact is core-derived (schema v20); the checker's
+    # The load fact is core-derived (schema v21); the checker's
     # re-derivation names its shape for refusal diagnostics. A
     # malformed document still reaches the core, which refuses
     # it as the authority.

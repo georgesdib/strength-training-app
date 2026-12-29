@@ -49,18 +49,20 @@ const EPLEY_DIVISOR: f64 = 30.0;
 /// of two denominators (or their reciprocals), never a restated
 /// formula. Kept in denominator form so the arithmetic is the
 /// division the methodology states, bit for bit.
-#[must_use]
-pub fn epley_denominator(reps: u32, rir: WorkingRir) -> f64 {
-    1.0 + f64::from(reps + rir.get()) / EPLEY_DIVISOR
-}
-
-/// Fraction of e1RM prescribed for `reps` at `rir`.
-/// Epley denominator for recorded (fractional) reps/RIR: the
-/// same identity as [`epley_denominator`] for history evidence,
-/// whose reps and RIR are recorded cells, not targets.
+/// The one Epley denominator identity, on recorded
+/// (fractional) reps/RIR: history evidence states recorded
+/// cells, not targets. The typed form below delegates here, so
+/// the formula exists exactly once.
 #[must_use]
 pub fn epley_denominator_f64(reps: f64, rir: f64) -> f64 {
     1.0 + (reps + rir) / EPLEY_DIVISOR
+}
+
+/// Typed form of [`epley_denominator_f64`] for a scheme's
+/// integer reps at a working RIR target.
+#[must_use]
+pub fn epley_denominator(reps: u32, rir: WorkingRir) -> f64 {
+    epley_denominator_f64(f64::from(reps), f64::from(rir.get()))
 }
 
 #[must_use]
@@ -89,7 +91,7 @@ pub struct SolvedLoad {
 
 /// Equipment increment a load fact's base is rounded to: the
 /// load increment when the candidate states one, else the
-/// rounding increment stated for every candidate (schema v20:
+/// rounding increment stated for every candidate (schema v21:
 /// a non-loadable candidate's base rounds to its equipment
 /// increment, not to a compiled precision).
 #[must_use]

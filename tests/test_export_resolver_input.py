@@ -66,7 +66,17 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 20
+    assert document["schema_version"] == 21
+    # e1RM rep caps travel as supplied policy (thresholds YAML via
+    # the profile), never as a core/checker constant.
+    assert document["history"]["e1rm_policy"]["max_reliable_reps"] == 10
+    assert document["history"]["e1rm_policy"]["max_usable_reps"] == 20
+    # History flags travel as a typed name list, not stored text.
+    for rows in document["history"].values():
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict) and "flags" in row:
+                    assert isinstance(row["flags"], list)
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
@@ -110,7 +120,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
     assert ssb["pattern"] == "squat"
     assert ssb["volume_target_key"] == "squat"
-    assert ssb["lift_group_family"] == "squat (SSB main + competition support)"
+    assert "lift_group_family" not in ssb  # removed in schema v20 (#113 stage 2)
     assert ssb["primary_muscles"]
     # Per-exposure units (option B): the SSB squat is known not to count
     # towards the spinal cap (not high-fatigue-spinal), so 0.0 — while a
@@ -422,7 +432,6 @@ def test_previous_choice_carries_specificity_facts() -> None:
     assert previous == {
         "exercise_id": "ssb_squat",
         "pattern": "squat",
-        "lift_group_family": "squat (SSB main + competition support)",
         "volume_target_key": "squat",
         "primary_muscles": ["quadriceps", "glutes"],
     }
@@ -502,7 +511,7 @@ def test_node_budget_default_comes_from_settings_yaml() -> None:
 
 
 def test_candidate_days_reconstructed_as_of() -> None:
-    """Schema v20: distinct clean working days travel raw; the
+    """Schema v21: distinct clean working days travel raw; the
     core/checker derive dwell (modulo target) and last-used.
     Voided sessions and later days do not vote."""
     store = _synthetic_store()
@@ -1082,7 +1091,7 @@ def test_back_flare_facts_export_from_dated_state() -> None:
 
 
 def test_load_fact_shapes_derived_from_history() -> None:
-    """Schema v20 fact derivation: every shape, forced hold,
+    """Schema v21 fact derivation: every shape, forced hold,
     unknowns — re-derived by the checker from the raw history
     rows exactly as the core derives them."""
     import copy
@@ -1106,7 +1115,7 @@ def test_load_fact_shapes_derived_from_history() -> None:
             "set_id": 7, "session_id": "s1",
             "exercise_id": "synthetic_ssb_squat", "date": "2026-11-01",
             "load_kg": 47.5, "load_basis": "total", "reps": 12.0,
-            "rir": 2.0, "is_working_set": True, "flags": "",
+            "rir": 2.0, "is_working_set": True, "flags": [],
             "velocity_mps": None,
         }]
         document["history"]["progression_policy"][
@@ -1285,3 +1294,17 @@ def test_injury_safety_yaml_missing_keys_fail_fast() -> None:
         mutate(mutated)
         with pytest.raises(injury_signal.InjuryConfigError):
             injury_signal.InjuryConfig.from_document(mutated)
+
+
+def test_history_flags_parse_stored_list_and_fail_fast() -> None:
+    from strength_coach.ingest.clean import FLAG_REPS_TYPO
+    from strength_coach.prescribe import rust_export
+
+    assert rust_export._history_flags('["REPS_TYPO", "FUTURE_FLAG"]', 1) == [
+        FLAG_REPS_TYPO,
+        "FUTURE_FLAG",
+    ]
+    assert rust_export._history_flags("", 1) == []
+    assert rust_export._history_flags(None, 1) == []
+    with pytest.raises(ValueError, match="not a stored JSON list"):
+        rust_export._history_flags("REPS_TYPO", 1)

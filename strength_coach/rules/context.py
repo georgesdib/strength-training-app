@@ -38,23 +38,31 @@ class History:
     @classmethod
     def load(cls, conn, *, start: str | None = None,
              end: str | None = None,
-             entities: Mapping[str, Mapping[str, Any]] | None = None) -> History:
-        """Load and enrich training history within the requested date bounds."""
+             entities: Mapping[str, Mapping[str, Any]] | None = None,
+             e1rm_rep_caps: tuple[int, int] | None = None) -> History:
+        """Load and enrich training history within the requested date bounds.
+
+        `e1rm_rep_caps` is the profile-resolved (reliable, usable)
+        pair; absent, enrichment uses the thresholds-YAML caps.
+        """
         return cls._from_reads(
             sets=queries.clean_sets(conn, start=start, end=end),
             sessions=queries.sessions(conn, start=start, end=end),
             entities=entities,
+            e1rm_rep_caps=e1rm_rep_caps,
         )
 
     @classmethod
     def from_store(cls, store, *, start: str | None = None,
                    end: str | None = None,
-                   entities: Mapping[str, Mapping[str, Any]] | None = None) -> History:
+                   entities: Mapping[str, Mapping[str, Any]] | None = None,
+                   e1rm_rep_caps: tuple[int, int] | None = None) -> History:
         """`load`, reading through the store view."""
         return cls._from_reads(
             sets=store.clean_sets(start=start, end=end),
             sessions=store.sessions(start=start, end=end),
             entities=entities,
+            e1rm_rep_caps=e1rm_rep_caps,
         )
 
     @classmethod
@@ -64,12 +72,21 @@ class History:
         sets: pd.DataFrame,
         sessions: pd.DataFrame,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
+        e1rm_rep_caps: tuple[int, int] | None = None,
     ) -> History:
         """Enrich the two frames; the shared body of `load` and `from_store`."""
         if not sets.empty:
             # Enrichment is required for e1RM (max-single detection) and for the shared
             # velocity/effort fields; it is the same transform the feature layer uses.
-            sets = derived.enrich(sets, entities)
+            if e1rm_rep_caps is None:
+                sets = derived.enrich(sets, entities)
+            else:
+                sets = derived.enrich(
+                    sets,
+                    entities,
+                    max_reliable_reps=e1rm_rep_caps[0],
+                    max_usable_reps=e1rm_rep_caps[1],
+                )
         return cls(sets=_with_iso_week(sets), sessions=sessions)
 
     def until(self, end: str | None) -> History:
@@ -340,6 +357,7 @@ class RuleContext:
         spinal_intensity_factors: Any = None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
         decay: Any = None,
+        e1rm_rep_caps: tuple[int, int] | None = None,
     ) -> RuleContext:
         """Build the context, deriving symptom state and block week when possible.
 
@@ -351,7 +369,7 @@ class RuleContext:
         from the declared `block_start_date` — never inferred.
         """
         if history is None:
-            history = History.load(conn, start=start, end=end)
+            history = History.load(conn, start=start, end=end, e1rm_rep_caps=e1rm_rep_caps)
         return cls._from_history(
             history,
             end=end,
@@ -384,10 +402,11 @@ class RuleContext:
         spinal_intensity_factors: Any = None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
         decay: Any = None,
+        e1rm_rep_caps: tuple[int, int] | None = None,
     ) -> RuleContext:
         """`from_store`, reading through the store view instead of a connection."""
         if history is None:
-            history = History.load(store.conn, start=start, end=end)
+            history = History.load(store.conn, start=start, end=end, e1rm_rep_caps=e1rm_rep_caps)
         return cls._from_history(
             history,
             end=end,
@@ -419,6 +438,7 @@ class RuleContext:
         spinal_intensity_factors: Any = None,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
         decay: Any = None,
+        e1rm_rep_caps: tuple[int, int] | None = None,
     ) -> RuleContext:
         """The shared assembly, from one enriched history and one dated state."""
         scoped = history.until(end)

@@ -211,6 +211,9 @@ def _definitions() -> tuple[SettingDefinition, ...]:
     # loaders (issue #96 PR A keys, registered for the settings panel):
     # no literal default, and a missing YAML key fails fast here.
     load_adjustment = _load_adjustment_values(LoadAdjustmentConfig.load())
+    # e1RM rep-cap defaults derive from the thresholds YAML loader:
+    # no literal default, a missing key fails fast here.
+    thresholds_defaults = Thresholds.load()
     injury_config = InjuryConfig.load()
     injury_ceiling = _injury_values(injury_config)
     items = [
@@ -307,6 +310,19 @@ def _definitions() -> tuple[SettingDefinition, ...]:
         _d("e1rm.robust_window_days", "e1RM", "Robust window days", "int", 28,
            "thresholds.v1.yaml", "prescription_policy", "Median window.",
            minimum=7, maximum=365),
+        _d("e1rm.max_reliable_reps", "e1RM", "e1RM reliable rep cap", "int",
+           thresholds_defaults.e1rm_max_reliable_reps,
+           "thresholds.v1.yaml", "prescription_policy",
+           "Highest reps whose set e1RM is full quality; beyond it the "
+           "estimate is marked degraded. Used by both Python and Rust paths.",
+           minimum=1, maximum=50),
+        _d("e1rm.max_usable_reps", "e1RM", "e1RM usable rep cap", "int",
+           thresholds_defaults.e1rm_max_usable_reps,
+           "thresholds.v1.yaml", "prescription_policy",
+           "Highest reps a set e1RM accepts at all; a higher-rep set is not "
+           "a strength measurement. Must be at least the reliable cap. "
+           "Used by both Python and Rust paths.",
+           minimum=1, maximum=100),
         _d("e1rm.plausibility.enabled", "e1RM", "Plausibility advisory", "bool", True,
            "thresholds.v1.yaml", "display", "Show the e1RM plausibility warning."),
         _d("e1rm.plausibility.reference_days", "e1RM", "Plausibility window", "int", 28,
@@ -929,6 +945,8 @@ def _snapshot_values() -> dict[str, Any]:
         "e1rm.window_days": int(thresholds.e1rm_window_days),
         "e1rm.source": str(thresholds.e1rm_source),
         "e1rm.robust_window_days": int(thresholds.e1rm_robust_window_days),
+        "e1rm.max_reliable_reps": int(thresholds.e1rm_max_reliable_reps),
+        "e1rm.max_usable_reps": int(thresholds.e1rm_max_usable_reps),
         "e1rm.plausibility.enabled": bool(thresholds.plausibility_enabled),
         "e1rm.plausibility.reference_days": int(thresholds.plausibility_reference_days),
         "e1rm.plausibility.min_sets": int(thresholds.plausibility_min_sets),

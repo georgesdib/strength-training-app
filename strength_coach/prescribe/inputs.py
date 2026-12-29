@@ -41,7 +41,7 @@ from strength_coach.prescribe.canonical import canonical_json, content_digest
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v10"
+SCHEMA_VERSION = "prescription-inputs-v11"
 
 
 class PrescriptionInputsError(ValueError):

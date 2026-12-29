@@ -20,23 +20,26 @@ REVIEW = ROOT / "docs" / "technical" / "features" / "STRENGTH-PROGRAM-REVIEW.md"
 def test_the_review_names_the_sumo_and_the_hinge_accessories():
     block = summary.render()
     assert "Sumo Deadlift" in block
-    assert "single-leg RDL" in block
+    assert "Single Leg DB RDL" in block
     assert "Hip Thrust" in block
     assert "single_leg_db_rdl" not in block
 
 
 def test_the_weekly_totals_are_the_documented_cycle():
+    # Issue #113 stage 2: totals group by volume target key (the pattern
+    # registry's configured volume_key), not by lift-group labels. The
+    # split squat counts under squat; trap-bar and sumo under hinge.
     totals = summary.weekly_sets()
-    assert totals["squat (SSB main + competition support)"] == 4.5
-    assert totals["bench (main + support)"] == 9
-    assert totals["trap-bar deadlift"] == 3
-    assert totals["sumo deadlift"] == 1.5
-    assert totals["vertical pull"] == 4.5
-    assert totals["single-leg RDL"] == 3
-    assert totals["hip extension"] == 3
-    assert totals["knee-flexion hamstrings"] == 6
+    assert totals["squat"] == 7.5
+    assert totals["horizontal_push"] == 9
+    assert totals["hinge"] == 4.5
+    assert totals["vertical_pull"] == 4.5
+    assert totals["hinge_unilateral"] == 3
+    assert totals["hip_extension"] == 3
+    assert totals["knee_flexion"] == 6
     assert sum(totals.values()) == 76.5  # issue #72 optional accessory + core scheme
     assert summary.render().count("**76.5 working sets/week**") == 1
+    assert "| volume key | sets/week |" in summary.render()
 
 
 def test_the_spinal_costs_match_the_cycle():
@@ -47,17 +50,22 @@ def test_the_spinal_costs_match_the_cycle():
     assert "**5.5** for the second" in block
 
 
-def test_every_template_exercise_has_exactly_one_display_group():
-    grouped: dict[str, int] = {}
-    for _label, members in summary.LIFT_GROUPS:
-        for exercise_id in members:
-            grouped[exercise_id] = grouped.get(exercise_id, 0) + 1
-    assert all(count == 1 for count in grouped.values())
+def test_every_template_exercise_has_a_volume_key():
     for session_type in templates.SESSION_TYPES:
         for slot in templates.SessionTemplate.load(session_type).slots:
             exercise_id = slot.default_exercise
             assert exercise_id is not None
             assert summary.group_for(exercise_id) is not None, exercise_id
+
+
+def test_the_review_shows_the_choose_one_slot_structure():
+    rows = summary.choose_one_structure()
+    assert any(row.startswith("`accessory_optional` choose_one") for row in rows)
+    assert any(row.startswith("`core` choose_one") for row in rows)
+    block = summary.render()
+    assert "Slot structure:" in block
+    for row in rows:
+        assert row in block
 
 
 def test_the_committed_review_block_is_current():
@@ -76,8 +84,11 @@ def test_the_source_digest_is_stable():
     assert summary.render() == summary.render()
 
 
-def test_every_group_member_is_a_known_exercise():
+def test_group_for_is_the_configured_volume_key():
     known = exercises.taxonomy().entities
-    for _label, members in summary.LIFT_GROUPS:
-        for exercise_id in members:
-            assert exercise_id in known, exercise_id
+    assert "pushups_chest_emphasis" in known
+    # Accepted consequence (issue #113 stage 2): pushups group under the
+    # horizontal_push volume key, kettlebell swings under hinge.
+    assert summary.group_for("pushups_chest_emphasis") == "horizontal_push"
+    assert summary.group_for("kettlebell_swing") == "hinge"
+    assert summary.group_for("not_a_real_exercise") is None

@@ -73,12 +73,6 @@
         "time_based": {
           "type": "boolean"
         },
-        "lift_group_family": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "volume_target_key": {
           "type": [
             "string",
@@ -126,7 +120,6 @@
         "selection_tax",
         "demands",
         "load_increment_kg",
-        "lift_group_family",
         "stimulus_rating",
         "bodyweight",
         "direct_erector",
@@ -1039,7 +1032,6 @@
       "required": [
         "exercise_id",
         "pattern",
-        "lift_group_family",
         "volume_target_key",
         "primary_muscles"
       ],
@@ -1048,12 +1040,6 @@
           "type": "string"
         },
         "pattern": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "lift_group_family": {
           "type": [
             "string",
             "null"
@@ -2484,7 +2470,10 @@
           "type": "boolean"
         },
         "flags": {
-          "type": "string"
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "velocity_mps": {
           "type": [
@@ -2641,6 +2630,14 @@
             "robust_window_days": {
               "type": "integer"
             },
+            "max_reliable_reps": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "max_usable_reps": {
+              "minimum": 1,
+              "type": "integer"
+            },
             "source": {
               "enum": [
                 "override",
@@ -2677,6 +2674,8 @@
           "required": [
             "window_days",
             "robust_window_days",
+            "max_reliable_reps",
+            "max_usable_reps",
             "source",
             "decay"
           ],
@@ -2758,10 +2757,10 @@
               "type": "integer"
             },
             "fit_rir_low": {
-              "type": "integer"
+              "$ref": "#/$defs/workingRir"
             },
             "fit_rir_high": {
-              "type": "integer"
+              "$ref": "#/$defs/workingRir"
             },
             "outlier_k": {
               "type": "number"
@@ -2912,7 +2911,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 20
+      "const": 21
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2971,6 +2970,6 @@
     "safety",
     "history"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 20)",
+  "title": "Rust resolver input document (issue #80, schema_version 21)",
   "type": "object"
 }

@@ -1829,3 +1829,12 @@ def test_build_errors_carry_stable_codes() -> None:
         exc = resolver.ResolverBuildError(stage, "boom")
         assert exc.code == expected
         assert exc.as_dict()["code"] == expected
+
+
+def test_document_view_budget_carries_the_pattern_volume_keys(store) -> None:
+    """A document view keeps the gathered pattern -> volume-key mapping in its budget."""
+    from strength_coach.prescribe.store_view import DocumentView
+
+    source = _gathered_document(store)
+    view = DocumentView.from_inputs(source)
+    assert view.budget.pattern_volume_keys.get("squat_unilateral") == "squat"

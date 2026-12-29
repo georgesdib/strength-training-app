@@ -410,7 +410,6 @@ mod tests {
         s.previous_choice = Some(PreviousChoice {
             exercise_id: "prev".to_string(),
             pattern: Some("squat".to_string()),
-            lift_group_family: None,
             volume_target_key: Some("squat".to_string()),
             primary_muscles: Vec::new(),
         });

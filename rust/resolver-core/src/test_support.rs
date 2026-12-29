@@ -115,7 +115,6 @@ pub fn role_quality_settings() -> RoleQualitySettings {
         specificity: scale(
             &[
                 ("same_lift", 3),
-                ("same_lift_group", 2),
                 ("same_pattern", 1),
                 ("other_permitted_pattern", 0),
             ],
@@ -135,14 +134,7 @@ pub fn role_quality_settings() -> RoleQualitySettings {
             unrated: 2,
             eligible_with_caution: 1,
         },
-        complementarity: scale(
-            &[
-                ("same_pattern", 1),
-                ("same_family", 1),
-                ("complementary", 3),
-            ],
-            2,
-        ),
+        complementarity: scale(&[("same_pattern", 1), ("complementary", 3)], 2),
         volume_usefulness: volume_scale(),
         redundancy: scale(
             &[
@@ -183,7 +175,6 @@ pub fn candidate(exercise_id: &str, pattern: &str) -> Candidate {
     Candidate {
         exercise_id: exercise_id.to_string(),
         pattern: Some(pattern.to_string()),
-        lift_group_family: Some(pattern.to_string()),
         volume_target_key: Some(pattern.to_string()),
         primary_muscles: vec![format!("{pattern}_muscle")],
         main_lift: false,
@@ -651,6 +642,8 @@ pub fn history() -> HistoryInput {
             window_days: 84,
             robust_window_days: 28,
             source: E1rmSelector::BestUsable,
+            max_reliable_reps: 10,
+            max_usable_reps: 20,
             decay: DecayPolicy {
                 apply: true,
                 grace_days: 21.0,
@@ -669,8 +662,8 @@ pub fn history() -> HistoryInput {
             window_days: 84,
             reps_min: 1,
             reps_max: 8,
-            fit_rir_low: 0,
-            fit_rir_high: 4,
+            fit_rir_low: WorkingRir::ZERO,
+            fit_rir_high: rir(4),
             min_sets_lift: 12,
             min_sessions_lift: 3,
             min_sets_family: 24,
@@ -723,7 +716,7 @@ pub fn history_set(
         reps,
         rir: rir_value,
         is_working_set: true,
-        flags: String::new(),
+        flags: Vec::new(),
         velocity_mps: None,
     }
 }

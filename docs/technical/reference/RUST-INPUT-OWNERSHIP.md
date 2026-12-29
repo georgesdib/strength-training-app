@@ -1,10 +1,10 @@
 # Rust resolver input ownership ledger
 
-**Status:** PR 0 reference and PR 1-3 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-29. PR 1 is implemented at input schema v18, PR 2 at schema v19 and PR 3 at schema v20 (see implementation sections below); the "Current derivation" column records the pre-PR-1 adapter behaviour, and PR 4-5 remain planned. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
+**Status:** PR 0 reference and PR 1-3 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-29. PR 1 is implemented at input schema v18, PR 2 at schema v19, issue #113 stage 2 removes `lift_group_family` at schema v20 and PR 3 at schema v21 (see implementation sections below); the "Current derivation" column records the pre-PR-1 adapter behaviour, and PR 4-5 remain planned. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
 
 This ledger is the field-by-field audit behind #98. It covers every input field that the
 Python adapter derived instead of copying a raw host fact, taxonomy/config projection or
-request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v20. It exists so a derivation moves once: from the adapter to
+request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v21, which combines the issue #98 PR 1-3 moves with issue #113 stage 2. It exists so a derivation moves once: from the adapter to
 the Rust core, or is explicitly kept as an adapter fact or permanent adapter step.
 
 ## Ownership rule
@@ -39,7 +39,7 @@ The three buckets of #98 map as follows: `Core` is core derivation from exported
 | PR 0 | This ledger and the cross-repository on-device adapter contract; no behaviour change. |
 | PR 1 | Compact derivations already representable: DUP cycle; continuity gap/anchor; session hinge-day; competition-window top-set resolution; `top_set_would_apply`/`top_set_lift_ineligible`; exposure. **Implemented 2026-12-28, schema v18.** |
 | PR 2 | Raw safety facts: injury/flare/back-flare state; eligibility/veto/suitability/injury facts; per-lift injury ceiling; removal of the substitution pre-validation duplicate. **Implemented 2026-12-29, schema v19.** |
-| PR 3 | Raw training-history facts: e1RM basis/decay; dwell/last-used; load facts/progression evidence; per-lift components; continuity/VBT calibration. **Implemented 2026-12-29, schema v20.** |
+| PR 3 | Raw training-history facts: e1RM basis/decay; dwell/last-used; load facts/progression evidence; per-lift components; continuity/VBT calibration. **Implemented 2026-12-29, schema v21.** |
 | PR 4 | Raw volume-history facts: volume done/target/band; under-MEV; trim history inputs; scaled spinal spent. |
 | PR 5 | Deload decision trigger/scope; acceptance/deferral/issuance stays adapter state. |
 | PR 6 | On-device adapter implementation/conformance, only when adapter work is scheduled. |
@@ -64,18 +64,24 @@ updates, bounded raw windows and exporter performance measurement.
 - The exporter still computes the known-as-of injury signal for the under-MEV `blocked_region` fact only; that moves with volume history in PR 4.
 - Exporter performance (synthetic 36-session store, 20 builds, median): 386 ms vs 394 ms on the clean v18 base (noise-level, no regression); document 132,481 vs 131,894 bytes, of which the safety block is 17,064 bytes (0 symptom rows, 100 suitability rows, 0 constraint rows, 11 regions, 34 patterns in that store).
 
-## PR 3 implementation (schema v20)
+## PR 3 implementation (schema v21)
 
 - New raw wire inputs: top-level `history` — bounded row lists per derivation, each complete for the derivation it feeds, plus resolved policy. `candidate_days` (distinct clean working days strictly before the session, per candidate), `equivalents` (history-equivalent ids in taxonomy order), `e1rm_applicable` (taxonomy projection for every row exercise), `e1rm_sets` (working candidate/equivalent sets inside the e1RM window), `load_sets` (every set from the last PRG-DP-001 `window_sessions` sessions containing a candidate/equivalent, plus the latest working-load carry-in), `lift_sets` (working sets on each candidate group's last working day and in the prior-baseline window before it), `vbt_sets` (velocity-bearing working sets of candidates with a VBT family and every family member, full history), `continuity_sets` (every working set at or before the session), candidate `overrides`/`withdrawals` effective at or before the session, and the `e1rm_policy` (window/robust/source/decay), `progression_policy` (PRG-DP-001 params, scope, rep-range tops), `lift_policy`, `vbt_policy` and `continuity_policy` blocks. Extraction resolves record identity only (voided/superseded rows excluded, effective velocity resolved); everything that selects, fits or judges from the rows is core-derived. `settings.load_adjustment` also carries the per-lift component policy (`lift_rir_reference`, `lift_e1rm_tolerance`, `lift_velocity_tolerance`, `lift_prior_window_days`).
 - Removed wire fields now derived by `prepare`: candidate `dwell_count`/`last_choice_date`/`e1rm_basis`/`decay_factor`/`load_fact`/`load_adjustment` (lift components and injury ceiling alike) and `modifiers.continuity_calibration`; `modifiers` is now an empty object. The forced-amendment prune neutralises per-lift components by stating `history.lift_policy.enabled: false`; a slot with `allow_top_set: false` is the amendment shape whose double progression holds the prior load.
 - Semantics: dwell is the distinct-day count modulo the target, so a derived count is always below the target and the dwell cap cannot bind from derived facts (the cap mechanism remains for the internal prepared document). Last-used now reads the same clean rows as dwell: voided/superseded/session-void working sets no longer count (the previous last-used read leaked them). Per-lift components and the VBT calibration fallback read full relevant history, aligning with the flag-off compute; the previous exporter judged them over its bounded frame, so a stale lift could export neutral components — a stale lift's components may now reduce a return load, bounded by the load-stack floor and continuity. Decay suspends when the training gap reaches the YAML continuity medium band (the previous hard-coded 28 days, now `continuity_medium_gap_days` in both paths), and the profile `e1rm.decay.*` overrides now reach every prescription path (they were previously resolved but inert in the engine/generator/validity/exporter contexts). A load fact's base rounds to the load increment when stated, else the candidate's rounding increment (a non-loadable base previously validated against a compiled 0.01). The pooled VBT fit refuses a singular design rather than issuing a minimum-norm fit.
-- Calibration policy: nine VBT fit keys moved to the settings profile/YAML with web UI editors (`vbt.reps_min`/`reps_max`, `vbt.fit_rir_low`/`fit_rir_high`, `vbt.outlier_k`/`outlier_min_group`/`outlier_passes`, `vbt.pooled_min_sets_per_rep`, `vbt.min_distinct_reps`; registry 168 → 177), used by the Python calibration and supplied to the core; missing keys fail fast in profile resolution. The continuity bootstrap generator is now the stated SplitMix64 (seeded from YAML) in the Python fit, the core and the checker, replacing NumPy PCG64: exact intervals can differ from the previous fit, method and gates unchanged. The e1RM rep caps (10 reliable / 20 usable), the Epley divisor and the MAD scale remain methodology definitions compiled in, named at their definitions.
+- Calibration policy: nine VBT fit keys moved to the settings profile/YAML with web UI editors (`vbt.reps_min`/`reps_max`, `vbt.fit_rir_low`/`fit_rir_high`, `vbt.outlier_k`/`outlier_min_group`/`outlier_passes`, `vbt.pooled_min_sets_per_rep`, `vbt.min_distinct_reps`; registry 168 → 177, then 179 with the rep caps below), used by the Python calibration and supplied to the core; missing keys fail fast in profile resolution. The continuity bootstrap generator is now the stated SplitMix64 (seeded from YAML) in the Python fit, the core and the checker, replacing NumPy PCG64: exact intervals can differ from the previous fit, method and gates unchanged. The e1RM rep caps moved to thresholds YAML (`load.e1rm_max_reliable_reps`/`load.e1rm_max_usable_reps`, web-UI editable as `e1rm.max_reliable_reps`/`e1rm.max_usable_reps`, profile-resolved into `history.e1rm_policy` and the Python estimate/basis frame; missing or reliable-above-usable fails fast; registry 177 → 179). The Epley divisor and the MAD scale remain methodology definitions compiled in, named at their definitions. Set flags travel as a typed name list (`SetFlag`; the stored JSON list is parsed at extraction, unknown names preserved and unjudged, `REPS_TYPO` defined once host-side as `ingest.clean.FLAG_REPS_TYPO`), and `vbt_policy.fit_rir_low/high` are `WorkingRir`-typed (above 5 rejected at decode).
 - Exporter performance (synthetic 36-session store, 8 exercises × 4 sets weekly, 20 builds, median): 178 ms vs 223 ms on the clean v19 base; document 500,495 vs 130,142 bytes, of which the history block is 404,800 bytes (1,152 continuity sets, 432 VBT sets, 104 e1RM sets, 40 lift sets, 32 load sets in that store). The document grows with history — continuity and VBT rows are full-history by design — and stays in memory with only its hash/diagnostics snapshotted; real-history size is unmeasured.
+
+## Issue #113 stage 2 overlay (schema v20)
+
+- Removed candidate and previous-choice `lift_group_family`; the code-owned `summary.LIFT_GROUPS` family map is deleted. Role-quality grouping now uses the materialised volume-target key.
+- `volume_target_key` remains an adapter fact, now resolved from the configured `volume_key` per pattern in `config/patterns.v1.yaml` (no code mapping).
+- No other #98 ownership changes; PR 3 lands on top at schema v21, PR 4-5 remain planned.
 
 ## Field ledger
 
 "Current derivation (pre-PR-1)" describes the adapter code before the move. "Target owner" is the
-agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema v19 and PR 3 rows at schema v20. A dash in the PR column means no
+agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema v19 and PR 3 rows at schema v21. A dash in the PR column means no
 #98 PR (adapter fact or permanent adapter step).
 
 ### Document, session and slots
@@ -97,7 +103,7 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
 
 | Field(s) | Current derivation (pre-PR-1) | Target owner | PR |
 |---|---|---|---|
-| `exercise_id`, `pattern`, `family`, `lift_group_family`, `volume_target_key`, `primary_muscles`, `main_lift`, `primary_compound`, `loadable`, `time_based`, `bodyweight`, `direct_erector` | Taxonomy, registry and catalogue lookups | Adapter fact (catalogue projection) | - |
+| `exercise_id`, `pattern`, `volume_target_key`, `primary_muscles`, `main_lift`, `primary_compound`, `loadable`, `time_based`, `bodyweight`, `direct_erector` | Taxonomy, registry and catalogue lookups | Adapter fact (catalogue projection) | - |
 | `spinal_cost` | Base cost from YAML costs/excluded patterns and taxonomy | Adapter fact (config projection; code-defined mapping flagged) | - |
 | `selection_tax`, `demands`, `stimulus_rating` | Selection-tax/demand/role-quality config and taxonomy | Adapter fact (catalogue/config projection; stimulus-rating mapping flagged) | - |
 | `load_increment_kg`, `rounding_increment_kg` | Threshold increment mapping | Adapter fact (resolved YAML) | - |
@@ -189,12 +195,13 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
   and pool membership/order are the explicit finite-pool input contract. Moving them is not part
   of #98; an on-device host would need to reproduce the same config/template resolution, and that
   is a separate decision.
-- **Catalogue/config projections stay adapter facts for now.** `family`, `lift_group_family`,
-  `volume_target_key`, `spinal_cost`, `selection_tax`, `demands`, `stimulus_rating`, increments
-  and `rir_window` are projections of the taxonomy/catalogue and resolved configuration. Several
-  are code-defined mappings (`lift_group_family` from `summary.LIFT_GROUPS`, `volume_target_key`,
-  `stimulus_rating`, `quality_stop` defaults) and should be reviewed for YAML authority in a
-  separate follow-up; they are not moved by this stack.
+- **Catalogue/config projections stay adapter facts for now.** `volume_target_key`,
+  `spinal_cost`, `selection_tax`, `demands`, `stimulus_rating`, increments
+  and `rir_window` are projections of the taxonomy/catalogue and resolved configuration.
+  `volume_target_key` is the pattern registry's configured `volume_key` (issue #113 stage 2;
+  no code-defined mapping remains for it). `stimulus_rating` and `quality_stop` defaults are
+  code-defined mappings and should be reviewed for YAML authority in a separate follow-up;
+  they are not moved by this stack.
 - **`previous_choice` is host plan state.** It is exported as a raw row plus taxonomy projection;
   the core does not reconstruct a prior prescribed plan from set history. The phone adapter
   would supply it from its own plan record.

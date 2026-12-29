@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 20,
+        "schema_version": 21,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -384,7 +384,7 @@ def test_validity_fixture_is_valid() -> None:
 
 
 def test_validity_continuity_tampering_caught() -> None:
-    # Schema v20: the calibration is re-derived from the raw
+    # Schema v21: the calibration is re-derived from the raw
     # continuity rows/policy and the diagnostics outcome from
     # that fit; tampering with either side is caught.
     document, output = _fixture()
@@ -426,7 +426,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 20,
+        "schema_version": 21,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -665,7 +665,7 @@ def test_validity_negative_tampering_caught(name, tamper, expected_code) -> None
 
 def test_validity_ineligible_chosen_caught() -> None:
     document, output = _fixture()
-    # Derived dwell wraps modulo the target (schema v20), so no
+    # Derived dwell wraps modulo the target (schema v21), so no
     # candidate sits at the dwell cap; synthetic_paused_squat is
     # cannot-do. Choosing an ineligible candidate must be caught.
     for exercise_id, code in [

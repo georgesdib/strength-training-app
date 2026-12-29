@@ -1,5 +1,5 @@
 //! Core derivation of training-history facts from raw rows
-//! (schema v20, issue #98 PR 3).
+//! (schema v21, issue #98 PR 3).
 //!
 //! The adapter extracts bounded raw records per derivation (see
 //! [`HistoryInput`]) and supplies the resolved YAML policy; this
@@ -21,31 +21,26 @@
 //!   band so the absence is not counted twice), dwell owns
 //!   repetition, the per-lift components own recent performance.
 //! * Every number that can move a prescription arrives in the
-//!   document from YAML. What remains compiled in is mechanism
-//!   or methodology definition, named at its definition: the
-//!   Epley divisor (in `loads`), the e1RM rep caps below, the
-//!   MAD-to-sigma scale, and the bootstrap generator.
+//!   document from YAML, the e1RM rep caps included
+//!   (`history.e1rm_policy.max_reliable_reps`/`max_usable_reps`).
+//!   What remains compiled in is mechanism or methodology
+//!   definition, named at its definition: the Epley divisor
+//!   (in `loads`), the MAD-to-sigma scale, and the bootstrap
+//!   generator.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dates::Date;
 use crate::input::{
     Candidate, ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands,
-    ContinuityCalibration, E1rmBasis, E1rmQuality, E1rmSelector, HistoryInput, HistorySet,
-    LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, ProgressionDecision, ResolverInput,
-    SlotInput,
+    ContinuityCalibration, E1rmBasis, E1rmPolicy, E1rmQuality, E1rmSelector, HistoryInput,
+    HistorySet, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, ProgressionDecision,
+    ResolverInput, SetFlag, SlotInput,
 };
 use crate::loads::round_down;
+use crate::rir::WorkingRir;
 use crate::ResolveError;
 
-/// Highest reps whose e1RM estimate is full quality. Epley
-/// degrades as reps rise; beyond this the estimate is still
-/// returned, marked `degraded`. Methodology definition, like
-/// the Epley divisor: it states what the estimate means.
-const MAX_RELIABLE_REPS: f64 = 10.0;
-/// Highest reps an e1RM estimate accepts at all: a very-high-rep
-/// set is not a strength measurement. Methodology definition.
-const MAX_USABLE_REPS: f64 = 20.0;
 /// Median-absolute-deviation scale making MAD comparable to a
 /// standard deviation under normality. Arithmetic definition.
 const MAD_TO_SIGMA: f64 = 1.4826;
@@ -87,26 +82,26 @@ fn round4(value: f64) -> f64 {
 }
 
 /// RIR classification of one recorded cell: effort values are
-/// the working scale 0..=5 after rounding (ties to even, as
-/// recorded half values state the nearer effort); 6 is the
-/// warm-up marker and anything else is missing. Returns the
-/// rounded effort value when the cell is an effort rating.
-fn effort_rir(rir: Option<f64>) -> Option<i64> {
+/// the working scale after rounding (ties to even, as recorded
+/// half values state the nearer effort); the warm-up marker and
+/// anything else is missing. Returns the typed working RIR
+/// when the cell is an effort rating, so no caller restates
+/// the scale's bounds.
+fn effort_rir(rir: Option<f64>) -> Option<WorkingRir> {
     let value = rir?;
     if !value.is_finite() {
         return None;
     }
     let rounded = value.round_ties_even();
-    if (0.0..=5.0).contains(&rounded) {
-        #[allow(clippy::cast_possible_truncation)]
-        Some(rounded as i64)
-    } else {
-        None
+    if rounded < 0.0 {
+        return None;
     }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    WorkingRir::new(rounded as u32)
 }
 
-fn rir_within(rir: Option<f64>, low: u32, high: u32) -> bool {
-    effort_rir(rir).is_some_and(|value| value >= i64::from(low) && value <= i64::from(high))
+fn rir_within(rir: Option<f64>, low: WorkingRir, high: WorkingRir) -> bool {
+    effort_rir(rir).is_some_and(|value| value >= low && value <= high)
 }
 
 /// The e1RM one set supports, with its quality, or `None` when
@@ -114,7 +109,7 @@ fn rir_within(rir: Option<f64>, low: u32, high: u32) -> bool {
 /// load, or reps outside the usable range. A usable effort RIR
 /// folds into the rep count; a warm-up/missing RIR contributes
 /// no adjustment.
-fn set_e1rm(set: &HistorySet, applicable: bool) -> Option<(f64, E1rmQuality)> {
+fn set_e1rm(set: &HistorySet, applicable: bool, policy: &E1rmPolicy) -> Option<(f64, E1rmQuality)> {
     if !applicable {
         return None;
     }
@@ -124,16 +119,21 @@ fn set_e1rm(set: &HistorySet, applicable: bool) -> Option<(f64, E1rmQuality)> {
         || load <= 0.0
         || !reps.is_finite()
         || reps <= 0.0
-        || reps > MAX_USABLE_REPS
+        || reps > f64::from(policy.max_usable_reps)
     {
         return None;
     }
     let rir = match set.rir {
-        Some(value) if effort_rir(Some(value)).is_some() && (0.0..=5.0).contains(&value) => value,
+        Some(value)
+            if effort_rir(Some(value)).is_some()
+                && (0.0..=f64::from(WorkingRir::MAX.get())).contains(&value) =>
+        {
+            value
+        }
         _ => 0.0,
     };
     let kg = load * crate::loads::epley_denominator_f64(reps, rir);
-    let quality = if reps <= MAX_RELIABLE_REPS {
+    let quality = if reps <= f64::from(policy.max_reliable_reps) {
         E1rmQuality::Ok
     } else {
         E1rmQuality::Degraded
@@ -202,6 +202,11 @@ fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
             "history.e1rm_policy.source must name a set selector, not override".to_string(),
         ));
     }
+    if e1rm.max_reliable_reps == 0 || e1rm.max_reliable_reps > e1rm.max_usable_reps {
+        return Err(invalid(
+            "history.e1rm_policy rep caps must be positive with reliable within usable".to_string(),
+        ));
+    }
     if e1rm.window_days == 0 || e1rm.robust_window_days > e1rm.window_days {
         return Err(invalid(
             "history.e1rm_policy windows must be positive with robust within window".to_string(),
@@ -228,7 +233,6 @@ fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
     if vbt.reps_min == 0
         || vbt.reps_min > vbt.reps_max
         || vbt.fit_rir_low > vbt.fit_rir_high
-        || vbt.fit_rir_high > 5
         || vbt.min_sets_lift == 0
         || vbt.min_sessions_lift == 0
         || vbt.min_sets_family == 0
@@ -404,7 +408,11 @@ fn derive_basis(out: &ResolverInput, session_date: Date, exercise_id: &str) -> B
         if date < cutoff || date > session_date {
             continue;
         }
-        let Some((e1rm, quality)) = set_e1rm(set, applicable(history, &set.exercise_id)) else {
+        let Some((e1rm, quality)) = set_e1rm(
+            set,
+            applicable(history, &set.exercise_id),
+            &history.e1rm_policy,
+        ) else {
             continue;
         };
         #[allow(clippy::cast_precision_loss)]
@@ -560,7 +568,7 @@ fn derive_evidence(out: &ResolverInput, session_date: Date, exercise_id: &str) -
                     && set.is_working_set
                     && set.reps.is_some()
                     && set.rir.is_some()
-                    && !set.flags.contains("REPS_TYPO")
+                    && !set.flags.contains(&SetFlag::RepsTypo)
             })
             .collect();
         #[allow(clippy::cast_precision_loss)]
@@ -784,7 +792,7 @@ fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) -> Vec<VbtR
             || set.velocity_mps.is_none_or(|velocity| velocity <= 0.0)
             || !rir_within(set.rir, policy.fit_rir_low, policy.fit_rir_high)
             || set.load_basis.as_deref() == Some("unknown")
-            || set.flags.contains("REPS_TYPO")
+            || set.flags.contains(&SetFlag::RepsTypo)
         {
             continue;
         }
@@ -806,7 +814,11 @@ fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) -> Vec<VbtR
     // is not too light.
     let mut best: BTreeMap<&str, f64> = BTreeMap::new();
     for row in &frame {
-        if let Some((e1rm, _)) = set_e1rm(row.set, applicable(history, &row.set.exercise_id)) {
+        if let Some((e1rm, _)) = set_e1rm(
+            row.set,
+            applicable(history, &row.set.exercise_id),
+            &history.e1rm_policy,
+        ) {
             let entry = best.entry(row.set.exercise_id.as_str()).or_insert(e1rm);
             if e1rm > *entry {
                 *entry = e1rm;
@@ -815,7 +827,11 @@ fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) -> Vec<VbtR
     }
     frame.retain(|row| {
         match (
-            set_e1rm(row.set, applicable(history, &row.set.exercise_id)),
+            set_e1rm(
+                row.set,
+                applicable(history, &row.set.exercise_id),
+                &history.e1rm_policy,
+            ),
             best.get(row.set.exercise_id.as_str()),
         ) {
             (Some((e1rm, _)), Some(best)) => e1rm >= best * policy.min_load_fraction,
@@ -869,7 +885,7 @@ fn group_median(history: &HistoryInput, exercise_id: &str, rows: &[&VbtRow<'_>])
     let band = history.vbt_policy.target_rir_by_exercise.get(exercise_id)?;
     let in_band: Vec<f64> = rows
         .iter()
-        .filter(|row| rir_within(row.set.rir, band.min.get(), band.max.get()))
+        .filter(|row| rir_within(row.set.rir, band.min, band.max))
         .filter_map(|row| row.set.velocity_mps)
         .collect();
     let sample = if in_band.is_empty() {
@@ -1254,8 +1270,14 @@ fn derive_lift(
         .collect();
     let settings = &out.settings.load_adjustment;
     let mut components: BTreeMap<String, f64> = BTreeMap::new();
-    let e1rm_of =
-        |set: &HistorySet| set_e1rm(set, applicable(history, &set.exercise_id)).map(|(kg, _)| kg);
+    let e1rm_of = |set: &HistorySet| {
+        set_e1rm(
+            set,
+            applicable(history, &set.exercise_id),
+            &history.e1rm_policy,
+        )
+        .map(|(kg, _)| kg)
+    };
     if let Some(latest) = last.iter().filter_map(|set| e1rm_of(set)).reduce(f64::max) {
         let last_day = Date::parse_prefix(last_date).unwrap_or(session_date);
         let prior_start = last_day.add_days(-i64::from(settings.lift_prior_window_days));
@@ -1371,7 +1393,11 @@ fn derive_continuity(out: &ResolverInput, session_date: Date) -> ContinuityCalib
         if date > session_date {
             continue;
         }
-        let Some((e1rm, _)) = set_e1rm(set, applicable(history, &set.exercise_id)) else {
+        let Some((e1rm, _)) = set_e1rm(
+            set,
+            applicable(history, &set.exercise_id),
+            &history.e1rm_policy,
+        ) else {
             continue;
         };
         let entry = days
@@ -1757,7 +1783,7 @@ mod tests {
 
         // A reps-typo set is not comparable evidence.
         doc.slots[0].allow_top_set = true;
-        doc.history.load_sets[1].flags = "[\"REPS_TYPO\"]".to_string();
+        doc.history.load_sets[1].flags = vec![SetFlag::RepsTypo];
         doc.history.load_sets[0].reps = Some(8.0);
         let out = prepared(&doc);
         assert_eq!(
@@ -1888,5 +1914,49 @@ mod tests {
         doc.history.vbt_policy.reps_min = 0;
         let mut out = doc.clone();
         assert!(prepare_history(&mut out).is_err());
+
+        // Rep caps are supplied policy: reliable above usable is
+        // malformed, never silently reordered.
+        let mut doc = input();
+        doc.history.e1rm_policy.max_reliable_reps = 21;
+        let mut out = doc.clone();
+        assert!(prepare_history(&mut out).is_err());
+    }
+
+    #[test]
+    fn set_flag_wire_is_typed_and_preserves_unknown_names() {
+        assert_eq!(
+            serde_json::to_string(&vec![SetFlag::RepsTypo]).unwrap(),
+            "[\"REPS_TYPO\"]"
+        );
+        let flags: Vec<SetFlag> = serde_json::from_str("[\"REPS_TYPO\", \"FUTURE_FLAG\"]").unwrap();
+        assert_eq!(
+            flags,
+            vec![SetFlag::RepsTypo, SetFlag::Other("FUTURE_FLAG".to_string())]
+        );
+        assert_eq!(
+            serde_json::to_string(&flags).unwrap(),
+            "[\"REPS_TYPO\",\"FUTURE_FLAG\"]"
+        );
+    }
+
+    #[test]
+    fn vbt_fit_rir_above_the_scale_is_rejected_at_decode() {
+        // fit_rir_low/high are WorkingRir: a supplied 6 is the
+        // warm-up sentinel leaking into a working band, malformed
+        // at decode before any validation pass runs.
+        let doc = input();
+        let mut value = serde_json::to_value(&doc).unwrap();
+        value["history"]["vbt_policy"]["fit_rir_high"] = serde_json::json!(6);
+        assert!(serde_json::from_value::<ResolverInput>(value).is_err());
+    }
+
+    #[test]
+    fn effort_rir_classifies_recorded_cells() {
+        assert_eq!(effort_rir(Some(2.4)), WorkingRir::new(2));
+        assert_eq!(effort_rir(Some(5.4)), Some(WorkingRir::MAX));
+        assert_eq!(effort_rir(Some(6.0)), None);
+        assert_eq!(effort_rir(Some(-1.0)), None);
+        assert_eq!(effort_rir(None), None);
     }
 }

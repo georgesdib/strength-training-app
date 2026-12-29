@@ -406,7 +406,7 @@ def test_env_is_clean():
 
 
 def _triggered_lift_and_ceiling(monkeypatch, ceiling):
-    """Inject facts at the exporter seam (schema v20, #98 PR 3).
+    """Inject facts at the exporter seam (schema v21, #98 PR 3).
 
     The core derives the per-lift components from raw history rows
     and adjustment/trigger/factor from them; the test supplies
@@ -425,7 +425,7 @@ def _triggered_lift_and_ceiling(monkeypatch, ceiling):
                 "set_id": set_id, "session_id": f"synthetic-{date}",
                 "exercise_id": "bench_press", "date": date,
                 "load_kg": load, "load_basis": "external", "reps": 5.0,
-                "rir": 1.0, "is_working_set": True, "flags": "",
+                "rir": 1.0, "is_working_set": True, "flags": [],
                 "velocity_mps": None,
             }
 
@@ -1978,7 +1978,7 @@ def test_checker_rederives_load_fact_and_accessory_fill():
         "set_id": 1, "session_id": "s1",
         "exercise_id": "synthetic_ssb_squat", "date": "2027-01-01",
         "load_kg": 80.0, "load_basis": "total", "reps": 5.0,
-        "rir": 2.0, "is_working_set": True, "flags": "",
+        "rir": 2.0, "is_working_set": True, "flags": [],
         "velocity_mps": None,
     }]
     codes = {v.code for v in rust_validity.validate_output(tampered, output)}
@@ -2006,7 +2006,7 @@ def test_invalid_load_fact_amendment_fails_409(synthetic, monkeypatch):
 
     conn = synthetic.connection
     _enable(conn, RUST_CLI)
-    # The load fact is core-derived (schema v20); simulate the
+    # The load fact is core-derived (schema v21); simulate the
     # core's invalid-fact refusal at the CLI boundary.
     from strength_coach.prescribe import rust_prescriber
     from strength_coach.prescribe.resolver import ResolverBuildError

@@ -140,8 +140,15 @@ def _required_pattern_issues(
         raw = note.get("omitted_required_patterns") or ()
         if isinstance(raw, Sequence) and not isinstance(raw, (str, bytes)):
             omitted.update(str(pattern) for pattern in raw)
+    from strength_coach.utils import pattern_registry as _pattern_registry
+
+    registry = _pattern_registry.registry_from_config(
+        inputs.config.patterns, entities=taxonomy.entities
+    )
     required = [
-        volume_feature.volume_target_key(str(pattern))
+        volume_feature.volume_target_key(
+            str(pattern), registry=registry, unregistered="raw"
+        )
         for pattern in raw_required
         if str(pattern) not in omitted
     ]
@@ -150,7 +157,10 @@ def _required_pattern_issues(
     patterns_by_slot: dict[str, set[str]] = {}
     for slot_id, exercise_id in pairs:
         pattern = taxonomy.entities.get(exercise_id, {}).get("pattern")
-        key = volume_feature.volume_target_key(str(pattern)) if pattern else None
+        key = (
+            volume_feature.volume_target_key(str(pattern), registry=registry)
+            if pattern else None
+        )
         patterns_by_slot[slot_id] = {key} if key else set()
     if generator.patterns_assignable(required, patterns_by_slot):
         return []
