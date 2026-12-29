@@ -269,11 +269,20 @@ def test_exports_full_document_for_synthetic_session() -> None:
         assert estimate["n"] == 0
         assert estimate["reason"]
     assert document["settings"]["modifiers"]["continuity_short_gap_days"] == 14
-    # Ledger groups state the managed keys only; done/target/band
-    # are core-derived (schema v22) and restated by the checker.
+    # Ledger groups state the managed keys only (derived from the
+    # weekly-target order and landmarks); done/target/band are
+    # core-derived (schema v22) and restated by the checker.
+    ledger = [
+        row["group"]
+        for row in document["volume"]["policy"]["budget"]["weekly_target"]
+    ]
+    landmark_groups = {
+        row["group"]
+        for row in document["volume"]["policy"]["volume"]["landmarks"]
+    }
     assert constraints["volume"]["groups"] == [
         {"group": key}
-        for key in document["volume"]["policy"]["volume"]["managed_keys"]
+        for key in ledger if key in landmark_groups
     ]
     assert "band_low_total_sets" not in constraints["volume"]
     prepared_volume = prepared["constraints"]["volume"]

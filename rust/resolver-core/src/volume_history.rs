@@ -34,8 +34,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::dates::Date;
 use crate::history;
 use crate::input::{
-    BandFactor, ExposureGroupFact, ExposureSignal, HistorySet, IndirectCredit, LandmarkStatus,
-    LedgerCoverage, ResolverInput, SetAccounting, UnderMevGroup,
+    BandFactor, ExposureGroupFact, ExposureSignal, GroupSets, HistorySet, IndirectCredit,
+    LandmarkPolicy, LandmarkStatus, LedgerCoverage, ResolverInput, SetAccounting, UnderMevGroup,
 };
 use crate::ResolveError;
 
@@ -122,6 +122,28 @@ fn ledger_group(out: &ResolverInput, exercise_id: &str) -> Result<Option<String>
     }
 }
 
+/// The ordered ledger keys: the required `budget.weekly_target`
+/// group order. There is no separate compiled or duplicated key
+/// list in the document.
+fn ledger_keys(targets: &[GroupSets]) -> Vec<&str> {
+    targets.iter().map(|row| row.group.as_str()).collect()
+}
+
+/// The managed groups: ledger keys that have a landmark, in
+/// ledger order. Every landmark must be a ledger key (validated
+/// separately), so this set is exactly the landmark set.
+fn managed_keys<'a>(targets: &'a [GroupSets], landmarks: &[LandmarkPolicy]) -> Vec<&'a str> {
+    let landmark_groups: BTreeSet<&str> = landmarks
+        .iter()
+        .map(|landmark| landmark.group.as_str())
+        .collect();
+    targets
+        .iter()
+        .map(|row| row.group.as_str())
+        .filter(|key| landmark_groups.contains(key))
+        .collect()
+}
+
 #[allow(clippy::too_many_lines)] // one exhaustive policy/row validation table
 #[allow(clippy::float_cmp)] // exact equality: one policy stated twice must agree bit-for-bit
 fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
@@ -130,28 +152,17 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
     let policy = &volume.policy;
     let ledger = &policy.volume;
 
-    if ledger.keys.is_empty() || ledger.managed_keys.is_empty() {
+    let keys = ledger_keys(&policy.budget.weekly_target);
+    if keys.is_empty() {
         return Err(invalid(
-            "volume policy ledger keys/managed_keys must be non-empty",
+            "volume policy budget.weekly_target must not be empty",
         ));
     }
-    for (name, keys) in [
-        ("keys", &ledger.keys),
-        ("managed_keys", &ledger.managed_keys),
-    ] {
-        let mut seen = BTreeSet::new();
-        for key in keys {
-            if key.is_empty() || !seen.insert(key.as_str()) {
-                return Err(invalid(format!(
-                    "volume policy ledger {name} repeats or empties key {key:?}"
-                )));
-            }
-        }
-    }
-    for key in &ledger.managed_keys {
-        if !ledger.keys.contains(key) {
+    let mut seen = BTreeSet::new();
+    for key in &keys {
+        if key.is_empty() || !seen.insert(*key) {
             return Err(invalid(format!(
-                "volume policy managed key {key:?} is not in ledger keys"
+                "volume policy budget.weekly_target repeats or empties key {key:?}"
             )));
         }
     }
@@ -177,6 +188,16 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
             check_non_negative_finite(&format!("landmarks.{}.{name}", landmark.group), value)?;
         }
     }
+    if landmark_groups.is_empty() {
+        return Err(invalid("volume policy landmarks must not be empty"));
+    }
+    for group in &landmark_groups {
+        if !keys.contains(group) {
+            return Err(invalid(format!(
+                "volume policy landmark {group:?} is not a ledger key"
+            )));
+        }
+    }
     for (pattern, key) in &ledger.pattern_volume_keys {
         if pattern.is_empty() || key.is_empty() {
             return Err(invalid(
@@ -195,7 +216,6 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
         ),
     ] {
         let groups: Vec<&str> = targets.iter().map(|row| row.group.as_str()).collect();
-        let keys: Vec<&str> = ledger.keys.iter().map(String::as_str).collect();
         if groups != keys {
             return Err(invalid(format!(
                 "volume policy budget.{name} groups must be the ledger keys in order"
@@ -322,7 +342,12 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
         .iter()
         .map(|group| group.group.as_str())
         .collect();
-    let managed: Vec<&str> = ledger.managed_keys.iter().map(String::as_str).collect();
+    let managed = managed_keys(&policy.budget.weekly_target, &ledger.landmarks);
+    if managed.len() != landmark_groups.len() {
+        return Err(invalid(
+            "volume policy managed groups must be exactly the landmark groups",
+        ));
+    }
     if constraint_groups != managed {
         return Err(invalid(
             "constraints.volume.groups must be the managed keys in order",
@@ -424,12 +449,12 @@ fn derive_volume_constraint(
     frame: &[FrameSet],
     day: Date,
 ) -> Result<(), ResolveError> {
-    let ledger = &out.volume.policy.volume;
     let budget = &out.volume.policy.budget;
     let monday = day.monday();
     let sunday = monday.add_days(6);
 
-    let mut done: BTreeMap<&str, f64> = ledger.keys.iter().map(|key| (key.as_str(), 0.0)).collect();
+    let keys = ledger_keys(&budget.weekly_target);
+    let mut done: BTreeMap<&str, f64> = keys.iter().map(|key| (*key, 0.0)).collect();
     for row in frame {
         if row.date < monday || row.date > day {
             continue;
@@ -450,8 +475,7 @@ fn derive_volume_constraint(
         }
     }
 
-    let mut exempt: BTreeMap<&str, f64> =
-        ledger.keys.iter().map(|key| (key.as_str(), 0.0)).collect();
+    let mut exempt: BTreeMap<&str, f64> = keys.iter().map(|key| (*key, 0.0)).collect();
     for row in &out.volume.exemptions {
         let effective = parse_date(&row.effective_on, "exemptions.effective_on")?;
         if effective < monday || effective > sunday {
@@ -544,6 +568,10 @@ fn blocked_groups(out: &ResolverInput) -> Result<BTreeMap<String, String>, Resol
         .map(String::as_str)
         .collect();
     let mut blocked: BTreeMap<String, String> = BTreeMap::new();
+    let managed: BTreeSet<&str> =
+        managed_keys(&out.volume.policy.budget.weekly_target, &ledger.landmarks)
+            .into_iter()
+            .collect();
     for region in &out.safety.injury_regions {
         if !active.contains(region.region.as_str()) {
             continue;
@@ -599,7 +627,7 @@ fn blocked_groups(out: &ResolverInput) -> Result<BTreeMap<String, String>, Resol
             keys.push(key);
         }
         for key in keys {
-            if ledger.managed_keys.contains(&key) {
+            if managed.contains(key.as_str()) {
                 blocked.entry(key).or_insert_with(|| region.region.clone());
             }
         }
@@ -1187,9 +1215,15 @@ mod tests {
 
     #[test]
     fn malformed_policy_and_rows_reject() {
-        // Managed key outside the ledger.
+        // A landmark outside the ledger keys.
         let mut out = doc();
-        out.volume.policy.volume.managed_keys = vec!["nope".to_string()];
+        out.volume.policy.volume.landmarks.push(LandmarkPolicy {
+            group: "nope".to_string(),
+            mev: 1.0,
+            mav_low: 1.0,
+            mav_high: 2.0,
+            mrv: 3.0,
+        });
         assert!(prepare_volume(&mut out).is_err());
 
         // Dangling cancellation.
@@ -1241,7 +1275,6 @@ mod tests {
     fn indirect_credit_and_landmark_order_are_policy() {
         let mut out = doc();
         // Add a core landmark after squat; MRV order follows it.
-        out.volume.policy.volume.keys.push("core".to_string());
         out.volume.policy.budget.weekly_target.push(GroupSets {
             group: "core".to_string(),
             sets: 6.0,
@@ -1276,6 +1309,11 @@ mod tests {
             group: "core".to_string(),
             mrv: 12,
             prior_sets: 0,
+        });
+        out.constraints.volume.groups.push(VolumeGroupConstraint {
+            group: "core".to_string(),
+            target_sets: 0.0,
+            done_sets: 0.0,
         });
         out.under_mev.enabled = true;
         out.history.continuity_sets = (1..=4)

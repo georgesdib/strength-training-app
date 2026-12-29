@@ -9,6 +9,8 @@ third additive step and obeys the same gate (DEC-INJURY-13).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from conftest import make_training
 
 from strength_coach.features import injury_signal
@@ -209,10 +211,7 @@ def test_compensation_skips_a_blocked_receiver_and_takes_the_next():
         completed={"squat": 10},
         effective={"squat": 10, "horizontal_push": 12, "hinge": 6.5},
         projected={"squat": 13, "horizontal_push": 10, "hinge": 5},
-        config=volume_budget.BudgetConfig(
-            ledger_keys=_LEDGER_KEYS, managed_keys=_MANAGED_KEYS,
-            compensation_enabled=True,
-        ),
+        config=replace(volume_budget.BudgetConfig.load(), compensation_enabled=True),
         blocked_volume={"horizontal_push": "shoulder"},
     )
 
@@ -232,10 +231,7 @@ def test_compensation_adds_nothing_when_every_receiver_is_blocked():
         completed={"squat": 10},
         effective={"squat": 10, "horizontal_push": 12, "hinge": 6.5},
         projected={"squat": 13, "horizontal_push": 10, "hinge": 5},
-        config=volume_budget.BudgetConfig(
-            ledger_keys=_LEDGER_KEYS, managed_keys=_MANAGED_KEYS,
-            compensation_enabled=True,
-        ),
+        config=replace(volume_budget.BudgetConfig.load(), compensation_enabled=True),
         blocked_volume={"horizontal_push": "shoulder", "hinge": "low_back"},
     )
 

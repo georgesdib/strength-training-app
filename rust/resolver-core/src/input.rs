@@ -2517,8 +2517,10 @@ pub struct ContinuityPolicy {
 ///   volume-target key, primary muscles, taxonomy flags and
 ///   spinal classification;
 /// * `policy`: the resolved volume/budget/exposure/spinal YAML
-///   policy each derivation judges from, ledger key lists
-///   included — no key list is compiled into the core.
+///   policy each derivation judges from. Ledger keys are the
+///   ordered `budget.weekly_target` groups and managed keys are
+///   the ledger groups with landmarks; no key list is compiled
+///   into the core or duplicated in the document.
 ///
 /// Extraction bounds rows and resolves record identity only;
 /// every judgement over them is derived in `prepare`. The
@@ -2620,10 +2622,11 @@ pub enum SetAccounting {
 #[serde(deny_unknown_fields)]
 /// Weekly-ledger policy (volume YAML, profile-resolved): window,
 /// coverage/accounting, indirect credit, landmarks in configured
-/// order, the under-MEV window, the pattern-to-ledger-key
-/// mapping and the ordered ledger key lists. `keys` is every
-/// group the weekly target/band ledger carries; `managed_keys`
-/// is the subset per-session volume constraints operate on.
+/// order, the under-MEV window and the pattern-to-ledger-key
+/// mapping. Ledger keys are derived from the ordered
+/// `budget.weekly_target` rows; managed keys are those ledger
+/// groups with a landmark, in ledger order. Every landmark must
+/// be a ledger key.
 pub struct VolumeLedgerPolicy {
     pub window_weeks: u32,
     pub ledger_coverage: LedgerCoverage,
@@ -2632,8 +2635,6 @@ pub struct VolumeLedgerPolicy {
     pub landmarks: Vec<LandmarkPolicy>,
     pub under_mev_weeks: u32,
     pub pattern_volume_keys: BTreeMap<String, String>,
-    pub keys: Vec<String>,
-    pub managed_keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

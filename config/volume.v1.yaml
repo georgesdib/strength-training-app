@@ -12,36 +12,6 @@ window_weeks: 4
 ledger:
   coverage: unknown    # unknown | complete
   set_accounting: hard # hard | effective (direct 1, configured indirect 0.25)
-  # Ordered ledger groups (issue #98 PR 4). Structural policy: YAML-only, not a
-  # profile setting. `keys` is every group the weekly target/band ledger carries;
-  # `managed_keys` is the subset with landmarks that per-session volume
-  # constraints and the budget operate on. Erector and power work are fixed
-  # template doses: in the weekly total, never trimmed or topped up. Both lists
-  # are required and validated fail-fast; there is no code default.
-  keys:
-    - squat
-    - hinge
-    - hinge_unilateral
-    - hip_extension
-    - knee_flexion
-    - horizontal_push
-    - horizontal_pull
-    - vertical_push
-    - vertical_pull
-    - core
-    - erector_extension
-    - power_jump
-  managed_keys:
-    - squat
-    - hinge
-    - hinge_unilateral
-    - hip_extension
-    - knee_flexion
-    - horizontal_push
-    - horizontal_pull
-    - vertical_push
-    - vertical_pull
-    - core
 apply_mrv_cap: true
 
 under_mev:
@@ -79,6 +49,13 @@ budget:
   # Weekly volume budget (docs/archive/VOLUME-MODULATION-PLAN.md, DEC-VOLUME-06). The target is
   # the six-session cycle average; tests/test_volume_budget.py pins these numbers to the
   # templates, so a template change fails loudly instead of silently moving the dose.
+  #
+  # Structural key policy (issue #98 PR 4): `weekly_target` is the ordered
+  # ledger group source; `landmarks` above names the managed subset (every
+  # landmark must be a target key); `session_cap.per_pattern` must cover
+  # exactly the managed groups. There is no separate key list and no code
+  # default: a missing map fails fast. Profile budget overrides may change
+  # values but cannot add, remove or reorder groups.
   # enabled is the fallback used only when no athlete profile flag is recorded; the profile
   # flag athlete_profile.volume_budget_enabled (default off) is authoritative.
   enabled: false

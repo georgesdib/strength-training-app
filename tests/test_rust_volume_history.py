@@ -103,10 +103,12 @@ def test_raw_volume_block_shape_and_no_derived_fields() -> None:
     }
     policy = volume["policy"]
     assert set(policy) == {"volume", "budget", "exposure", "spinal"}
-    keys = policy["volume"]["keys"]
-    managed = policy["volume"]["managed_keys"]
-    assert set(managed) <= set(keys)
-    assert [row["group"] for row in policy["budget"]["weekly_target"]] == keys
+    assert "keys" not in policy["volume"]
+    assert "managed_keys" not in policy["volume"]
+    keys = [row["group"] for row in policy["budget"]["weekly_target"]]
+    landmark_groups = {row["group"] for row in policy["volume"]["landmarks"]}
+    managed = [key for key in keys if key in landmark_groups]
+    assert set(managed) == landmark_groups
     assert document["constraints"]["volume"]["groups"] == [
         {"group": key} for key in managed
     ]
@@ -313,6 +315,8 @@ def test_profile_overrides_reach_volume_policy() -> None:
         lambda doc: doc["constraints"]["volume"]["groups"][0].update(done_sets=0.0),
         lambda doc: doc["trims"]["mrv"]["groups"][0].update(prior_sets=0),
         lambda doc: doc["volume"]["policy"]["volume"].update(managed_keys=["nope"]),
+        lambda doc: doc["volume"]["policy"]["volume"].update(keys=["nope"]),
+        lambda doc: doc["volume"]["policy"]["volume"]["landmarks"].pop(0),
         lambda doc: doc["volume"]["breaks"].append(
             {"break_id": 999, "starts_on": "2026-10-19",
              "ends_on": "2026-10-25", "cancels_break_id": 12345}

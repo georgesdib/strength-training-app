@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 
+import pytest
 import yaml
 
 from strength_coach.features import config_inventory, monitoring_analysis, relative_strength
@@ -261,42 +262,23 @@ def test_effective_total_is_derived_from_merged_effective_targets(tmp_path, monk
     )
 
 
-def test_effective_total_falls_back_to_merged_weekly_targets(tmp_path, monkeypatch):
+def test_effective_targets_are_required_not_defaulted(tmp_path, monkeypatch):
     def mutate(data):
         del data["budget"]["weekly_target_effective"]
 
-    rows = _budget_rows(
-        tmp_path,
-        monkeypatch,
-        mutate,
-        local={"budget": {"weekly_target": {"squat": 11}}},
-    )
-    _assert_budget(
-        rows["volume.budget.weekly_total_effective"],
-        71.0,
-        "merged config: config/volume.v1.yaml + config/volume.local.yaml",
-        "local_override",
-        True,
-    )
+    with pytest.raises(ValueError, match="weekly_target_effective"):
+        _budget_rows(
+            tmp_path,
+            monkeypatch,
+            mutate,
+            local={"budget": {"weekly_target": {"squat": 11}}},
+        )
 
 
-def test_budget_totals_use_python_defaults_when_targets_absent(tmp_path, monkeypatch):
-    rows = _budget_rows(
-        tmp_path,
-        monkeypatch,
-        mutate=lambda data: data.update({"budget": {}}),
-    )
-    _assert_budget(
-        rows["volume.budget.weekly_total"],
-        67.5,
-        "python-default: strength_coach/prescribe/volume_budget.py",
-        "python_default",
-        False,
-    )
-    _assert_budget(
-        rows["volume.budget.weekly_total_effective"],
-        67.5,
-        "python-default: strength_coach/prescribe/volume_budget.py",
-        "python_default",
-        False,
-    )
+def test_budget_targets_are_required_not_python_defaults(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="weekly_target"):
+        _budget_rows(
+            tmp_path,
+            monkeypatch,
+            mutate=lambda data: data.update({"budget": {}}),
+        )

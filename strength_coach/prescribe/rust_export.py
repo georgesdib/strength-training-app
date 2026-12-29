@@ -1312,8 +1312,6 @@ def _volume_document(
                     str(pattern): str(key)
                     for pattern, key in sorted(pattern_keys.items())
                 },
-                "keys": [str(key) for key in cfg.ledger_keys],
-                "managed_keys": [str(key) for key in cfg.managed_keys],
             },
             "budget": {
                 "weekly_target": [

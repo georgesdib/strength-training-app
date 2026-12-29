@@ -632,8 +632,6 @@ pub fn volume() -> VolumeInput {
                 }],
                 under_mev_weeks: 3,
                 pattern_volume_keys: BTreeMap::from([("squat".to_string(), "squat".to_string())]),
-                keys: vec!["squat".to_string()],
-                managed_keys: vec!["squat".to_string()],
             },
             budget: BudgetPolicy {
                 weekly_target: vec![GroupSets {

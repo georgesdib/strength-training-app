@@ -16,15 +16,28 @@ from strength_coach.utils import exercises
 
 TODAY = "2026-10-26"
 
-# Ledger key lists are YAML structural policy (issue #98 PR 4); tests read
-# them from the loaded config rather than a compiled copy.
+# Ledger and managed groups derive from the required YAML maps (issue #98
+# PR 4); tests read them from the loaded config rather than a compiled copy.
 _LEDGER_KEYS = volume_budget.BudgetConfig.load().ledger_keys
 _MANAGED_KEYS = volume_budget.BudgetConfig.load().managed_keys
+_BASE_BUDGET = volume_budget.BudgetConfig.load()
 
 
 def _budget_config(**kwargs):
+    # The required maps come from the loaded YAML; the scalar fields keep the
+    # dataclass defaults these tests were written against (the YAML file has
+    # compensation/drop enabled and effective targets that most tests do not
+    # exercise).
     return volume_budget.BudgetConfig(
-        ledger_keys=_LEDGER_KEYS, managed_keys=_MANAGED_KEYS, **kwargs
+        ledger_keys=_BASE_BUDGET.ledger_keys,
+        managed_keys=_BASE_BUDGET.managed_keys,
+        weekly_target=dict(_BASE_BUDGET.weekly_target),
+        weekly_target_effective=dict(_BASE_BUDGET.weekly_target),
+        compensation_similarity=_BASE_BUDGET.compensation_similarity,
+        compensation_slots=_BASE_BUDGET.compensation_slots,
+        drop_slots=_BASE_BUDGET.drop_slots,
+        session_cap_pattern=_BASE_BUDGET.session_cap_pattern,
+        **kwargs,
     )
 
 
@@ -125,6 +138,14 @@ def test_profile_target_override_is_preserved_and_the_total_is_derived():
     assert cfg.total_for("effective") == pytest.approx(
         sum(cfg.weekly_target_effective.values())
     )
+
+
+def test_profile_budget_cannot_add_a_ledger_group():
+    """Ledger membership/order is structural YAML; a profile may only set values."""
+    with pytest.raises(ValueError, match="weekly_target keys"):
+        volume_budget.BudgetConfig.load(
+            profile_budget={"weekly_target": {"not_a_group": 3}}
+        )
 
 
 def test_high_band_follows_the_accounting_column():

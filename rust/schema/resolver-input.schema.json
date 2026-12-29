@@ -2929,18 +2929,6 @@
                   "additionalProperties": {
                     "type": "string"
                   }
-                },
-                "keys": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "managed_keys": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
                 }
               },
               "required": [
@@ -2950,9 +2938,7 @@
                 "indirect_by_group",
                 "landmarks",
                 "under_mev_weeks",
-                "pattern_volume_keys",
-                "keys",
-                "managed_keys"
+                "pattern_volume_keys"
               ]
             },
             "budget": {

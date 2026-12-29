@@ -234,8 +234,8 @@ def test_unilateral_patterns_keep_the_documented_landmarks():
     # curl, so its sets must not fall outside the ledger.
     assert volume.volume_target_key("hamstring_eccentric") == "knee_flexion"
 
-def test_ledger_key_lists_are_required_yaml_policy():
-    """Issue #98 PR 4: ledger keys/managed_keys are structural YAML, fail-fast."""
+def test_ledger_and_managed_groups_derive_from_required_yaml_maps():
+    """Issue #98 PR 4: ledger keys come from weekly_target, managed from landmarks."""
     import copy
 
     import pytest
@@ -245,8 +245,10 @@ def test_ledger_key_lists_are_required_yaml_policy():
 
     raw, _source = config_io.load_yaml("volume")
     config = volume.VolumeConfig.from_document(raw)
+    assert config.ledger_keys == tuple(raw["budget"]["weekly_target"])
+    assert set(config.managed_keys) == set(config.landmarks)
     assert config.managed_keys == tuple(
-        key for key in config.ledger_keys if key in config.managed_keys
+        key for key in config.ledger_keys if key in config.landmarks
     )
     assert set(config.ledger_keys) - set(config.managed_keys) == {
         "erector_extension", "power_jump",
@@ -256,25 +258,39 @@ def test_ledger_key_lists_are_required_yaml_policy():
     assert budget.managed_keys == config.managed_keys
 
     for mutate in (
-        lambda doc: doc["ledger"].pop("keys"),
-        lambda doc: doc["ledger"].pop("managed_keys"),
-        lambda doc: doc["ledger"].update(keys=[]),
-        lambda doc: doc["ledger"].update(
-            keys=[*doc["ledger"]["keys"], doc["ledger"]["keys"][0]]
-        ),
-        lambda doc: doc["ledger"].update(
-            managed_keys=[*doc["ledger"]["managed_keys"], "not_a_group"]
+        lambda doc: doc["budget"].pop("weekly_target"),
+        lambda doc: doc["budget"].update(weekly_target=[]),
+        lambda doc: doc.pop("landmarks"),
+        lambda doc: doc["landmarks"].update(
+            {"not_a_group": {"mev": 1, "mav": [1, 2], "mrv": 3}}
         ),
     ):
         broken = copy.deepcopy(raw)
         mutate(broken)
-        with pytest.raises(ValueError, match="ledger"):
+        with pytest.raises(ValueError, match="volume config|landmarks|weekly_target"):
             volume.VolumeConfig.from_document(broken)
-        with pytest.raises(ValueError, match="ledger"):
+        with pytest.raises(ValueError, match="volume config|landmarks|weekly_target"):
             volume_budget.BudgetConfig.from_document(broken)
 
-    # Budget target maps must match the YAML ledger keys exactly.
+    # A landmark must remain a ledger key.
     broken = copy.deepcopy(raw)
     broken["budget"]["weekly_target"].pop("core")
-    with pytest.raises(ValueError, match="weekly_target"):
+    with pytest.raises(ValueError, match="landmarks.*ledger keys"):
+        volume.VolumeConfig.from_document(broken)
+    with pytest.raises(ValueError, match="landmarks.*ledger keys"):
         volume_budget.BudgetConfig.from_document(broken)
+
+    # Session caps must cover exactly the managed groups; effective targets
+    # and every budget map are required (no code fallback).
+    for mutate, match in (
+        (lambda doc: doc["budget"].pop("weekly_target_effective"), "weekly_target_effective"),
+        (lambda doc: doc["budget"].pop("session_cap"), "session_cap"),
+        (lambda doc: doc["budget"]["session_cap"]["per_pattern"].pop("core"), "session_cap"),
+        (lambda doc: doc["budget"]["compensation"].pop("similarity"), "compensation"),
+        (lambda doc: doc["budget"]["compensation"].pop("slots"), "compensation"),
+        (lambda doc: doc["budget"]["drop"].pop("slots"), "drop"),
+    ):
+        broken = copy.deepcopy(raw)
+        mutate(broken)
+        with pytest.raises(ValueError, match=match):
+            volume_budget.BudgetConfig.from_document(broken)

@@ -2520,19 +2520,7 @@
           "power_jump": "power_jump",
           "squat": "squat",
           "vertical_pull": "vertical_pull"
-        },
-        "keys": [
-          "squat",
-          "horizontal_push",
-          "horizontal_pull",
-          "core"
-        ],
-        "managed_keys": [
-          "squat",
-          "horizontal_push",
-          "horizontal_pull",
-          "core"
-        ]
+        }
       },
       "budget": {
         "weekly_target": [

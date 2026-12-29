@@ -18,34 +18,48 @@ import pandas as pd
 from strength_coach.utils import config_io, exercises, pattern_registry
 
 
-def parse_ledger_keys(raw: Mapping[str, Any] | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The ordered ledger key lists from `ledger.keys`/`ledger.managed_keys`.
+def derive_ledger_keys(
+    raw: Mapping[str, Any] | None,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Derive the ordered ledger and managed groups from the required YAML maps.
 
-    Structural YAML policy (issue #98 PR 4): required, non-empty, unique, and
-    the managed subset must be contained in the full list. There is no code
-    default; a missing or malformed list fails fast on every path that loads
-    the volume document.
+    Structural policy (issue #98 PR 4): `budget.weekly_target` is the ordered
+    ledger group source, and `landmarks` names the managed subset. Both
+    sections are required; every landmark group must be a target key. There is
+    no compiled list and no code default. The managed order follows the
+    weekly-target order, matching the old `MANAGED_KEYS` order.
     """
-    ledger = (raw or {}).get("ledger")
-    if not isinstance(ledger, Mapping):
-        raise ValueError("volume config missing required key: ledger")
-    parsed: dict[str, tuple[str, ...]] = {}
-    for name in ("keys", "managed_keys"):
-        value = ledger.get(name)
-        if not isinstance(value, (list, tuple)) or not value:
-            raise ValueError(f"volume config missing required key: ledger.{name}")
-        keys = tuple(str(key) for key in value)
-        if any(not key for key in keys):
-            raise ValueError(f"volume config ledger.{name} must not contain empty keys")
-        if len(set(keys)) != len(keys):
-            raise ValueError(f"volume config ledger.{name} must not contain duplicates")
-        parsed[name] = keys
-    unknown = [key for key in parsed["managed_keys"] if key not in parsed["keys"]]
+    document = raw or {}
+    budget = document.get("budget")
+    if not isinstance(budget, Mapping):
+        raise ValueError("volume config missing required key: budget")
+    targets = budget.get("weekly_target")
+    if not isinstance(targets, Mapping) or not targets:
+        raise ValueError("volume config missing required key: budget.weekly_target")
+    keys = tuple(str(key) for key in targets)
+    if any(not key for key in keys):
+        raise ValueError("volume config budget.weekly_target must not contain empty keys")
+    if len(set(keys)) != len(keys):
+        raise ValueError(
+            "volume config budget.weekly_target must not contain duplicate keys"
+        )
+    landmarks = document.get("landmarks")
+    if not isinstance(landmarks, Mapping) or not landmarks:
+        raise ValueError("volume config missing required key: landmarks")
+    landmark_keys = tuple(str(group) for group in landmarks)
+    if any(not group for group in landmark_keys):
+        raise ValueError("volume config landmarks must not contain empty groups")
+    if len(set(landmark_keys)) != len(landmark_keys):
+        raise ValueError("volume config landmarks must not contain duplicate groups")
+    unknown = [group for group in landmark_keys if group not in keys]
     if unknown:
         raise ValueError(
-            f"volume config ledger.managed_keys not in ledger.keys: {unknown}"
+            "volume config landmarks must be ledger keys in "
+            f"budget.weekly_target: {unknown}"
         )
-    return parsed["keys"], parsed["managed_keys"]
+    landmark_set = set(landmark_keys)
+    managed = tuple(key for key in keys if key in landmark_set)
+    return keys, managed
 
 
 @dataclass(frozen=True)
@@ -61,8 +75,8 @@ class VolumeConfig:
     #: no code default; missing keys fail fast on both paths.
     landmarks: dict[str, tuple[float, float, float, float]] = field(kw_only=True)
     apply_mrv_cap: bool = field(kw_only=True)
-    #: Ordered ledger groups from YAML `ledger.keys`/`ledger.managed_keys`
-    #: (issue #98 PR 4): required structural policy, no code default.
+    #: Ordered ledger and managed groups derived from the required YAML
+    #: `budget.weekly_target` and `landmarks` (issue #98 PR 4); no code default.
     ledger_keys: tuple[str, ...] = field(kw_only=True)
     managed_keys: tuple[str, ...] = field(kw_only=True)
     under_mev_enabled: bool = True
@@ -127,7 +141,7 @@ class VolumeConfig:
                 float(mav[1]),
                 float(value["mrv"]),
             )
-        ledger_keys, managed_keys = parse_ledger_keys(raw)
+        ledger_keys, managed_keys = derive_ledger_keys(raw)
         coverage = str((raw.get("ledger") or {}).get("coverage", "unknown"))
         if coverage not in ("unknown", "complete"):
             raise ValueError("volume ledger coverage must be unknown or complete")

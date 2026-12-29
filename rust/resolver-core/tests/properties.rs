@@ -191,7 +191,7 @@ fn deload_neutral() -> DeloadInput {
     }
 }
 
-fn trim_facts(cap: f64) -> TrimFacts {
+fn trim_facts(cap: f64, patterns: &[&str]) -> TrimFacts {
     // Cap and band factors state the same spinal policy as the
     // constraint (schema v22: one derivation, two readers).
     TrimFacts {
@@ -207,7 +207,14 @@ fn trim_facts(cap: f64) -> TrimFacts {
         },
         mrv: MrvTrimFacts {
             enabled: true,
-            groups: Vec::new(),
+            groups: patterns
+                .iter()
+                .map(|pattern| MrvGroupFact {
+                    group: (*pattern).to_string(),
+                    mrv: 12,
+                    prior_sets: 0,
+                })
+                .collect(),
         },
         spinal: SpinalTrimFacts {
             week: "2027-W01".to_string(),
@@ -227,7 +234,7 @@ fn trim_facts(cap: f64) -> TrimFacts {
 }
 
 /// Raw volume block for the generated document (schema v22):
-/// the four patterns are the ledger/managed keys, targets sum
+/// the four patterns are the ledger and landmark groups, targets sum
 /// to 25 so tolerance 0.6 derives the stated 10..40 band, and
 /// the projection covers every candidate plus the synthetic
 /// done/spinal-prior exercises the continuity rows name. The
@@ -263,6 +270,16 @@ fn volume_for(slots: &[SlotInput], spent: f64) -> VolumeInput {
             sets: 6.25,
         })
         .collect();
+    let landmarks: Vec<LandmarkPolicy> = PATTERNS
+        .iter()
+        .map(|pattern| LandmarkPolicy {
+            group: pattern.to_string(),
+            mev: 6.0,
+            mav_low: 8.0,
+            mav_high: 12.0,
+            mrv: 12.0,
+        })
+        .collect();
     VolumeInput {
         breaks: Vec::new(),
         deload_applied_dates: Vec::new(),
@@ -274,14 +291,12 @@ fn volume_for(slots: &[SlotInput], spent: f64) -> VolumeInput {
                 ledger_coverage: LedgerCoverage::Unknown,
                 set_accounting: SetAccounting::Hard,
                 indirect_by_group: Vec::new(),
-                landmarks: Vec::new(),
+                landmarks,
                 under_mev_weeks: 3,
                 pattern_volume_keys: PATTERNS
                     .iter()
                     .map(|pattern| (pattern.to_string(), pattern.to_string()))
                     .collect(),
-                keys: PATTERNS.iter().map(|p| p.to_string()).collect(),
-                managed_keys: PATTERNS.iter().map(|p| p.to_string()).collect(),
             },
             budget: BudgetPolicy {
                 weekly_target: targets.clone(),
@@ -959,7 +974,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     under_mev: under_mev_disabled(),
                     deload: deload_neutral(),
                     back_flare: None,
-                    trims: trim_facts(f64::from(cap_half) * 0.5),
+                    trims: trim_facts(f64::from(cap_half) * 0.5, &PATTERNS),
                     session_fit: session_fit_facts(),
                     settings: Settings {
                         dwell: DwellSettings {
@@ -1359,7 +1374,7 @@ fn document_single_slot() -> ResolverInput {
         under_mev: under_mev_disabled(),
         deload: deload_neutral(),
         back_flare: None,
-        trims: trim_facts(6.0),
+        trims: trim_facts(6.0, &["squat"]),
         session_fit: session_fit_facts(),
         settings: Settings {
             dwell: DwellSettings {
@@ -1411,8 +1426,12 @@ fn document_single_slot() -> ResolverInput {
     // Single-slot oracle: squat-only ledger, target 6, band
     // 5.4..6.6 at tolerance 0.10; done/spent derive from the
     // continuity rows (3 done squat sets, no spinal prior).
-    input.volume.policy.volume.keys = vec!["squat".to_string()];
-    input.volume.policy.volume.managed_keys = vec!["squat".to_string()];
+    input
+        .volume
+        .policy
+        .volume
+        .landmarks
+        .retain(|row| row.group == "squat");
     input.volume.policy.budget.weekly_target = vec![GroupSets {
         group: "squat".to_string(),
         sets: 6.0,

@@ -713,6 +713,18 @@ mod tests {
                 .unwrap()
                 .contains_key(field));
         }
+        // No duplicated key lists: ledger order comes from budget.weekly_target
+        // and managed groups from the landmarks (issue #98 PR 4 follow-up).
+        let ledger_policy = defs["volume"]["properties"]["policy"]["properties"]["volume"]
+            ["properties"]
+            .as_object()
+            .unwrap();
+        for field in ["keys", "managed_keys"] {
+            assert!(
+                !ledger_policy.contains_key(field),
+                "volume policy {field} must not be on the wire"
+            );
+        }
 
         let output_schema: serde_json::Value = serde_json::from_str(OUTPUT_SCHEMA).unwrap();
         let statuses: Vec<&str> = output_schema["oneOf"]

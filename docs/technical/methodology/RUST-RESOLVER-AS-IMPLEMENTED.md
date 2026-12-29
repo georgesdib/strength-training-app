@@ -491,10 +491,11 @@ One owner per stage; nothing runs twice. The full table is in
   `WorkingRir`-typed, and set flags arrive as a typed name list
   (`SetFlag`; unknown names preserved, only known ones judged).
   Schema v22 (issue #98 PR 4) extends it to raw volume-history
-  rows/policy: the ledger key lists are YAML policy supplied in
-  the document, set rows are read from `history.continuity_sets`,
-  and no adapter panel/report/spinal-cost/injury-signal derivation
-  remains flag-on.
+  rows/policy: ledger keys are derived from the ordered budget
+  target policy and managed groups from the landmarks (no key-list
+  duplication in YAML or the document), set rows are read from
+  `history.continuity_sets`, and no adapter panel/report/spinal-cost/
+  injury-signal derivation remains flag-on.
   The compiled methodology definitions are the Epley divisor
   and the MAD scale.
   Derived blockers (deload, full flare) are not restamped as flags. Remaining compiled constants are mechanism, named

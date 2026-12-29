@@ -2043,14 +2043,6 @@ def _prepare_volume(prepared: dict[str, Any]) -> None:
             raise ValueError(f"{where} must be a positive integer")
         return value
 
-    def key_list(value: Any, where: str) -> list[str]:
-        if not isinstance(value, list) or not value:
-            raise ValueError(f"{where} must be a non-empty list")
-        keys = [str(item) for item in value]
-        if any(not key for key in keys) or len(set(keys)) != len(keys):
-            raise ValueError(f"{where} must hold unique non-empty keys")
-        return keys
-
     policy = volume.get("policy")
     if not isinstance(policy, Mapping):
         raise ValueError("volume.policy must be an object")
@@ -2066,12 +2058,38 @@ def _prepare_volume(prepared: dict[str, Any]) -> None:
     ):
         raise ValueError("volume.policy volume/budget/exposure/spinal must be objects")
 
-    keys = key_list(ledger_policy.get("keys"), "volume.policy.volume.keys")
-    managed = key_list(
-        ledger_policy.get("managed_keys"), "volume.policy.volume.managed_keys"
+    supplied(
+        ledger_policy,
+        ("keys", "managed_keys"),
+        "volume.policy.volume",
     )
-    if not set(managed) <= set(keys):
-        raise ValueError("volume managed_keys must be a subset of keys")
+    def target_rows(name: str) -> list[tuple[str, float]]:
+        rows = budget_policy.get(name)
+        if (
+            not isinstance(rows, list)
+            or not rows
+            or any(not isinstance(row, Mapping) for row in rows)
+        ):
+            raise ValueError(
+                f"volume.policy.budget.{name} must be a non-empty list of objects"
+            )
+        parsed: list[tuple[str, float]] = []
+        for row in rows:
+            group = str(row.get("group") or "")
+            if not group:
+                raise ValueError(f"volume.policy.budget.{name} group must be non-empty")
+            parsed.append((group, nonneg(row.get("sets"), f"budget {name} sets")))
+        return parsed
+
+    weekly_target = target_rows("weekly_target")
+    keys = [group for group, _sets in weekly_target]
+    if len(set(keys)) != len(keys):
+        raise ValueError("volume.policy.budget.weekly_target repeats a group")
+    weekly_target_effective = target_rows("weekly_target_effective")
+    if [group for group, _sets in weekly_target_effective] != keys:
+        raise ValueError(
+            "volume.policy.budget.weekly_target_effective must list the ledger keys in order"
+        )
     positive_int(ledger_policy.get("window_weeks"), "volume window_weeks")
     under_weeks = positive_int(
         ledger_policy.get("under_mev_weeks"), "volume under_mev_weeks"
@@ -2107,6 +2125,17 @@ def _prepare_volume(prepared: dict[str, Any]) -> None:
             }
         )
     landmark_by_group = {row["group"]: row for row in landmarks}
+    if not landmark_by_group:
+        raise ValueError("volume.policy.volume.landmarks must not be empty")
+    unknown_landmarks = sorted(set(landmark_by_group) - set(keys))
+    if unknown_landmarks:
+        raise ValueError(
+            "volume landmarks must be ledger keys in budget.weekly_target: "
+            f"{unknown_landmarks}"
+        )
+    managed = [key for key in keys if key in landmark_by_group]
+    if set(managed) != set(landmark_by_group):
+        raise ValueError("volume managed groups must be exactly the landmark groups")
 
     pattern_keys_raw = ledger_policy.get("pattern_volume_keys")
     if not isinstance(pattern_keys_raw, Mapping):
@@ -2149,18 +2178,6 @@ def _prepare_volume(prepared: dict[str, Any]) -> None:
 
     volume_indirect = indirect(ledger_policy, "volume.policy.volume")
     budget_indirect = indirect(budget_policy, "volume.policy.budget")
-
-    def targets(name: str) -> list[tuple[str, float]]:
-        rows = budget_policy.get(name)
-        if not isinstance(rows, list) or [str(r.get("group")) for r in rows if isinstance(r, Mapping)] != keys or len(rows) != len(keys):
-            raise ValueError(f"volume.policy.budget.{name} must list the ledger keys in order")
-        return [
-            (str(row["group"]), nonneg(row.get("sets"), f"budget {name} sets"))
-            for row in rows
-        ]
-
-    weekly_target = targets("weekly_target")
-    weekly_target_effective = targets("weekly_target_effective")
 
     acute_days = positive_int(exposure_policy.get("acute_days"), "exposure acute_days")
     chronic_days = positive_int(
