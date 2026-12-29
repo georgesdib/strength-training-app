@@ -174,6 +174,8 @@ def _accessory_fallback(
     options,
     resolver_mod,
     session_types_body: str | None = None,
+    seed: int | None = None,
+    seed_source: str | None = None,
 ) -> Prescription:
     """Build the safe accessory-only session used when no main lift is eligible."""
     # No separate fallback length: reuse the minimum-session
@@ -197,6 +199,8 @@ def _accessory_fallback(
         session_type=minimum_session_mod.ACCESSORY_SESSION_TYPE,
         inputs=fallback_options,
         store=store,
+        seed=seed,
+        seed_source=seed_source,
     )
     signal = derived.injury_signal
     active = list(signal.active_regions)
@@ -427,6 +431,7 @@ def _build_with_resolver(
     features,
     budget,
     pending: list[Any],
+    seed: int | None = None,
 ) -> Prescription:
     """Build through the resolver, falling back to an accessory-only session if needed.
 
@@ -436,6 +441,16 @@ def _build_with_resolver(
     """
     from strength_coach.prescribe import resolver
     from strength_coach.prescribe.evaluator import EvaluationInputs
+    from strength_coach.prescribe.seed import SeedError, resolve_seed
+
+    # One seed resolution per prescription (issue #113 stage 3), shared by
+    # the main build and any accessory-only fallback rebuild.
+    try:
+        resolved_seed, seed_source = resolve_seed(
+            seed, store.resolver_settings.rust_seed_override
+        )
+    except SeedError as exc:
+        raise resolver.ResolverBuildError("dispatch", str(exc), cause=exc) from exc
 
     options = EvaluationInputs(
         document=document,
@@ -470,6 +485,8 @@ def _build_with_resolver(
             session_type=session_type,
             inputs=options,
             store=store,
+            seed=resolved_seed,
+            seed_source=seed_source,
         )
     except resolver.ResolverBuildError as exc:
         if (
@@ -484,6 +501,8 @@ def _build_with_resolver(
                 options=options,
                 resolver_mod=resolver,
                 session_types_body=config.session_types,
+                seed=resolved_seed,
+                seed_source=seed_source,
             )
         raise
     return resolved.prescription
@@ -2015,13 +2034,15 @@ def build_prescription(
     With `rust_resolver.enabled` on (and no explicit template /
     `use_resolver=False` internal build), generation runs the flagged
     Rust prescriber instead of the Python resolver and a Rust failure
-    fails the build with no Python fallback (issue #80). Seed
+    fails the build with no Python fallback (issue #80). Both resolver
+    paths share one session-seed model (issue #113 stage 3). Seed
     precedence: the UI seed override wins; otherwise a rebuild of the
     same date/type reuses the latest stored snapshot seed (looked up
     here, so web prescribe, CLI `--force`, the iOS plan worker and
     pre-generation all regenerate on the same draw); otherwise entropy
-    is drawn per fresh prescribe. An explicit `rust_seed` overrides the
-    stored lookup (tests/replay).
+    is drawn per fresh prescribe and stored in the snapshot. An explicit
+    `rust_seed` (the historical parameter name) overrides the stored
+    lookup (tests/replay/benchmarks).
 
     `history`, `vbt`, `config`, `features` and `budget` are optional precomputed inputs for
     callers that build more than one prescription from the same past and settings (the programme
@@ -2036,7 +2057,7 @@ def build_prescription(
     """
     config = config or load_config_bundle()
     if rust_seed is None and template is None and use_resolver is not False:
-        # Regeneration seed reuse (issue #88): every production entry
+        # Regeneration seed reuse (issues #88/#113): every production entry
         # point funnels through this adapter, so the stored-seed lookup
         # lives here rather than in each caller. Internal template
         # builds (evaluator, forecast) never reuse.
@@ -2196,14 +2217,15 @@ def build_from_inputs(
         )
     sink = [] if pending is None else pending
     before = len(sink)
-    # An entropy-seeded Rust build must not be memoised: a repeat request
-    # with identical inputs is a fresh prescribe and draws a fresh seed.
-    # A stored/override seed is part of the input document, so those
-    # builds cache (and reproduce) normally.
+    # An entropy-seeded resolver build (either path, issue #113 stage 3)
+    # must not be memoised: a repeat request with identical inputs is a
+    # fresh prescribe and draws a fresh seed. A stored/override seed is
+    # part of the input document, so those builds cache (and reproduce)
+    # normally. The fixed-template path draws no seed and caches as before.
     if use_cache and inputs.rust_seed is None and inputs.template is None \
             and inputs.use_resolver is not False:
         settings = getattr(store, "resolver_settings", None)
-        if settings is not None and settings.rust_enabled \
+        if settings is not None and (settings.rust_enabled or settings.enabled) \
                 and settings.rust_seed_override < 0:
             use_cache = False
     cache_key = None
@@ -2505,6 +2527,7 @@ def _build_on_store(
             features=features,
             budget=budget,
             pending=pending,
+            seed=rust_seed,
         ), deload_suggestion)
     if minimum_accessories_only:
         raise ValueError(

@@ -1,21 +1,24 @@
 # Dwell — exposure-based preference with probabilistic exploration
 
 **Status:** canonical model for resolver exercise selection: exposure-based preference with
-probabilistic exploration (DEC-RESOLVER-15).
-**Code:** strength_coach/features/dwell.py, strength_coach/prescribe/generator.py.
+seeded probabilistic exploration (DEC-RESOLVER-15, DEC-RESOLVER-52; issue #113 stage 3).
+**Code:** strength_coach/features/dwell.py, strength_coach/prescribe/seed.py,
+strength_coach/prescribe/generator.py, rust/resolver-core/src/dwell.rs.
 **Settings:** Settings -> Resolver and Settings profile (group Resolver); committed defaults are in `config/settings-defaults.v1.yaml`.
 **Canonical pipeline:** [RESOLVER-ALGORITHM.md](RESOLVER-ALGORITHM.md).
 **Supersedes:** the deterministic seven-session rotation schedule of DEC-RESOLVER-02.
 
-**Resolver wiring status (2026-11-20, WP7a).** The cap, deterministic draw and bounded factor are
-live in the resolver's `candidate_pools`. The production pool order is the pre-build dwell
-layer's only output: it orders candidates for the beam but does not choose the winner, and the
-evaluator remains authoritative. The factor orders only candidates sharing a structural pattern;
-the draw demotes the slot's last choice to the end of that pattern class rather than removing it,
-so coverage and the all-at-cap fallback survive. The last-choice lookup uses the most recent
-working date per exercise from `clean_set`, which stays stable when a minimum-session shape
-renumbers or omits slots. The older `generator._score` weighted-dwell path remains only for the
-generator's own tests and is not production resolver behaviour.
+**Resolver wiring status (2026-12-29, issue #113 stage 3).** Candidate ordering is
+algorithm-owned and seeded on both resolver paths; no configuration, collection order or
+catalogue order ranks candidates. The cap, structural class and seeded weighted draw are live
+in the resolver's `candidate_pools` (Python) and the Rust core's dwell stage. The production
+pool order is the pre-build dwell layer's only output: it orders candidates for the beam/search
+but does not choose the winner, and the evaluator remains authoritative. The draw never moves
+a candidate across a structural pattern class; the last choice is folded into the weighting
+rather than removed, so coverage and the all-at-cap fallback survive. The last-choice lookup
+uses the most recent working date per exercise from `clean_set`, which stays stable when a
+minimum-session shape renumbers or omits slots. The older `generator._score` weighted-dwell
+path remains only for the reference generator and is not production resolver behaviour.
 
 ## 1. The problem this solves
 
@@ -59,11 +62,17 @@ not sessions of a slot.
 
   where c is the counter and tau is the exposure scale. f(0) = 0; f rises quickly and
   saturates below 1. With the shipped tau = 0.5: f(1) = 0.86, f(2) = 0.98, f(6) = 0.99999.
-* **Pool ordering (production).** Structural classes with at least one performance-history
-  candidate come first; within a class the factor orders candidates only inside that pattern
-  class, never moving a candidate across a pattern, never overriding eligibility or the cap.
-  Ties prefer candidates with performance history and then canonical exercise id; the draw
-  follows. It changes the beam's rank cost, not the evaluator's winner.
+* **Pool ordering (production).** Structural classes with at least one known-history
+  candidate come first, then pattern name; within a class known-history candidates precede
+  never-done ones (bounded-search feasibility guard), then a seeded weighted draw
+  (Efraimidis–Spirakis keys `u^(1/weight)`, higher first) orders candidates only inside that
+  pattern class, never moving a candidate across a pattern, never overriding eligibility or
+  the cap. Weight is `exploration_floor + f(c)`; the slot's last choice keeps
+  `1 - probability` of its weight. Each candidate's `u` is keyed only by
+  (session seed, slot id, exercise id), so adding or removing a collection member never
+  reshuffles surviving candidates and input pool order is irrelevant; canonical exercise id
+  is only the final exact-tie fallback. It changes the beam/search rank cost, not the
+  evaluator's winner (exact final ties use the seeded assignment key, §2.1).
 
 * **Legacy generator score (tests only).** The generator's independent score still contains a
   weighted dwell term:
@@ -77,16 +86,39 @@ not sessions of a slot.
   safety net for a lowered target or an edited counter; normal completions wrap to 0, so a
   candidate is not normally at the cap. If every candidate is at or above T, the pool is
   kept and the generator picks the best remainder, with a warning.
-* **Exploration.** Each slot draws a deterministic pseudo-random value between 0 and 1, keyed
-  on (date, session type, slot id), and with probability p = resolver.dwell.probability demotes
-  its own last choice to the end of its structural pattern class; it is retained as a fallback.
-  The replacement is the best-ranked alternative, not a random exercise. The draw is
-  reproducible, so a preview and the prescription saved from it make the same decision;
-  exploration is a decision, not noise.
+* **Exploration.** The exploration floor keeps never-done lifts reachable in the weighted
+  draw, and `resolver.dwell.probability` folds the last choice's weight by `1 - p`
+  (p = 1 ranks it last in its class but retains it as a fallback). Exploration is therefore
+  continuous, not an occasional demotion: an incumbent usually ranks first, a fresh lift
+  sometimes does, and the weights/keys/ranks are recorded in the snapshot diagnostics.
 * **No pin.** The old "keep the last choice and skip scoring" branch is gone. The dwell
   factor is a strong preference, not a lock: the current lift usually wins because its
   factor is near 1 while never-done lifts are at 0, but a lift with a much better base
   score can take over, and the exploration draw can force a change.
+
+### 2.1 Session seed and tie-breaks
+
+Both resolver paths share one seed model. Precedence: the UI seed override
+(`rust_resolver.seed_override`, key name historical) pins a seed for debugging/replay and
+wins over everything; otherwise a regeneration of the same date/type reuses the seed stored
+in the latest plan's snapshot (`generated_session.seed`; the legacy `generated_session.rust.seed`
+is still read); otherwise a fresh prescribe draws entropy. The seed and its source
+(`override`/`stored`/`entropy`) are stored in the snapshot and metadata, included in the
+Python input fingerprint (`prescription-input-v8`), and reported by previews. An
+entropy-seeded build is never memoised. Tests, benchmarks and diagnostic tools pin the seed
+(default 42) instead of drawing entropy; there is no global RNG.
+
+The hash construction is mechanism, not policy, and is stated once in each implementation
+(`features/dwell.py`, `rust/resolver-core/src/dwell.rs`): FNV-1a over a domain tag, the seed
+as eight little-endian bytes and NUL-terminated parts, finished with the SplitMix64
+finaliser. Domains are `dwell-draw-v1` (candidate draw) and `assignment-tie-v1` (final
+tie-break). Final assignment comparisons keep the existing hierarchy and rank cost (sum of
+dwell ranks) first; only an exact tie reaches the seeded assignment key (hash of seed +
+canonical `slot=exercise` signature, smaller wins), and canonical ids only after an exact
+hash tie. Choose-one options order by rank, known history, then the seeded candidate draw keyed by
+group and exercise, then canonical ids. The reference generator keeps its exclusion shape for
+diagnostics, with the same candidate-stable seeded draw; `resolver.tie_break = "blueprint"`
+is a retired alias for the seeded tie-break so historical profiles load.
 
 ## 3. Worked example (the bench)
 
@@ -109,9 +141,10 @@ reaches the cap (T = 7) it wraps to 0, narrow drops to 0.721 (same formula, dwel
 bench_press's higher fatigue component wins. The next completion sets bench_press to 1 and it
 becomes the incumbent.
 
-An exploration draw of 0.043 with p = 0.10 removes narrow from the ranking for that session only;
-the highest-scoring alternative wins. If the alternative is not done, its counter stays 0 and
-the next session can return to narrow — exploration only sticks when it is performed.
+In the seeded draw narrow's weight is about `0.1 + f(3)` folded by `1 - p`, against
+`0.1 + f(0)` for the fresh lifts, so narrow usually ranks first but a fresh lift can draw
+ahead. If the alternative is not done, its counter stays 0 and the next session can return
+to narrow — exploration only sticks when it is performed.
 
 **Lowering the target.** If T is changed from 7 to 4 while narrow is at 5, the save path runs
 a reconcile pass: every counter at or above 4 resets to 0. Without that pass a lowered target
@@ -127,18 +160,18 @@ completion then resets that counter.
 |---|---|---|---|
 | resolver.dwell.target | 7 | 1-52 | Completed exposures in one cycle. The counter wraps to 0 at this value. |
 | resolver.dwell.tau | 0.5 | 0.05-10 | Scale in f(c) = 1 - exp(-c / tau). Larger values make the counter matter for longer; 0.5 makes the factor nearly a step at c = 1. |
-| resolver.dwell.probability | 0.10 | 0-1 | Chance that a slot explores its best alternative instead of keeping its last choice. 0 disables exploration; 1 explores every session. |
+| resolver.dwell.probability | 0.10 | 0-1 | Last-choice fold: the last choice keeps 1 - p of its draw weight. 0 = no fold; 1 = ranks last in its class but stays reachable. |
+| resolver.dwell.exploration_floor | 0.10 | 0-1 | Draw weight floor: weight = floor + f(c), both resolver paths. Distinct from probability. |
+| rust_resolver.seed_override | -1 | -1 or 0..2^53-1 | Session seed pin for both paths (key name historical). -1 = entropy per fresh prescribe, stored and reused on regeneration. |
 | resolver.weights.dwell | 0.10 | 0-1 | Legacy generator score only; production pool ordering uses the bounded factor and ignores this weight. |
 
 ## 4.1 Fixed-history ordering comparison
 
 `python -m strength_coach.prescribe.dwell_ab` runs one synthetic squat history through
-cap-only, cap plus draw, cap plus draw plus bounded factor, and the rejected pure-factor
-reference. It records the pool order and the resolver's selected exercise with the same
-feasibility, band, volume and time gates. The production default remains the full layer; the
-pure-factor reference is never selectable. The 2026-11-20 run moved the later
-`competition_squat` ahead of `ssb_squat` in the draw/full orders while the evaluator still chose
-`ssb_squat`, with no safety, band or time change.
+cap-only, cap plus seeded draw, cap plus seeded draw plus bounded factor, and the rejected
+pure-factor reference at a pinned seed (`--seed`, default 42). It records the pool order and
+the resolver's selected exercise with the same feasibility, band, volume and time gates. The
+production default remains the full layer; the pure-factor reference is never selectable.
 
 ## 5. Counter storage and audit
 
@@ -187,8 +220,8 @@ The resolver only reads the table.
   work), but it means a deliberate skip freezes that lift's cycle.
 * Accessory use counts the same as a main-slot use. If that proves too strong, the next change
   is a per-role weight, not a return to per-slot counters.
-* One exploration draw per slot per session date. The draw is deterministic but not secret; it
-  is not a privacy mechanism.
+* One session seed per prescription, shared by every slot and both resolver paths. The draw
+  is reproducible from the stored seed but not secret; it is not a privacy mechanism.
 * The cap excludes a lift from automatic selection, not from manual substitution. Suitability
   (will_do = 0) remains the way to say "never prescribe this".
 
@@ -196,9 +229,10 @@ The resolver only reads the table.
 
 Settings -> Resolver, or the Resolver group in Settings profile. A save appends a profile
 version; a target change also reconciles the counters in the same transaction. The current
-counters and target are in Settings -> Resolver -> Dwell counters. A preview reports the
-chosen candidate and its candidate pool, but its slot reasons are generic: the production
-resolver does not currently print the dwell counter, target, draw or previous choice there.
+counters and target are in Settings -> Resolver -> Dwell counters. The seed override lives in
+Settings -> Rust resolver (historical grouping; it pins both paths). A preview reports the
+chosen candidate, its candidate pool and the seed/seed source; the snapshot records the full
+per-slot dwell ordering (weight, draw key, last-choice flag, rank).
 
 Rollback: revert the resolver code and drop exercise_dwell_state.
 
@@ -208,6 +242,7 @@ Rollback: revert the resolver code and drop exercise_dwell_state.
 - **Session templates:** [SESSION-TEMPLATES.md](../../guides/SESSION-TEMPLATES.md) — where slots and their collections live.
 - **Workout generation:** [WORKOUT-GENERATION.md](WORKOUT-GENERATION.md) — the pipeline that calls the resolver.
 - **Exercise variants:** [EXERCISE-VARIANTS.md](../features/EXERCISE-VARIANTS.md) — how the catalogue feeds the pools.
-- **Decisions:** [DECISIONS.md](../decisions/DECISIONS.md) — DEC-RESOLVER-15 and the superseded DEC-RESOLVER-02.
+- **Decisions:** [DECISIONS.md](../decisions/DECISIONS.md) — DEC-RESOLVER-15, DEC-RESOLVER-52
+  (seeded ordering) and the superseded DEC-RESOLVER-02.
 - **Open questions:** [OPEN-QUESTIONS.md](../reference/OPEN-QUESTIONS.md) — exposure preference and exploration questions.
 - **Roadmap:** [ROADMAP.md](../../../ROADMAP.md) — resolver implementation status.

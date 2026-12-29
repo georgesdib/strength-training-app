@@ -180,6 +180,22 @@ def legacy_resolver_default(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def pinned_entropy_seed(monkeypatch):
+    """Pin the entropy seed source so resolver builds are deterministic.
+
+    Production draws fresh entropy per first prescribe on both resolver
+    paths (issue #113 stage 3) and stores the seed in the snapshot; tests
+    pin the entropy *source* to 42 instead of pinning every build, so
+    seed-source labels, stored-seed reuse and override precedence still
+    exercise the real resolution. Tests that assert entropy itself use
+    the real ``resolve_seed`` with an explicit override/stored seed.
+    """
+    from strength_coach.prescribe import seed as seed_mod
+
+    monkeypatch.setattr(seed_mod, "_entropy_seed", lambda: 42)
+
+
+@pytest.fixture(autouse=True)
 def clear_prescription_result_cache():
     """Keep the in-process result cache from carrying one test's build into another."""
     from strength_coach.prescribe import engine

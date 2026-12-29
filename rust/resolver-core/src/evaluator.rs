@@ -19,10 +19,14 @@
 //! 4. volume closeness (symmetric per-group error over targets);
 //! 5. recovery/practicality: time over target, then active-region
 //!    injury load, then assignment warning count;
-//! 6. rank cost (sum of dwell ranks), then stable assignment order.
+//! 6. rank cost (sum of dwell ranks), then the seeded assignment
+//!    tie-break (issue #113 stage 3), then canonical assignment order
+//!    only after an exact hash tie.
 //!
-//! No additive score fallback (per RESOLVER-ALGORITHM.md): rank cost and
-//! stable order are the honest final tie-breaks. Float components are
+//! No additive score fallback (per RESOLVER-ALGORITHM.md): rank cost,
+//! the seeded tie key and canonical order are the honest final
+//! tie-breaks. The seeded key is recomputable from the reported
+//! session seed and the canonical assignment signature. Float components are
 //! quantised to integer micro-units inside the key so `Ord` is total
 //! and exact; the breakdown carries the unquantised values. Missing
 //! data is neutral with a recorded limitation, never optimistic:
@@ -34,6 +38,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+use crate::dwell;
 use crate::input::{
     Candidate, DemandLevel, LoadFactKind, LoadUnknownReason, ResolverInput, Role, TopSetIntent,
 };
@@ -146,7 +151,10 @@ pub struct QualityKey {
     pub injury_load_micro: Reverse<Option<i64>>,
     pub warning_count: Reverse<u32>,
     pub rank_cost: Reverse<u64>,
-    /// `slot_id=exercise_id` pairs in template order; smaller wins.
+    /// Seeded assignment tie key; smaller hash wins.
+    pub seeded_tie: Reverse<u64>,
+    /// Canonical `slot_id=exercise_id` pairs, sorted; smaller wins.
+    /// Only reached after an exact seeded-hash tie.
     pub stable_order: Reverse<Vec<String>>,
 }
 
@@ -165,11 +173,12 @@ pub struct KeyCore {
     pub injury_load_micro: Reverse<Option<i64>>,
     pub warning_count: Reverse<u32>,
     pub rank_cost: Reverse<u64>,
+    pub seeded_tie: Reverse<u64>,
 }
 
 impl KeyCore {
-    /// Append the stable-order tie-break (`slot_id=exercise_id` pairs
-    /// in template order; smaller wins) to form the full key.
+    /// Append the canonical stable-order tie-break (sorted
+    /// `slot_id=exercise_id` pairs; smaller wins) to form the full key.
     #[must_use]
     pub fn into_quality_key(self, stable_order: Vec<String>) -> QualityKey {
         QualityKey {
@@ -181,6 +190,7 @@ impl KeyCore {
             injury_load_micro: self.injury_load_micro,
             warning_count: self.warning_count,
             rank_cost: self.rank_cost,
+            seeded_tie: self.seeded_tie,
             stable_order: Reverse(stable_order),
         }
     }
@@ -196,15 +206,18 @@ pub struct Prepared {
     main: Vec<String>,
     secondary: Vec<String>,
     accessory: Vec<String>,
+    /// Session seed for the seeded assignment tie-break.
+    seed: u64,
 }
 
 impl Prepared {
     #[must_use]
-    pub fn new(input: &ResolverInput) -> Self {
+    pub fn new(input: &ResolverInput, seed: u64) -> Self {
         Self {
             main: role_quality::criteria_for(input, Role::Main).0,
             secondary: role_quality::criteria_for(input, Role::Secondary).0,
             accessory: role_quality::criteria_for(input, Role::Accessory).0,
+            seed,
         }
     }
 
@@ -916,6 +929,21 @@ fn role_classes_core(
 /// re-evaluated in full by [`evaluate`], which derives its key from
 /// this same core, so search ordering and reported breakdown cannot
 /// disagree.
+fn seeded_tie(seed: u64, assignment: &[Chosen<'_>]) -> u64 {
+    dwell::assignment_tie_key(
+        seed,
+        &assignment
+            .iter()
+            .map(|chosen| {
+                (
+                    chosen.slot.id.as_str(),
+                    chosen.candidate.exercise_id.as_str(),
+                )
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
 #[must_use]
 pub fn key_core(
     prepared: &Prepared,
@@ -1016,6 +1044,7 @@ pub fn key_core(
         })
         .sum();
     let rank_cost: u64 = assignment.iter().map(|chosen| u64::from(chosen.rank)).sum();
+    let seeded_tie = seeded_tie(prepared.seed, assignment);
 
     Some(KeyCore {
         band,
@@ -1030,6 +1059,7 @@ pub fn key_core(
         ),
         warning_count: Reverse(warning_count),
         rank_cost: Reverse(rank_cost),
+        seeded_tie: Reverse(seeded_tie),
     })
 }
 
@@ -1045,6 +1075,7 @@ pub fn key_core(
 pub fn evaluate(
     input: &ResolverInput,
     assignment: &[Chosen<'_>],
+    seed: u64,
 ) -> Result<Evaluation, Infeasibility> {
     let spinal_total = hard_feasibility(input, assignment)?;
 
@@ -1088,12 +1119,13 @@ pub fn evaluate(
     let (injury, injury_limitations) = injury_load_with_plan(input, assignment, &plan);
     limitations.extend(injury_limitations);
 
-    // 6. Rank cost, then stable order.
+    // 6. Rank cost, seeded tie key (in the core), then canonical order.
     let rank_cost: u64 = assignment.iter().map(|chosen| u64::from(chosen.rank)).sum();
-    let stable_order: Vec<String> = assignment
+    let mut stable_order: Vec<String> = assignment
         .iter()
         .map(|chosen| format!("{}={}", chosen.slot.id, chosen.candidate.exercise_id))
         .collect();
+    stable_order.sort();
     let limitations = dedupe(limitations);
     #[allow(clippy::cast_possible_truncation)]
     let warning_count = warnings.len() as u32;
@@ -1102,7 +1134,7 @@ pub fn evaluate(
     // the two paths cannot disagree; the breakdown fields above are
     // its unquantised reading. `role_classes`/`top_set_gate` from the
     // breakdown path must match the core (asserted in debug builds).
-    let Some(core) = key_core(&Prepared::new(input), input, assignment, true) else {
+    let Some(core) = key_core(&Prepared::new(input, seed), input, assignment, true) else {
         // Unreachable: hard feasibility was proved above and the core
         // checks nothing else. Surfaced typed, never a panic.
         return Err(Infeasibility {
@@ -1177,12 +1209,12 @@ mod tests {
         let slots = vec![slot("main", Role::Main, true, vec![])];
         let mut heavy = candidate("heavy", "squat");
         heavy.spinal_cost = Some(1.0);
-        let err = evaluate(&doc, &assignment(&slots, &[heavy])).unwrap_err();
+        let err = evaluate(&doc, &assignment(&slots, &[heavy]), 42).unwrap_err();
         assert_eq!(err.constraint, InfeasibleConstraint::SpinalCap);
 
         let mut unknown = candidate("unknown", "squat");
         unknown.spinal_cost = None;
-        let err = evaluate(&doc, &assignment(&slots, &[unknown])).unwrap_err();
+        let err = evaluate(&doc, &assignment(&slots, &[unknown]), 42).unwrap_err();
         assert_eq!(err.constraint, InfeasibleConstraint::SpinalCap);
         assert!(err.detail.contains("unknown"));
     }
@@ -1244,7 +1276,7 @@ mod tests {
         let mut doc = input();
         doc.constraints.required_patterns = vec!["squat".into(), "squat".into()];
         let slots = vec![slot("main", Role::Main, true, vec![])];
-        let err = evaluate(&doc, &assignment(&slots, &[candidate("a", "squat")])).unwrap_err();
+        let err = evaluate(&doc, &assignment(&slots, &[candidate("a", "squat")]), 42).unwrap_err();
         assert_eq!(
             err.constraint,
             InfeasibleConstraint::RequiredPatternUncovered
@@ -1268,6 +1300,7 @@ mod tests {
                 candidate: &cand,
                 rank: 9,
             }],
+            42,
         )
         .unwrap();
         let outside = evaluate(
@@ -1277,6 +1310,7 @@ mod tests {
                 candidate: &cand,
                 rank: 0,
             }],
+            42,
         )
         .unwrap();
         assert!(inside.breakdown.band_inside);
@@ -1295,9 +1329,9 @@ mod tests {
         blocked.top_set_would_apply = Some(false);
         let mut unknown = candidate("a", "squat");
         unknown.top_set_would_apply = None;
-        let yes = evaluate(&doc, &assignment(&slots, &[applies])).unwrap();
-        let no = evaluate(&doc, &assignment(&slots, &[blocked])).unwrap();
-        let unknown_eval = evaluate(&doc, &assignment(&slots, &[unknown])).unwrap();
+        let yes = evaluate(&doc, &assignment(&slots, &[applies]), 42).unwrap();
+        let no = evaluate(&doc, &assignment(&slots, &[blocked]), 42).unwrap();
+        let unknown_eval = evaluate(&doc, &assignment(&slots, &[unknown]), 42).unwrap();
         assert!(yes.key > no.key);
         assert!(
             unknown_eval.key > no.key,
@@ -1327,8 +1361,8 @@ mod tests {
         linked.injury_regions = vec!["low_back".into()];
         linked.demands = BTreeMap::from([("axial_spinal".to_string(), DemandLevel::High)]);
         let unlinked = candidate("a", "squat");
-        let linked_eval = evaluate(&doc, &assignment(&slots, &[linked])).unwrap();
-        let unlinked_eval = evaluate(&doc, &assignment(&slots, &[unlinked])).unwrap();
+        let linked_eval = evaluate(&doc, &assignment(&slots, &[linked]), 42).unwrap();
+        let unlinked_eval = evaluate(&doc, &assignment(&slots, &[unlinked]), 42).unwrap();
         assert_eq!(linked_eval.breakdown.injury_load, Some(1.0));
         assert_eq!(unlinked_eval.breakdown.injury_load, Some(0.0));
         assert!(unlinked_eval.key > linked_eval.key);
@@ -1352,7 +1386,7 @@ mod tests {
         let mut linked = candidate("a", "squat");
         linked.injury_regions = vec!["low_back".into()];
         linked.demands = BTreeMap::from([("axial_spinal".to_string(), DemandLevel::Moderate)]);
-        let eval = evaluate(&doc, &assignment(&slots, &[linked])).unwrap();
+        let eval = evaluate(&doc, &assignment(&slots, &[linked]), 42).unwrap();
         assert_eq!(eval.breakdown.injury_load, Some(0.25));
         assert!(eval
             .breakdown

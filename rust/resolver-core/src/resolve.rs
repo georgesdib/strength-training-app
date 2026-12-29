@@ -806,18 +806,18 @@ fn validate(input: &ResolverInput) -> Result<(), ResolveError> {
 }
 
 /// Eligibility then dwell per slot, template order. Exclusions merge
-/// in catalogue order within each slot. Returns dwell-ordered pools,
-/// exclusions, dwell diagnostics and global warnings so far.
-fn eligibility_and_dwell(
-    input: &ResolverInput,
-) -> (
+/// in canonical exercise-id order within each slot (input pool order
+/// never decides diagnostics order). Returns the session seed,
+/// dwell-ordered pools, exclusions, dwell diagnostics and warnings.
+type EligibilityAndDwell = (
+    u64,
     Vec<Vec<usize>>,
     Vec<Exclusion>,
     Vec<DwellOrdering>,
     Vec<Warning>,
-) {
-    // Eligibility, then dwell, per slot in template order. Exclusions
-    // merge in catalogue order within each slot.
+);
+
+fn eligibility_and_dwell(input: &ResolverInput) -> EligibilityAndDwell {
     let base_seed = input.settings.dwell.seed.unwrap_or_else(dwell::free_seed);
     let mut ordered: Vec<Vec<usize>> = Vec::with_capacity(input.slots.len());
     let mut exclusions: Vec<Exclusion> = Vec::new();
@@ -828,12 +828,7 @@ fn eligibility_and_dwell(
         let dwell = dwell::order_slot(slot, &eligible.eligible, &input.settings.dwell, base_seed);
         let mut slot_exclusions = eligible.exclusions;
         slot_exclusions.extend(dwell.exclusions);
-        slot_exclusions.sort_by_key(|exclusion| {
-            slot.candidates
-                .iter()
-                .position(|candidate| candidate.exercise_id == exclusion.exercise_id)
-                .unwrap_or(usize::MAX)
-        });
+        slot_exclusions.sort_by(|a, b| a.exercise_id.cmp(&b.exercise_id));
         exclusions.extend(slot_exclusions);
         if let Some(warning) = dwell.warning {
             warnings.push(warning);
@@ -842,7 +837,7 @@ fn eligibility_and_dwell(
         ordered.push(dwell.ordered);
     }
 
-    (ordered, exclusions, dwell_ordering, warnings)
+    (base_seed, ordered, exclusions, dwell_ordering, warnings)
 }
 
 /// Accessory-only rescue plan (schema v15, issue #105): decided
@@ -1456,6 +1451,7 @@ fn classify_infeasibility(
 fn evaluate_best(
     input: &ResolverInput,
     best: Option<&(Vec<search::Choice>, evaluator::KeyCore)>,
+    seed: u64,
 ) -> Option<Result<evaluator::Evaluation, Infeasibility>> {
     best.map(|(choices, _core)| {
         let chosen: Vec<Chosen<'_>> = choices
@@ -1466,7 +1462,7 @@ fn evaluate_best(
                 rank: choice.rank,
             })
             .collect();
-        evaluator::evaluate(input, &chosen)
+        evaluator::evaluate(input, &chosen, seed)
     })
 }
 
@@ -1534,9 +1530,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
     }
     validate(input)?;
 
-    let (ordered, exclusions, dwell_ordering, mut warnings) = eligibility_and_dwell(input);
+    let (seed, ordered, exclusions, dwell_ordering, mut warnings) = eligibility_and_dwell(input);
 
-    let units = search::build_units(input, &ordered);
+    let units = search::build_units(input, &ordered, seed);
     let (searchable, omitted, accessory_plan) =
         match searchable_units(input, &units, &exclusions, &dwell_ordering, &mut warnings) {
             Ok(pair) => pair,
@@ -1599,7 +1595,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
     }
     let input: &ResolverInput = effective_owned.as_ref().unwrap_or(input);
 
-    let result = search::search(input, &searchable);
+    let result = search::search(input, &searchable, seed);
     let diagnostics_base = |quality_key,
                             limitations,
                             undulation,
@@ -1636,7 +1632,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         limitations,
     };
 
-    let best_evaluation = evaluate_best(input, result.best.as_ref());
+    let best_evaluation = evaluate_best(input, result.best.as_ref(), seed);
     if let Some(Err(infeasibility)) = best_evaluation {
         return Ok(ResolverOutput::Infeasible {
             schema_version: SUPPORTED_SCHEMA_VERSION,

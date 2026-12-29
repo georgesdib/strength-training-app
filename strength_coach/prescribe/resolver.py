@@ -30,11 +30,12 @@ from strength_coach.prescribe.errors import RESOLVER_STAGE_CODES
 from strength_coach.prescribe.evaluator import EvaluationInputs, evaluate_assignment
 from strength_coach.prescribe.models import Prescription
 from strength_coach.prescribe.resolver_settings import ResolverSettings
+from strength_coach.prescribe.seed import SeedError, resolve_seed, validate_seed
 from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import History
 from strength_coach.utils import exercises
 
-PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v7"
+PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v8"
 
 
 class _PrescriptionEvaluationError(Exception):
@@ -272,6 +273,9 @@ class ResolvedPrescription:
     beam: beam_mod.BeamResult
     pools: generator.CandidatePools
     generated_session: dict
+    #: Resolved session seed and its provenance (override/stored/entropy).
+    seed: int = 0
+    seed_source: str = "pinned"
 
 
 # Canonicalisation lives in `canonical.py` so the fingerprint and the core-boundary input
@@ -315,6 +319,7 @@ def prescription_input_fingerprint(
     resolver_settings: ResolverSettings,
     candidate_pools,
     beam_config: beam_mod.BeamConfig | None = None,
+    seed: int | None = None,
 ) -> str:
     """Fingerprint the material build/evaluation inputs and candidate pools.
 
@@ -350,6 +355,9 @@ def prescription_input_fingerprint(
         "beam_config_digest": content_digest(
             beam_config or beam_mod.BeamConfig(), path="beam_config"
         ),
+        # The session seed is a material ordering input (issue #113 stage 3):
+        # the same pools under a different seed are a different build.
+        "seed": seed,
     }
     body = json.dumps(
         payload,
@@ -370,6 +378,8 @@ def build_resolved(
     settings: ResolverSettings | None = None,
     beam_config: beam_mod.BeamConfig | None = None,
     store: StoreView | DocumentView | None = None,
+    seed: int | None = None,
+    seed_source: str | None = None,
 ) -> ResolvedPrescription:
     """Run the resolver inside one shared clean-set snapshot.
 
@@ -379,6 +389,10 @@ def build_resolved(
 
     `store` is the caller's read seam when it already has one (the engine's build). Passing it
     keeps the build's single configuration read instead of resolving the settings again.
+
+    `seed` is the stored/explicit session seed the adapter looked up for a
+    regeneration; resolution (override, stored, entropy) happens once in
+    `_build_resolved` and the resolved seed/source land in the snapshot.
     """
     store = store or StoreView.from_connection(conn, for_date)
     with store.snapshot():
@@ -390,6 +404,8 @@ def build_resolved(
             policy=policy,
             settings=settings,
             beam_config=beam_config,
+            seed=seed,
+            seed_source=seed_source,
         )
 
 
@@ -475,6 +491,7 @@ def _apply_minimum_session_shape(
     inputs: EvaluationInputs,
     policy,
     settings: ResolverSettings,
+    seed: int,
 ):
     """Shape a minimum session and relax required-pattern coverage to match it.
 
@@ -516,7 +533,7 @@ def _apply_minimum_session_shape(
                 store=store,
                 for_date=for_date, session_type=session_type,
                 policy=permissive, settings=settings, allow_empty_slots=True,
-                templates_body=_templates_body(inputs),
+                templates_body=_templates_body(inputs), seed=seed,
             )
         except Exception as exc:
             raise ResolverBuildError(
@@ -611,6 +628,7 @@ def _candidate_pools_with_fallback(
     policy,
     settings: ResolverSettings,
     shape,
+    seed: int,
 ):
     """Generate candidate pools, pruning empty non-main slots when a pool cannot be built.
 
@@ -628,6 +646,7 @@ def _candidate_pools_with_fallback(
             settings=settings,
             template=shape.template if shape else None,
             templates_body=_templates_body(inputs),
+            seed=seed,
         )
         return pools, policy, inputs, None
     except Exception as exc:
@@ -654,6 +673,7 @@ def _candidate_pools_with_fallback(
                 template=base_template,
                 allow_empty_slots=True,
                 templates_body=_templates_body(inputs),
+                seed=seed,
             )
         except Exception:
             raise ResolverBuildError(
@@ -694,6 +714,7 @@ def _candidate_pools_with_fallback(
                 settings=settings,
                 template=pruned_template,
                 templates_body=_templates_body(inputs),
+                seed=seed,
             )
         except Exception as retry:
             raise ResolverBuildError(
@@ -714,6 +735,7 @@ def _search_assignments(
     inputs: EvaluationInputs,
     settings: ResolverSettings,
     effective_beam_config: beam_mod.BeamConfig,
+    seed: int,
 ):
     """Run the bounded beam over the candidate pools and return its result.
 
@@ -746,23 +768,42 @@ def _search_assignments(
             ),
         )
     try:
-        result = beam_mod.search(
-            store,
-            for_date=for_date,
-            base_template=pools.template,
-            candidates=pools.pools,
-            config=effective_beam_config,
-            structure=beam_mod.BeamStructure(
-                required_patterns=pools.required_patterns,
-                patterns_by_slot=pools.candidate_patterns,
-            ),
-            inputs=inputs,
-            evaluator=_stage_evaluator,
-            evaluator_kwargs={
-                "history": history,
-                "injury_preference_enabled": settings.injury_preference_enabled,
-            },
-        )
+        # Bounded-search escalation (issue #113 stage 3): seeded pool
+        # order decides which finalists a binding width/cap/budget
+        # keeps, so a truncated search with no feasible finalist is
+        # retried wider (same seed, same pools) before failing. An
+        # exhaustive infeasible result is final. The escalation factor
+        # is search mechanism, not policy; the configured beam config
+        # remains the first-pass budget.
+        config = effective_beam_config
+        result = None
+        for attempt in range(3):
+            result = beam_mod.search(
+                store,
+                for_date=for_date,
+                base_template=pools.template,
+                candidates=pools.pools,
+                config=config,
+                structure=beam_mod.BeamStructure(
+                    required_patterns=pools.required_patterns,
+                    patterns_by_slot=pools.candidate_patterns,
+                    known_history=getattr(pools, "known_history", frozenset()),
+                ),
+                inputs=inputs,
+                evaluator=_stage_evaluator,
+                evaluator_kwargs={
+                    "history": history,
+                    "injury_preference_enabled": settings.injury_preference_enabled,
+                },
+                seed=seed,
+            )
+            if getattr(result, "best", None) is not None or getattr(result, "exhaustive", True):
+                break
+            config = beam_mod.BeamConfig(
+                width=config.width * 4,
+                max_candidates_per_slot=config.max_candidates_per_slot * 2,
+                max_full_evaluations=config.max_full_evaluations * 4,
+            )
     except _PrescriptionEvaluationError as exc:
         raise ResolverBuildError(
             "prescription_evaluation",
@@ -849,6 +890,7 @@ def _prescription_input_hash(
     settings: ResolverSettings,
     effective_beam_config: beam_mod.BeamConfig,
     result,
+    seed: int,
 ) -> str:
     """Fingerprint the material inputs so a stored snapshot can be checked for drift."""
     try:
@@ -882,6 +924,7 @@ def _prescription_input_hash(
             resolver_settings=settings,
             candidate_pools=pools.pools,
             beam_config=effective_beam_config,
+            seed=seed,
         )
     except Exception as exc:
         raise ResolverBuildError(
@@ -900,6 +943,8 @@ def _generated_session_snapshot(
     pending_ratings: list[str],
     effective_beam_config: beam_mod.BeamConfig,
     result,
+    seed: int,
+    seed_source: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build and validate the generated-session snapshot plus its metadata twin.
 
@@ -918,19 +963,22 @@ def _generated_session_snapshot(
         "session_type": session_type,
         "assignment": dict(best.assignment),
         "assignment_order": [list(pair) for pair in best.assignment],
+        "seed": int(seed),
+        "seed_source": seed_source,
         "slots": _snapshot_slots(pools, best.assignment),
         "template_digest": pools.template.digest,
         "policy_digest": pools.policy_digest,
         "catalogue_digest": pools.catalogue_digest,
         "input_hash": input_hash,
         "fingerprint_version": PRESCRIPTION_INPUT_FINGERPRINT_VERSION,
-        "fingerprint_scope": "material build/evaluation inputs, candidate pools and beam config",
+        "fingerprint_scope": "material build/evaluation inputs, candidate pools, beam config and session seed",
         "beam_config": {
             "width": effective_beam_config.width,
             "max_candidates_per_slot": effective_beam_config.max_candidates_per_slot,
             "max_full_evaluations": effective_beam_config.max_full_evaluations,
         },
         "candidate_pools": {slot: list(pool) for slot, pool in pools.pools.items()},
+        "dwell_ordering": [dict(row) for row in pools.dwell_ordering],
         "beam": result.as_dict(),
         "evaluator": best.as_dict(),
         "top_set": best.prescription.notes.get("top_set"),
@@ -946,19 +994,22 @@ def _generated_session_snapshot(
     metadata = {
         "assignment": dict(best.assignment),
         "assignment_order": [list(pair) for pair in best.assignment],
+        "seed": int(seed),
+        "seed_source": seed_source,
         "slots": _snapshot_slots(pools, best.assignment),
         "template_digest": pools.template.digest,
         "policy_digest": pools.policy_digest,
         "catalogue_digest": pools.catalogue_digest,
         "input_hash": input_hash,
         "fingerprint_version": PRESCRIPTION_INPUT_FINGERPRINT_VERSION,
-        "fingerprint_scope": "material build/evaluation inputs, candidate pools and beam config",
+        "fingerprint_scope": "material build/evaluation inputs, candidate pools, beam config and session seed",
         "beam_config": {
             "width": effective_beam_config.width,
             "max_candidates_per_slot": effective_beam_config.max_candidates_per_slot,
             "max_full_evaluations": effective_beam_config.max_full_evaluations,
         },
         "candidate_pools": {slot: list(pool) for slot, pool in pools.pools.items()},
+        "dwell_ordering": [dict(row) for row in pools.dwell_ordering],
         "beam": result.as_dict(),
         "evaluator": best.as_dict(),
         "top_set": best.prescription.notes.get("top_set"),
@@ -1040,6 +1091,8 @@ def _build_resolved(
     policy=None,
     settings: ResolverSettings | None = None,
     beam_config: beam_mod.BeamConfig | None = None,
+    seed: int | None = None,
+    seed_source: str | None = None,
 ) -> ResolvedPrescription:
     """Run the generator/beam/evaluator path and return the already-built final prescription.
 
@@ -1058,6 +1111,22 @@ def _build_resolved(
         settings=settings,
         beam_config=beam_config,
     )
+    # One seed resolution per build (issue #113 stage 3): override wins,
+    # then the stored regeneration seed the adapter looked up, then entropy.
+    try:
+        if seed is not None and seed_source is not None:
+            # The adapter already resolved once for this prescription (so a
+            # fallback rebuild reuses the same draw and source label).
+            resolved_seed = validate_seed(seed)
+        else:
+            resolved_seed, seed_source = resolve_seed(
+                seed, settings.rust_seed_override
+            )
+    except SeedError as exc:
+        raise ResolverBuildError(
+            "dispatch", str(exc), cause=exc,
+            details={"for_date": for_date, "session_type": session_type},
+        ) from exc
     requested_inputs = inputs
     shape, inputs, policy = _apply_minimum_session_shape(
         store,
@@ -1066,6 +1135,7 @@ def _build_resolved(
         inputs=inputs,
         policy=policy,
         settings=settings,
+        seed=resolved_seed,
     )
     pools, policy, inputs, modification_note = _candidate_pools_with_fallback(
         store,
@@ -1075,6 +1145,7 @@ def _build_resolved(
         policy=policy,
         settings=settings,
         shape=shape,
+        seed=resolved_seed,
     )
     result = _search_assignments(
         store,
@@ -1084,6 +1155,7 @@ def _build_resolved(
         inputs=inputs,
         settings=settings,
         effective_beam_config=effective_beam_config,
+        seed=resolved_seed,
     )
     best = _validated_best(
         result=result,
@@ -1104,6 +1176,7 @@ def _build_resolved(
         settings=settings,
         effective_beam_config=effective_beam_config,
         result=result,
+        seed=resolved_seed,
     )
     # A suggestion only blocks the start when an explicit can_do is required. With the
     # default auto_requires_can_do=false, unrated candidates are startable and the resolver
@@ -1127,6 +1200,8 @@ def _build_resolved(
         pending_ratings=pending_ratings,
         effective_beam_config=effective_beam_config,
         result=result,
+        seed=resolved_seed,
+        seed_source=seed_source,
     )
     prescription = _apply_resolver_notes(
         prescription=best.prescription,
@@ -1145,4 +1220,6 @@ def _build_resolved(
         beam=result,
         pools=pools,
         generated_session=generated_session,
+        seed=resolved_seed,
+        seed_source=seed_source,
     )

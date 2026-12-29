@@ -218,6 +218,7 @@ def _synthetic_measure(
     policy: resolver_policy.ResolverPolicy,
     runs: int,
     baseline_key: bool,
+    seed: int = 42,
 ) -> dict:
     """Time repeated builds with the same fixed fixture.
 
@@ -256,6 +257,7 @@ def _synthetic_measure(
                 session_type=case.get("session_type", "squat"),
                 top_set_intent=case["intent"],
                 use_resolver=True,
+                rust_seed=seed,
             )
             elapsed = time.perf_counter() - started
             builds = build_count() - before
@@ -277,22 +279,23 @@ def _synthetic_measure(
     }
 
 
-def _synthetic_report(case_name: str, runs: int) -> dict:
+def _synthetic_report(case_name: str, runs: int, seed: int = 42) -> dict:
     store, case, base, policy = _synthetic_fixture(case_name)
     try:
         corrected = _synthetic_measure(
             conn=store.connection, case=case, base=base, policy=policy,
-            runs=runs, baseline_key=False,
+            runs=runs, baseline_key=False, seed=seed,
         )
         baseline = _synthetic_measure(
             conn=store.connection, case=case, base=base, policy=policy,
-            runs=runs, baseline_key=True,
+            runs=runs, baseline_key=True, seed=seed,
         )
     finally:
         store.close()
     return {
         "evidence": "synthetic fixed-history fixture; no real training data",
         "case": case_name,
+        "seed": seed,
         "environment": _environment(),
         "fixture": {
             "for_date": case.get("for_date", "2024-01-15"),
@@ -382,6 +385,7 @@ def _real_report(args) -> dict:
                 minimum_target_minutes=args.minimum_target_minutes,
                 top_set_intent="off",
                 use_resolver=True,
+                rust_seed=args.seed,
             )
             builds = build_count() - before
             set_enabled(False)
@@ -405,6 +409,7 @@ def _real_report(args) -> dict:
 
         report: dict = {
             "evidence": "real database copy; never written",
+            "seed": args.seed,
             "environment": _environment(),
             "database": str(args.db),
             "resolver": {
@@ -467,6 +472,8 @@ def main() -> int:
     parser.add_argument("--session-type", default="squat")
     parser.add_argument("--minimum-target-minutes", type=int, default=30)
     parser.add_argument("--runs", type=int, default=5)
+    parser.add_argument("--seed", type=int, default=42,
+                        help="pinned session seed (seeded ordering, issue #113 stage 3)")
     parser.add_argument("--forecast-weeks", type=int, default=0, help="also time a forecast of N weeks")
     parser.add_argument(
         "--profile", type=Path, default=None,
@@ -481,7 +488,7 @@ def main() -> int:
         parser.error(f"database not found: {args.db}")
 
     report = (
-        _synthetic_report(args.case, max(1, args.runs))
+        _synthetic_report(args.case, max(1, args.runs), seed=args.seed)
         if args.synthetic else _real_report(args)
     )
     body = json.dumps(report, indent=2)

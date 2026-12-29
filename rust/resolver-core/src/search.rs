@@ -3,10 +3,16 @@
 //! The search space is the product of dwell-ordered pools, one choice
 //! per *unit*: a slot, or a choose-one group (exactly one alternative
 //! slot, with its own scheme and pool, is emitted). Units are assigned
-//! most-constrained-first (fewest options, ties by template order) and
-//! the order is recorded in diagnostics. Options within a unit are
-//! tried in dwell-rank order, so the first complete assignment found
-//! is already a strong best-so-far if the node budget binds.
+//! most-constrained-first (fewest options, ties by template order —
+//! template order is structural session shape, not candidate order)
+//! and the order is recorded in diagnostics. Options within a unit
+//! are tried in dwell-rank order (choose-one rank ties by the seeded
+//! candidate draw, then canonical ids), so the first complete
+//! assignment found is already a strong best-so-far if the node
+//! budget binds. Seeded ordering therefore also decides which
+//! best-so-far a binding budget returns; the exhaustive winner only
+//! changes on exact hierarchy/rank ties, via the seeded assignment
+//! tie key in the evaluator core.
 //!
 //! Pruning, all sound (never removes the winner):
 //!
@@ -58,6 +64,7 @@ use std::collections::BTreeMap;
 
 use std::cmp::Ordering;
 
+use crate::dwell;
 use crate::evaluator::{self, BandGate, KeyCore, Prepared, RoleClasses, TopSetGate, EPSILON};
 use crate::input::{ResolverInput, Role, TopSetIntent};
 use crate::output::SearchStats;
@@ -83,7 +90,7 @@ pub struct Unit {
     pub id: String,
     /// Slot indices this unit can emit (one for a plain slot).
     pub slot_indices: Vec<usize>,
-    /// Options in dwell-rank order (ties by slot template order).
+    /// Options in dwell-rank order (choose-one ties by seeded draw).
     pub options: Vec<Choice>,
     /// Template position of the unit's first slot.
     pub template_position: usize,
@@ -94,7 +101,7 @@ pub struct Unit {
 /// essential/non-essential empty-pool rules; the search itself only
 /// receives units with options.
 #[must_use]
-pub fn build_units(input: &ResolverInput, ordered: &[Vec<usize>]) -> Vec<Unit> {
+pub fn build_units(input: &ResolverInput, ordered: &[Vec<usize>], seed: u64) -> Vec<Unit> {
     let group_of: BTreeMap<usize, usize> = input
         .choose_one_groups
         .iter()
@@ -148,7 +155,35 @@ pub fn build_units(input: &ResolverInput, ordered: &[Vec<usize>]) -> Vec<Unit> {
                     .iter()
                     .flat_map(|&index| options_for(index))
                     .collect();
-                options.sort_by_key(|choice| (choice.rank, choice.slot_index));
+                // Rank first, known history next, then the seeded
+                // candidate draw keyed by group and exercise, then
+                // canonical ids: alternative order in the document
+                // never decides.
+                options.sort_by(|a, b| {
+                    let slot_a = &input.slots[a.slot_index];
+                    let slot_b = &input.slots[b.slot_index];
+                    let cand_a = &slot_a.candidates[a.candidate_index];
+                    let cand_b = &slot_b.candidates[b.candidate_index];
+                    a.rank
+                        .cmp(&b.rank)
+                        .then_with(|| {
+                            cand_b
+                                .last_choice_date
+                                .is_some()
+                                .cmp(&cand_a.last_choice_date.is_some())
+                        })
+                        .then_with(|| {
+                            dwell::candidate_unit(seed, &group.id, &cand_b.exercise_id)
+                                .partial_cmp(&dwell::candidate_unit(
+                                    seed,
+                                    &group.id,
+                                    &cand_a.exercise_id,
+                                ))
+                                .unwrap_or(Ordering::Equal)
+                        })
+                        .then_with(|| slot_a.id.cmp(&slot_b.id))
+                        .then_with(|| cand_a.exercise_id.cmp(&cand_b.exercise_id))
+                });
                 units.push(Unit {
                     id: group.id.clone(),
                     slot_indices,
@@ -410,7 +445,8 @@ impl Searcher<'_> {
     }
 
     /// Evaluate a complete assignment and keep it if it beats
-    /// the best-so-far (core first, stable order on an exact tie).
+    /// the best-so-far (core — including the seeded tie key — first,
+    /// canonical order only on an exact core tie).
     fn record_leaf(&mut self, assigned: &[Option<Choice>]) {
         self.stats.assignments_evaluated += 1;
         let mut choices: Vec<Choice> = assigned.iter().flatten().copied().collect();
@@ -427,9 +463,10 @@ impl Searcher<'_> {
                 Some((_, best_core, best_stable)) => match core.cmp(best_core) {
                     Ordering::Greater => true,
                     Ordering::Less => false,
-                    // Exact core tie: smaller stable order wins.
+                    // Exact core tie (seeded hash included): smaller
+                    // canonical assignment wins.
                     Ordering::Equal => {
-                        chosen
+                        let mut pairs: Vec<(&str, &str)> = chosen
                             .iter()
                             .map(|chosen| {
                                 (
@@ -437,20 +474,22 @@ impl Searcher<'_> {
                                     chosen.candidate.exercise_id.as_str(),
                                 )
                             })
-                            .cmp(
-                                best_stable
-                                    .iter()
-                                    .map(|(slot, exercise)| (slot.as_str(), exercise.as_str())),
-                            )
-                            == Ordering::Less
+                            .collect();
+                        pairs.sort_unstable();
+                        pairs.iter().copied().cmp(
+                            best_stable
+                                .iter()
+                                .map(|(slot, exercise)| (slot.as_str(), exercise.as_str())),
+                        ) == Ordering::Less
                     }
                 },
             };
             if better {
-                let stable = chosen
+                let mut stable: Vec<(String, String)> = chosen
                     .iter()
                     .map(|chosen| (chosen.slot.id.clone(), chosen.candidate.exercise_id.clone()))
                     .collect();
+                stable.sort();
                 self.best = Some((choices, core, stable));
             }
         }
@@ -669,7 +708,7 @@ fn bound_precomputation(
 /// Run the exhaustive search over `units` (all with at least one
 /// option; empty-unit rules are the caller's).
 #[must_use]
-pub fn search(input: &ResolverInput, units: &[Unit]) -> SearchResult {
+pub fn search(input: &ResolverInput, units: &[Unit], seed: u64) -> SearchResult {
     let mut order: Vec<usize> = (0..units.len()).collect();
     order.sort_by_key(|&unit_index| {
         (
@@ -710,7 +749,7 @@ pub fn search(input: &ResolverInput, units: &[Unit]) -> SearchResult {
             suffix_max_sets[depth + 1] + managed.iter().copied().fold(0.0, f64::max);
     }
 
-    let prepared = Prepared::new(input);
+    let prepared = Prepared::new(input, seed);
     let (unit_roles, main_class_maxima, template_units) =
         bound_precomputation(input, units, &prepared);
 
@@ -796,11 +835,11 @@ mod tests {
         }];
         doc.constraints.required_patterns = vec![];
         let ordered = vec![vec![0, 1, 2], vec![0], vec![0, 1]];
-        let units = build_units(&doc, &ordered);
+        let units = build_units(&doc, &ordered, 42);
         assert_eq!(units.len(), 2);
         assert_eq!(units[1].id, "core");
         assert_eq!(units[1].options.len(), 3);
-        let result = search(&doc, &units);
+        let result = search(&doc, &units, 42);
         // Core unit (3 options, template 1) ties main (3, template 0):
         // template order breaks the tie.
         assert_eq!(result.order, vec!["main", "core"]);
@@ -815,8 +854,8 @@ mod tests {
         let mut doc = input();
         doc.settings.node_budget = 2;
         let ordered = vec![vec![0, 1]];
-        let units = build_units(&doc, &ordered);
-        let result = search(&doc, &units);
+        let units = build_units(&doc, &ordered, 42);
+        let result = search(&doc, &units, 42);
         assert!(result.stats.budget_bound);
         assert!(!result.stats.exhaustive);
         assert!(result.stats.nodes_visited <= 2);
@@ -833,8 +872,8 @@ mod tests {
         let light = candidate("light", "squat");
         doc.slots[0].candidates = vec![heavy, unknown, light];
         let ordered = vec![vec![0, 1, 2]];
-        let units = build_units(&doc, &ordered);
-        let result = search(&doc, &units);
+        let units = build_units(&doc, &ordered, 42);
+        let result = search(&doc, &units, 42);
         let (choices, _) = result.best.unwrap();
         assert_eq!(
             doc.slots[0].candidates[choices[0].candidate_index].exercise_id,
@@ -878,8 +917,8 @@ mod tests {
         ];
         doc.constraints.required_patterns = vec![];
         let ordered = vec![vec![0, 1], vec![0, 1, 2]];
-        let units = build_units(&doc, &ordered);
-        let result = search(&doc, &units);
+        let units = build_units(&doc, &ordered, 42);
+        let result = search(&doc, &units, 42);
         let (choices, core) = result.best.unwrap();
         assert_eq!(
             doc.slots[0].candidates[choices[0].candidate_index].exercise_id,
@@ -907,8 +946,8 @@ mod tests {
         ];
         doc.constraints.required_patterns = vec!["squat".into(), "horizontal_pull".into()];
         let ordered = vec![vec![1, 0], vec![0]]; // curl ranked first
-        let units = build_units(&doc, &ordered);
-        let result = search(&doc, &units);
+        let units = build_units(&doc, &ordered, 42);
+        let result = search(&doc, &units, 42);
         let (choices, _) = result.best.unwrap();
         let ids: Vec<_> = choices
             .iter()

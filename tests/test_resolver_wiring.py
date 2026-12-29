@@ -536,6 +536,7 @@ def test_search_merges_calibration_targets_deterministically(monkeypatch) -> Non
         inputs=EvaluationInputs(pending=sink, policy_result=object()),
         settings=SimpleNamespace(injury_preference_enabled=False),
         effective_beam_config=resolver.beam_mod.BeamConfig(),
+        seed=42,
     )
     assert outcome is result
     assert sink == ["a", "b", "c"]

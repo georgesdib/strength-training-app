@@ -14,12 +14,14 @@ Owner decisions this module encodes:
   The Python resolver is not consulted as a rescue.
 * **No extra logging.** Nothing here logs; the caller keeps whatever
   logging the main resolver path already does. No shadow records.
-* **Seed semantics.** Precedence: the UI seed override pins a seed for
-  debugging and wins over everything; otherwise a regeneration/rebuild
-  of the same date and session type reuses the seed stored in the
-  latest stored plan's snapshot
-  (`generated_session.rust.seed` on the prescription row or the
-  issued-plan row, looked up by the `build_prescription`
+* **Seed semantics.** Shared with the Python resolver (issue #113
+  stage 3; `prescribe/seed.py`). Precedence: the UI seed override pins a
+  seed for debugging and wins over everything; otherwise a
+  regeneration/rebuild of the same date and session type reuses the
+  seed stored in the latest stored plan's snapshot
+  (`generated_session.seed`, with the legacy `generated_session.rust.seed`
+  still read, on the prescription row or the issued-plan row, looked up
+  by the `build_prescription`
   adapter every production entry point funnels through — web prescribe,
   CLI `--force`, the iOS plan worker and pre-generation); otherwise a
   fresh prescribe draws entropy. Amendments carry the snapshot (and
@@ -65,7 +67,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import secrets
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -74,14 +75,14 @@ from typing import Any
 
 from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import rust_export, rust_validity
+from strength_coach.prescribe import seed as seed_mod
 from strength_coach.prescribe.canonical import canonical_json
 from strength_coach.prescribe.models import PrescriptionItem, SetGroup, WarmupSet
 from strength_coach.prescribe.resolver import ResolverBuildError
 from strength_coach.prescribe.top_set import BACK_OFF, TOP_SET
 
-#: Seeds stay inside the JSON-safe integer range every consumer (Python,
-#: Swift, the web UI) round-trips exactly. Mechanism, not policy.
-SEED_MAX = 2**53 - 1
+#: Re-exported from the shared seed module (issue #113 stage 3).
+SEED_MAX = seed_mod.SEED_MAX
 
 #: Names the input-hash recipe, so a recipe change cannot silently
 #: reuse an old fingerprint. Mechanism, not policy.
@@ -97,36 +98,33 @@ ItemBuilder = Callable[
 
 
 def validate_seed(seed: int) -> int:
-    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= SEED_MAX:
-        raise ResolverBuildError(
-            "dispatch",
-            f"rust resolver seed must be an integer from 0 to {SEED_MAX}",
-        )
-    return seed
+    try:
+        return seed_mod.validate_seed(seed)
+    except seed_mod.SeedError as exc:
+        raise ResolverBuildError("dispatch", str(exc)) from exc
 
 
 def resolve_seed(explicit: int | None, override: int) -> tuple[int, str]:
-    """The seed for one build and where it came from.
-
-    The UI override wins (it is the owner's explicit pin for debugging),
-    then a stored snapshot seed reused by a regeneration, then fresh
-    entropy for a first prescribe of a date/type.
-    """
-    if override is not None and int(override) >= 0:
-        return validate_seed(int(override)), "override"
-    if explicit is not None:
-        return validate_seed(explicit), "stored"
-    return secrets.randbits(53), "entropy"
+    """The seed for one build and where it came from (shared seed model)."""
+    try:
+        return seed_mod.resolve_seed(explicit, override)
+    except seed_mod.SeedError as exc:
+        raise ResolverBuildError("dispatch", str(exc)) from exc
 
 
 def seed_from_snapshot(snapshot: Mapping[str, Any] | None) -> int | None:
-    """The stored Rust seed in a generated-session snapshot, if any."""
+    """The stored session seed in a generated-session snapshot, if any.
+
+    The top-level ``seed`` (both paths, issue #113 stage 3) wins; the legacy
+    ``rust.seed`` of older Rust snapshots is still read so a regeneration
+    after upgrade stays on its draw.
+    """
     if not isinstance(snapshot, Mapping):
         return None
-    rust = snapshot.get("rust")
-    if not isinstance(rust, Mapping):
-        return None
-    seed = rust.get("seed")
+    seed = snapshot.get("seed")
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        rust = snapshot.get("rust")
+        seed = rust.get("seed") if isinstance(rust, Mapping) else None
     if isinstance(seed, bool) or not isinstance(seed, int):
         return None
     return seed if 0 <= seed <= SEED_MAX else None
@@ -1527,6 +1525,8 @@ def snapshot_and_metadata(
         "session_type": session_type,
         "assignment": dict(converted.assignment),
         "assignment_order": [list(pair) for pair in converted.assignment],
+        "seed": int(seed),
+        "seed_source": seed_source,
         "slots": snapshot_slots,
         "template_digest": template_digest,
         "policy_digest": policy_digest,
@@ -1535,6 +1535,7 @@ def snapshot_and_metadata(
         "fingerprint_version": FINGERPRINT_VERSION,
         "fingerprint_scope": "rust resolver input document and assignment",
         "candidate_pools": converted.candidate_pools,
+        "dwell_ordering": converted.diagnostics.get("dwell_ordering") or [],
         "beam": converted.diagnostics.get("search") or {},
         "evaluator": {
             "quality_key": converted.diagnostics.get("quality_key"),
@@ -1555,6 +1556,8 @@ def snapshot_and_metadata(
     metadata = {
         "assignment": dict(converted.assignment),
         "assignment_order": [list(pair) for pair in converted.assignment],
+        "seed": int(seed),
+        "seed_source": seed_source,
         "slots": snapshot_slots,
         "template_digest": template_digest,
         "policy_digest": policy_digest,
@@ -1563,6 +1566,7 @@ def snapshot_and_metadata(
         "fingerprint_version": FINGERPRINT_VERSION,
         "fingerprint_scope": "rust resolver input document and assignment",
         "candidate_pools": converted.candidate_pools,
+        "dwell_ordering": converted.diagnostics.get("dwell_ordering") or [],
         "beam": converted.diagnostics.get("search") or {},
         "evaluator": generated_session["evaluator"],
         "top_set": converted.top_set_note,
@@ -1619,6 +1623,9 @@ def preview_parts(prescription: Any) -> dict[str, Any]:
         "catalogue_digest": metadata.get("catalogue_digest"),
         "template_digest": metadata.get("template_digest"),
         "input_hash": metadata.get("input_hash"),
+        "seed": metadata.get("seed"),
+        "seed_source": metadata.get("seed_source"),
+        "dwell_ordering": metadata.get("dwell_ordering") or [],
     }
 
 

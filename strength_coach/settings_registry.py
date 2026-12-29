@@ -652,13 +652,16 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            minimum=0.05, maximum=10.0),
         _d("resolver.dwell.probability", "Resolver", "Exploration probability per session", "float",
            _profile_default("resolver.dwell.probability"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Chance that a slot explores its best alternative instead of keeping its last "
-           "choice. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
+           "Last-choice fold in the seeded dwell draw: the slot's last choice keeps "
+           "1 - probability of its weight (0 = no fold, 1 = ranks last in its class "
+           "but stays reachable). Both resolver paths. See "
+           "docs/technical/methodology/DWELL-AND-ROTATION.md.",
            minimum=0.0, maximum=1.0),
         _d("resolver.dwell.exploration_floor", "Resolver", "Dwell exploration floor", "float",
            _profile_default("resolver.dwell.exploration_floor"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Weight floor in the Rust dwell draw (weight = floor + f(count)); distinct from "
-           "dwell probability (last-choice demotion).",
+           "Weight floor in the seeded dwell draw on both resolver paths "
+           "(weight = floor + f(count)); distinct from dwell probability "
+           "(the last-choice fold).",
            minimum=0.0, maximum=1.0),
         _d("resolver.eligibility.auto_requires_can_do", "Resolver", "Require can_do", "bool", _profile_default("resolver.eligibility.auto_requires_can_do"),
            "settings-defaults.v1.yaml", "prescription_policy",
@@ -714,7 +717,9 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            minimum=1, maximum=4),
         _d("resolver.tie_break", "Resolver", "Tie break", "str", _profile_default("resolver.tie_break"),
            "settings-defaults.v1.yaml", "prescription_policy",
-           "Deterministic final ordering after the score.",
+           "Reference-generator score tie-break only; production ordering is the "
+           "seeded dwell draw and seeded assignment tie-break. 'blueprint' is a "
+           "retired alias (seeded tie-break) kept so historical profiles load.",
            choices=("least_recent", "canonical", "blueprint")),
         # Rust resolver (issue #80): its own section in the web UI. The
         # flag switches server-side generation to export -> Rust CLI ->
@@ -750,13 +755,14 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Hard bound on one Rust CLI run. A timeout fails the "
            "prescribe; it never falls back to the Python resolver.",
            minimum=1, maximum=300),
-        _d("rust_resolver.seed_override", "Rust resolver", "Seed override (-1 = entropy)",
+        _d("rust_resolver.seed_override", "Rust resolver", "Resolver seed override (-1 = entropy)",
            "int", _profile_default("rust_resolver.seed_override"),
            "settings-defaults.v1.yaml", "prescription_policy",
-           "Debugging: -1 draws a fresh entropy seed per prescribe "
-           "(stored in the prescription snapshot); any other value pins "
-           "the dwell seed so the same inputs reproduce the same "
-           "selection.",
+           "Both resolver paths (key name is historical): -1 draws a fresh "
+           "entropy seed per prescribe (stored in the prescription snapshot "
+           "and reused on regeneration); any other value pins the seeded "
+           "dwell ordering and assignment tie-breaks so the same inputs "
+           "reproduce the same selection.",
            minimum=-1, maximum=9007199254740991),
         _d("resolver.top_set.mode", "Resolver", "Top-set intent", "str", _profile_default("resolver.top_set.mode"),
            "settings-defaults.v1.yaml", "prescription_policy",

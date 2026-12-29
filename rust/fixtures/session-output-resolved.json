@@ -338,15 +338,15 @@
       },
       {
         "slot_id": "bench_support",
-        "exercise_id": "synthetic_paused_bench",
-        "reason": "feels_bad",
-        "detail": "feels_bad is true: suggestion-only, not assignable"
-      },
-      {
-        "slot_id": "bench_support",
         "exercise_id": "synthetic_floor_press",
         "reason": "injury_excluded",
         "detail": null
+      },
+      {
+        "slot_id": "bench_support",
+        "exercise_id": "synthetic_paused_bench",
+        "reason": "feels_bad",
+        "detail": "feels_bad is true: suggestion-only, not assignable"
       },
       {
         "slot_id": "accessory_row",
@@ -364,7 +364,7 @@
             "pattern": "power_jump",
             "dwell_count": 0,
             "weight": 0.1,
-            "draw_key": 2.166712426939271e-06,
+            "draw_key": 0.10731437244435003,
             "last_choice": false,
             "rank": 0
           }
@@ -380,7 +380,7 @@
             "pattern": "squat",
             "dwell_count": 3,
             "weight": 0.9877691230410003,
-            "draw_key": 0.8821195192265879,
+            "draw_key": 0.2112857818249572,
             "last_choice": true,
             "rank": 0
           },
@@ -389,7 +389,7 @@
             "pattern": "squat",
             "dwell_count": 0,
             "weight": 0.1,
-            "draw_key": 0.006019723506615728,
+            "draw_key": 5.212081508962685e-13,
             "last_choice": false,
             "rank": 1
           },
@@ -398,7 +398,7 @@
             "pattern": "squat",
             "dwell_count": 0,
             "weight": 0.1,
-            "draw_key": 8.69161537920951e-07,
+            "draw_key": 0.11838380187519085,
             "last_choice": false,
             "rank": 2
           }
@@ -414,7 +414,7 @@
             "pattern": "horizontal_push",
             "dwell_count": 2,
             "weight": 0.9735159250001393,
-            "draw_key": 0.16961201607548718,
+            "draw_key": 0.28427927408992754,
             "last_choice": true,
             "rank": 0
           }
@@ -430,7 +430,7 @@
             "pattern": "horizontal_pull",
             "dwell_count": 4,
             "weight": 0.9896980836348878,
-            "draw_key": 0.7188864410820115,
+            "draw_key": 0.5783165939908229,
             "last_choice": true,
             "rank": 0
           },
@@ -439,7 +439,7 @@
             "pattern": "horizontal_pull",
             "dwell_count": 0,
             "weight": 0.1,
-            "draw_key": 4.4534626869237964e-08,
+            "draw_key": 7.095249418478175e-06,
             "last_choice": false,
             "rank": 1
           }
@@ -455,7 +455,7 @@
             "pattern": "core_anti_extension",
             "dwell_count": 0,
             "weight": 0.1,
-            "draw_key": 0.007495311069189317,
+            "draw_key": 2.1382331035360066e-09,
             "last_choice": false,
             "rank": 0
           }
@@ -471,7 +471,7 @@
             "pattern": "core_isometric",
             "dwell_count": 0,
             "weight": 0.1,
-            "draw_key": 0.0051281326676644035,
+            "draw_key": 5.7608892096994935e-15,
             "last_choice": false,
             "rank": 0
           }
@@ -576,11 +576,11 @@
       "volume_total_after_sets": 32.0,
       "time_estimate_minutes": 47.5,
       "stable_order": [
-        "power=synthetic_box_jump",
-        "squat_main=synthetic_ssb_squat",
-        "bench_support=synthetic_narrow_bench",
         "accessory_row=synthetic_dumbbell_row",
-        "core_anti_extension=synthetic_ab_wheel"
+        "bench_support=synthetic_narrow_bench",
+        "core_anti_extension=synthetic_ab_wheel",
+        "power=synthetic_box_jump",
+        "squat_main=synthetic_ssb_squat"
       ],
       "limitations": [
         "stimulus_to_fatigue_missing_rating:core_anti_extension",

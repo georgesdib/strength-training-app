@@ -77,7 +77,7 @@ def build(fixture: dict | None = None) -> object:
     for_date = str(data["for_date"])
     session_type = str(data["session_type"])
     with _store(data["history"]) as conn:
-        return build_prescription(conn, for_date=for_date, session_type=session_type)
+        return build_prescription(conn, for_date=for_date, session_type=session_type, rust_seed=42)
 
 
 def source_digest(fixture: dict | None = None) -> str:

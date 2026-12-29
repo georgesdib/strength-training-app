@@ -5743,10 +5743,12 @@ def validate_output(
         )
 
     quality = diagnostics.get("quality_key") or {}
-    stable = [
+    # Canonical stable order (issue #113 stage 3): sorted pairs, so the
+    # seeded tie key is recomputable from seed_used and this signature.
+    stable = sorted(
         f"{slot['id']}={candidate.get('exercise_id')}"
         for slot, candidate, _e in pretrim_chosen
-    ]
+    )
     if quality.get("stable_order") is not None and quality["stable_order"] != stable:
         fail(
             "diagnostics_inconsistent",

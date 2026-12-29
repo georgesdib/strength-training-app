@@ -172,6 +172,10 @@ def test_seed_resolution_precedence_and_bounds():
     with pytest.raises(ResolverBuildError):
         rust_prescriber.resolve_seed(2**53, -1)
     assert rust_prescriber.seed_from_snapshot({"rust": {"seed": 9}}) == 9
+    # Top-level seed (both paths, issue #113 stage 3) wins over legacy.
+    assert rust_prescriber.seed_from_snapshot(
+        {"seed": 11, "rust": {"seed": 9}}
+    ) == 11
     assert rust_prescriber.seed_from_snapshot({"rust": {"seed": "9"}}) is None
     assert rust_prescriber.seed_from_snapshot(None) is None
 
@@ -192,13 +196,14 @@ def test_flag_off_is_byte_identical_and_never_runs_cli(synthetic, monkeypatch):
     )
     first = build_prescription(conn, for_date=FOR_DATE, session_type="bench_squat")
     # Explicitly storing the other rust settings (still disabled) must
-    # not change the prescription bytes either.
+    # not change the prescription bytes either. The seed override is
+    # excluded: since issue #113 stage 3 it pins the Python resolver's
+    # seeded ordering too, so changing it legitimately re-rolls.
     _save(
         conn,
         {
             "rust_resolver.cli_path": "/nonexistent/resolver-cli",
             "rust_resolver.timeout_seconds": 5,
-            "rust_resolver.seed_override": 123,
         },
     )
     second = build_prescription(conn, for_date=FOR_DATE, session_type="bench_squat")
@@ -223,6 +228,8 @@ def test_flag_on_real_cli_all_session_types(synthetic, session_type):
     metadata = prescription.notes["resolver"]
     generated = metadata["generated_session"]
     validate_snapshot(generated)
+    assert generated["seed"] == 42
+    assert generated["seed_source"] == "override"
     assert generated["rust"]["seed"] == 42
     assert generated["rust"]["seed_source"] == "override"
     assert rust_prescriber.seed_from_snapshot(generated) == 42
@@ -254,7 +261,9 @@ def test_flag_on_real_cli_all_session_types(synthetic, session_type):
 @requires_cli
 def test_flag_on_top_set_groups_ordered(synthetic):
     conn = synthetic.connection
-    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred",
+                              # Seed 1 draws bench_press as main (stage 3).
+                              "rust_resolver.seed_override": 1})
     prescription = build_prescription(conn, for_date=FOR_DATE, session_type="bench_hinge")
     note = prescription.notes["top_set"]
     if note["status"] == "applied":
@@ -475,7 +484,9 @@ def test_per_lift_step_down_and_injury_ceiling_reduce_rust_load(
     from strength_coach.prescribe import engine
 
     conn = synthetic.connection
-    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred",
+                              # Seed 1 draws bench_press as main (stage 3).
+                              "rust_resolver.seed_override": 1})
     _triggered_lift_and_ceiling(monkeypatch, 0.6)
     engine.clear_prescription_cache()
     prescription = build_prescription(
@@ -511,7 +522,9 @@ def test_two_step_reduction_dismantles_top_set(synthetic, monkeypatch):
     from strength_coach.prescribe import engine
 
     conn = synthetic.connection
-    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred",
+                              # Seed 1 draws bench_press as main (stage 3).
+                              "rust_resolver.seed_override": 1})
     _triggered_lift_and_ceiling(monkeypatch, 0.5)
     engine.clear_prescription_cache()
     prescription = build_prescription(
@@ -563,7 +576,9 @@ def test_deload_blocks_top_set_and_reduces_once(synthetic):
     from strength_coach.prescribe import engine
 
     conn = synthetic.connection
-    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred",
+                              # Seed 1 draws bench_press as main (stage 3).
+                              "rust_resolver.seed_override": 1})
     engine.clear_prescription_cache()
     prescription = build_prescription(
         conn,
@@ -591,7 +606,9 @@ def test_deload_suggestion_is_recorded_without_arithmetic(synthetic):
     from strength_coach.prescribe import engine
 
     conn = synthetic.connection
-    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred"})
+    _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred",
+                              # Seed 1 draws bench_press as main (stage 3).
+                              "rust_resolver.seed_override": 1})
     engine.clear_prescription_cache()
     baseline = build_prescription(
         conn, for_date=FOR_DATE, session_type="bench_hinge"

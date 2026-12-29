@@ -124,8 +124,9 @@ looks plausible.
 ### Drop / demote
 
 - **The old additive score fallback** in the quality key. If every
-  principled component ties, rank cost + stable catalogue order is the
-  honest tie-break.
+  principled component ties, rank cost + the seeded assignment key
+  (canonical order only after an exact hash tie) is the honest
+  tie-break; catalogue order never decides.
 - **Suggestion-only candidates.** The core sees only assignable
   candidates; preview filtering is adapter work. The exporter still
   exports raw pools (unrated candidates have no rating row in the
@@ -215,7 +216,7 @@ fallback.
 ### Eligibility (`eligibility.rs`)
 
 Hard pass/fail before everything, first matching reason recorded, in
-stable order (slot template order, then pool catalogue order):
+stable order (slot template order, then canonical exercise id):
 pattern disabled → pattern not permitted (including unclassified) →
 constraint veto → injury exclusion → suitability. Suitability:
 unrated is assignable only when `require_can_do` is off (deliberate
@@ -231,19 +232,25 @@ which. Suggestion-only candidates therefore never reach search.
 Cap first: at/above `settings.dwell.target` rotates out
 (`dwell_cap` exclusion); if every eligible candidate is at cap the
 pool is kept whole, `all_at_cap` set, `dwell_all_at_cap` warning.
-Then one weighted draw **within pattern class** — classes keep
-first-appearance catalogue order, dwell never moves a candidate
-across a class. Weight is `exploration_floor + f(count)` (supplied from
+Then one weighted draw **within pattern class** — structural classes
+with a known-history candidate first, then pattern name; within a class
+known-history candidates precede never-done ones (bounded-budget
+feasibility guard); dwell never moves a candidate across a class and
+input pool order never decides.
+Weight is `exploration_floor + f(count)` (supplied from
 `resolver.dwell.exploration_floor` YAML) with the bounded factor
 `f(c) = 1 - exp(-c/tau)` (exploration floor keeps zero-dwell lifts
 reachable; incumbents are sticky). The slot's last choice (most
-recent `last_choice_date` among eligible, else the previous choice
-when in pool) is folded into the weighting: weight ×
-`(1 - probability)`, retained as fallback, never removed. Sampling
-is Efraimidis–Spirakis (`u^(1/weight)` keys, higher first) from a
-SplitMix64 generator seeded per slot from the base seed; weights,
-keys, last-choice flag and rank are all in diagnostics. Rank (0-based
-dwell position) feeds rank cost, the final tie-break.
+recent `last_choice_date` among eligible, canonical-smallest id on a
+date tie, else the previous choice when in pool) is folded into the
+weighting: weight × `(1 - probability)`, retained as fallback, never
+removed. Sampling is Efraimidis–Spirakis (`u^(1/weight)` keys, higher
+first) with candidate-stable `u` keyed only by (session seed, slot id,
+exercise id) — FNV-1a framing + SplitMix64 finaliser, stated in
+`dwell.rs`; adding/removing a member never reshuffles survivors.
+Weights, keys, last-choice flag and rank are all in diagnostics. Rank
+(0-based dwell position) feeds rank cost; exact final ties use the
+seeded assignment key.
 
 ### Search (`search.rs`)
 
@@ -251,10 +258,13 @@ Exhaustive DFS over complete assignments. A *unit* is a slot or a
 choose-one group (exactly one alternative emitted, with its own
 scheme/pool; coverage and volume count only the chosen one). Units
 assign **most-constrained-first** (fewest dwell-ordered options, ties
-by template order); the order is recorded as
-`diagnostics.search_order` (groups named by group id). Options try in
-dwell-rank order, so the first complete assignment is already a
-strong best-so-far.
+by template order — structural session shape, not candidate order);
+the order is recorded as `diagnostics.search_order` (groups named by
+group id). Options try in dwell-rank order (choose-one rank ties by known
+history, then the seeded candidate draw keyed by group and exercise,
+then canonical ids), so the first complete assignment is already a strong
+best-so-far. Seeded ordering also decides which best-so-far a binding
+node budget returns.
 
 Pruning, all sound (never removes the winner):
 
@@ -350,8 +360,10 @@ lexicographic key, greater is better, field order is the hierarchy
    `unrated_selected` and `unknown_load_basis`; global warnings
    (all-at-cap, skipped, budget) are constant across
    assignments and not counted.
-6. **Rank cost** (sum of dwell ranks), then **stable order**
-   (`slot=exercise` pairs in template order, smaller wins).
+6. **Rank cost** (sum of dwell ranks), then the **seeded assignment
+   tie key** (hash of seed + canonical assignment signature, smaller
+   wins), then **canonical stable order** (sorted `slot=exercise`
+   pairs, smaller wins) after an exact hash tie.
 
 No additive score anywhere; float components are quantised to
 integer micro-units inside the key so `Ord` is total and exact, with
@@ -472,7 +484,7 @@ injury ceiling, because the back-flare stage owns that region's response.
 | `flare_override` | enum \| null | Raw template flare override (`hold_effort` \| `erector_dose`), or `null` for the derived back-flare treatment (schema v19). |
 | `permitted_patterns` | array of string | Patterns allowed to fill this slot. Hard eligibility (`pattern_not_permitted`). |
 | `previous_choice` | object \| null | Exercise actually performed in this slot last completed session of same type, with taxonomy facts (`exercise_id`, `pattern`, `volume_target_key`, `primary_muscles`) so specificity needs no taxonomy lookup. `null` neutral (class 2). |
-| `candidates` | array | Finite explicit pool in catalogue order (final tie-break). **Raw:** ineligible candidates stay in with excluding facts, so core owns eligibility and diagnostics name every exclusion. Nothing outside may be chosen. |
+| `candidates` | array | Finite explicit pool; array order carries no ranking (ordering is the seeded dwell rule). **Raw:** ineligible candidates stay in with excluding facts, so core owns eligibility and diagnostics name every exclusion. Nothing outside may be chosen. |
 
 The core derives per-slot DUP facts (layer, scheme/fallback reps, exclusions,
 overrides, warnings and per-scheme top RIRs) from `undulation` and
@@ -637,11 +649,11 @@ input document itself is not persisted; only its hash travels.
 
 | Field | Semantics |
 |---|---|
-| `exclusions[]` | Every excluded candidate: slot, exercise, `reason`, optional detail, stable order. Reasons: `pattern_not_permitted`, `pattern_disabled`, `constraint_veto`, `injury_excluded`, `cannot_do`, `will_do`, `feels_bad`, `unrated`, `dwell_cap`. |
+| `exclusions[]` | Every excluded candidate: slot, exercise, `reason`, optional detail, canonical exercise-id order within slot. Reasons: `pattern_not_permitted`, `pattern_disabled`, `constraint_veto`, `injury_excluded`, `cannot_do`, `will_do`, `feels_bad`, `unrated`, `dwell_cap`. |
 | `dwell_ordering[]` | Per slot: `entries[]` in dwell order (`exercise_id`, `pattern`, `dwell_count`, `weight`, `draw_key`, `last_choice`, `rank`), `seed_used` (base seed actually used, pinned or free), `all_at_cap`. |
 | `search` | `nodes_visited`, `assignments_evaluated` (complete assignments reaching the evaluator), `node_budget`, `budget_bound`, `exhaustive`, `pruned_spinal`, `pruned_required_pattern`, `pruned_bound`. |
 | `search_order` | Unit ids in assignment order, most-constrained-first; groups by group id. Empty when search never ran (essential empty pool). |
-| `quality_key` | Lexicographic comparison component-by-component in hierarchy order — no composite score, this *is* the comparison: `band_inside`, `top_set_intent_satisfied` (null off/no-main/unknown), `role_classes[]` (criterion classes in configured order, higher better, missing = neutral), `volume_error` (null not computable), `time_over_target_minutes`, `injury_load` (0–1, null off/no active region), `warning_count` (assignment warnings only), `rank_cost`, plus `spinal_total`, `volume_total_after_sets`, `time_estimate_minutes`, `stable_order`, `limitations`. Null unless resolved. |
+| `quality_key` | Lexicographic comparison component-by-component in hierarchy order — no composite score, this *is* the comparison: `band_inside`, `top_set_intent_satisfied` (null off/no-main/unknown), `role_classes[]` (criterion classes in configured order, higher better, missing = neutral), `volume_error` (null not computable), `time_over_target_minutes`, `injury_load` (0–1, null off/no active region), `warning_count` (assignment warnings only), `rank_cost`, plus `spinal_total`, `volume_total_after_sets`, `time_estimate_minutes`, `stable_order` (sorted canonical pairs; the seeded tie key is recomputable from `seed_used` and this signature), `limitations`. Null unless resolved. |
 | `limitations[]` | Missing-data limitations for the winning assignment, `code:slot_id` (e.g. `exposure_missing:main`, `stimulus_to_fatigue_missing_rating:acc`). |
 | `undulation` | DUP outcome or `null`: `cycle_week`, ordered `plan`, and `applied[]` per emitted non-power slot (`slot_id`, `exercise_id`, `layer`, final `scheme_name`, final reps, `fallback_used`). Conversion rebuilds the `undulation` plan note and `undulation_week` from this; no Python undulation reducer runs flag-on. |
 | `under_mev` | Under-MEV outcome: `applied`, `changes[]` (`group:exercise+sets`), `exercise_ids[]`, `injury_blocked[]` (`{key, region}` — documented note shape), and `blocked[]` (`{group, reason, region}`) documenting every unmet obligation. Reasons: `injury`, `no_eligible_accessory`, `time_target`. An obligation is never silently dropped. |
@@ -955,8 +967,9 @@ Settings → Resolver → **Rust resolver** (`rust_resolver.*`):
 - `rust_resolver.cli_path` (default `rust/target/release/resolver-cli`,
   relative to the server working directory) and
   `rust_resolver.timeout_seconds` (default 30).
-- `rust_resolver.seed_override` (default -1 = entropy) and the existing
-  `rust_resolver.node_budget`.
+- `rust_resolver.seed_override` (default -1 = entropy; pins both
+  resolver paths since issue #113 stage 3, key name historical) and the
+  existing `rust_resolver.node_budget`.
 
 Deployment on odroid-1: `cargo build --release` in `rust/` (or
 `cargo build --manifest-path rust/Cargo.toml --release -p resolver-cli`
@@ -973,10 +986,12 @@ rescue. The only rescue is core-owned accessory-only generation
 when no eligible main lift exists (below); if that is infeasible it
 fails clearly. To return to the other resolver, disable the flag. No extra logging and no shadow records/tables.
 
-**Seed semantics.** Precedence: the UI seed override pins the seed
-for debugging and wins over everything; otherwise a regeneration or
-rebuild of the same date and session type reuses the seed stored in
-the latest stored plan's snapshot (`generated_session.rust.seed` on
+**Seed semantics** (shared with the Python resolver). Precedence: the
+UI seed override pins the seed for debugging and wins over everything;
+otherwise a regeneration or rebuild of the same date and session type
+reuses the seed stored in the latest stored plan's snapshot
+(`generated_session.seed`, legacy `generated_session.rust.seed` still
+read, on
 the prescription row — CLI `run --force` — or the issued-plan row —
 web publish for today, iOS plan worker, pre-generation), looked up in
 the `build_prescription` adapter every production entry point funnels

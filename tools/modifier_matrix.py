@@ -129,6 +129,7 @@ def _prescription(conn, case: Case, for_date: str):
         minimum_target_minutes=30 if case.minimum else None,
         technique_throttle=case.throttle,
         deload_decision=DeloadDecision("audit", "scheduled") if case.deload else None,
+        rust_seed=42,
     )
 
 

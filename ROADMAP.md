@@ -44,7 +44,7 @@ Only open and future work is listed. Released versions and completed phases are 
 
 | # | Work | Status | Gate / next action | Where |
 |---|---|---|---|---|
-| #113 | Resolver collections / grouping / seeded ordering | **stage 1 merged (#114); stage 2 merged (#117) (volume-key grouping, four accessory widenings, joint `choose_one`); stage 3 not started** | stage 3: seeded ordering/tie-breaks in a separate PR | issue #113, `DEC-CATALOGUE-06`, `DEC-RESOLVER-50` |
+| #113 | Resolver collections / grouping / seeded ordering | **stage 1 merged (#114); stage 2 merged (#117) (volume-key grouping, four accessory widenings, joint `choose_one`); stage 3 implemented in PR (seeded ordering/tie-breaks, both paths), awaiting review/merge** | owner review/merge of the stage 3 PR; real-database profiling gate on odroid-1 | issue #113, `DEC-CATALOGUE-06`, `DEC-RESOLVER-50`, `DEC-RESOLVER-52` |
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | AFC-5 evidence-gated prescription adaptation | **5a pre-registration draft; rolling-gate monitor implemented; approval pending; not run; 5b/5c gated** | owner approval at first trigger; separate decision and evidence for 5b/5c | §4.33a |
 

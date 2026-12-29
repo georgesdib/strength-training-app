@@ -124,9 +124,10 @@ member set is the entire search space: nothing outside it can be prescribed by t
 resolver for that slot.
 
 Membership is stored in canonical order (pattern name, then exercise id). In the production
-path that order is **not** an exercise-quality ranking; it is used only as a deterministic
-computational ordering and tie-break cost by the beam. (Seeded ordering is issue #113 stage
-3 and is not implemented yet.)
+path that order is **not** an exercise-quality ranking and never ranks candidates: ordering
+is the seeded dwell rule (structural class, then candidate-stable weighted draw keyed by
+session seed/slot/exercise; issue #113 stage 3). Canonical ids are only the exact-tie
+fallback.
 
 ## 4. Hard eligibility and suitability
 
@@ -278,18 +279,18 @@ or duration outcome is scored at this stage.
 
 ### 8.3 Beam-width pruning
 
-Surviving partial assignments are sorted by a deterministic ordering cost:
+Surviving partial assignments are sorted by ordering cost:
 
 ```text
 C(A) = sum(rank_j)
 ```
 
-where `rank_j` is the candidate's position in its capped slot pool, starting at zero. Ties are
-broken by:
+where `rank_j` is the candidate's position in its seeded dwell-ordered capped slot pool,
+starting at zero. Ties are broken by:
 
 1. lowest total candidate rank;
-2. lexicographically lowest rank tuple;
-3. assignment tuple.
+2. the seeded assignment tie key (hash of session seed + canonical assignment signature);
+3. canonical assignment tuple, after an exact hash tie.
 
 Only the best four partial assignments survive at each step. This ordering is a computational
 heuristic, not an exercise-quality score, and it does not yet know the final prescription's

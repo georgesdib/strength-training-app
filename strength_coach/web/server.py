@@ -7990,6 +7990,8 @@ class Handler(BaseHTTPRequestHandler):
                 payload["catalogue_digest"] = parts["catalogue_digest"]
                 payload["template_digest"] = parts["template_digest"]
                 payload["input_hash"] = parts["input_hash"]
+                payload["seed"] = parts.get("seed")
+                payload["seed_source"] = parts.get("seed_source")
                 payload["scheduled_suggestion"] = (
                     deload_feature.suggestion_copy(
                         scheduled_suggestion, reactive,
@@ -7998,11 +8000,18 @@ class Handler(BaseHTTPRequestHandler):
                     if scheduled_suggestion is not None else None
                 )
                 return payload
+            from strength_coach.prescribe import rust_prescriber
+
             resolved = resolver.build_resolved(
                 conn,
                 for_date=for_date,
                 session_type=session_type,
                 inputs=options,
+                # Preview of a stored plan stays on its draw; a fresh
+                # preview draws entropy and reports the seed.
+                seed=rust_prescriber.stored_seed_for(
+                    conn, for_date=for_date, session_type=session_type
+                ),
             )
         except resolver.ResolverBuildError as exc:
             return {
@@ -8066,6 +8075,8 @@ class Handler(BaseHTTPRequestHandler):
         payload["catalogue_digest"] = resolved.catalogue_digest
         payload["template_digest"] = resolved.template_digest
         payload["input_hash"] = resolved.input_hash
+        payload["seed"] = resolved.seed
+        payload["seed_source"] = resolved.seed_source
         payload["scheduled_suggestion"] = suggestion_reason
         return payload
 

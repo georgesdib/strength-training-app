@@ -146,7 +146,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 20) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 21) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
@@ -159,7 +159,7 @@ Two values that look alike are deliberately distinct knobs:
 
 - `resolver.dwell.probability` (0.1) is the last-choice fold
   strength. `resolver.dwell.exploration_floor`
-  (0.1) is the Rust draw's weight floor (§4). Equal defaults are
+  (0.1) is the seeded draw's weight floor on both paths (§4). Equal defaults are
   coincidence; tuning one must not move the other.
 - `modifiers.core_min_factor` (0.75) bounds the combined **core**
   modifier factor (flare × continuity) inside Rust load solving.
@@ -213,8 +213,11 @@ cover their key.
 
 ## 4. Dwell
 
-One seeded weighted draw, **within pattern class**
-(classes keep the input candidate order; dwell never overrides structure):
+One seeded weighted draw, **within pattern class** (issue #113 stage 3).
+Structural classes with a known-history candidate come first, then pattern
+name; within a class known-history candidates precede never-done ones
+(bounded-budget feasibility guard); dwell never overrides structure, and
+input candidate order never decides anything:
 
 1. **Cap.** Candidates at/above `dwell.target` rotate out
    (`dwell_cap` exclusion). If every eligible candidate is at cap, the
@@ -223,21 +226,30 @@ One seeded weighted draw, **within pattern class**
 2. **Weighted ordering.** Weight =
    `exploration_floor + f(count)`, `f(c) = 1 - exp(-c/tau)`. The floor
    keeps zero-dwell lifts reachable; incumbents in their cycle are
-   sticky. Sampling is Efraimidis–Spirakis (`u^(1/weight)` keys) from
-   a SplitMix64 generator seeded per slot.
+   sticky. Sampling is Efraimidis–Spirakis (`u^(1/weight)` keys), where
+   `u` is candidate-stable: keyed only by (session seed, slot id,
+   exercise id) through the shared hash construction stated in
+   `dwell.rs` (FNV-1a framing + SplitMix64 finaliser; mechanism, not
+   policy). Adding/removing a collection member never reshuffles
+   survivors; canonical exercise id is only the exact-tie fallback.
+   Exclusions merge in canonical exercise-id order per slot.
 3. **Last choice folded in.** The slot's last choice has its weight
    multiplied by `1 - probability`: a continuous fold. It is retained as fallback,
    never removed.
 
 Weights, keys, last-choice flag and rank are all in diagnostics, so
-any ordering is reconstructible. Dwell rank feeds rank cost, the final
-evaluator tie-break. Dwell owns repetition/variation; nothing
-downstream re-scores it.
+any ordering is reconstructible. Dwell rank feeds rank cost; exact
+final ties use the seeded assignment key (hash of seed + canonical
+assignment signature), then canonical order. Dwell owns
+repetition/variation; nothing downstream re-scores it. No wire change:
+the input already carries `settings.dwell.seed` and diagnostics already
+report `seed_used`, so schema stays v21.
 
-**Seed.** Non-determinism is acceptable (owner decision). A fresh
+**Seed.** Shared with the Python resolver (issue #113 stage 3).
+Non-determinism is acceptable (owner decision). A fresh
 prescribe draws entropy; the seed used is stored in the snapshot
-(`generated_session.rust.seed`, with `seed_source`
-entropy/override/stored). Regeneration through the production flows
+(`generated_session.seed`, mirrored at `generated_session.rust.seed`
+for compatibility, with `seed_source` entropy/override/stored). Regeneration through the production flows
 (web re-prescribe, CLI `--force`, iOS request, pre-generation) reuses
 the stored seed; the UI override (`rust_resolver.seed_override`) wins
 over stored, stored wins over entropy. Amendments copy the snapshot so
@@ -252,9 +264,13 @@ exactly in JSON.
 **Search** is exhaustive DFS over complete assignments — no beam. A
 unit is a slot or a choose-one group (exactly one alternative emitted;
 coverage and volume count only the chosen one). Units assign
-most-constrained-first (fewest dwell-ordered options), options in
-dwell-rank order, so the first complete assignment is already a strong
-best-so-far. Sound pruning only (never removes the winner): spinal
+most-constrained-first (fewest dwell-ordered options; ties by template
+order, which is structural session shape, not candidate order), options
+in dwell-rank order (choose-one rank ties by known history, then the
+seeded candidate draw keyed by group and exercise, then canonical ids), so the first complete
+assignment is already a strong best-so-far. Seeded ordering therefore
+also decides which best-so-far a binding node budget returns; the
+exhaustive winner only changes on exact hierarchy/rank-cost ties. Sound pruning only (never removes the winner): spinal
 scaled spinal cap (unknown cost prunes — unknown is never zero),
 required-pattern bipartite matching, and lexicographic bounding
 against the best-so-far prefix. A node budget
@@ -292,7 +308,10 @@ warning-count component.
    injury load (missing level value reads the supplied neutral
    `unknown` value, never 0.0 and never a compiled substitute), then
    assignment warning count.
-6. **Rank cost** (sum of dwell ranks), then stable order.
+6. **Rank cost** (sum of dwell ranks), then the seeded assignment tie
+   key, then canonical stable order after an exact hash tie. The
+   breakdown's `stable_order` is the sorted canonical pairs; the seeded
+   key is recomputable from `seed_used` and that signature.
 
 No additive score anywhere. Missing data is neutral plus a named
 limitation in diagnostics, never optimistic.

@@ -1,4 +1,4 @@
-"""Exercise dwell model: factor, rotation draw, counters, cap and reconcile."""
+"""Exercise dwell model: factor, seeded draw, counters, cap and reconcile."""
 
 from __future__ import annotations
 
@@ -28,19 +28,58 @@ def test_factor_is_zero_at_zero_and_saturates() -> None:
     assert dwell.factor(-1, 0.5) == 0.0
 
 
-def test_rotation_value_is_deterministic_and_bounded() -> None:
-    first = dwell.rotation_value(
-        for_date="2026-11-19", session_type="squat", slot_id="bench_support"
-    )
-    again = dwell.rotation_value(
-        for_date="2026-11-19", session_type="squat", slot_id="bench_support"
-    )
-    other_slot = dwell.rotation_value(
-        for_date="2026-11-19", session_type="squat", slot_id="bench_main"
-    )
+def test_candidate_unit_is_deterministic_bounded_and_candidate_stable() -> None:
+    first = dwell.candidate_unit(seed=42, unit_id="bench_support", exercise_id="floor_press")
+    again = dwell.candidate_unit(seed=42, unit_id="bench_support", exercise_id="floor_press")
+    other_slot = dwell.candidate_unit(seed=42, unit_id="bench_main", exercise_id="floor_press")
+    other_seed = dwell.candidate_unit(seed=43, unit_id="bench_support", exercise_id="floor_press")
     assert first == again
-    assert 0.0 <= first < 1.0
+    assert 0.0 < first <= 1.0
     assert first != other_slot
+    assert first != other_seed
+    # Shared hash-construction vector (the Rust core asserts the same).
+    assert dwell.candidate_unit(
+        seed=42, unit_id="squat_main", exercise_id="ssb_squat"
+    ) == pytest.approx(0.6988792696882836, abs=1e-15)
+    assert dwell.assignment_tie_key(
+        seed=42, assignment=(("b", "y"), ("a", "x"))
+    ) == 379076026991564259
+
+
+def test_order_pool_is_pool_order_independent_and_member_stable() -> None:
+    common = dict(
+        seed=42,
+        unit_id="main",
+        patterns={"a_lift": "squat", "b_lift": "squat", "c_lift": "squat"},
+        counts={"a_lift": 2, "b_lift": 1, "c_lift": 3},
+        last_used={},
+        tau=0.5,
+        exploration_floor=0.1,
+        probability=0.1,
+    )
+    full = dwell.order_pool(["a_lift", "b_lift", "c_lift"], **common)
+    assert dwell.order_pool(["c_lift", "a_lift", "b_lift"], **common) == full
+    reduced = dwell.order_pool(["c_lift", "a_lift"], **common)
+    assert reduced == [item for item in full if item != "b_lift"]
+
+
+def test_order_pool_classes_history_first_then_pattern_and_last_fold() -> None:
+    ordered = dwell.order_pool(
+        ["hinge_a", "squat_a", "squat_b"],
+        seed=42,
+        unit_id="acc",
+        patterns={"hinge_a": "hinge", "squat_a": "squat", "squat_b": "squat"},
+        counts={"hinge_a": 6, "squat_a": 0, "squat_b": 0},
+        last_used={"squat_a": "2026-12-01"},
+        tau=0.5,
+        exploration_floor=0.1,
+        probability=1.0,
+    )
+    # Squat class has known history, so it precedes hinge despite the
+    # pattern-name order; within it the known-history last choice
+    # precedes the never-done candidate even folded to weight 0 (the
+    # fold orders within the known-history stratum), and is retained.
+    assert ordered == ["squat_a", "squat_b", "hinge_a"]
 
 
 def test_record_completion_increments_and_wraps(monkeypatch) -> None:

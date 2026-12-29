@@ -1,8 +1,9 @@
 """Synthetic WP7b structural-ordering comparison.
 
-Compares cap-only, cap plus draw, cap plus draw plus bounded factor, and the rejected
-pure-factor reference on one fixed synthetic history. It changes only candidate-pool order; the
-evaluator and all safety gates are unchanged.
+Compares cap-only, cap plus seeded draw, cap plus seeded draw plus bounded factor, and the
+rejected pure-factor reference on one fixed synthetic history at a pinned seed (issue #113
+stage 3). It changes only candidate-pool order; the evaluator and all safety gates are
+unchanged.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ VARIANTS = (
 )
 
 
-def _run_variant(name: str, mode: str, probability: float, rows: list[dict]) -> dict:
+def _run_variant(name: str, mode: str, probability: float, rows: list[dict], seed: int = 42) -> dict:
     """
     Run one dwell A/B variant in a throwaway in-memory store and return its metrics.
 
@@ -63,8 +64,7 @@ def _run_variant(name: str, mode: str, probability: float, rows: list[dict]) -> 
         catalogue = ["ssb_squat", "competition_squat"]
         ordered = generator._dwell_ordered_pool(
             catalogue,
-            for_date="2024-01-15",
-            session_type="squat",
+            seed=seed,
             slot_id="squat_main",
             patterns={"ssb_squat": "squat", "competition_squat": "squat"},
             counts={"ssb_squat": 0, "competition_squat": 2},
@@ -85,6 +85,7 @@ def _run_variant(name: str, mode: str, probability: float, rows: list[dict]) -> 
             resolved = resolver.build_resolved(
                 store.connection, for_date="2024-01-15", session_type="squat",
                 inputs=EvaluationInputs(top_set_intent="off"),
+                seed=seed,
             )
         chosen = resolved.beam.best
         return {
@@ -121,7 +122,7 @@ def _markdown(results: list[dict], cap_selection: str | None) -> str:
         )
     lines += [
         "",
-        "Acceptance: a later-catalogue candidate moved ahead without a safety, band or time "
+        "Acceptance: a candidate moved ahead by the seeded draw without a safety, band or time "
         "regression; the pure-factor order is rejected because it crosses structural classes. "
         "No beam or cap width was changed.",
         "",
@@ -132,10 +133,11 @@ def _markdown(results: list[dict], cap_selection: str | None) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Synthetic dwell ordering comparison")
     parser.add_argument("--out", type=Path, default=Path("private/dwell-ab-review.md"))
+    parser.add_argument("--seed", type=int, default=42, help="pinned session seed")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args(argv)
     rows = ab.CASES["straight"]["rows"]
-    results = [_run_variant(name, mode, probability, rows) for name, mode, probability in VARIANTS]
+    results = [_run_variant(name, mode, probability, rows, seed=args.seed) for name, mode, probability in VARIANTS]
     cap_selection = next(
         (row["selection"] for row in results if row["variant"] == "cap"), None
     )

@@ -141,6 +141,7 @@ def _build_pair(conn, day: str, settings):
                 session_type=session_type,
                 inputs=inputs,
                 settings=replace(settings, injury_preference_enabled=False),
+                seed=42,
             )
             on = resolver_mod.build_resolved(
                 conn,
@@ -148,6 +149,7 @@ def _build_pair(conn, day: str, settings):
                 session_type=session_type,
                 inputs=inputs,
                 settings=replace(settings, injury_preference_enabled=True),
+                seed=42,
             )
             return session_type, scheduled, off, on, None
         except Exception as exc:  # try the next session type
