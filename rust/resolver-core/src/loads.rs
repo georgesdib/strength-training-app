@@ -5,8 +5,8 @@
 //! target RIR. One rule everywhere (owner decision): reps-low,
 //! scheme range preserved in output.
 //!
-//! Every other shape (schema v15, issue #105) arrives as a typed
-//! adapter-supplied load fact — bodyweight, power/quality-stop,
+//! Every other shape (schema v15, issue #105) is a typed load
+//! fact derived in `prepare` — bodyweight, power/quality-stop,
 //! double progression, time-based, not-loadable, latest-load
 //! reuse, explicit unknown. The core validates the fact against
 //! the slot/candidate facts, recomputes its base load from the
@@ -49,12 +49,22 @@ const EPLEY_DIVISOR: f64 = 30.0;
 /// of two denominators (or their reciprocals), never a restated
 /// formula. Kept in denominator form so the arithmetic is the
 /// division the methodology states, bit for bit.
+/// The one Epley denominator identity, on recorded
+/// (fractional) reps/RIR: history evidence states recorded
+/// cells, not targets. The typed form below delegates here, so
+/// the formula exists exactly once.
 #[must_use]
-pub fn epley_denominator(reps: u32, rir: WorkingRir) -> f64 {
-    1.0 + f64::from(reps + rir.get()) / EPLEY_DIVISOR
+pub fn epley_denominator_f64(reps: f64, rir: f64) -> f64 {
+    1.0 + (reps + rir) / EPLEY_DIVISOR
 }
 
-/// Fraction of e1RM prescribed for `reps` at `rir`.
+/// Typed form of [`epley_denominator_f64`] for a scheme's
+/// integer reps at a working RIR target.
+#[must_use]
+pub fn epley_denominator(reps: u32, rir: WorkingRir) -> f64 {
+    epley_denominator_f64(f64::from(reps), f64::from(rir.get()))
+}
+
 #[must_use]
 pub fn epley_fraction(reps: u32, rir: WorkingRir) -> f64 {
     1.0 / epley_denominator(reps, rir)
@@ -79,6 +89,23 @@ pub struct SolvedLoad {
     pub effective_rir: Option<WorkingRir>,
 }
 
+/// Equipment increment a load fact's base is rounded to: the
+/// load increment when the candidate states one, else the
+/// rounding increment stated for every candidate (schema v21:
+/// a non-loadable candidate's base rounds to its equipment
+/// increment, not to a compiled precision).
+#[must_use]
+pub fn fact_increment(candidate: &Candidate) -> f64 {
+    candidate
+        .load_increment_kg
+        .filter(|inc| *inc > 0.0)
+        .unwrap_or(if candidate.rounding_increment_kg > 0.0 {
+            candidate.rounding_increment_kg
+        } else {
+            UNKNOWN_INCREMENT_KG
+        })
+}
+
 /// The base load a fact's evidence supports, recomputed by the
 /// core. `None` is an explicit unknown, not a missing value.
 /// Assumes the shape checks in [`validate_load_fact`] passed for
@@ -86,10 +113,7 @@ pub struct SolvedLoad {
 #[must_use]
 pub fn expected_base_load(candidate: &Candidate) -> Option<f64> {
     let fact = &candidate.load_fact;
-    let inc = candidate
-        .load_increment_kg
-        .filter(|inc| *inc > 0.0)
-        .unwrap_or(UNKNOWN_INCREMENT_KG);
+    let inc = fact_increment(candidate);
     match fact.kind {
         LoadFactKind::E1rm | LoadFactKind::Unknown => None,
         LoadFactKind::Bodyweight => Some(0.0),
@@ -468,7 +492,7 @@ mod tests {
             kg: 200.0,
             quality: crate::input::E1rmQuality::Ok,
             age_days: Some(1),
-            selector: "median".into(),
+            selector: crate::input::E1rmSelector::Median,
         });
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
         let solved = solve(&s, &c, Some(adj), Some(rir(2)), 1.0);

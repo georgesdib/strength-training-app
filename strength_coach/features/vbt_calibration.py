@@ -31,13 +31,14 @@ METHOD_VERSION = "2.3.0"
 # the fallback keeps a sparse lift from silently losing its target.
 RECENCY_WINDOW_DAYS = 84
 
-# The fit accepts RIR 0-4 (DEC-RIR-06). The *target* band stays the per-lift 2-3 band; the
+# The fit accepts RIR 0-4 by default (DEC-RIR-06); the band itself is
+# profile/YAML policy (`vbt.fit_rir_low/high`, issue #98 PR 3) carried in
+# CalibrationParams. The *target* band stays the per-lift 2-3 band; the
 # wider fit band exists because load and RIR move together and the regression carries RIR.
 # The flat median fallback, however, is computed from the target band only: a median that
 # mixes maximal and easier sets describes another effort, not the band the target is labelled
 # with. A group with no set in the target band keeps the wide-band median but says so
 # (`median_rir_matched = False`), rather than presenting it as an equal target.
-FIT_RIR_BAND: tuple[int, int] = (0, 4)
 
 # A fitted line is still issued below this explained-variance threshold; the label is what
 # changes. The residual band already widens with the misfit, and refusing a line would silently
@@ -65,6 +66,15 @@ class CalibrationParams:
     min_load_span: float = 0.10
     # A pooled fit needs at least two rep counts to estimate the rep term.
     min_distinct_reps: int = 2
+    # Fit RIR band, velocity-outlier rejection and pooled per-rep gate
+    # (issue #98 PR 3): profile/YAML policy, supplied through
+    # VbtSettings in production; defaults seed direct construction.
+    fit_rir_low: int = 0
+    fit_rir_high: int = 4
+    outlier_k: float = 4.0
+    outlier_min_group: int = 5
+    outlier_passes: int = 2
+    pooled_min_sets_per_rep: int = 3
 
     def as_dict(self) -> dict:
         return {
@@ -79,6 +89,12 @@ class CalibrationParams:
             "min_distinct_loads": self.min_distinct_loads,
             "min_load_span": self.min_load_span,
             "min_distinct_reps": self.min_distinct_reps,
+            "fit_rir_low": self.fit_rir_low,
+            "fit_rir_high": self.fit_rir_high,
+            "outlier_k": self.outlier_k,
+            "outlier_min_group": self.outlier_min_group,
+            "outlier_passes": self.outlier_passes,
+            "pooled_min_sets_per_rep": self.pooled_min_sets_per_rep,
         }
 
 
@@ -307,7 +323,8 @@ def _calibrate_uncached(
     # The fit band is wider than the target band: RIR is a covariate, not a filter, so the
     # line can use the full legal range while the issued target stays at the 2-3 band.
     in_band = [
-        rir_mod.within_window(rir, *FIT_RIR_BAND) for rir in frame["rir"]
+        rir_mod.within_window(rir, params.fit_rir_low, params.fit_rir_high)
+        for rir in frame["rir"]
     ]
     frame = frame[pd.Series(in_band, index=frame.index, dtype=bool)].copy()
 
@@ -326,7 +343,10 @@ def _calibrate_uncached(
         return CalibrationResult(targets=[], excluded=excluded, params=params.as_dict())
 
     frame = frame.assign(vbt_family=frame["exercise_id"].map(lambda e: family_of.get(e)))
-    frame = _drop_velocity_outliers(frame, k=4.0)
+    frame = _drop_velocity_outliers(
+        frame, k=params.outlier_k, min_group=params.outlier_min_group,
+        passes=params.outlier_passes,
+    )
 
     targets: list[CalibrationTarget] = []
     notes: dict = {}
@@ -497,16 +517,19 @@ def _line_fit(group: pd.DataFrame, params: CalibrationParams) -> dict | None:
     }
 
 
-def _drop_velocity_outliers(frame: pd.DataFrame, *, k: float) -> pd.DataFrame:
+def _drop_velocity_outliers(
+    frame: pd.DataFrame, *, k: float, min_group: int, passes: int
+) -> pd.DataFrame:
     """Iteratively drop sets whose velocity is far from their (lift, rep) group centre.
 
-    Capped at two passes: this removes obvious device glitches, not legitimate spread.
+    Pass count, group floor and width are supplied policy: this removes
+    obvious device glitches, not legitimate spread.
     """
     out = frame.copy()
-    for _ in range(2):
+    for _ in range(passes):
         keep = pd.Series(True, index=out.index)
         for _, group in out.groupby(["exercise_id", "reps"]):
-            if len(group) < 5:
+            if len(group) < min_group:
                 continue
             median = stats.median(group["velocity_mps"])
             spread = stats.mad(group["velocity_mps"]) or 0.0
@@ -541,14 +564,17 @@ def pooled_fit(
     if group.empty:
         return None, "no_data", "no stored sets"
     counts = group["reps"].astype(int).value_counts()
-    kept_reps = counts[counts >= 3].index
+    kept_reps = counts[counts >= params.pooled_min_sets_per_rep].index
     frame = group[group["reps"].astype(int).isin(kept_reps)]
     rep_values = (
         np.unique(frame["reps"].to_numpy(dtype=float))
         if not frame.empty else np.array([], dtype=float)
     )
     if rep_values.size < max(2, params.min_distinct_reps):
-        return None, "insufficient", "fewer than 2 rep counts with at least 3 sets"
+        return None, "insufficient", (
+            f"fewer than {max(2, params.min_distinct_reps)} rep counts "
+            f"with at least {params.pooled_min_sets_per_rep} sets"
+        )
     loads = frame["load_kg"].to_numpy(dtype="float64")
     velocities = frame["velocity_mps"].to_numpy(dtype="float64")
     reps = frame["reps"].to_numpy(dtype="float64")

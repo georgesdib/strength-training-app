@@ -40,6 +40,16 @@ load:
   # not exceed e1rm_window_days, or the estimator could see sets the window excludes.
   e1rm_robust_window_days: 28
 
+  # Rep caps for a set-level e1RM estimate: Epley degrades as reps rise, so
+  # beyond e1rm_max_reliable_reps an estimate is still returned but marked
+  # degraded, and beyond e1rm_max_usable_reps it is rejected outright — a
+  # very-high-rep set is not a strength measurement (the log contains a
+  # 1015-rep typo). One YAML source for the Python estimate, the settings
+  # UI and the Rust core's history.e1rm_policy; a profile override reaches
+  # both prescription paths, a missing key fails fast everywhere.
+  e1rm_max_reliable_reps: 10
+  e1rm_max_usable_reps: 20
+
 # Advisory only: this block never changes a load, a set or a verdict (DEC-E1RM-PLAUS-01).
 #
 # The check answers one question: is the number behind this load plausible against what the

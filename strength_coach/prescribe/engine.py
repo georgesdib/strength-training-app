@@ -2317,7 +2317,11 @@ def _build_rule_context(
         spinal_set_factors=features.spinal_set_factors,
         spinal_intensity_factors=features.spinal_intensity_factors,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
-        decay=e1rm_decay_feature.DecayConfig.from_document(config.decay),
+        decay=features.decay,
+        e1rm_rep_caps=(
+            features.thresholds.e1rm_max_reliable_reps,
+            features.thresholds.e1rm_max_usable_reps,
+        ),
     )
 
 
@@ -4273,7 +4277,8 @@ def _resolve_item_load(
         found = _latest_load_base(derived, context, exercise_id, for_date,
                                   thresholds.e1rm_window_days,
                                   source=thresholds.e1rm_source,
-                                  robust_window_days=thresholds.e1rm_robust_window_days)
+                                  robust_window_days=thresholds.e1rm_robust_window_days,
+                                  continuity_medium_days=thresholds.continuity_medium_days)
         if found is None:
             # No recent e1RM is common after a layoff. Reusing the last working load is
             # safer than refusing to prescribe: the load is a real, previously managed
@@ -4624,7 +4629,13 @@ def resolve_replacement(
     resolved = settings_profile.feature_settings(conn, for_date)
     template = templates.SessionTemplate.load(session_type)
     context = RuleContext.from_store(
-        conn, end=for_date, rep_ranges=template.rep_ranges()
+        conn,
+        end=for_date,
+        rep_ranges=template.rep_ranges(),
+        e1rm_rep_caps=(
+            resolved.thresholds.e1rm_max_reliable_reps,
+            resolved.thresholds.e1rm_max_usable_reps,
+        ),
     )
     props = context.entity(exercise_id)
     from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -4707,14 +4718,18 @@ def _choose_exercise(slot: templates.Slot, context: RuleContext) -> tuple[str, b
     return slot.members[0], True
 
 
-def _e1rm_decay(context: RuleContext, age_days: float) -> float:
+def _e1rm_decay(
+    context: RuleContext, age_days: float, *, continuity_medium_days: int
+) -> float:
     """Age decay, unless the continuity modifier already handles a long gap.
 
-    A gap of 28+ days triggers MOD-GAP-001's load reduction; decaying the e1RM as well would
-    double-count the same absence. A stale lift while training continues (small gap) still
-    decays normally.
+    A gap reaching the continuity medium band (thresholds YAML
+    `continuity.medium_gap_days`, issue #98 PR 3) triggers MOD-GAP-001's
+    load reduction; decaying the e1RM as well would double-count the
+    same absence. A stale lift while training continues (small gap)
+    still decays normally.
     """
-    if context.gap_days is not None and context.gap_days >= 28:
+    if context.gap_days is not None and context.gap_days >= continuity_medium_days:
         return 1.0
     return e1rm_decay_feature.factor(age_days, getattr(context, "decay", None))
 
@@ -4725,6 +4740,7 @@ def _latest_load_base(
     *,
     source: str = config_mod.E1RM_BEST_USABLE,
     robust_window_days: int = 28,
+    continuity_medium_days: int,
 ) -> e1rm_source_feature.LoadBaseEstimate | None:
     """Adapter around the pure load-base selector.
 
@@ -4742,7 +4758,9 @@ def _latest_load_base(
         robust_window_days=robust_window_days,
         source=source,
         override=override,
-        decay_factor=lambda age: _e1rm_decay(context, age),
+        decay_factor=lambda age: _e1rm_decay(
+            context, age, continuity_medium_days=continuity_medium_days
+        ),
         history_equivalents=exercises_mod.history_equivalents(
             exercise_id, entities=context.entities
         ),
@@ -4754,6 +4772,7 @@ def _latest_e1rm(
     *,
     source: str = config_mod.E1RM_BEST_USABLE,
     robust_window_days: int = 28,
+    continuity_medium_days: int,
 ) -> tuple[float, str, bool, bool, int | None, float] | None:
     """Compatibility wrapper returning the engine's original tuple shape."""
     view = StoreView.from_connection(conn, for_date)
@@ -4765,6 +4784,7 @@ def _latest_e1rm(
         window_days,
         source=source,
         robust_window_days=robust_window_days,
+        continuity_medium_days=continuity_medium_days,
     )
     if estimate is None:
         return None
@@ -4821,7 +4841,10 @@ def _e1rm_plausibility(
         return None
     ages = (pd.Timestamp(for_date) - reference["date"]).dt.days
     effective = [
-        float(value) * _e1rm_decay(context, int(age))
+        float(value) * _e1rm_decay(
+            context, int(age),
+            continuity_medium_days=thresholds.continuity_medium_days,
+        )
         for value, age in zip(reference["e1rm_kg"], ages, strict=True)
     ]
     typical = float(pd.Series(effective).median())

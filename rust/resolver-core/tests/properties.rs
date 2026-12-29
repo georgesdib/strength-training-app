@@ -169,6 +169,10 @@ fn load_adjustment_settings() -> LoadAdjustmentSettings {
         ]),
         lift_trigger_threshold: -0.15,
         lift_corroborating: vec!["e1rm".to_string(), "vbt".to_string()],
+        lift_rir_reference: 2.0,
+        lift_e1rm_tolerance: 0.10,
+        lift_velocity_tolerance: 0.10,
+        lift_prior_window_days: 28,
     }
 }
 
@@ -480,6 +484,104 @@ fn candidate_spec() -> impl Strategy<Value = CandidateSpec> {
 /// disables its whole pattern (pattern disablement is
 /// pattern-level, never per-candidate). The candidate spec
 /// fields stay as the assertion oracle.
+/// Translate the generated dwell spec into raw candidate days
+/// (schema v21): that many distinct working days before the
+/// session, so the core derives the dwell count (modulo the
+/// target) itself. No set rows: basis/load/lift facts read
+/// unknown/neutral, as the generated candidates state.
+fn history_for(slots: &[SlotInput]) -> HistoryInput {
+    let mut candidate_days = BTreeMap::new();
+    let mut equivalents = BTreeMap::new();
+    let mut e1rm_applicable = BTreeMap::new();
+    let mut family_by_exercise = BTreeMap::new();
+    let mut target_rir_by_exercise = BTreeMap::new();
+    let mut rep_range_top_by_exercise = BTreeMap::new();
+    for candidate in slots.iter().flat_map(|slot| &slot.candidates) {
+        let days: Vec<String> = (0..candidate.dwell_count)
+            .map(|offset| format!("2026-12-{:02}", 31 - offset))
+            .collect();
+        candidate_days.insert(candidate.exercise_id.clone(), days);
+        equivalents.insert(candidate.exercise_id.clone(), Vec::new());
+        e1rm_applicable.insert(candidate.exercise_id.clone(), true);
+        family_by_exercise.insert(candidate.exercise_id.clone(), None);
+        target_rir_by_exercise.insert(
+            candidate.exercise_id.clone(),
+            RirWindow {
+                min: rir(2),
+                max: rir(3),
+            },
+        );
+        rep_range_top_by_exercise.insert(candidate.exercise_id.clone(), None);
+    }
+    HistoryInput {
+        candidate_days,
+        equivalents,
+        e1rm_applicable,
+        e1rm_sets: Vec::new(),
+        load_sets: Vec::new(),
+        lift_sets: Vec::new(),
+        vbt_sets: Vec::new(),
+        continuity_sets: Vec::new(),
+        overrides: Vec::new(),
+        withdrawals: Vec::new(),
+        e1rm_policy: E1rmPolicy {
+            window_days: 84,
+            robust_window_days: 28,
+            source: E1rmSelector::BestUsable,
+            max_reliable_reps: 10,
+            max_usable_reps: 20,
+            decay: DecayPolicy {
+                apply: true,
+                grace_days: 21.0,
+                weekly_decay: 0.01,
+                max_decay: 0.10,
+            },
+        },
+        progression_policy: ProgressionPolicy {
+            min_rir_at_top: 1,
+            window_sessions: 2,
+            scoped_exercise_ids: Vec::new(),
+            rep_range_top_by_exercise,
+        },
+        lift_policy: LiftPolicy { enabled: true },
+        vbt_policy: VbtPolicy {
+            window_days: 84,
+            reps_min: 1,
+            reps_max: 8,
+            fit_rir_low: WorkingRir::ZERO,
+            fit_rir_high: rir(4),
+            min_sets_lift: 12,
+            min_sessions_lift: 3,
+            min_sets_family: 24,
+            min_distinct_loads: 3,
+            min_load_span: 0.10,
+            min_load_fraction: 0.60,
+            outlier_k: 4.0,
+            outlier_min_group: 5,
+            outlier_passes: 2,
+            pooled_min_sets_per_rep: 3,
+            min_distinct_reps: 2,
+            family_by_exercise,
+            target_rir_by_exercise,
+        },
+        continuity_policy: ContinuityPolicy {
+            enabled: true,
+            apply: true,
+            max_gap_days: 365,
+            min_returns_per_band: 5,
+            min_total_returns: 12,
+            confidence: 0.95,
+            bootstrap_samples: 1000,
+            seed: 20_261_020,
+            max_ci_width: 0.15,
+            min_ratio: 0.50,
+            max_ratio: 1.50,
+            factor_floor: 0.85,
+            allow_relax_fixed: true,
+        },
+    }
+}
+
 fn safety_for(slots: &[SlotInput]) -> SafetyInput {
     fn link(exercises: Vec<String>) -> ExerciseLink {
         ExerciseLink {
@@ -685,6 +787,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     Vec::new()
                 };
                 let safety = safety_for(&slots);
+                let history = history_for(&slots);
                 ResolverInput {
                     schema_version: SUPPORTED_SCHEMA_VERSION,
                     session: Session {
@@ -700,6 +803,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     },
                     slots,
                     safety,
+                    history,
                     choose_one_groups,
                     constraints: Constraints {
                         required_patterns: PATTERNS[..required_count]
@@ -858,7 +962,13 @@ proptest! {
                 let ordering = diagnostics.dwell_ordering.iter()
                     .find(|o| o.slot_id == slot.id).expect("dwell ordering recorded");
                 if !ordering.all_at_cap {
-                    prop_assert!(candidate.dwell_count < input.settings.dwell.target);
+                    // The core derives dwell as distinct days modulo
+                    // the target (schema v21), so the generated raw
+                    // day count is judged modulo, not as stated.
+                    prop_assert!(
+                        candidate.dwell_count % input.settings.dwell.target
+                            < input.settings.dwell.target
+                    );
                 }
                 // Spinal: known cost, per distinct exercise, within cap.
                 if !charged.contains(&candidate.exercise_id.as_str()) {
@@ -1193,8 +1303,9 @@ fn document_single_slot() -> ResolverInput {
         },
         resolved_undulation: None,
         safety: safety_for(&[]),
+        history: history_for(&[]),
     };
     input.safety = safety_for(&input.slots);
-    input.slots[0].candidates[0].dwell_count = 1;
+    input.history = history_for(&input.slots);
     input
 }

@@ -20,7 +20,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-import numpy as np
 import pandas as pd
 
 from strength_coach.utils import config_io
@@ -221,6 +220,49 @@ def _returns(
     return out
 
 
+class _SplitMix64:
+    """Deterministic bootstrap draws (issue #98 PR 3).
+
+    One named generator, seeded from the YAML `seed`, so the fit is
+    reproducible from the supplied policy alone on every path that
+    derives it. Index selection is modulo the band size; the slight
+    modulo bias is immaterial at bootstrap sample sizes and is part
+    of the stated method, not a hidden choice.
+    """
+
+    _MASK = (1 << 64) - 1
+
+    def __init__(self, seed: int) -> None:
+        self._state = int(seed) & self._MASK
+
+    def next_index(self, n: int) -> int:
+        self._state = (self._state + 0x9E3779B97F4A7C15) & self._MASK
+        z = self._state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & self._MASK
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & self._MASK
+        return (z ^ (z >> 31)) % n
+
+
+def _median(values: list[float]) -> float:
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def _quantile(ordered: list[float], q: float) -> float:
+    """Linear-interpolation quantile over pre-sorted values."""
+    if len(ordered) == 1:
+        return ordered[0]
+    pos = q * (len(ordered) - 1)
+    low = int(pos)
+    frac = pos - low
+    if low + 1 >= len(ordered):
+        return ordered[-1]
+    return ordered[low] + frac * (ordered[low + 1] - ordered[low])
+
+
 def compute(
     sets: pd.DataFrame,
     *,
@@ -238,19 +280,22 @@ def compute(
         long_days=long_days, cfg=cfg,
     )
     n_total = sum(len(values) for values in returns.values())
-    rng = np.random.default_rng(cfg.seed)
+    rng = _SplitMix64(cfg.seed)
     bands: dict[str, BandEstimate] = {}
     for band in ("short", "medium", "long"):
         fixed = _fixed(band, medium_multiplier, long_multiplier)
-        values = np.asarray(returns[band], dtype=float)
+        values = [float(v) for v in returns[band]]
         n = len(values)
-        median = float(np.median(values)) if n else None
+        median = _median(values) if n else None
         low = high = None
         if n and cfg.bootstrap_samples > 0:
-            draws = rng.choice(values, size=(cfg.bootstrap_samples, n), replace=True)
-            estimates = np.median(draws, axis=1)
+            estimates = sorted(
+                _median([values[rng.next_index(n)] for _ in range(n)])
+                for _ in range(cfg.bootstrap_samples)
+            )
             alpha = (1.0 - cfg.confidence) / 2.0
-            low, high = (float(v) for v in np.quantile(estimates, [alpha, 1.0 - alpha]))
+            low = _quantile(estimates, alpha)
+            high = _quantile(estimates, 1.0 - alpha)
         status = "ok"
         reason = ""
         if n < cfg.min_returns_per_band or n_total < cfg.min_total_returns:

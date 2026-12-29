@@ -21,11 +21,14 @@
 //! exposure and continuity before selection. Issue #98 PR 2 extends
 //! `prepare` to the safety facts: injury/flare/back-flare state,
 //! eligibility/veto/suitability/injury facts and the per-lift ceiling,
-//! derived from raw dated rows and resolved policy.
+//! derived from raw dated rows and resolved policy. Issue #98 PR 3
+//! extends it to training history ([`history`]): dwell/last-used, the
+//! e1RM basis and decay, load facts, per-lift components and the
+//! continuity calibration, derived from bounded raw history rows.
 //!
 //! # Document contract
 //!
-//! The input document ([`input::ResolverInput`], schema v20) carries raw
+//! The input document ([`input::ResolverInput`], schema v21) carries raw
 //! dated facts and resolved YAML policy: session and session-type mapping,
 //! calendar facts, raw undulation/scheme policy, raw safety rows/policy,
 //! slots with finite raw candidate pools, choose-one groups, constraints
@@ -53,6 +56,7 @@ pub mod dates;
 pub mod dwell;
 pub mod eligibility;
 pub mod evaluator;
+pub mod history;
 pub mod input;
 pub mod loads;
 pub mod modifiers;
@@ -74,7 +78,7 @@ mod test_support;
 
 use serde::{Deserialize, Serialize};
 
-pub use input::{ResolverInput, SUPPORTED_SCHEMA_VERSION};
+pub use input::{ResolverInput, SetFlag, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
 pub use rir::{Rir, WorkingRir};
 
@@ -223,8 +227,10 @@ mod tests {
         // normally filled by `prepare`.
         input.constraints.top_set.top_rir = None;
         input.modifiers.flare = None;
+        input.modifiers.continuity_calibration = crate::input::ContinuityCalibration::default();
         for candidate in &mut input.slots[0].candidates {
             candidate.suitability = None;
+            candidate.dwell_count = 0;
         }
         let json = serde_json::to_string(&input).unwrap();
         let back = parse_input(&json).unwrap();
@@ -584,7 +590,8 @@ mod tests {
                 "trims",
                 "session_fit",
                 "calendar",
-                "safety"
+                "safety",
+                "history"
             ]
         );
         let fixture: serde_json::Value = serde_json::from_str(FIXTURE_INPUT).unwrap();
@@ -607,15 +614,9 @@ mod tests {
             "spinal_cost",
             "selection_tax",
             "demands",
-            "dwell_count",
-            "last_choice_date",
-            "e1rm_basis",
             "load_increment_kg",
             "stimulus_rating",
-            "load_adjustment",
             "bodyweight",
-            "decay_factor",
-            "load_fact",
             "direct_erector",
             "rir_window",
             "rounding_increment_kg",
@@ -638,6 +639,12 @@ mod tests {
             "pattern_disabled",
             "injury_regions",
             "back_flare_policy",
+            "dwell_count",
+            "last_choice_date",
+            "e1rm_basis",
+            "load_adjustment",
+            "decay_factor",
+            "load_fact",
         ] {
             assert!(
                 !candidate_props.contains_key(field),
@@ -662,9 +669,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 20);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 21);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 20);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 21);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

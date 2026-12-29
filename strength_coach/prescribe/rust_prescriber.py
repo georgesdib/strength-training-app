@@ -918,10 +918,10 @@ def convert(
 
     slots = {str(slot["id"]): slot for slot in document.get("slots") or []}
     # Core-derived facts (suitability, injury exclusion, veto,
-    # pattern disablement) are not on the wire (schema v19); the
-    # checker's independent re-derivation supplies them for the
-    # pending-rating and omission-causality diagnostics, so the
-    # adapter carries no second derivation.
+    # pattern disablement, dwell/basis/load fact/components) are
+    # not on the wire (schemas v19/v21); the checker's independent
+    # re-derivation supplies them for conversion provenance and
+    # diagnostics, so the adapter carries no second derivation.
     prepared = rust_validity.prepare_document(dict(document))
     prepared_slots = {
         str(slot["id"]): slot for slot in prepared.get("slots") or []
@@ -953,8 +953,9 @@ def convert(
         # accessory-fill sets) so item provenance is built for the
         # prescribed scheme; the core-decided load overlays it for
         # every shape (schema v15), never an adapter-solved load.
+        prepared_slot = prepared_slots.get(slot_id) or slot
         effective_slot = {
-            **slot,
+            **prepared_slot,
             "scheme": {
                 **(slot.get("scheme") or {}),
                 "sets": int(entry["sets"]),
@@ -965,7 +966,7 @@ def convert(
         item, item_warnings = item_builder(effective_slot, exercise_id, order_index)
         warnings.extend(item_warnings)
         item = _apply_rust_entry(
-            item, slot, candidate, entry,
+            item, slot, prepared_candidate, entry,
             stack_floor=float(
                 ((output.get("diagnostics") or {}).get("load_stack") or {}).get(
                     "floor"
@@ -1038,7 +1039,7 @@ def convert(
         str(slot["id"]): {
             str(c.get("exercise_id")): c for c in slot.get("candidates") or []
         }
-        for slot in document.get("slots") or []
+        for slot in prepared.get("slots") or []
     }
     assignment_details = tuple(
         {
@@ -1783,12 +1784,12 @@ def _prune_to_forced_slot(
     deload = document.setdefault("deload", {})
     deload["applied"] = None
     deload["suggestion"] = None
-    for candidate in forced[0].get("candidates") or []:
-        candidate["load_adjustment"] = {
-            "lift_components": {},
-            "lift_n_sets": 0,
-            "lift_last_date": None,
-        }
+    # Per-lift components are core-derived from the history rows
+    # (schema v21), so neutralising them states the lift policy
+    # disabled; the rows stay for basis/load-fact derivation.
+    document.setdefault("history", {}).setdefault("lift_policy", {})[
+        "enabled"
+    ] = False
     # The injury ceiling is core-derived from the safety policy
     # (schema v19), so neutralising it means stating a ceiling
     # policy that caps nothing; the raw rows stay, so eligibility
@@ -2034,6 +2035,15 @@ def resolve_forced_exercise(
         )
     candidate = slot["candidates"][0]
     document = _prune_to_forced_slot(document, forced.slot_id)
+    # The load fact is core-derived (schema v21); the checker's
+    # re-derivation names its shape for refusal diagnostics. A
+    # malformed document still reaches the core, which refuses
+    # it as the authority.
+    try:
+        prepared_forced = rust_validity.prepare_document(dict(document))
+        candidate = prepared_forced["slots"][0]["candidates"][0]
+    except Exception:
+        pass
     try:
         output = run_rust_cli(
             settings.rust_cli_path, settings.rust_timeout_seconds, document

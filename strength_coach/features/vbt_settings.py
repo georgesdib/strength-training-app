@@ -25,6 +25,19 @@ class VbtSettings:
     load_median_fallback_fraction: float = vbt_analysis.LOAD_MEDIAN_FALLBACK_FRACTION
     max_extrapolated_band_mps: float = vbt_analysis.MAX_EXTRAPOLATED_BAND_MPS
     interpolated_rir_high: int = vbt_analysis.INTERPOLATED_RIR_HIGH
+    # Calibration fit shape (issue #98 PR 3): profile/YAML-owned so the
+    # core's per-lift VBT component and this calibration judge the same
+    # band and gates. Defaults only seed direct construction in tests;
+    # profile resolution requires every key (settings-defaults YAML).
+    reps_min: int = _DEFAULT_CALIBRATION.reps_min
+    reps_max: int = _DEFAULT_CALIBRATION.reps_max
+    fit_rir_low: int = _DEFAULT_CALIBRATION.fit_rir_low
+    fit_rir_high: int = _DEFAULT_CALIBRATION.fit_rir_high
+    outlier_k: float = _DEFAULT_CALIBRATION.outlier_k
+    outlier_min_group: int = _DEFAULT_CALIBRATION.outlier_min_group
+    outlier_passes: int = _DEFAULT_CALIBRATION.outlier_passes
+    pooled_min_sets_per_rep: int = _DEFAULT_CALIBRATION.pooled_min_sets_per_rep
+    min_distinct_reps: int = _DEFAULT_CALIBRATION.min_distinct_reps
 
     def __post_init__(self) -> None:
         if not 1 <= self.window_days <= 365:
@@ -44,6 +57,14 @@ class VbtSettings:
             raise ValueError("vbt.max_extrapolated_band_mps must be between 0 and 1")
         if not 0 <= self.interpolated_rir_high <= 6:
             raise ValueError("vbt.interpolated_rir_high must be between 0 and 6")
+        if not 1 <= self.reps_min <= self.reps_max:
+            raise ValueError("vbt.reps_min must be positive and not exceed vbt.reps_max")
+        if not 0 <= self.fit_rir_low <= self.fit_rir_high <= 5:
+            raise ValueError("vbt fit RIR band must lie inside the working scale 0..5")
+        if self.outlier_k <= 0 or self.outlier_min_group < 1 or self.outlier_passes < 0:
+            raise ValueError("VBT outlier policy must be positive (passes may be 0)")
+        if self.pooled_min_sets_per_rep < 1 or self.min_distinct_reps < 1:
+            raise ValueError("VBT pooled-fit gates must be positive")
 
     def calibration_params(self) -> vbt_calibration.CalibrationParams:
         return vbt_calibration.CalibrationParams(
@@ -53,6 +74,15 @@ class VbtSettings:
             min_distinct_loads=self.min_distinct_loads,
             min_load_span=self.min_load_span,
             min_load_fraction=self.min_load_fraction,
+            reps_min=self.reps_min,
+            reps_max=self.reps_max,
+            fit_rir_low=self.fit_rir_low,
+            fit_rir_high=self.fit_rir_high,
+            outlier_k=self.outlier_k,
+            outlier_min_group=self.outlier_min_group,
+            outlier_passes=self.outlier_passes,
+            pooled_min_sets_per_rep=self.pooled_min_sets_per_rep,
+            min_distinct_reps=self.min_distinct_reps,
         )
 
     def policy(self) -> dict[str, Any]:

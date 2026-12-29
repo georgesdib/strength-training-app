@@ -21,10 +21,37 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Both are ASSUMPTION-03-adjacent config values; they live here as constants with the
-# rationale above so a future config layer can lift them without changing call sites.
-MAX_RELIABLE_REPS = 10
-MAX_USABLE_REPS = 20
+from strength_coach.utils import config_io
+
+
+def _rep_caps() -> tuple[int, int]:
+    """The YAML rep caps, fail-fast: no code default may invent them.
+
+    `config/thresholds.v1.yaml` (`load.e1rm_max_reliable_reps` /
+    `load.e1rm_max_usable_reps`) is the single source: this module,
+    the settings UI and the Rust core's `history.e1rm_policy` all
+    resolve from it (a profile override reaches both prescription
+    paths through `Thresholds`).
+    """
+    raw, _source = config_io.load_yaml("thresholds")
+    load = raw.get("load") if isinstance(raw, dict) else None
+    if not isinstance(load, dict):
+        raise ValueError("thresholds config missing required key: load")
+    caps: list[int] = []
+    for key in ("e1rm_max_reliable_reps", "e1rm_max_usable_reps"):
+        if key not in load or load[key] is None:
+            raise ValueError(f"thresholds config missing required key: load.{key}")
+        caps.append(int(load[key]))
+    reliable, usable = caps
+    if reliable <= 0 or reliable > usable:
+        raise ValueError(
+            "load.e1rm_max_reliable_reps must be positive and not exceed "
+            "load.e1rm_max_usable_reps"
+        )
+    return reliable, usable
+
+
+MAX_RELIABLE_REPS, MAX_USABLE_REPS = _rep_caps()
 EPLEY_DIVISOR = 30.0
 
 # Version tag for stored or exported observations. Changing the formula or its inputs must
@@ -85,6 +112,8 @@ def estimate_e1rm(
     rir: int | None = None,
     *,
     use_rir: bool = True,
+    max_reliable_reps: int = MAX_RELIABLE_REPS,
+    max_usable_reps: int = MAX_USABLE_REPS,
 ) -> E1RMEstimate | None:
     """Estimate e1RM, or return None when the inputs cannot support an estimate.
 
@@ -97,10 +126,10 @@ def estimate_e1rm(
         return None
     if load_kg <= 0 or reps <= 0:
         return None
-    if reps > MAX_USABLE_REPS:
+    if reps > max_usable_reps:
         return None
 
-    quality = "ok" if reps <= MAX_RELIABLE_REPS else "degraded"
+    quality = "ok" if reps <= max_reliable_reps else "degraded"
 
     # RIR is only used when it is a genuine observation in the allowed window. RIR 6 is
     # excluded upstream as a probable default (DQ-SENT-03); a missing RIR falls back to

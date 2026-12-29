@@ -36,12 +36,19 @@ class DecayConfig:
         The core-boundary path uses this: the document is part of the input, so the engine never
         reads a file. `load` delegates here so the two paths cannot validate differently.
         """
+        # YAML is authoritative and fail-fast (issue #98 PR 3): the
+        # core derives decay from these supplied values, so a missing
+        # key is malformed configuration, never a code default.
         raw = raw or {}
+        def req(key: str) -> Any:
+            if key not in raw or raw[key] is None:
+                raise ValueError(f"e1rm-decay config missing required key: {key}")
+            return raw[key]
         return cls(
-            apply=bool(raw.get("apply", True)),
-            grace_days=float(raw.get("grace_days", 21)),
-            weekly_decay=float(raw.get("weekly_decay", 0.01)),
-            max_decay=float(raw.get("max_decay", 0.10)),
+            apply=bool(req("apply")),
+            grace_days=float(req("grace_days")),
+            weekly_decay=float(req("weekly_decay")),
+            max_decay=float(req("max_decay")),
             source_path=source or Path(),
         )
 

@@ -18,8 +18,12 @@ block week, DUP cycle/scheme, competition/top-set, exposure and
 continuity, schema v18; issue #98 PR 2: raw safety rows/policy with
 core-derived injury/flare/back-flare state, eligibility/veto/
 suitability/injury facts and per-lift ceiling, forced substitution
-core-first with no adapter pre-validation, schema v19; `lift_group_family` removal
-and volume-key role-quality grouping, schema v20, issue #113 stage 2). It is the "what actually runs"
+core-first with no adapter pre-validation, schema v19;
+`lift_group_family` removal and volume-key role-quality grouping,
+schema v20, issue #113 stage 2; issue #98 PR 3: bounded raw
+history rows/policy with core-derived dwell/last-used, e1RM
+basis/decay, load facts/progression evidence, per-lift components
+and continuity/VBT calibration, schema v21). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -40,7 +44,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v20)
+export (adapter) → input document (JSON, schema v21)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -365,9 +369,10 @@ One owner per stage; nothing runs twice. The full table is in
   No adapter deload reducer runs flag-on.
 - **Injury ceiling + per-lift adjustment are core-owned** (issue
   #96 PR A; ceiling derivation schema v19, issue #98 PR 2): the
-  exporter supplies raw symptom rows and the YAML link table/
-  `load_ceiling` policy (excluded regions from YAML) and per-lift
-  component scores per candidate; the core derives the ceiling; the core reads the YAML factor
+  exporter supplies raw symptom rows, the YAML link table/
+  `load_ceiling` policy (excluded regions from YAML) and bounded raw
+  history rows; the core derives the ceiling and the per-lift
+  component scores (schema v21, issue #98 PR 3); the core reads the YAML factor
   bands/weights from the document, steps one band down on a
   corroborated trigger, and shapes top-set groups (a bump up to
   the supplied DEC-RESOLVER-14 absorbed limit,
@@ -376,10 +381,11 @@ One owner per stage; nothing runs twice. The full table is in
   supplied-base load facts (double progression, bodyweight,
   latest-load/time-based/not-loadable reuse) scale in the core by
   the core-decided `supplied_load_ratio`; conversion does not rescale. The
-  exporter's bounded history frame means a lift last performed
-  before the e1RM window exports neutral components where the
-  flag-off full-history compute might still see them; continuity
-  owns that return-after-gap reduction.
+  Per-lift components read full relevant history (the candidate
+  group's last working day whenever it was, VBT fallback over every
+  velocity-bearing family set), so a stale lift's components may
+  reduce a return load, bounded by the load-stack floor and
+  continuity.
 - **Programme shaping is core-owned** (§7): DUP final scheme and
   the under-MEV added set are decided in the core, before loads;
   no adapter reducer runs flag-on for either. Notes/warnings
@@ -410,8 +416,8 @@ One owner per stage; nothing runs twice. The full table is in
   core-owned** (issue #96 PR C, schema v9; methodology:
   [`TECHNIQUE-THROTTLE.md`](TECHNIQUE-THROTTLE.md)): the exporter
   supplies the request scope (default main lift, named patterns,
-  main+named), YAML constants, per-candidate typed load fact/
-  direct-erector/RIR window/rounding increment and spinal
+  main+named), YAML constants, per-candidate direct-erector/RIR
+  window/rounding increment, raw history rows and spinal
   prior mix; the core compares technique against the cumulative
   automatic factor (most restrictive wins, never a second cut),
   floors/caps RIR including top-set groups, gates minimum on
@@ -443,6 +449,18 @@ One owner per stage; nothing runs twice. The full table is in
   rows: severity is derived from the supplied mild/full boundary,
   never a compiled level, and the three as-of semantics stay
   distinct (known-as-of injury/modifier flare, dated back-flare).
+  Schema v21 (issue #98 PR 3, on the schema-v20 volume-key
+  grouping of issue #113 stage 2) extends it to bounded raw
+  history rows: dwell/last-used, basis/decay, load facts,
+  per-lift components and both calibration fits are
+  core-derived. The e1RM rep caps are supplied policy
+  (`history.e1rm_policy.max_reliable_reps`/`max_usable_reps`,
+  thresholds YAML, web-UI editable, profile-resolved; the same
+  YAML feeds the Python estimate), the VBT fit RIR band is
+  `WorkingRir`-typed, and set flags arrive as a typed name list
+  (`SetFlag`; unknown names preserved, only known ones judged).
+  The compiled methodology definitions are the Epley divisor
+  and the MAD scale.
   Derived blockers (deload, full flare) are not restamped as flags. Remaining compiled constants are mechanism, named
   with rationale: one float `EPSILON`, the Epley divisor,
   unknown-increment precision, the component-scale neutral point,
