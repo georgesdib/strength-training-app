@@ -11,8 +11,10 @@
 //! assignment found is already a strong best-so-far if the node
 //! budget binds. Seeded ordering therefore also decides which
 //! best-so-far a binding budget returns; the exhaustive winner only
-//! changes on exact hierarchy/rank ties, via the seeded assignment
-//! tie key in the evaluator core.
+//! changes on exact hierarchy/rank ties at a fixed seed, via the seeded
+//! assignment tie key in the evaluator core. Because rank cost derives
+//! from the seeded ordering, a different seed can change the winner when
+//! all components above rank cost tie.
 //!
 //! Pruning, all sound (never removes the winner):
 //!

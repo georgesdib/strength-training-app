@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from strength_coach.features import dwell as dwell_feature
 from strength_coach.prescribe import rust_validity
 from strength_coach.store import db, repositories
 
@@ -66,7 +67,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 21
+    assert document["schema_version"] == 22
     # e1RM rep caps travel as supplied policy (thresholds YAML via
     # the profile), never as a core/checker constant.
     assert document["history"]["e1rm_policy"]["max_reliable_reps"] == 10
@@ -509,9 +510,9 @@ def test_node_budget_default_comes_from_settings_yaml() -> None:
 
 
 def test_candidate_days_reconstructed_as_of() -> None:
-    """Schema v21: distinct clean working days travel raw; the
-    core/checker derive dwell (modulo target) and last-used.
-    Voided sessions and later days do not vote."""
+    """Dwell counts travel from the mutable host state; candidate days
+    still drive the core/checker last-used date. Voided sessions and
+    later days do not vote."""
     store = _synthetic_store()
     try:
         _insert_performed_set(
@@ -530,6 +531,7 @@ def test_candidate_days_reconstructed_as_of() -> None:
             "UPDATE session SET voided = 1 WHERE session_id = 'synthetic-voided'"
         )
         store.connection.commit()
+        dwell_feature.set_count(store.connection, "ssb_squat", 2)
         document = exporter.build_document(
             store.connection, for_date=FOR_DATE, session_type="squat"
         )
@@ -538,6 +540,7 @@ def test_candidate_days_reconstructed_as_of() -> None:
     assert document["history"]["candidate_days"]["ssb_squat"] == [
         "2026-10-01", "2026-10-08",
     ]
+    assert document["history"]["dwell_counts"]["ssb_squat"] == 2
     prepared = rust_validity.prepare_document(document)
     ssb = next(
         c for c in _slot(prepared, "squat_main")["candidates"]

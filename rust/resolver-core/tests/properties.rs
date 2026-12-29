@@ -484,13 +484,13 @@ fn candidate_spec() -> impl Strategy<Value = CandidateSpec> {
 /// disables its whole pattern (pattern disablement is
 /// pattern-level, never per-candidate). The candidate spec
 /// fields stay as the assertion oracle.
-/// Translate the generated dwell spec into raw candidate days
-/// (schema v21): that many distinct working days before the
-/// session, so the core derives the dwell count (modulo the
-/// target) itself. No set rows: basis/load/lift facts read
+/// Translate the generated dwell spec into adapter-supplied dwell
+/// counters (schema v22) and synthetic candidate days for the
+/// last-used date. No set rows: basis/load/lift facts read
 /// unknown/neutral, as the generated candidates state.
 fn history_for(slots: &[SlotInput]) -> HistoryInput {
     let mut candidate_days = BTreeMap::new();
+    let mut dwell_counts = BTreeMap::new();
     let mut equivalents = BTreeMap::new();
     let mut e1rm_applicable = BTreeMap::new();
     let mut family_by_exercise = BTreeMap::new();
@@ -501,6 +501,7 @@ fn history_for(slots: &[SlotInput]) -> HistoryInput {
             .map(|offset| format!("2026-12-{:02}", 31 - offset))
             .collect();
         candidate_days.insert(candidate.exercise_id.clone(), days);
+        dwell_counts.insert(candidate.exercise_id.clone(), candidate.dwell_count);
         equivalents.insert(candidate.exercise_id.clone(), Vec::new());
         e1rm_applicable.insert(candidate.exercise_id.clone(), true);
         family_by_exercise.insert(candidate.exercise_id.clone(), None);
@@ -515,6 +516,7 @@ fn history_for(slots: &[SlotInput]) -> HistoryInput {
     }
     HistoryInput {
         candidate_days,
+        dwell_counts,
         equivalents,
         e1rm_applicable,
         e1rm_sets: Vec::new(),
@@ -961,13 +963,10 @@ proptest! {
                 let ordering = diagnostics.dwell_ordering.iter()
                     .find(|o| o.slot_id == slot.id).expect("dwell ordering recorded");
                 if !ordering.all_at_cap {
-                    // The core derives dwell as distinct days modulo
-                    // the target (schema v21), so the generated raw
-                    // day count is judged modulo, not as stated.
-                    prop_assert!(
-                        candidate.dwell_count % input.settings.dwell.target
-                            < input.settings.dwell.target
-                    );
+                    // The adapter-supplied counter is used raw; the
+                    // chosen candidate must be below the cap unless the
+                    // whole pool was at the cap.
+                    prop_assert!(candidate.dwell_count < input.settings.dwell.target);
                 }
                 // Spinal: known cost, per distinct exercise, within cap.
                 if !charged.contains(&candidate.exercise_id.as_str()) {

@@ -140,10 +140,10 @@ def test_rust_settings_registered_with_defaults_and_bounds(synthetic):
         "rust_resolver.enabled",
         "rust_resolver.cli_path",
         "rust_resolver.timeout_seconds",
-        "rust_resolver.seed_override",
         "rust_resolver.node_budget",
     ):
         assert settings_registry.BY_KEY[key].group == "Rust resolver"
+    assert settings_registry.BY_KEY["rust_resolver.seed_override"].group == "Resolver"
     # Round-trip through the profile store.
     _enable(conn, "/tmp/resolver-cli", **{"rust_resolver.timeout_seconds": 45})
     resolved = settings_profile.state(conn, FOR_DATE)["resolved"]

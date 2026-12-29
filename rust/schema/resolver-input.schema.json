@@ -2867,10 +2867,18 @@
             "seed"
           ],
           "type": "object"
+        },
+        "dwell_counts": {
+          "additionalProperties": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "object"
         }
       },
       "required": [
         "candidate_days",
+        "dwell_counts",
         "equivalents",
         "e1rm_applicable",
         "e1rm_sets",
@@ -2904,7 +2912,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 21
+      "const": 22
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -2963,6 +2971,6 @@
     "safety",
     "history"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 21)",
+  "title": "Rust resolver input document (issue #80, schema_version 22)",
   "type": "object"
 }

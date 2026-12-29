@@ -62,7 +62,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 21
+SUPPORTED_SCHEMA_VERSION = 22
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -425,10 +425,11 @@ def _prepared_candidate_facts(
 
 
 
-# --- Training-history derivation (schema v21, issue #98 PR 3) ---
+# --- Training-history derivation (schema v21, issue #98 PR 3;
+# dwell counts are adapter-supplied at schema v22) ---
 #
-# Independent restatement of the README history contract: dwell/
-# last-used, e1RM basis/decay, load evidence/fact, per-lift
+# Independent restatement of the README history contract: last-used,
+# e1RM basis/decay, load evidence/fact, per-lift
 # components with the VBT calibration median, and the continuity
 # calibration fit, all from the raw bounded rows and supplied
 # policy in the `history` block. The e1RM rep caps arrive in
@@ -657,6 +658,19 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
         raise ValueError(
             "settings.load_adjustment lift component policy is out of range"
         )
+
+    dwell_counts = history.get("dwell_counts")
+    if not isinstance(dwell_counts, Mapping):
+        raise ValueError("history.dwell_counts must be an object")
+    for exercise_id, count in dwell_counts.items():
+        if (
+            isinstance(count, bool)
+            or not isinstance(count, int)
+            or count < 0
+        ):
+            raise ValueError(
+                f"history.dwell_counts[{exercise_id}] must be a non-negative integer"
+            )
 
     candidate_days = history.get("candidate_days") or {}
     if not isinstance(candidate_days, Mapping):
@@ -1627,7 +1641,6 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
     basis_by_exercise = {eid: derive_basis(eid) for eid in exercise_ids}
     evidence_by_exercise = {eid: derive_evidence(eid) for eid in exercise_ids}
     lift_by_exercise = {eid: derive_lift(eid) for eid in exercise_ids}
-    dwell_target = max(1, int((settings.get("dwell") or {}).get("target") or 1))
     for slot in prepared.get("slots") or []:
         if not isinstance(slot, dict):
             continue
@@ -1642,7 +1655,7 @@ def _prepare_history(prepared: dict[str, Any]) -> None:
                     if (_parse_iso_date(day) or session_date) < session_date
                 }
             )
-            candidate["dwell_count"] = len(days_before) % dwell_target
+            candidate["dwell_count"] = int(dwell_counts.get(exercise_id, 0))
             candidate["last_choice_date"] = days_before[-1] if days_before else None
             basis, decay = basis_by_exercise[exercise_id]
             candidate["e1rm_basis"] = basis

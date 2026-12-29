@@ -797,6 +797,12 @@ def _search_assignments(
                 },
                 seed=seed,
             )
+            if isinstance(result, beam_mod.BeamResult):
+                result = replace(
+                    result,
+                    search_attempts=attempt + 1,
+                    beam_config_used=config,
+                )
             if getattr(result, "best", None) is not None or getattr(result, "exhaustive", True):
                 break
             config = beam_mod.BeamConfig(
@@ -952,6 +958,10 @@ def _generated_session_snapshot(
     without the request identity, plus the pending confirmations and the snapshot itself, and
     is what the prescription note carries.
     """
+    used_beam_config = (
+        getattr(result, "beam_config_used", None) or effective_beam_config
+    )
+    search_attempts = int(getattr(result, "search_attempts", 1))
     generated_session = {
         "choose_one": {
             group: next(
@@ -977,6 +987,12 @@ def _generated_session_snapshot(
             "max_candidates_per_slot": effective_beam_config.max_candidates_per_slot,
             "max_full_evaluations": effective_beam_config.max_full_evaluations,
         },
+        "beam_config_used": {
+            "width": used_beam_config.width,
+            "max_candidates_per_slot": used_beam_config.max_candidates_per_slot,
+            "max_full_evaluations": used_beam_config.max_full_evaluations,
+        },
+        "search_attempts": search_attempts,
         "candidate_pools": {slot: list(pool) for slot, pool in pools.pools.items()},
         "dwell_ordering": [dict(row) for row in pools.dwell_ordering],
         "beam": result.as_dict(),
@@ -1008,6 +1024,12 @@ def _generated_session_snapshot(
             "max_candidates_per_slot": effective_beam_config.max_candidates_per_slot,
             "max_full_evaluations": effective_beam_config.max_full_evaluations,
         },
+        "beam_config_used": {
+            "width": used_beam_config.width,
+            "max_candidates_per_slot": used_beam_config.max_candidates_per_slot,
+            "max_full_evaluations": used_beam_config.max_full_evaluations,
+        },
+        "search_attempts": search_attempts,
         "candidate_pools": {slot: list(pool) for slot, pool in pools.pools.items()},
         "dwell_ordering": [dict(row) for row in pools.dwell_ordering],
         "beam": result.as_dict(),

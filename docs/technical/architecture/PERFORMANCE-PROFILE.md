@@ -397,6 +397,9 @@ two-week forecast **43.54 s → 22.06 s (−49 %, 1.97×)**, same seven items th
 finalists are evaluated; the beam width is unchanged and the value is recorded in
 `generated_session.beam_config`. Lowering it trades selection coverage for speed and is a
 coaching decision, not an optimisation; the default keeps the behaviour measured above.
+The snapshot records both the configured limits and the limits of the attempt that produced the
+winner (`beam_config_used`), plus `search_attempts` when a truncated search without a feasible
+finalist escalated wider before succeeding.
 
 Two notes on the numbers:
 

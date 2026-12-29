@@ -1139,7 +1139,7 @@ def test_registry_dwell_defaults_are_shipped() -> None:
     assert snapshot.get("resolver.dwell.target") == 7
     assert snapshot.get("resolver.dwell.tau") == pytest.approx(0.5)
     assert snapshot.get("resolver.dwell.probability") == pytest.approx(0.1)
-    assert snapshot.get("resolver.weights.dwell") == pytest.approx(0.1)
+    assert "resolver.weights.dwell" not in snapshot.values
 
 
 def test_choose_one_joint_choice_takes_the_highest_ranked_candidate() -> None:

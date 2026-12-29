@@ -20,9 +20,10 @@ core-derived injury/flare/back-flare state, eligibility/veto/
 suitability/injury facts and per-lift ceiling, forced substitution
 core-first with no adapter pre-validation, schema v19; `lift_group_family` removal
 and volume-key role-quality grouping, schema v20, issue #113 stage 2; issue #98
-PR 3: bounded raw history rows/policy with core-derived dwell/last-used, e1RM
+PR 3: bounded raw history rows/policy with core-derived last-used, e1RM
 basis/decay, load facts/progression evidence, per-lift components and
-continuity/VBT calibration, schema v21; the generic injury ceiling skips the
+continuity/VBT calibration, schema v21; schema v22 supplies the adapter-owned
+dwell counter in `history.dwell_counts`; the generic injury ceiling skips the
 back-flare region and the independent exclusion field is removed). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
@@ -44,7 +45,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v21)
+export (adapter) → input document (JSON, schema v22)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -146,7 +147,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 21) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 22) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
@@ -241,12 +242,14 @@ Weights, keys, last-choice flag and rank are all in diagnostics, so
 any ordering is reconstructible. Dwell rank feeds rank cost; exact
 final ties use the seeded assignment key (hash of seed + canonical
 assignment signature), then canonical order. Dwell owns
-repetition/variation; nothing downstream re-scores it. No wire change:
-the input already carries `settings.dwell.seed` and diagnostics already
-report `seed_used`, so schema stays v21.
+repetition/variation; nothing downstream re-scores it. The dwell counter
+itself is adapter state (schema v22): the host's mutable
+`exercise_dwell_state` value is supplied raw in `history.dwell_counts`;
+`candidate_days` feeds only the last-used date. The seed addition made no
+wire change: the input already carries `settings.dwell.seed` and
+diagnostics already report `seed_used`.
 
-**Seed.** Shared with the Python resolver (issue #113 stage 3).
-Non-determinism is acceptable (owner decision). A fresh
+**Seed.** Non-determinism is acceptable (owner decision). A fresh
 prescribe draws entropy; the seed used is stored in the snapshot
 (`generated_session.seed`, mirrored at `generated_session.rust.seed`
 for compatibility, with `seed_source` entropy/override/stored). Regeneration through the production flows
@@ -270,7 +273,9 @@ in dwell-rank order (choose-one rank ties by known history, then the
 seeded candidate draw keyed by group and exercise, then canonical ids), so the first complete
 assignment is already a strong best-so-far. Seeded ordering therefore
 also decides which best-so-far a binding node budget returns; the
-exhaustive winner only changes on exact hierarchy/rank-cost ties. Sound pruning only (never removes the winner): spinal
+exhaustive winner only changes on exact hierarchy/rank-cost ties at a fixed seed; because
+rank cost derives from the seeded ordering, a different seed can change the winner when
+all components above rank cost tie. Sound pruning only (never removes the winner): spinal
 scaled spinal cap (unknown cost prunes — unknown is never zero),
 required-pattern bipartite matching, and lexicographic bounding
 against the best-so-far prefix. A node budget
@@ -308,7 +313,7 @@ warning-count component.
    injury load (missing level value reads the supplied neutral
    `unknown` value, never 0.0 and never a compiled substitute), then
    assignment warning count.
-6. **Rank cost** (sum of dwell ranks), then the seeded assignment tie
+6. **Rank cost** (sum of each candidate's dwell rank), then the seeded assignment tie
    key, then canonical stable order after an exact hash tie. The
    breakdown's `stable_order` is the sorted canonical pairs; the seeded
    key is recomputable from `seed_used` and that signature.
@@ -469,9 +474,11 @@ One owner per stage; nothing runs twice. The full table is in
   distinct (known-as-of injury/modifier flare, dated back-flare).
   Schema v21 (issue #98 PR 3, on the schema-v20 volume-key
   grouping of issue #113 stage 2) extends it to bounded raw
-  history rows: dwell/last-used, basis/decay, load facts,
-  per-lift components and both calibration fits are
-  core-derived. The e1RM rep caps are supplied policy
+  history rows: last-used, basis/decay, load facts, per-lift
+  components and both calibration fits are core-derived; the
+  schema-v22 follow-up supplies the mutable host dwell counter
+  in `history.dwell_counts` and stops deriving it from history. The
+  e1RM rep caps are supplied policy
   (`history.e1rm_policy.max_reliable_reps`/`max_usable_reps`,
   thresholds YAML, web-UI editable, profile-resolved; the same
   YAML feeds the Python estimate), the VBT fit RIR band is

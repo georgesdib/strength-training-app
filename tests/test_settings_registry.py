@@ -15,7 +15,7 @@ def test_registry_keys_are_unique_and_classified():
     assert len(keys) == len(settings_registry.BY_KEY)
     # The panel renders groups generically, so this count is the
     # guard that a new setting reaches the UI.
-    assert len(keys) == 178
+    assert len(keys) == 170
     load_adjustment = [
         setting for setting in settings_registry.SETTINGS
         if setting.group == "Load adjustment"

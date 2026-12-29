@@ -19,7 +19,7 @@
 //! 4. volume closeness (symmetric per-group error over targets);
 //! 5. recovery/practicality: time over target, then active-region
 //!    injury load, then assignment warning count;
-//! 6. rank cost (sum of dwell ranks), then the seeded assignment
+//! 6. rank cost (sum of each candidate's dwell rank), then the seeded assignment
 //!    tie-break (issue #113 stage 3), then canonical assignment order
 //!    only after an exact hash tie.
 //!

@@ -542,6 +542,68 @@ def test_search_merges_calibration_targets_deterministically(monkeypatch) -> Non
     assert sink == ["a", "b", "c"]
 
 
+def test_search_escalates_and_records_the_actual_attempt(monkeypatch) -> None:
+    """A truncated no-feasible finalist retries wider and records the used config.
+
+    The reflection is deliberately contract-level: the snapshot
+    must not claim the configured first-pass limits produced a winner
+    found by a later attempt.
+    """
+    monkeypatch.setattr(
+        resolver.History, "from_store",
+        classmethod(lambda cls, store, **kwargs: None),
+    )
+    attempts = (
+        resolver.beam_mod.BeamResult(
+            best=None, diagnostic=None, evaluated=(), pruned=0,
+            truncated=True, candidate_cap_applied=False,
+            evaluation_budget_applied=False, candidate_ids_removed=0,
+            structural_pruned=0, final_assignments_pruned=0,
+            exhaustive=False, reason="no feasible finalist",
+        ),
+        resolver.beam_mod.BeamResult(
+            best=SimpleNamespace(as_dict=lambda: {}),
+            diagnostic=None, evaluated=(), pruned=0,
+            truncated=False, candidate_cap_applied=False,
+            evaluation_budget_applied=False, candidate_ids_removed=0,
+            structural_pruned=0, final_assignments_pruned=0,
+            exhaustive=True, reason="found",
+        ),
+    )
+    seen = []
+
+    def fake_search(*args, **kwargs):
+        seen.append(kwargs["config"])
+        return attempts[len(seen) - 1]
+
+    monkeypatch.setattr(resolver.beam_mod, "search", fake_search)
+    outcome = resolver._search_assignments(
+        SimpleNamespace(taxonomy=None),
+        for_date="2024-01-15",
+        session_type="squat",
+        pools=SimpleNamespace(
+            template=SimpleNamespace(),
+            pools={},
+            required_patterns=(),
+            candidate_patterns={},
+        ),
+        inputs=EvaluationInputs(pending=[], policy_result=object()),
+        settings=SimpleNamespace(injury_preference_enabled=False),
+        effective_beam_config=resolver.beam_mod.BeamConfig(),
+        seed=42,
+    )
+    assert len(seen) == 2
+    assert seen[0].width == 4
+    assert seen[1].width == 16
+    assert seen[1].max_candidates_per_slot == 12
+    assert seen[1].max_full_evaluations == 16
+    assert outcome.search_attempts == 2
+    assert outcome.beam_config_used == seen[1]
+    recorded = outcome.as_dict()
+    assert recorded["search_attempts"] == 2
+    assert recorded["beam_config_used"]["width"] == 16
+
+
 def test_the_full_evaluation_budget_is_profile_writable(monkeypatch) -> None:
     """Lowering it is a speed/coverage trade, so the value must reach the prescription."""
     _without_required_patterns(monkeypatch)
@@ -574,6 +636,10 @@ def test_the_full_evaluation_budget_is_profile_writable(monkeypatch) -> None:
     assert resolved.beam.as_dict()["evaluated"] == 2
     assert resolved.generated_session["beam_config"]["max_full_evaluations"] == 2
     assert resolved.generated_session["beam_config"]["width"] == 4
+    assert resolved.generated_session["beam_config_used"] == (
+        resolved.generated_session["beam_config"]
+    )
+    assert resolved.generated_session["search_attempts"] == 1
 
 
 def test_the_full_evaluation_budget_defaults_to_four() -> None:

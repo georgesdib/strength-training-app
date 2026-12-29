@@ -11,13 +11,15 @@ strength_coach/prescribe/generator.py, rust/resolver-core/src/dwell.rs.
 **Resolver wiring status (2026-12-29, issue #113 stage 3).** Candidate ordering is
 algorithm-owned and seeded on both resolver paths; no configuration, collection order or
 catalogue order ranks candidates. The cap, structural class and seeded weighted draw are live
-in the resolver's `candidate_pools` (Python) and the Rust core's dwell stage. The production
+in both resolver paths. The production
 pool order is the pre-build dwell layer's only output: it orders candidates for the beam/search
 but does not choose the winner, and the evaluator remains authoritative. The draw never moves
 a candidate across a structural pattern class; the last choice is folded into the weighting
 rather than removed, so coverage and the all-at-cap fallback survive. The last-choice lookup
 uses the most recent working date per exercise from `clean_set`, which stays stable when a
-minimum-session shape renumbers or omits slots. The older `generator._score` weighted-dwell
+minimum-session shape renumbers or omits slots. Both paths also read the same mutable
+`exercise_dwell_state` counter for the dwell count: imported history and manual counter edits
+behave the same way on each. The older `generator._score` weighted-dwell
 path remains only for the reference generator and is not production resolver behaviour.
 
 ## 1. The problem this solves
@@ -71,8 +73,12 @@ not sessions of a slot.
   `1 - probability` of its weight. Each candidate's `u` is keyed only by
   (session seed, slot id, exercise id), so adding or removing a collection member never
   reshuffles surviving candidates and input pool order is irrelevant; canonical exercise id
-  is only the final exact-tie fallback. It changes the beam/search rank cost, not the
-  evaluator's winner (exact final ties use the seeded assignment key, §2.1).
+  is only the final exact-tie fallback. Rank cost is the sum of the chosen options' ranks in
+  the algorithm-owned ordering: a choose-one option's rank is its position in the ordered
+  option list (Python uses the merged option list; Rust retains the per-alternative dwell
+  rank). Rank cost is part of the evaluator's final key, so the seeded draw can change the
+  winner when all higher hierarchy components tie; exact rank-cost ties use the seeded
+  assignment key (§2.1).
 
 * **Legacy generator score (tests only).** The generator's independent score still contains a
   weighted dwell term:
@@ -112,13 +118,13 @@ The hash construction is mechanism, not policy, and is stated once in each imple
 (`features/dwell.py`, `rust/resolver-core/src/dwell.rs`): FNV-1a over a domain tag, the seed
 as eight little-endian bytes and NUL-terminated parts, finished with the SplitMix64
 finaliser. Domains are `dwell-draw-v1` (candidate draw) and `assignment-tie-v1` (final
-tie-break). Final assignment comparisons keep the existing hierarchy and rank cost (sum of
-dwell ranks) first; only an exact tie reaches the seeded assignment key (hash of seed +
+tie-break). Final assignment comparisons keep the existing hierarchy and rank cost first
+(as defined in §2); only an exact tie reaches the seeded assignment key (hash of seed +
 canonical `slot=exercise` signature, smaller wins), and canonical ids only after an exact
 hash tie. Choose-one options order by rank, known history, then the seeded candidate draw keyed by
 group and exercise, then canonical ids. The reference generator keeps its exclusion shape for
-diagnostics, with the same candidate-stable seeded draw; `resolver.tie_break = "blueprint"`
-is a retired alias for the seeded tie-break so historical profiles load.
+diagnostics, with the same candidate-stable seeded draw, and uses frozen internal score
+weights and its historical least-recent tie-break; no profile keys remain for those values.
 
 ## 3. Worked example (the bench)
 
@@ -163,7 +169,8 @@ completion then resets that counter.
 | resolver.dwell.probability | 0.10 | 0-1 | Last-choice fold: the last choice keeps 1 - p of its draw weight. 0 = no fold; 1 = ranks last in its class but stays reachable. |
 | resolver.dwell.exploration_floor | 0.10 | 0-1 | Draw weight floor: weight = floor + f(c), both resolver paths. Distinct from probability. |
 | rust_resolver.seed_override | -1 | -1 or 0..2^53-1 | Session seed pin for both paths (key name historical). -1 = entropy per fresh prescribe, stored and reused on regeneration. |
-| resolver.weights.dwell | 0.10 | 0-1 | Legacy generator score only; production pool ordering uses the bounded factor and ignores this weight. |
+
+The reference generator's former score weights, coverage weights and `resolver.tie_break` are not profile settings: the test-only reference path uses frozen internal values.
 
 ## 4.1 Fixed-history ordering comparison
 

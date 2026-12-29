@@ -45,6 +45,14 @@ from strength_coach.utils import exercises, pattern_registry
 STRESS_MISSING = 1.0
 COVERAGE_FACTORS = {"balanced": 0.15, "under_target": 0.25, "strict": 0.35}
 
+# The reference generator is a test/diagnostic path; its former settings
+# profile knobs are retired. These frozen values preserve its default score
+# arithmetic without exposing dead configuration.
+REFERENCE_WEIGHTS = {"fatigue": 0.1, "spinal": 0.15, "injury": 0.15, "dwell": 0.1}
+REFERENCE_COVERAGE_PRIORITY = "balanced"
+REFERENCE_UNDER_TARGET_WEIGHT = 1.0
+REFERENCE_OVER_TARGET_WEIGHT = 1.0
+
 
 class GenerationError(ValueError):
     """The generator cannot produce a valid session for a slot."""
@@ -453,7 +461,7 @@ def _select_slots(
             candidates, slot, selected, template, accounting, injury,
             stress, stress_config, suitability, dwell_counts, settings,
             volume_config, policy, rule, taxonomy, current_spinal, spinal_cap,
-            last_id, week_start, week_end, seed=state.seed,
+            last_id, week_start, week_end,
         )
         rotation_note = (
             f"rotation draw {rotation_draw:.3f} < probability "
@@ -1896,7 +1904,6 @@ def _coverage_component(
     completed: Counter[str],
     assigned: Counter[str],
     volume_config: Any,
-    settings: ResolverSettings,
 ) -> float:
     targets = getattr(volume_config, "targets", None) or {}
     if not targets:
@@ -1913,7 +1920,8 @@ def _coverage_component(
         1.0, sum(max(1.0, float(low)) for low, _high in targets.values())
     )
     raw = 1.0 - (
-        settings.under_target_weight * under + settings.over_target_weight * over
+        REFERENCE_UNDER_TARGET_WEIGHT * under
+        + REFERENCE_OVER_TARGET_WEIGHT * over
     ) / denominator
     return _clamp(raw)
 
@@ -2000,7 +2008,7 @@ def _score(
     completed = _completed_pattern_sets(
         accounting, week_start, week_end, taxonomy, volume_keys
     )
-    coverage = _coverage_component(completed, assigned, volume_config, settings)
+    coverage = _coverage_component(completed, assigned, volume_config)
     redundancy = _redundancy_penalty(template, selected, slot, exercise_id, policy, taxonomy)
     components = (
         ("fatigue", stress_value),
@@ -2008,14 +2016,14 @@ def _score(
         ("injury", injury_value),
         ("dwell", dwell_value),
     )
-    weights = {key: float(settings.weights.get(key, 0.0)) for key, _value in components}
+    weights = {key: float(REFERENCE_WEIGHTS.get(key, 0.0)) for key, _value in components}
     total_weight = sum(weights.values())
     weighted = (
         sum(weights[key] * value for key, value in components) / total_weight
         if total_weight > 0
         else 0.0
     )
-    factor = COVERAGE_FACTORS.get(settings.coverage_priority, 0.15)
+    factor = COVERAGE_FACTORS.get(REFERENCE_COVERAGE_PRIORITY, 0.15)
     score = _clamp(weighted + factor * (coverage - 0.5) - redundancy)
     parts: list[str] = []
     for key, value in components:
@@ -2045,27 +2053,12 @@ def _score(
 def _rank_key(
     candidate: _Candidate,
     stress: Mapping[str, recent_stress.StressEntry],
-    tie_break: str,
-    *,
-    seed: int = PINNED_SEED,
-    slot_id: str = "",
 ) -> tuple:
     """Reference-generator score tie-break; production ordering is seeded dwell.
 
-    ``blueprint`` is a retired alias kept so historical profiles still load:
-    it no longer reads pool/list order and breaks ties by the seeded
-    assignment key, then canonical id (issue #113 stage 3).
+    The former ``resolver.tie_break`` setting is retired: this test/diagnostic
+    path keeps its historical ``least_recent`` tie-break, then canonical id.
     """
-    if tie_break == "canonical":
-        return (-candidate.score, candidate.exercise_id)
-    if tie_break == "blueprint":
-        return (
-            -candidate.score,
-            dwell_feature.assignment_tie_key(
-                seed=seed, assignment=((slot_id, candidate.exercise_id),)
-            ),
-            candidate.exercise_id,
-        )
     entry = stress.get(candidate.exercise_id)
     last_date = entry.last_date if entry is not None else "0000-00-00"
     return (-candidate.score, last_date, candidate.exercise_id)
@@ -2092,7 +2085,6 @@ def _rank(
     last_id: str | None,
     week_start: str,
     week_end: str,
-    seed: int = PINNED_SEED,
 ) -> tuple[_Candidate, ...]:
     """
     Score every candidate for one slot and return them ordered best first.
@@ -2108,11 +2100,7 @@ def _rank(
         )
         for exercise_id in candidates
     ]
-    scored.sort(
-        key=lambda item: _rank_key(
-            item, stress, settings.tie_break, seed=seed, slot_id=slot.id
-        )
-    )
+    scored.sort(key=lambda item: _rank_key(item, stress))
     return tuple(scored)
 
 
@@ -2138,7 +2126,6 @@ def _alternatives(
     chosen: str,
     week_start: str,
     week_end: str,
-    seed: int = PINNED_SEED,
 ) -> tuple[str, ...]:
     """Return the ranked runners-up after ``chosen`` for the preview payload."""
     if not candidates:
@@ -2269,7 +2256,6 @@ def _repair_required(
                 candidates, slot, partial, template, accounting, injury,
                 stress, stress_config, suitability, dwell_counts, settings, volume_config,
                 policy, rule, taxonomy, current_spinal, spinal_cap, None, week_start, week_end,
-                seed=seed,
             )
             chosen = ranked[0]
             selected[slot.id] = chosen.exercise_id
@@ -2281,7 +2267,7 @@ def _repair_required(
                     candidates, slot, partial, template, accounting,
                     injury, stress, stress_config, suitability, dwell_counts, settings,
                     volume_config, policy, rule, taxonomy, current_spinal, spinal_cap, None,
-                    chosen.exercise_id, week_start, week_end, seed=seed,
+                    chosen.exercise_id, week_start, week_end,
                 ),
                 pending_rating=_pending_rating(
                     chosen.exercise_id, suitability, settings

@@ -157,8 +157,9 @@ Three layers, one dependency direction:
 
 1. **`resolver-core`** — pure, no I/O, no clock, no filesystem, no
    database. The adapter supplies raw dated facts and resolved YAML; the
-   core's `prepare` pass derives the core-owned policy facts (schema v21,
-   issue #98 PRs 1-3) before selection, and one call returns one output
+   core's `prepare` pass derives the core-owned policy facts (schemas v18-v21,
+   issue #98 PRs 1-3; schema v22 supplies the host dwell counters) before
+   selection, and one call returns one output
    document (`resolve` = prepare + selection; `resolve::resolve_document`
    expects prepared input). Modules: `prepare`, `history`, `dates`, `eligibility`,
    `dwell`, `search`, `evaluator`, `role_quality`, `loads`, `modifiers`,
@@ -360,7 +361,7 @@ lexicographic key, greater is better, field order is the hierarchy
    `unrated_selected` and `unknown_load_basis`; global warnings
    (all-at-cap, skipped, budget) are constant across
    assignments and not counted.
-6. **Rank cost** (sum of dwell ranks), then the **seeded assignment
+6. **Rank cost** (sum of each candidate's dwell rank), then the **seeded assignment
    tie key** (hash of seed + canonical assignment signature, smaller
    wins), then **canonical stable order** (sorted `slot=exercise`
    pairs, smaller wins) after an exact hash tie.
@@ -430,11 +431,13 @@ facts — injury/flare/back-flare state, suitability, constraint vetoes,
 pattern disablement, injury exclusion/regions, the per-lift injury
 ceiling and the per-candidate back-flare treatment — from the raw
 `safety` rows and resolved policy (schema v19, issue #98 PR 2), and the
-training-history facts — dwell/last-used, e1RM basis/decay, load
+training-history facts — last-used, e1RM basis/decay, load
 facts/progression evidence, per-lift components (including the VBT
 calibration median) and continuity calibration — from the bounded raw
 `history` rows and resolved policy (schema v21, issue #98 PR 3), before
-selection; those derived fields are internal and not on the wire. The
+selection; the dwell counter is supplied by the adapter from the mutable
+host state, raw and without modulo (schema v22); those derived fields are
+internal and not on the wire. The
 remaining derivation moves (PR 4-5) are tracked field by field in
 [docs/technical/reference/RUST-INPUT-OWNERSHIP.md](../docs/technical/reference/RUST-INPUT-OWNERSHIP.md);
 the cross-repository host-adapter contract is
@@ -448,14 +451,14 @@ injury ceiling, because the back-flare stage owns that region's response.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `21`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `22`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `calendar` | object | Raw calendar facts: block anchor, last session, block-window session/measured-override dates, active break intervals, competition date and the long-break threshold. The core derives the block week and competition window from these (schema v18, issue #98 PR 1). |
 | `slots` | array | Slots in template order. |
 | `choose_one_groups` | array (required, schema v10) | Alternative slot groups; exactly one per group emitted. |
 | `constraints` | object | Hard constraints and targets for this session/week. |
 | `modifiers` | object | Empty object (schema v21): the flare reading is core-derived from `safety` symptom rows (schema v19) and the continuity calibration from `history` rows (schema v21). Readiness is retired; taper is structure-only. |
-| `history` | object | Bounded raw training-history rows + resolved policy (schema v21, issue #98 PR 3): per-candidate `candidate_days`/`equivalents`, the `e1rm_applicable` taxonomy projection, `e1rm_sets`/`load_sets`/`lift_sets`/`vbt_sets`/`continuity_sets` row lists (each bounded to its derivation; VBT and continuity read full relevant history), candidate `overrides`/`withdrawals`, and `e1rm_policy`/`progression_policy`/`lift_policy`/`vbt_policy`/`continuity_policy`. Extraction resolves record identity only (voided/superseded excluded, effective velocity resolved); the core derives dwell/last-used, basis/decay, load facts, per-lift components and both calibrations. Rows stay in memory; snapshots store the document hash/diagnostics, not rows. `e1rm_policy.max_reliable_reps`/`max_usable_reps` are the YAML rep caps (thresholds `load.e1rm_max_*_reps`, profile-resolved, web-UI editable; reliable must not exceed usable). Each row's `flags` is a list of stored flag names typed in the core as `SetFlag` (`REPS_TYPO` is `SetFlag::RepsTypo`, defined host-side once as `ingest.clean.FLAG_REPS_TYPO`; unknown names are preserved and not judged). `vbt_policy.fit_rir_low/high` are working-RIR integers (0..=5; above the scale is malformed at decode). |
+| `history` | object | Bounded raw training-history rows + resolved policy (schema v21, issue #98 PR 3; dwell counters supplied at schema v22): per-candidate `candidate_days` (last-used date)/`dwell_counts` (host mutable counter, raw)/`equivalents`, the `e1rm_applicable` taxonomy projection, `e1rm_sets`/`load_sets`/`lift_sets`/`vbt_sets`/`continuity_sets` row lists (each bounded to its derivation; VBT and continuity read full relevant history), candidate `overrides`/`withdrawals`, and `e1rm_policy`/`progression_policy`/`lift_policy`/`vbt_policy`/`continuity_policy`. Extraction resolves record identity only (voided/superseded excluded, effective velocity resolved); the core derives last-used, basis/decay, load facts, per-lift components and both calibrations, and consumes the supplied dwell counter as-is. Rows stay in memory; snapshots store the document hash/diagnostics, not rows. `e1rm_policy.max_reliable_reps`/`max_usable_reps` are the YAML rep caps (thresholds `load.e1rm_max_*_reps`, profile-resolved, web-UI editable; reliable must not exceed usable). Each row's `flags` is a list of stored flag names typed in the core as `SetFlag` (`REPS_TYPO` is `SetFlag::RepsTypo`, defined host-side once as `ingest.clean.FLAG_REPS_TYPO`; unknown names are preserved and not judged). `vbt_policy.fit_rir_low/high` are working-RIR integers (0..=5; above the scale is malformed at decode). |
 | `deload` | object | Deload facts (schema v7, issue #96 PR A): `applied` decision fact or null, `suggestion` fact or null, and `config` prescription arithmetic from profile-resolved `deload.v1.yaml`. The adapter computes scheduled/reactive/scope/acceptance and stamps the decision; the core owns the arithmetic (derivation in core is issue #98). |
 | `undulation` | object | Raw DUP policy (schema v18, issue #98 PR 1): enabled, cycle weeks, per-cycle-week layer plans, named schemes (reps + exclusions), main-only schemes, fallback scheme names, maximal-hinge scheme/allowlist/warning patterns. The core derives the block week, cycle week, session plan and per-slot scheme/fallback/exclusion/override/warning facts; `null` is not on the wire. |
 | `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `allow_main_top_up`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
@@ -508,9 +511,10 @@ overrides, warnings and per-scheme top RIRs) from `undulation` and
 facts (exposure inputs, top-set eligibility, continuity anchor, the
 safety facts: suitability, veto, injury exclusion/regions, pattern
 disablement, injury ceiling, back-flare treatment, and the history
-facts: dwell/last-used, e1RM basis/decay, load fact, per-lift
+facts: last-used, e1RM basis/decay, load fact, per-lift
 components) are prepared internally from raw facts and are not on the
-wire (schema v21, issue #98).
+wire (schema v21, issue #98); the dwell counter is supplied on the wire
+from the host's mutable state (schema v22).
 
 | Field | Type | Semantics |
 |---|---|---|
@@ -669,7 +673,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[21]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[22]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -682,7 +686,11 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `21`.
+- One integer `schema_version` for input and output; currently `22`.
+  Schema v22: the adapter supplies the current mutable dwell counter
+  (`history.dwell_counts`, raw, no modulo) from `exercise_dwell_state`;
+  last-used stays history-derived. The previous derived dwell modulo is
+  removed.
   Schema v21: bounded raw history rows/policy for core-owned
   dwell/last-used, e1RM basis/decay (rep caps supplied in
   `e1rm_policy` from thresholds YAML), load facts/progression,
@@ -986,7 +994,7 @@ rescue. The only rescue is core-owned accessory-only generation
 when no eligible main lift exists (below); if that is infeasible it
 fails clearly. To return to the other resolver, disable the flag. No extra logging and no shadow records/tables.
 
-**Seed semantics** (shared with the Python resolver). Precedence: the
+**Seed semantics.** Precedence: the
 UI seed override pins the seed for debugging and wins over everything;
 otherwise a regeneration or rebuild of the same date and session type
 reuses the seed stored in the latest stored plan's snapshot

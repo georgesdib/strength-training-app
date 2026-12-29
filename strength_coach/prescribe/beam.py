@@ -87,6 +87,10 @@ class BeamResult:
     final_assignments_pruned: int
     exhaustive: bool
     reason: str
+    #: Number of search attempts made by an escalation loop (1 = no retry).
+    search_attempts: int = 1
+    #: Beam limits of the attempt that produced this result.
+    beam_config_used: BeamConfig | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -104,6 +108,16 @@ class BeamResult:
             "truncated": self.truncated,
             "exhaustive": self.exhaustive,
             "reason": self.reason,
+            "search_attempts": self.search_attempts,
+            "beam_config_used": (
+                {
+                    "width": self.beam_config_used.width,
+                    "max_candidates_per_slot": self.beam_config_used.max_candidates_per_slot,
+                    "max_full_evaluations": self.beam_config_used.max_full_evaluations,
+                }
+                if self.beam_config_used is not None
+                else None
+            ),
         }
 
 
@@ -300,9 +314,10 @@ def _run_beam(
 ) -> tuple[list[_Partial], int, int]:
     """Expand and prune complete-assignment beam levels, one template slot at a time.
 
-    The cheap order cost is the sum of each candidate's rank in its seeded dwell-ordered
-    pool. A structural filter removes
-    partial assignments whose remaining slots cannot cover the required patterns; the width
+    The cheap order cost is the sum of each candidate's position in its seeded
+    dwell-ordered option list (the merged option list for a choose-one group). A
+    structural filter removes partial assignments whose remaining slots cannot cover the
+    required patterns; the width
     truncation happens after that filter so it never discards the only viable branch.
     """
     beam: list[_Partial] = [_Partial((), 0, (), frozenset())]
@@ -428,8 +443,9 @@ def search(
 ) -> BeamResult:
     """Search complete assignments and evaluate the final beam only.
 
-    The cheap partial order is the sum of each candidate's rank in its seeded
-    dwell-ordered pool. The full evaluator sees only complete assignments and
+    The cheap partial order is the sum of each candidate's position in its seeded
+    dwell-ordered option list (the merged option list for a choose-one group). The
+    full evaluator sees only complete assignments and
     makes the final choice by the lexicographic quality hierarchy, rank cost,
     then the seeded assignment tie-break (canonical ids only after an exact
     hash tie). No wall-clock, global RNG, or blueprint fallback is used;
@@ -469,9 +485,10 @@ def search(
         seeded_tie = dwell_feature.assignment_tie_key(
             seed=seed, assignment=result.assignment
         )
-        # Rank cost is the sum of dwell ranks (as in the Rust core), not
-        # the per-slot rank tuple: a tuple would let template slot order
-        # decide exact ties before the seeded key.
+        # Rank cost is the sum of each chosen option's position in its
+        # seeded option list (merged option order for a choose-one group),
+        # not the per-slot rank tuple: a tuple would let template slot
+        # order decide exact ties before the seeded key.
         rank_cost = sum(ranks_by_assignment.get(tuple(result.assignment), (99,)))
         canonical = tuple(sorted(result.assignment))
         quality = getattr(result, "quality_key", None)
@@ -532,4 +549,5 @@ def search(
         final_assignments_pruned=final_assignments_pruned,
         exhaustive=exhaustive,
         reason=reason,
+        beam_config_used=cfg,
     )

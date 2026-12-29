@@ -49,15 +49,7 @@ defaults:
   resolver.eligibility.will_do_blocks: true
   resolver.eligibility.feels_bad_blocks: true
   resolver.injury_preference.enabled: true
-  resolver.coverage.priority: 'balanced'
-  resolver.coverage.under_target_weight: 1.0
-  resolver.coverage.over_target_weight: 1.0
-  resolver.weights.fatigue: 0.1
-  resolver.weights.spinal: 0.15
-  resolver.weights.injury: 0.15
-  resolver.weights.dwell: 0.1
   resolver.full_evaluations: 4
-  resolver.tie_break: 'least_recent'
   resolver.top_set.mode: 'off'
   resolver.top_set.eligible: 'session_main'
   resolver.top_set.backoff_percent: 0.85

@@ -59,8 +59,10 @@ pools, beam diagnostics, evaluator snapshot, top-set block and input fingerprint
    with use_resolver=False, apply_drop=False and returns hard feasibility, components and the
    role-quality snapshot. The finalist describes its own assignment; the drop branch is decided
    before dispatch, so it must not rename the session inside an evaluation.
-8. The beam compares finalists by the lexicographic quality_key, then rank cost (sum of
-   dwell ranks), then the seeded assignment tie key, then canonical assignment.
+8. The beam compares finalists by the lexicographic quality_key, then rank cost (Python
+   sums each chosen option's position in its unit's ordered list, with the merged option
+   order for a choose-one group; Rust sums each candidate's dwell rank), then the seeded
+   assignment tie key, then canonical assignment.
 9. The winning prescription is final; it is not rebuilt. Structural violations and ownership are
    checked again.
 10. The input fingerprint and generated-session snapshot are attached to the plan notes.
@@ -126,12 +128,15 @@ The beam is a bounded best-first search over complete assignments.
 - max_candidates_per_slot = 6;
 - max_full_evaluations = 4.
 
-Partial order cost is the sum of candidate ranks in the pool; exact partial ties use the
-seeded assignment key, then canonical assignment. Choose-one options order by rank, known history, then the
+Partial order cost is the sum of candidate positions in the seeded option list; exact
+partial ties use the seeded assignment key, then canonical assignment. Choose-one options
+order by rank, known history, then the
 seeded candidate draw keyed by group and exercise, then canonical ids. Required-pattern
 candidates are reserved before truncation, so a pattern that only one candidate covers is not
 lost to position. Seeded pool order also decides which finalists a binding width/evaluation
-budget keeps; the exhaustive winner only changes on exact hierarchy/rank-cost ties. A
+budget keeps. At a fixed seed, the exhaustive winner only changes on exact
+hierarchy/rank-cost ties; because rank cost derives from the seeded ordering, a
+different seed can change the winner when all components above rank cost tie. A
 truncated search with no feasible finalist is retried wider (same seed/pools, width and
 evaluation budget x4, candidate cap x2, up to two escalations) before failing; an
 exhaustive infeasible result is final.
@@ -160,8 +165,9 @@ Finalist comparison is lexicographic:
 5. Recovery/practicality: time over the planned target, then the active-region injury load,
    then warnings.
 6. The old additive score is retained only as a transparent fallback in the key.
-7. Rank cost (sum of dwell ranks), then the seeded assignment tie key, then canonical
-   assignment order after an exact hash tie.
+7. Rank cost (Python: sum of each chosen option's position in its unit's ordered list,
+   with the merged option order for choose-one; Rust: sum of candidate dwell ranks), then
+   the seeded assignment tie key, then canonical assignment order after an exact hash tie.
 
 The active-region injury load is the highest per-region weighted demand over the session's
 working sets, normalised 0-1 (`features/injury_preference.py`). It applies only when a region is
