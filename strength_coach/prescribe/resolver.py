@@ -720,13 +720,18 @@ def _search_assignments(
     The enriched history is loaded once and shared by every full evaluation; the engine slices
     it to ``for_date`` itself, so finalists do not repeat the same queries and enrichment.
     """
+    features = getattr(store, "features", None)
+    thresholds = getattr(features, "thresholds", None)
+    e1rm_rep_caps = (
+        None if thresholds is None else (
+            thresholds.e1rm_max_reliable_reps,
+            thresholds.e1rm_max_usable_reps,
+        )
+    )
     history = History.from_store(
         store,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
-        e1rm_rep_caps=(
-            store.features.thresholds.e1rm_max_reliable_reps,
-            store.features.thresholds.e1rm_max_usable_reps,
-        ),
+        e1rm_rep_caps=e1rm_rep_caps,
     )
     if inputs.policy_result is None:
         from strength_coach.prescribe import engine as engine_mod
