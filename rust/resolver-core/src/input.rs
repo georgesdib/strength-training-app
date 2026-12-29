@@ -1999,13 +1999,12 @@ impl ExerciseLink {
 #[serde(deny_unknown_fields)]
 /// Active-flare load-ceiling policy (injuries YAML
 /// `load_ceiling`, profile-resolved): a directly linked lift
-/// is capped at `direct`, an indirectly linked lift at
-/// `indirect`, and regions named in `excluded_regions` never
-/// cap here because another stage owns their response.
+/// is capped at `direct` and an indirectly linked lift at
+/// `indirect`. The region carrying `flare_policy.back_region`
+/// never caps here because MOD-BACK-001 owns its response.
 pub struct LoadCeilingPolicy {
     pub direct: f64,
     pub indirect: f64,
-    pub excluded_regions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

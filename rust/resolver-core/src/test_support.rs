@@ -629,7 +629,6 @@ pub fn safety() -> SafetyInput {
         load_ceiling: LoadCeilingPolicy {
             direct: 0.5,
             indirect: 0.6,
-            excluded_regions: vec!["low_back".to_string()],
         },
         flare_policy: FlarePolicy {
             back_region: "low_back".to_string(),

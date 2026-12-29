@@ -1666,7 +1666,6 @@ def _safety_document(
         "load_ceiling": {
             "direct": float(injury_config.ceiling_direct),
             "indirect": float(injury_config.ceiling_indirect),
-            "excluded_regions": list(injury_config.ceiling_excluded_regions),
         },
         "flare_policy": {
             "back_region": injury_config.back_flare_region,
@@ -1813,8 +1812,8 @@ def build_document(
     rir_windows = _rir_windows(view, all_candidates)
     # Load-reduction facts (schema v7, issue #96 PR A): injury
     # ceiling per candidate from the resolved signal + YAML link
-    # table (low back excluded inside load_guard, MOD-BACK-001 owns
-    # it), and per-lift component scores from the bounded history
+    # table (the core skips the back-flare region, because MOD-BACK-001
+    # owns it), and per-lift component scores from the bounded history
     # frame with the profile VBT calibration — the same calibration
     # the flag-off injury stage builds. One grouped pass for every
     # pool candidate; the core derives adjustment/trigger/factor.

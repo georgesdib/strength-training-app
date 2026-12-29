@@ -604,12 +604,10 @@ def _prepare_safety(prepared: dict[str, Any]) -> None:
     in_force.sort(key=lambda row: int(row["constraint_id"]))
 
     patterns = safety.get("patterns") or {}
-    excluded_regions = set(ceiling_policy.get("excluded_regions") or [])
-    unknown_excluded = sorted(excluded_regions - seen_regions)
-    if unknown_excluded:
+    if "excluded_regions" in ceiling_policy:
         raise ValueError(
-            "safety.load_ceiling.excluded_regions names unknown regions "
-            f"{unknown_excluded}"
+            "safety.load_ceiling.excluded_regions was removed; "
+            "the generic ceiling skips flare_policy.back_region"
         )
 
     def link_matches(clause: Any, candidate: Mapping[str, Any]) -> bool:
@@ -677,7 +675,7 @@ def _prepare_safety(prepared: dict[str, Any]) -> None:
             )
             ceiling = 1.0
             for region, _ in active:
-                if str(region["region"]) in excluded_regions:
+                if str(region["region"]) == back_region:
                     continue
                 if link_matches(region.get("direct"), candidate):
                     ceiling = min(ceiling, float(ceiling_policy["direct"]))

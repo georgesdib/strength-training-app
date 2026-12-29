@@ -58,9 +58,7 @@ def config_file(tmp_path, regions=("knee",)):
     ]
     path = tmp_path / "injuries.v1.yaml"
     path.write_text(
-        "load_ceiling: {direct: 0.5, indirect: 0.6, excluded_regions: "
-        + ("[low_back]" if "low_back" in regions else "[]")
-        + "}\n"
+        "load_ceiling: {direct: 0.5, indirect: 0.6}\n"
         "flare_severity: {mild_max_level: 1, full_min_level: 2}\n"
         "regions:\n" + "".join(blocks),
         encoding="utf-8",

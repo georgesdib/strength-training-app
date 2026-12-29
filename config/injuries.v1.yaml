@@ -31,18 +31,13 @@ attribution_lookback_days: 7
 # Load ceiling for an actively flaring region (issue #96 PR A): a lift
 # that loads the region directly is capped harder than one that loads it
 # indirectly. Only an active flare reduces load; monitoring is advisory
-# (DEC-INJURY-04). The low back is excluded — MOD-BACK-001 owns that
-# response. YAML is authoritative for both the Python reducer and the
-# exported Rust facts; a missing key fails fast.
+# (DEC-INJURY-04). The region carrying `policy.back_flare` is skipped —
+# MOD-BACK-001 owns its response, and capping it here too would
+# double-apply one reading. YAML is authoritative for both the Python
+# reducer and the exported Rust facts; a missing key fails fast.
 load_ceiling:
   direct: 0.50
   indirect: 0.60
-  # Regions that never cap here because another stage owns their
-  # response: the low back's response is the back-flare effort hold
-  # and erector dose ceiling (MOD-BACK-001); capping it here too
-  # would double-apply one reading. Structural policy; editable
-  # in the web UI (Settings -> Injuries), YAML is the default.
-  excluded_regions: [low_back]
 
 # Flare severity boundary on the 0..=3 symptom scale (DEC-SYMPTOM-08):
 # level 1 is a mild flare (effort hold, direct links excluded), levels

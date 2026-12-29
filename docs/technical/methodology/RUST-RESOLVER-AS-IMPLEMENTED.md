@@ -19,7 +19,9 @@ continuity, schema v18; issue #98 PR 2: raw safety rows/policy with
 core-derived injury/flare/back-flare state, eligibility/veto/
 suitability/injury facts and per-lift ceiling, forced substitution
 core-first with no adapter pre-validation, schema v19; `lift_group_family` removal
-and volume-key role-quality grouping, schema v20, issue #113 stage 2). It is the "what actually runs"
+and volume-key role-quality grouping, schema v20, issue #113 stage 2; the
+generic injury ceiling skips the back-flare region and the independent
+exclusion field is removed). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -110,7 +112,7 @@ flag-off path. This covers, among others:
 | Under-MEV window/add/ceiling/landmarks | `config/volume.v1.yaml` | `under_mev` multi-week landmark facts (§7) |
 | Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
 | Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` (profile-overridable, Load adjustment settings group) | `settings.load_adjustment` (§6); missing key fails fast |
-| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded, both paths) | resolved into per-candidate `load_adjustment.injury_ceiling` |
+| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded, both paths; the region carrying `policy.back_flare` is skipped) | resolved into per-candidate `load_adjustment.injury_ceiling` |
 | Structural injury policy (flare boundary, back-flare region) | `config/injuries.v1.yaml` (profile-overridable for the Rust resolver only; flag-off keeps the YAML boundary and `low_back`) | `safety.flare_policy` |
 | Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`power_patterns`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; adapter rebuilds read the registry directly |
 | Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
@@ -366,7 +368,7 @@ One owner per stage; nothing runs twice. The full table is in
 - **Injury ceiling + per-lift adjustment are core-owned** (issue
   #96 PR A; ceiling derivation schema v19, issue #98 PR 2): the
   exporter supplies raw symptom rows and the YAML link table/
-  `load_ceiling` policy (excluded regions from YAML) and per-lift
+  `load_ceiling` policy (the back-flare region is skipped) and per-lift
   component scores per candidate; the core derives the ceiling; the core reads the YAML factor
   bands/weights from the document, steps one band down on a
   corroborated trigger, and shapes top-set groups (a bump up to

@@ -156,12 +156,13 @@ def _injury_values(config: InjuryConfig) -> dict[str, Any]:
     `None` values mark the missing-file empty config; registering a
     literal fallback would invent policy, so a missing value fails
     while the definitions/snapshot are built (issue #96, #98 PR 2).
-    The structural keys (excluded regions, flare boundary, back-flare
-    region) are profile-overridable from the web UI at the owner's
-    request; YAML remains the default source. Ceiling values and
-    excluded regions reach both prescription paths; the flare
-    boundary and back-flare region overrides are Rust-core-only
-    (flag-off Python keeps the YAML boundary and low_back semantics).
+    The structural keys (flare boundary, back-flare region) are
+    profile-overridable from the web UI at the owner's request; YAML
+    remains the default source. Ceiling values reach both prescription
+    paths; the flare boundary and back-flare region overrides are
+    Rust-core-only (flag-off Python keeps the YAML boundary and low_back
+    semantics). The generic ceiling skips the effective back-flare
+    region; no independent exclusion list exists.
     """
     if config.ceiling_direct is None or config.ceiling_indirect is None:
         raise ValueError(
@@ -179,9 +180,6 @@ def _injury_values(config: InjuryConfig) -> dict[str, Any]:
     return {
         "injuries.load_ceiling.direct": float(config.ceiling_direct),
         "injuries.load_ceiling.indirect": float(config.ceiling_indirect),
-        "injuries.load_ceiling.excluded_regions": list(
-            config.ceiling_excluded_regions
-        ),
         "injuries.flare_severity.mild_max_level": int(
             config.flare_mild_max_level
         ),
@@ -342,24 +340,17 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            injury_ceiling["injuries.load_ceiling.direct"],
            "injuries.v1.yaml", "guarded_safety",
            "Load fraction kept for a lift that directly loads an "
-           "actively flaring region (low back excluded).",
+           "actively flaring region. The back-flare region is skipped "
+           "because MOD-BACK-001 owns its response.",
            minimum=0.1, maximum=1.0),
         _d("injuries.load_ceiling.indirect", "Load adjustment",
            "Injury ceiling: indirect link", "float",
            injury_ceiling["injuries.load_ceiling.indirect"],
            "injuries.v1.yaml", "guarded_safety",
            "Load fraction kept for a lift that indirectly loads an "
-           "actively flaring region (low back excluded).",
+           "actively flaring region. The back-flare region is skipped "
+           "because MOD-BACK-001 owns its response.",
            minimum=0.1, maximum=1.0),
-        _d("injuries.load_ceiling.excluded_regions", "Injuries",
-           "Ceiling excluded regions", "list",
-           injury_ceiling["injuries.load_ceiling.excluded_regions"],
-           "injuries.v1.yaml", "guarded_safety",
-           "JSON list of region ids that never cap through the injury "
-           "load ceiling because another stage owns their response "
-           "(low_back: the back-flare hold/dose, MOD-BACK-001; capping "
-           "it here too would double-apply one reading). Unknown region "
-           "ids are rejected at save. Applies to both prescription paths."),
         _d("injuries.flare_severity.mild_max_level", "Injuries",
            "Mild flare maximum level", "int",
            injury_ceiling["injuries.flare_severity.mild_max_level"],

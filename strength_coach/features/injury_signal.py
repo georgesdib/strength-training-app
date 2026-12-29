@@ -167,12 +167,11 @@ class InjuryConfig:
     # for an active ceiling fails fast in the load guard.
     ceiling_direct: float | None
     ceiling_indirect: float | None
-    # Regions that never cap through `load_ceiling` because another
-    # stage owns their response (`load_ceiling.excluded_regions`),
-    # and the flare severity boundary (`flare_severity`), both
-    # YAML-authoritative with no code default (issue #98 PR 2).
-    # `None`/empty only mark the missing-file empty config.
-    ceiling_excluded_regions: tuple[str, ...] = ()
+    # The flare severity boundary (`flare_severity`), YAML-authoritative
+    # with no code default (issue #98 PR 2). `None` only marks the
+    # missing-file empty config. The region whose rule carries
+    # `policy.back_flare` (issue #98 PR 2; ceiling ownership) is
+    # skipped by the generic ceiling because that stage owns its response.
     flare_mild_max_level: int | None = None
     flare_full_min_level: int | None = None
     source_path: Path = Path()
@@ -287,15 +286,10 @@ class InjuryConfig:
                     f"injuries config load_ceiling.{key} must be in (0, 1], "
                     f"got {value!r}"
                 )
-        if "excluded_regions" not in ceiling or ceiling["excluded_regions"] is None:
+        if "excluded_regions" in ceiling:
             raise InjuryConfigError(
-                "injuries config missing required key: load_ceiling.excluded_regions"
-            )
-        excluded = tuple(str(item).strip().lower() for item in ceiling["excluded_regions"])
-        unknown = [item for item in excluded if item not in regions]
-        if unknown:
-            raise InjuryConfigError(
-                f"load_ceiling.excluded_regions names unconfigured regions {unknown}"
+                "injuries config load_ceiling.excluded_regions is no longer "
+                "supported; the generic ceiling skips the policy.back_flare region"
             )
         severity = raw.get("flare_severity") or {}
         for key in ("mild_max_level", "full_min_level"):
@@ -328,7 +322,6 @@ class InjuryConfig:
             regions=MappingProxyType(regions),
             ceiling_direct=float(ceiling["direct"]),
             ceiling_indirect=float(ceiling["indirect"]),
-            ceiling_excluded_regions=excluded,
             flare_mild_max_level=mild_max,
             flare_full_min_level=full_min,
             source_path=source,

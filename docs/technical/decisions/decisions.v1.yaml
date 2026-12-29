@@ -229,6 +229,10 @@ decisions:
     status: archived
   DEC-INJURY-04:
     status: archived
+    changes:
+    - kind: superseded
+      by: DEC-RESOLVER-51
+      clause: "low-back-specific ceiling-exclusion clause only"
   DEC-INJURY-05:
     status: archived
   DEC-INJURY-06:
@@ -758,6 +762,8 @@ decisions:
       by: DEC-RESOLVER-50
       clause: "`main_lift` compound-fallback clause only"
   DEC-RESOLVER-50:
+    status: active
+  DEC-RESOLVER-51:
     status: active
   DEC-REVIEW-01:
     status: archived

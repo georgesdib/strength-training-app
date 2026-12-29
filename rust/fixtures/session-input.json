@@ -1582,10 +1582,7 @@
     ],
     "load_ceiling": {
       "direct": 0.5,
-      "indirect": 0.6,
-      "excluded_regions": [
-        "low_back"
-      ]
+      "indirect": 0.6
     },
     "flare_policy": {
       "back_region": "low_back",

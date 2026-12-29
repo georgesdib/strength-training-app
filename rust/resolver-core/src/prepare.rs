@@ -423,13 +423,6 @@ fn validate_safety(safety: &SafetyInput, session_date: &str) -> Result<Date, Res
             policy.back_region
         )));
     }
-    for region in &safety.load_ceiling.excluded_regions {
-        if !regions.contains(region.as_str()) {
-            return Err(invalid(format!(
-                "safety.load_ceiling.excluded_regions names unknown region {region:?}"
-            )));
-        }
-    }
     let mut log_ids: BTreeSet<u64> = BTreeSet::new();
     for row in &safety.symptom_rows {
         if !log_ids.insert(row.log_id) {
@@ -673,12 +666,7 @@ fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
             candidate.injury_regions = regions;
             let mut ceiling = 1.0_f64;
             for (region, _) in &active {
-                if safety
-                    .load_ceiling
-                    .excluded_regions
-                    .iter()
-                    .any(|item| item == &region.region)
-                {
+                if region.region == safety.flare_policy.back_region {
                     continue;
                 }
                 if region.direct.matches(candidate) {
@@ -1032,6 +1020,31 @@ mod tests {
     }
 
     #[test]
+    fn ceiling_skips_the_configured_back_flare_region() {
+        let mut doc = input();
+        // Moving policy.back_flare to the shoulder makes the generic
+        // ceiling skip that region; the same shoulder links are capped
+        // in the test above while the back region is still the low back.
+        doc.safety.flare_policy.back_region = "shoulder".to_string();
+        doc.safety
+            .symptom_rows
+            .push(symptom(2, "shoulder", "2027-01-03", "2027-01-03", 1));
+        doc.safety.injury_regions.push(region(
+            "shoulder",
+            vec!["a".to_string()],
+            vec!["b".to_string()],
+            Vec::new(),
+        ));
+        let prepared = prepare(&doc).unwrap();
+        for candidate in &prepared.slots[0].candidates {
+            assert!(
+                (candidate.load_adjustment.injury_ceiling - 1.0).abs() < 1e-9,
+                "back-flare region should not receive the generic ceiling"
+            );
+        }
+    }
+
+    #[test]
     fn safety_known_as_of_and_dated_back_state_differ() {
         let mut doc = input();
         // Back flare declared before the session but recorded
@@ -1215,12 +1228,6 @@ mod tests {
         assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
         let mut doc = input();
         doc.safety.flare_policy.back_region = "not_a_region".to_string();
-        assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
-        let mut doc = input();
-        doc.safety
-            .load_ceiling
-            .excluded_regions
-            .push("not_a_region".to_string());
         assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
     }
 }

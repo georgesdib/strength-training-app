@@ -87,11 +87,12 @@ def injury_ceiling(
 ) -> float:
     """Lowest ceiling among regions that load this exercise; 1.0 when none apply.
 
-    The low back is excluded because MOD-BACK-001 owns that flare: it holds effort and caps
-    the erector dose. Counting the region here as well applied the back response twice (a
-    readiness RIR bump on top of the flare's hold) and could push the RIR above the flare's
-    documented 3 (DEC-INJURY-04). This mirrors _injury_warnings, which also skips the low
-    back so the modifier's own warning is not duplicated.
+    The region carrying `policy.back_flare` is excluded because MOD-BACK-001 owns that
+    response: it holds effort and caps the erector dose. Counting the region here as well
+    applied the back response twice (a readiness RIR bump on top of the flare's hold) and
+    could push the RIR above the flare's documented 3 (DEC-INJURY-04). This mirrors
+    _injury_warnings, which also skips the low back so the modifier's own warning is not
+    duplicated.
     """
     cfg = config if config is not None else injury_signal.InjuryConfig.load()
     sig = signal or injury_signal.compute(conn, on_date)
@@ -134,8 +135,9 @@ def _ceiling_from_signal(
 ) -> float:
     """The shared ceiling arithmetic, from one resolved injury signal."""
     ceiling = 1.0
+    back_region = cfg.back_flare_region
     for rule in cfg.regions.values():
-        if rule.region in cfg.ceiling_excluded_regions:
+        if rule.region == back_region:
             continue
         weight = rule.weight(exercise_id, props)
         if not weight:
