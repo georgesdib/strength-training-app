@@ -21,16 +21,10 @@ import yaml
 
 from strength_coach.utils import config_io, exercise_collections
 
-SUPPORTED_SCHEMA_VERSIONS = ("2.0.0",)
+SUPPORTED_SCHEMA_VERSIONS = ("2.1.0",)
 SLOT_ROLES = exercise_collections.COLLECTION_ROLES
 LOAD_SOURCES = ("e1rm", "double_progression", "bodyweight")
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
-#: Session types that are hinge days for PRG-SCHED-001 (direct
-#: erector work refused). One definition: the flag-off gate and
-#: the Rust exporter (which stamps `session.hinge_day` as a
-#: judged fact) read it here, so session-type vocabulary lives
-#: in exactly one place and never in the Rust core.
-HINGE_SESSION_TYPES = frozenset({"hinge", "bench_hinge"})
 
 
 class TemplateError(ValueError):
@@ -87,6 +81,8 @@ class SessionTemplate:
     label: str
     slots: tuple[Slot, ...]
     schema_version: str
+    #: PRG-SCHED-001: a hinge day refuses direct-erector work.
+    hinge_day: bool = False
     # choose_one groups: (group_id, alternative slot ids in config order).
     # Exactly one alternative is emitted; alternatives are adjacent slots.
     choose_one: tuple[tuple[str, tuple[str, ...]], ...] = ()
@@ -256,6 +252,11 @@ def _parse_session_template(session_type: str, source_name: str, digest: str,
     block = types[session_type].get("prescription")
     if not block:
         raise TemplateError(f"session type {session_type!r} has no prescription block")
+    hinge_day = types[session_type].get("hinge_day")
+    if not isinstance(hinge_day, bool):
+        raise TemplateError(
+            f"{session_type}: hinge_day must be true or false (PRG-SCHED-001, issue #98)"
+        )
     slots = tuple(_parse_slot(entry, f"{session_type}/{entry.get('id', '<unnamed>')}")
                   for entry in (block.get("slots") or []))
     if not slots:
@@ -267,9 +268,63 @@ def _parse_session_template(session_type: str, source_name: str, digest: str,
         label=str(types[session_type].get("label", session_type)),
         slots=slots,
         schema_version=schema_version,
+        hinge_day=hinge_day,
         digest=digest,
         choose_one=choose_one,
     )
+
+
+def _session_type_document(body: str | None) -> Mapping[str, Any]:
+    """Parse the session-types schema and return the type entries."""
+    if body is None:
+        body, _source = config_io.read_text("session_types")
+    raw = yaml.safe_load(body) or {}
+    schema_version = str(raw.get("schema_version", "unversioned"))
+    if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
+        raise TemplateError(
+            f"unsupported session-types schema {schema_version!r}; "
+            f"supported: {SUPPORTED_SCHEMA_VERSIONS}"
+        )
+    types = raw.get("session_types") or {}
+    if not isinstance(types, Mapping):
+        raise TemplateError("session_types must be a mapping")
+    missing = sorted(set(SESSION_TYPES) - set(types))
+    extra = sorted(set(types) - set(SESSION_TYPES))
+    if missing or extra:
+        raise TemplateError(
+            f"session_types must be exactly {SESSION_TYPES}; missing {missing}, extra {extra}"
+        )
+    return types
+
+
+def hinge_day_by_session_type(body: str | None = None) -> dict[str, bool]:
+    """YAML-authoritative hinge-day flags for every configured session type.
+
+    PRG-SCHED-001 treats a hinge day as one that refuses direct-erector work.
+    The flag is required for every type (fail-fast, no code default), so the
+    flag-off validator and the Rust exporter read the same policy.
+    """
+    types = _session_type_document(body)
+    flags: dict[str, bool] = {}
+    for name in SESSION_TYPES:
+        flag = (types.get(name) or {}).get("hinge_day")
+        if not isinstance(flag, bool):
+            raise TemplateError(
+                f"{name}: hinge_day must be true or false (PRG-SCHED-001, issue #98)"
+            )
+        flags[name] = flag
+    return flags
+
+
+def hinge_day_for(session_type: str, body: str | None = None) -> bool:
+    """Whether one session type is a hinge day, from the YAML policy.
+
+    A host-only shape such as the synthetic `accessory` fallback is not a
+    configured session type and is not a hinge day (pre-existing behaviour);
+    configured types must carry the boolean flag (fail-fast above).
+    """
+    flags = hinge_day_by_session_type(body)
+    return bool(flags.get(session_type, False))
 
 
 def all_rep_ranges(
@@ -334,6 +389,10 @@ def validate_text(
         block = (types.get(session_type) or {}).get("prescription")
         if not block:
             raise TemplateError(f"{session_type}: missing prescription block")
+        if not isinstance((types.get(session_type) or {}).get("hinge_day"), bool):
+            raise TemplateError(
+                f"{session_type}: hinge_day must be true or false (PRG-SCHED-001, issue #98)"
+            )
         slots = block.get("slots") or []
         if not slots:
             raise TemplateError(f"{session_type}: prescription has no slots")

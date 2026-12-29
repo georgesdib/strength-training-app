@@ -1,9 +1,14 @@
 {
-  "schema_version": 18,
+  "schema_version": 20,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
-    "hinge_day": false
+    "hinge_day_by_type": {
+      "squat": false,
+      "hinge": true,
+      "bench_squat": false,
+      "bench_hinge": true
+    }
   },
   "slots": [
     {
@@ -24,7 +29,6 @@
       "permitted_patterns": [
         "power_jump"
       ],
-      "dup": null,
       "previous_choice": null,
       "candidates": [
         {
@@ -46,30 +50,14 @@
           },
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": null,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -82,9 +70,12 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         }
-      ]
+      ],
+      "allow_top_set": true,
+      "flare_override": null
     },
     {
       "id": "squat_main",
@@ -104,20 +95,6 @@
       "permitted_patterns": [
         "squat"
       ],
-      "dup": {
-        "layer": "main",
-        "scheme_name": "maximal",
-        "reps_low": 1,
-        "reps_high": 3,
-        "fallback_name": "strength",
-        "fallback_reps_low": 3,
-        "fallback_reps_high": 5,
-        "excluded_exercise_ids": [],
-        "override_exercise_ids": [],
-        "warning_exercise_ids": [],
-        "top_rir": 1,
-        "fallback_top_rir": 2
-      },
       "previous_choice": {
         "exercise_id": "synthetic_ssb_squat",
         "pattern": "squat",
@@ -157,15 +134,6 @@
           },
           "dwell_count": 3,
           "last_choice_date": "2026-12-28",
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": {
             "kg": 140.0,
             "quality": "ok",
@@ -174,16 +142,7 @@
           },
           "load_increment_kg": 0.5,
           "stimulus_rating": 3,
-          "exposure": {
-            "intensity": 0.857143,
-            "e1rm_quality": "ok",
-            "e1rm_age_days": 7
-          },
-          "top_set_would_apply": true,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 0.6,
             "lift_components": {
               "e1rm": 0.1,
               "rir": 0.1
@@ -191,8 +150,6 @@
             "lift_n_sets": 3,
             "lift_last_date": "2026-12-28"
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -205,7 +162,8 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         },
         {
           "exercise_id": "synthetic_front_squat",
@@ -232,15 +190,6 @@
           },
           "dwell_count": 7,
           "last_choice_date": "2026-11-30",
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": {
             "kg": 110.0,
             "quality": "ok",
@@ -249,22 +198,11 @@
           },
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "exposure": {
-            "intensity": 0.857143,
-            "e1rm_quality": "ok",
-            "e1rm_age_days": 21
-          },
-          "top_set_would_apply": false,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -277,7 +215,8 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         },
         {
           "exercise_id": "synthetic_belt_squat",
@@ -303,26 +242,14 @@
           },
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": null,
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": false,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -335,7 +262,8 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         },
         {
           "exercise_id": "synthetic_paused_squat",
@@ -353,30 +281,14 @@
           "demands": {},
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": false,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": false,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -389,7 +301,8 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         },
         {
           "exercise_id": "synthetic_squat_to_box",
@@ -408,30 +321,14 @@
           "demands": {},
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": true,
-          "veto_reason": "synthetic constraint veto",
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": false,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -444,9 +341,12 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         }
-      ]
+      ],
+      "allow_top_set": true,
+      "flare_override": null
     },
     {
       "id": "bench_support",
@@ -466,20 +366,6 @@
       "permitted_patterns": [
         "horizontal_push"
       ],
-      "dup": {
-        "layer": "main",
-        "scheme_name": "maximal",
-        "reps_low": 1,
-        "reps_high": 3,
-        "fallback_name": "strength",
-        "fallback_reps_low": 3,
-        "fallback_reps_high": 5,
-        "excluded_exercise_ids": [],
-        "override_exercise_ids": [],
-        "warning_exercise_ids": [],
-        "top_rir": 1,
-        "fallback_top_rir": 2
-      },
       "previous_choice": {
         "exercise_id": "synthetic_narrow_bench",
         "pattern": "horizontal_push",
@@ -514,15 +400,6 @@
           },
           "dwell_count": 2,
           "last_choice_date": "2026-12-28",
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": {
             "kg": 95.0,
             "quality": "ok",
@@ -531,18 +408,11 @@
           },
           "load_increment_kg": 2.5,
           "stimulus_rating": 3,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -555,7 +425,8 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         },
         {
           "exercise_id": "synthetic_paused_bench",
@@ -579,30 +450,14 @@
           "demands": {},
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": true
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -615,7 +470,8 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         },
         {
           "exercise_id": "synthetic_floor_press",
@@ -638,30 +494,14 @@
           "demands": {},
           "dwell_count": 1,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": true,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -674,9 +514,12 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         }
-      ]
+      ],
+      "allow_top_set": true,
+      "flare_override": null
     },
     {
       "id": "accessory_row",
@@ -697,20 +540,6 @@
         "horizontal_pull",
         "vertical_pull"
       ],
-      "dup": {
-        "layer": "accessory",
-        "scheme_name": "accessory",
-        "reps_low": 8,
-        "reps_high": 12,
-        "fallback_name": "accessory",
-        "fallback_reps_low": 8,
-        "fallback_reps_high": 12,
-        "excluded_exercise_ids": [],
-        "override_exercise_ids": [],
-        "warning_exercise_ids": [],
-        "top_rir": 2,
-        "fallback_top_rir": 2
-      },
       "previous_choice": null,
       "candidates": [
         {
@@ -737,30 +566,14 @@
           },
           "dwell_count": 4,
           "last_choice_date": "2026-12-21",
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.0,
           "stimulus_rating": 1,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 0.5,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -773,7 +586,8 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         },
         {
           "exercise_id": "synthetic_cable_row",
@@ -796,30 +610,14 @@
           "demands": {},
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -832,7 +630,8 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         },
         {
           "exercise_id": "synthetic_lat_pulldown",
@@ -855,30 +654,14 @@
           "demands": {},
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": true,
           "e1rm_basis": null,
           "load_increment_kg": 2.5,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -891,9 +674,12 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         }
-      ]
+      ],
+      "allow_top_set": true,
+      "flare_override": null
     },
     {
       "id": "core_anti_extension",
@@ -913,20 +699,6 @@
       "permitted_patterns": [
         "core_anti_extension"
       ],
-      "dup": {
-        "layer": "accessory",
-        "scheme_name": "accessory",
-        "reps_low": 8,
-        "reps_high": 12,
-        "fallback_name": "accessory",
-        "fallback_reps_low": 8,
-        "fallback_reps_high": 12,
-        "excluded_exercise_ids": [],
-        "override_exercise_ids": [],
-        "warning_exercise_ids": [],
-        "top_rir": 2,
-        "fallback_top_rir": 2
-      },
       "previous_choice": null,
       "candidates": [
         {
@@ -950,30 +722,14 @@
           "demands": {},
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": null,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -986,9 +742,12 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         }
-      ]
+      ],
+      "allow_top_set": true,
+      "flare_override": null
     },
     {
       "id": "core_isometric",
@@ -1008,20 +767,6 @@
       "permitted_patterns": [
         "core_isometric"
       ],
-      "dup": {
-        "layer": "accessory",
-        "scheme_name": "accessory",
-        "reps_low": 8,
-        "reps_high": 12,
-        "fallback_name": "accessory",
-        "fallback_reps_low": 8,
-        "fallback_reps_high": 12,
-        "excluded_exercise_ids": [],
-        "override_exercise_ids": [],
-        "warning_exercise_ids": [],
-        "top_rir": 2,
-        "fallback_top_rir": 2
-      },
       "previous_choice": null,
       "candidates": [
         {
@@ -1040,30 +785,14 @@
           "demands": {},
           "dwell_count": 0,
           "last_choice_date": null,
-          "suitability": {
-            "can_do": true,
-            "will_do": true,
-            "feels_bad": false
-          },
-          "vetoed": false,
-          "veto_reason": null,
-          "injury_excluded": false,
-          "pattern_disabled": false,
           "e1rm_basis": null,
           "load_increment_kg": null,
           "stimulus_rating": null,
-          "exposure": null,
-          "top_set_would_apply": null,
-          "top_set_lift_ineligible": false,
-          "injury_regions": [],
           "load_adjustment": {
-            "injury_ceiling": 1.0,
             "lift_components": {},
             "lift_n_sets": 0,
             "lift_last_date": null
           },
-          "continuity": null,
-          "back_flare_policy": "none",
           "bodyweight": false,
           "decay_factor": 1.0,
           "load_fact": {
@@ -1076,9 +805,12 @@
           },
           "direct_erector": false,
           "rir_window": null,
-          "rounding_increment_kg": 2.5
+          "rounding_increment_kg": 2.5,
+          "taxonomy_flags": []
         }
-      ]
+      ],
+      "allow_top_set": true,
+      "flare_override": null
     }
   ],
   "choose_one_groups": [
@@ -1163,17 +895,14 @@
       "backoff_percent": 0.85,
       "fallback_above_rir": 2,
       "max_absorbed_rir_bump": 1,
-      "top_rir": 1,
-      "blockers": {
-        "taper": false
-      }
+      "rir_by_scheme": {
+        "maximal": 1,
+        "strength": 2
+      },
+      "default_rir": 2
     }
   },
   "modifiers": {
-    "flare": {
-      "level": 0,
-      "severity": "none"
-    },
     "continuity_calibration": {
       "bands": {
         "short": {
@@ -1216,16 +945,95 @@
     }
   },
   "undulation": {
-    "cycle_week": 3,
-    "plan": [
+    "enabled": true,
+    "cycle_weeks": 4,
+    "weeks": [
       {
-        "layer": "main",
-        "scheme_name": "maximal"
+        "week": 1,
+        "plan": [
+          {
+            "layer": "main",
+            "scheme_name": "strength"
+          },
+          {
+            "layer": "accessory",
+            "scheme_name": "accessory"
+          }
+        ]
       },
       {
-        "layer": "accessory",
-        "scheme_name": "accessory"
+        "week": 2,
+        "plan": [
+          {
+            "layer": "main",
+            "scheme_name": "strength"
+          },
+          {
+            "layer": "accessory",
+            "scheme_name": "volume"
+          }
+        ]
+      },
+      {
+        "week": 3,
+        "plan": [
+          {
+            "layer": "main",
+            "scheme_name": "maximal"
+          },
+          {
+            "layer": "accessory",
+            "scheme_name": "accessory"
+          }
+        ]
+      },
+      {
+        "week": 4,
+        "plan": [
+          {
+            "layer": "main",
+            "scheme_name": "strength"
+          },
+          {
+            "layer": "accessory",
+            "scheme_name": "volume"
+          }
+        ]
       }
+    ],
+    "schemes": {
+      "maximal": {
+        "reps_low": 1,
+        "reps_high": 3,
+        "exclude": []
+      },
+      "strength": {
+        "reps_low": 3,
+        "reps_high": 5,
+        "exclude": []
+      },
+      "volume": {
+        "reps_low": 6,
+        "reps_high": 8,
+        "exclude": []
+      },
+      "accessory": {
+        "reps_low": 8,
+        "reps_high": 12,
+        "exclude": []
+      }
+    },
+    "main_only_schemes": [
+      "maximal",
+      "strength"
+    ],
+    "fallback_main": "strength",
+    "fallback_accessory": "accessory",
+    "maximal_hinge_scheme": "maximal",
+    "maximal_hinge_allowed": false,
+    "maximal_hinge_exercise_ids": [],
+    "hinge_warning_patterns": [
+      "hinge"
     ]
   },
   "under_mev": {
@@ -1400,7 +1208,6 @@
     },
     "injury_preference": {
       "enabled": true,
-      "active_regions": [],
       "level_values": {
         "high": 1.0,
         "moderate": 0.5,
@@ -1484,9 +1291,13 @@
         "e1rm",
         "vbt"
       ]
+    },
+    "competition": {
+      "override_enabled": true,
+      "peak_weeks": 4,
+      "taper_days": 7
     }
   },
-  "back_flare": null,
   "trims": {
     "exposure": {
       "enabled": false,
@@ -1573,5 +1384,252 @@
     },
     "protect_top_set": true,
     "e1rm_window_days": 90
+  },
+  "calendar": {
+    "block_start_date": "2026-12-21",
+    "last_session_date": null,
+    "session_dates": [
+      "2026-12-22",
+      "2026-12-29",
+      "2027-01-04"
+    ],
+    "measured_override_dates": [],
+    "break_intervals": [],
+    "competition_date": null,
+    "long_gap_days": 56
+  },
+  "safety": {
+    "symptom_rows": [
+      {
+        "log_id": 1,
+        "region": "low_back",
+        "logged_on": "2027-01-03",
+        "recorded_on": "2027-01-03",
+        "timing": "morning",
+        "level": 0
+      },
+      {
+        "log_id": 2,
+        "region": "synthetic_shoulder",
+        "logged_on": "2027-01-03",
+        "recorded_on": "2027-01-03",
+        "timing": "morning",
+        "level": 1
+      }
+    ],
+    "suitability_rows": [
+      {
+        "exercise_id": "synthetic_box_jump",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_ssb_squat",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_front_squat",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_paused_squat",
+        "rated_on": "2027-01-01",
+        "can_do": false,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_squat_to_box",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_narrow_bench",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_paused_bench",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": true
+      },
+      {
+        "exercise_id": "synthetic_floor_press",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_dumbbell_row",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_cable_row",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_lat_pulldown",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_ab_wheel",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      },
+      {
+        "exercise_id": "synthetic_plank",
+        "rated_on": "2027-01-01",
+        "can_do": true,
+        "will_do": true,
+        "feels_bad": false
+      }
+    ],
+    "constraint_rows": [
+      {
+        "constraint_id": 1,
+        "supersedes_constraint_id": null,
+        "retired": false,
+        "kind": "synthetic",
+        "region": "synthetic",
+        "severity": "hard_exclude",
+        "forbidden_exercises": [
+          "synthetic_squat_to_box"
+        ],
+        "forbidden_patterns": [],
+        "since": null,
+        "settled_on": null,
+        "recorded_on": "2027-01-01"
+      }
+    ],
+    "injury_regions": [
+      {
+        "region": "low_back",
+        "signal_enabled": true,
+        "max_entry_age_days": 14,
+        "direct": {
+          "patterns": [],
+          "muscles": [],
+          "flags": [],
+          "exercises": []
+        },
+        "indirect": {
+          "patterns": [],
+          "muscles": [],
+          "flags": [],
+          "exercises": []
+        },
+        "irritants": {
+          "patterns": [],
+          "muscles": [],
+          "flags": [],
+          "exercises": []
+        }
+      },
+      {
+        "region": "synthetic_shoulder",
+        "signal_enabled": true,
+        "max_entry_age_days": 14,
+        "direct": {
+          "patterns": [],
+          "muscles": [],
+          "flags": [],
+          "exercises": [
+            "synthetic_floor_press"
+          ]
+        },
+        "indirect": {
+          "patterns": [],
+          "muscles": [],
+          "flags": [],
+          "exercises": [
+            "synthetic_ssb_squat",
+            "synthetic_dumbbell_row"
+          ]
+        },
+        "irritants": {
+          "patterns": [],
+          "muscles": [],
+          "flags": [],
+          "exercises": []
+        }
+      }
+    ],
+    "load_ceiling": {
+      "direct": 0.5,
+      "indirect": 0.6,
+      "excluded_regions": [
+        "low_back"
+      ]
+    },
+    "flare_policy": {
+      "back_region": "low_back",
+      "mild_max_level": 1,
+      "full_min_level": 2,
+      "erector_sets": 2,
+      "erector_dose": {
+        "kind": "bodyweight"
+      }
+    },
+    "suitability_defaults": {
+      "can_do": true,
+      "will_do": true,
+      "feels_bad": false
+    },
+    "patterns": {
+      "power_jump": {
+        "enabled": true,
+        "power": true
+      },
+      "squat": {
+        "enabled": true,
+        "power": false
+      },
+      "horizontal_push": {
+        "enabled": true,
+        "power": false
+      },
+      "horizontal_pull": {
+        "enabled": true,
+        "power": false
+      },
+      "vertical_pull": {
+        "enabled": false,
+        "power": false
+      },
+      "core_anti_extension": {
+        "enabled": true,
+        "power": false
+      },
+      "core_isometric": {
+        "enabled": true,
+        "power": false
+      }
+    }
   }
 }

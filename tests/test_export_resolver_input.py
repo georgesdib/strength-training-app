@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from strength_coach.prescribe import rust_validity
 from strength_coach.store import db, repositories
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,11 +66,16 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 18
+    assert document["schema_version"] == 20
     assert document["session"] == {
         "date": FOR_DATE,
         "session_type": "squat",
-        "hinge_day": False,
+        "hinge_day_by_type": {
+            "squat": False,
+            "hinge": True,
+            "bench_squat": False,
+            "bench_hinge": True,
+        },
     }
     # JSON-serialisable exactly as the Rust core will read it.
     json.dumps(document)
@@ -85,12 +91,26 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # Raw pool: the cannot-do candidate stays, with the facts that exclude it.
     assert "front_squat" in candidate_ids
     front = next(c for c in main["candidates"] if c["exercise_id"] == "front_squat")
-    assert front["suitability"]["can_do"] is False
+    # Safety facts are core-derived from raw rows (schema v19,
+    # issue #98 PR 2): the rating travels as a row, and the
+    # checker's independent preparation restates the derivation.
+    assert "suitability" not in front
+    rating = next(
+        row for row in document["safety"]["suitability_rows"]
+        if row["exercise_id"] == "front_squat"
+    )
+    assert rating["can_do"] is False
+    prepared = rust_validity.prepare_document(document)
+    prepared_main = _slot(prepared, "squat_main")
+    prepared_front = next(
+        c for c in prepared_main["candidates"] if c["exercise_id"] == "front_squat"
+    )
+    assert prepared_front["suitability"]["can_do"] is False
 
     ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
     assert ssb["pattern"] == "squat"
     assert ssb["volume_target_key"] == "squat"
-    assert "lift_group_family" not in ssb  # removed in schema v18 (#113 stage 2)
+    assert "lift_group_family" not in ssb  # removed in schema v20 (#113 stage 2)
     assert ssb["primary_muscles"]
     # Per-exposure units (option B): the SSB squat is known not to count
     # towards the spinal cap (not high-fatigue-spinal), so 0.0 — while a
@@ -101,29 +121,47 @@ def test_exports_full_document_for_synthetic_session() -> None:
     )
     assert competition["spinal_cost"] == 1.0
     assert ssb["stimulus_rating"] == 3
-    # No synthetic history: exposure unknown, top-set fact false (no
-    # usable e1RM basis), previous choice unknown.
-    assert ssb["exposure"] is None
-    assert ssb["top_set_would_apply"] is False
-    assert isinstance(ssb["top_set_lift_ineligible"], bool)
-    assert ssb["injury_regions"] == []
+    # Issue #98 PR 1: exposure, top-set eligibility and continuity are
+    # core-derived from raw facts, so they are not on the wire.
+    for field in (
+        "exposure", "top_set_would_apply", "top_set_lift_ineligible", "continuity",
+        "suitability", "vetoed", "veto_reason", "injury_excluded",
+        "pattern_disabled", "injury_regions", "back_flare_policy",
+    ):
+        assert field not in ssb
+    assert "injury_ceiling" not in ssb["load_adjustment"]
+    prepared_ssb = next(
+        c for c in prepared_main["candidates"] if c["exercise_id"] == "ssb_squat"
+    )
+    assert prepared_ssb["injury_regions"] == []
     assert main["previous_choice"] is None
     assert ssb["selection_tax"]["axial"] == 2
     assert ssb["demands"]["axial_spinal"] == "high"
     assert ssb["dwell_count"] == 0
     assert ssb["last_choice_date"] is None
-    assert ssb["suitability"] == {"can_do": True, "will_do": True, "feels_bad": False}
+    assert prepared_ssb["suitability"] == {
+        "can_do": True, "will_do": True, "feels_bad": False,
+    }
     # No synthetic history: the e1RM basis is unknown, never invented.
     assert ssb["e1rm_basis"] is None
     assert ssb["load_increment_kg"] is not None
-    assert ssb["continuity"] is None  # no last-used date in synthetic store
     # Stub fields removed (issue #105): the schema carries neither.
     assert "equipment" not in ssb
     assert "top_set_safety_override" not in ssb
 
-    # Unrated candidates export as null suitability, distinct from a rating.
-    unrated = [c for c in main["candidates"] if c["suitability"] is None]
+    # Unrated candidates have no rating row, distinct from a rating.
+    rated_ids = {
+        row["exercise_id"] for row in document["safety"]["suitability_rows"]
+    }
+    unrated = [
+        c for c in main["candidates"] if c["exercise_id"] not in rated_ids
+    ]
     assert unrated
+    assert all(
+        c["suitability"] is None
+        for c in prepared_main["candidates"]
+        if c["exercise_id"] not in rated_ids
+    )
 
     assert document["choose_one_groups"]
     grouped = {alt for g in document["choose_one_groups"] for alt in g["slot_ids"]}
@@ -137,10 +175,12 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert constraints["spinal"]["intensity_factors"]
     assert constraints["time_target_minutes"] == 90
     assert constraints["top_set"]["intent"] in ("off", "preferred", "required")
-    # Schema v7 (#96): session top_rir is nullable in general (null =
-    # configured RIR above the ceiling); this synthetic off value is int.
-    assert isinstance(constraints["top_set"]["top_rir"], int)
-    assert constraints["top_set"]["top_rir"] >= 0
+    # Issue #98 PR 1: the competition window and top-set RIR are
+    # core-derived; the raw RIR policy travels instead.
+    assert constraints["top_set"]["rir_by_scheme"] == {"maximal": 1, "strength": 2}
+    assert constraints["top_set"]["default_rir"] == 2
+    assert "top_rir" not in constraints["top_set"]
+    assert "blockers" not in constraints["top_set"]
     # Programme facts are always present in v7, even with no anchor /
     # no observed landmark history.
     assert "undulation" in document
@@ -152,7 +192,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert document["deload"]["suggestion"] is None
     assert document["deload"]["config"]["load_multiplier"] == 0.9
     assert document["deload"]["config"]["primary_rir_cap"] == 4
-    assert ssb["load_adjustment"]["injury_ceiling"] == 1.0
+    assert prepared_ssb["load_adjustment"]["injury_ceiling"] == 1.0
     assert ssb["load_adjustment"]["lift_components"] == {}
     # Typed load facts (schema v15): no history/basis is an
     # explicit unknown; power work states its quality-stop shape;
@@ -167,10 +207,16 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert document["under_mev"]["enabled"] is True
     assert document["under_mev"]["add_sets"] == 1
     assert document["under_mev"]["allow_main_top_up"] is True
-    assert all("dup" in slot for slot in document["slots"])
-    # Blockers are structure-only facts; readiness is retired and
-    # deload/flare block via their own facts, not stamped flags.
-    assert constraints["top_set"]["blockers"] == {"taper": False}
+    assert all("dup" not in slot for slot in document["slots"])
+    assert all(slot["allow_top_set"] is True for slot in document["slots"])
+    # Raw calendar/DUP/competition facts travel; their derivation is core-owned.
+    assert document["calendar"]["competition_date"] is None
+    assert document["calendar"]["block_start_date"] is None
+    assert document["undulation"]["enabled"] is True
+    assert document["undulation"]["cycle_weeks"] == 4
+    assert document["settings"]["competition"] == {
+        "override_enabled": True, "peak_weeks": 4, "taper_days": 7,
+    }
     # DEC-RESOLVER-14 absorbed-bump limit: YAML policy supplied in
     # the document, required by the core (no compiled default).
     assert constraints["top_set"]["max_absorbed_rir_bump"] == 1
@@ -179,7 +225,22 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # is always present: no synthetic returns, so every band is
     # insufficient and carries no factor (fixed rule kept), with
     # the YAML gates stamped for core/checker re-derivation.
-    assert document["modifiers"]["flare"] is None
+    assert "flare" not in document["modifiers"]
+    assert prepared["modifiers"]["flare"] is None
+    # Raw safety block: bounded rows + resolved YAML policy.
+    safety = document["safety"]
+    assert safety["symptom_rows"] == []
+    assert safety["constraint_rows"] == []
+    assert safety["flare_policy"]["back_region"] == "low_back"
+    assert safety["flare_policy"]["mild_max_level"] == 1
+    assert safety["load_ceiling"] == {
+        "direct": 0.5, "indirect": 0.6, "excluded_regions": ["low_back"],
+    }
+    assert safety["patterns"]["squat"] == {"enabled": True, "power": False}
+    assert any(
+        region["region"] == "shoulder" and region["irritants"]["exercises"]
+        for region in safety["injury_regions"]
+    )
     calibration = document["modifiers"]["continuity_calibration"]
     assert calibration["n_total"] == 0
     assert calibration["confidence"] == 0.95
@@ -228,8 +289,9 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # Back-flare/stack/trim facts (schema v8, #96 PR B): no flare in
     # the synthetic store, candidate policy/bodyweight/decay facts,
     # YAML stack floor and trim facts from config/history.
-    assert document["back_flare"] is None
-    assert ssb["back_flare_policy"] == "none"
+    assert "back_flare" not in document
+    assert prepared["back_flare"] is None
+    assert prepared_ssb["back_flare_policy"] == "none"
     assert ssb["bodyweight"] is False
     assert ssb["decay_factor"] == 1.0
     assert settings["modifiers"]["automatic_load_stack_floor"] == 0.80
@@ -392,8 +454,15 @@ def test_injury_entered_after_export_date_does_not_exclude() -> None:
         store.close()
     bench = _slot(document, "bench_support")
     assert bench["candidates"]
-    assert not any(c["injury_excluded"] for c in bench["candidates"])
-    assert document["settings"]["injury_preference"]["active_regions"] == []
+    # The raw row travels (dated state may read it); the
+    # known-as-of derivation does not activate the region.
+    assert any(
+        row["region"] == "shoulder" for row in document["safety"]["symptom_rows"]
+    )
+    prepared = rust_validity.prepare_document(document)
+    prepared_bench = _slot(prepared, "bench_support")
+    assert not any(c["injury_excluded"] for c in prepared_bench["candidates"])
+    assert prepared["settings"]["injury_preference"]["active_regions"] == []
 
 
 def test_injury_known_on_export_date_still_excludes() -> None:
@@ -404,7 +473,8 @@ def test_injury_known_on_export_date_still_excludes() -> None:
         )
     finally:
         store.close()
-    bench = _slot(document, "bench_support")
+    prepared = rust_validity.prepare_document(document)
+    bench = _slot(prepared, "bench_support")
     assert bench["candidates"]
     assert all(c["injury_excluded"] for c in bench["candidates"])
 
@@ -495,10 +565,11 @@ def test_repeated_builds_identical_and_see_new_rows() -> None:
             store.connection, for_date=FOR_DATE, session_type="squat", seed=42
         )
         main = _slot(third, "squat_main")
-        front = next(
-            c for c in main["candidates"] if c["exercise_id"] == "front_squat"
+        rating = next(
+            row for row in third["safety"]["suitability_rows"]
+            if row["exercise_id"] == "front_squat"
         )
-        assert front["suitability"]["can_do"] is True
+        assert rating["can_do"] is True
         ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
         assert ssb["e1rm_basis"]["selector"] == "override"
         assert ssb["e1rm_basis"]["kg"] > 0
@@ -585,7 +656,9 @@ def test_competition_taper_blocks_top_set_without_load_multiplier() -> None:
         )
     finally:
         store.close()
-    assert document["constraints"]["top_set"]["blockers"]["taper"] is True
+    prepared = rust_validity._prepare_document(document)
+    assert document["calendar"]["competition_date"] == "2026-11-08"
+    assert prepared["constraints"]["top_set"]["blockers"]["taper"] is True
     assert "taper" not in document["modifiers"]
     assert "taper_load_multiplier" not in document["settings"]["modifiers"]
 
@@ -599,7 +672,8 @@ def test_competition_peak_pins_top_rir_to_one() -> None:
         )
     finally:
         store.close()
-    top_set = document["constraints"]["top_set"]
+    prepared = rust_validity._prepare_document(document)
+    top_set = prepared["constraints"]["top_set"]
     assert top_set["blockers"]["taper"] is False
     assert top_set["top_rir"] == 1
 
@@ -612,7 +686,8 @@ def test_no_competition_date_is_neutral() -> None:
         )
     finally:
         store.close()
-    top_set = document["constraints"]["top_set"]
+    prepared = rust_validity._prepare_document(document)
+    top_set = prepared["constraints"]["top_set"]
     assert top_set["blockers"]["taper"] is False
     assert top_set["top_rir"] is None or top_set["top_rir"] >= 1
 
@@ -650,7 +725,25 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
         )
     finally:
         store.close()
-    assert document["undulation"] == {
+    # Raw DUP policy/calendar travels; the core derives the session plan.
+    assert document["undulation"]["enabled"] is True
+    assert document["undulation"]["cycle_weeks"] == 4
+    assert any(
+        entry["week"] == 3
+        and entry["plan"] == [
+            {"layer": "main", "scheme_name": "maximal"},
+            {"layer": "accessory", "scheme_name": "accessory"},
+        ]
+        for entry in document["undulation"]["weeks"]
+    )
+    assert document["calendar"]["block_start_date"] == "2026-10-19"
+    assert document["calendar"]["session_dates"] == [
+        "2026-10-19", "2026-10-26", FOR_DATE,
+    ]
+    for slot in document["slots"]:
+        assert "dup" not in slot
+    prepared = rust_validity._prepare_document(document)
+    assert prepared["undulation"] == {
         "cycle_week": 3,
         "plan": [
             {"layer": "main", "scheme_name": "maximal"},
@@ -658,8 +751,8 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
         ],
     }
     # Power never undulates.
-    assert _slot(document, "power")["dup"] is None
-    hinge = _slot(document, "hinge_main")["dup"]
+    assert _slot(prepared, "power")["dup"] is None
+    hinge = _slot(prepared, "hinge_main")["dup"]
     assert hinge["layer"] == "main"
     assert hinge["scheme_name"] == "maximal"
     assert (hinge["reps_low"], hinge["reps_high"]) == (1, 3)
@@ -675,10 +768,10 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
     assert "rdl" in hinge["excluded_exercise_ids"]
     assert "rdl" not in hinge["override_exercise_ids"]
     assert "trap_bar_deadlift" in hinge["warning_exercise_ids"]
-    bench = _slot(document, "bench_support")["dup"]
+    bench = _slot(prepared, "bench_support")["dup"]
     assert bench["scheme_name"] == "maximal"
     assert bench["warning_exercise_ids"] == []
-    row = _slot(document, "accessory_row")["dup"]
+    row = _slot(prepared, "accessory_row")["dup"]
     assert row["layer"] == "accessory"
     assert row["scheme_name"] == "accessory"
     assert (row["reps_low"], row["reps_high"]) == (8, 12)
@@ -924,7 +1017,7 @@ def test_forced_slot_power_policy_is_yaml_mutable() -> None:
 
 
 def test_back_flare_facts_export_from_dated_state() -> None:
-    """A live low-back flare exports level/date/dose + candidate policies."""
+    """A live low-back flare exports raw rows/policy; derivation is core-owned."""
     store = _synthetic_store()
     try:
         repositories.append_symptom(
@@ -939,15 +1032,23 @@ def test_back_flare_facts_export_from_dated_state() -> None:
         )
     finally:
         store.close()
-    assert document["back_flare"]["level"] == 2
-    # Judged severity travels as a typed fact; the core never
-    # compares the level. The YAML 0 dose is a bodyweight
-    # ceiling, stated as its own kind, not a float sentinel.
-    assert document["back_flare"]["severity"] == "full"
-    assert document["back_flare"]["on"] == "2026-11-01"
-    assert document["back_flare"]["erector_sets"] == 3
-    assert document["back_flare"]["erector_dose"] == {"kind": "bodyweight"}
-    main = _slot(document, "squat_main")
+    rows = [
+        row for row in document["safety"]["symptom_rows"]
+        if row["region"] == "low_back"
+    ]
+    assert rows and rows[-1]["level"] == 2
+    assert rows[-1]["logged_on"] == "2026-11-01"
+    # Dose constants are resolved YAML policy; the YAML 0 dose is
+    # a bodyweight ceiling, stated as its own kind.
+    assert document["safety"]["flare_policy"]["erector_sets"] == 3
+    assert document["safety"]["flare_policy"]["erector_dose"] == {
+        "kind": "bodyweight"
+    }
+    prepared = rust_validity.prepare_document(document)
+    assert prepared["back_flare"]["level"] == 2
+    assert prepared["back_flare"]["severity"] == "full"
+    assert prepared["back_flare"]["on"] == "2026-11-01"
+    main = _slot(prepared, "squat_main")
     assert all(
         c["back_flare_policy"] in ("hold", "dose", "none")
         for c in main["candidates"]
@@ -1035,3 +1136,107 @@ def test_load_fact_shapes_from_evidence() -> None:
     )
     assert unknown["kind"] == "unknown"
     assert unknown["unknown_reason"] == "no_e1rm_basis"
+
+
+def test_safety_symptom_rows_are_bounded_with_carry_ins() -> None:
+    """Schema v19: window rows plus latest carry-ins, never the whole log."""
+    store = _synthetic_store()
+    try:
+        rows = [
+            # Old shoulder history: only the latest carry-in may travel.
+            ("2026-01-05", "shoulder", 2, "2026-01-05T09:00:00Z"),
+            ("2026-02-05", "shoulder", 0, "2026-02-05T09:00:00Z"),
+            ("2026-03-05", "shoulder", 1, "2026-03-05T09:00:00Z"),
+            # Inside the entry-age window: travels.
+            ("2026-11-01", "knee", 1, "2026-11-01T09:00:00Z"),
+            # Dated after the session: never travels.
+            ("2026-12-01", "knee", 3, "2026-12-01T09:00:00Z"),
+        ]
+        for logged_on, region, level, created_at in rows:
+            store.connection.execute(
+                "INSERT INTO symptom_log (logged_on, timing, region, level, created_at) "
+                "VALUES (?, 'pre_session', ?, ?, ?)",
+                (logged_on, region, level, created_at),
+            )
+        store.connection.commit()
+        document = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    symptom = document["safety"]["symptom_rows"]
+    shoulder = [row for row in symptom if row["region"] == "shoulder"]
+    assert [row["logged_on"] for row in shoulder] == ["2026-03-05"]
+    knee = [row for row in symptom if row["region"] == "knee"]
+    assert [row["logged_on"] for row in knee] == ["2026-11-01"]
+
+
+def test_safety_constraint_rows_include_chain_closure_only() -> None:
+    """Matching records plus supersession closure; unrelated stay out."""
+    store = _synthetic_store()
+    try:
+        conn = store.connection
+        conn.execute(
+            "INSERT INTO athlete_constraint (kind, region, severity, "
+            "forbidden_exercises, forbidden_patterns, since, created_at) VALUES "
+            "('injury', 'shoulder', 'hard_exclude', '[\"ssb_squat\"]', '[]', "
+            "'2026-01-01', '2026-01-01T09:00:00Z')"
+        )
+        first = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        # Tombstone successor: matches nothing itself, must travel
+        # so the core can end the chain.
+        conn.execute(
+            "INSERT INTO athlete_constraint (kind, region, severity, "
+            "forbidden_exercises, forbidden_patterns, supersedes_constraint_id, "
+            "retired, created_at) VALUES "
+            "('injury', 'shoulder', 'hard_exclude', '[]', '[]', ?, 1, "
+            "'2026-10-01T09:00:00Z')",
+            (first,),
+        )
+        # Unrelated record: no pool candidate matches it.
+        conn.execute(
+            "INSERT INTO athlete_constraint (kind, region, severity, "
+            "forbidden_exercises, forbidden_patterns, created_at) VALUES "
+            "('injury', 'knee', 'hard_exclude', '[\"no_such_exercise\"]', '[]', "
+            "'2026-01-01T09:00:00Z')"
+        )
+        conn.commit()
+        document = exporter.build_document(
+            conn, for_date=FOR_DATE, session_type="squat"
+        )
+    finally:
+        store.close()
+    rows = document["safety"]["constraint_rows"]
+    assert len(rows) == 2
+    assert rows[0]["forbidden_exercises"] == ["ssb_squat"]
+    assert rows[1]["retired"] is True
+    assert rows[1]["supersedes_constraint_id"] == rows[0]["constraint_id"]
+    # The tombstone ended the chain before the session: no veto.
+    prepared = rust_validity.prepare_document(document)
+    main = _slot(prepared, "squat_main")
+    ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
+    assert ssb["vetoed"] is False
+
+
+def test_injury_safety_yaml_missing_keys_fail_fast() -> None:
+    """New safety policy keys are YAML-authoritative, no code default."""
+    import copy
+
+    from strength_coach.features import injury_signal
+    from strength_coach.utils import config_io
+
+    raw, _source = config_io.load_yaml("injuries")
+    baseline = injury_signal.InjuryConfig.from_document(copy.deepcopy(raw))
+    assert baseline.back_flare_region == "low_back"
+    assert baseline.ceiling_excluded_regions == ("low_back",)
+    assert baseline.flare_mild_max_level == 1
+    for mutate in (
+        lambda doc: doc["load_ceiling"].pop("excluded_regions"),
+        lambda doc: doc.pop("flare_severity"),
+        lambda doc: doc["regions"]["low_back"]["policy"].pop("back_flare"),
+        lambda doc: doc["flare_severity"].update(full_min_level=3),
+    ):
+        mutated = copy.deepcopy(raw)
+        mutate(mutated)
+        with pytest.raises(injury_signal.InjuryConfigError):
+            injury_signal.InjuryConfig.from_document(mutated)

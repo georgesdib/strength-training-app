@@ -39,8 +39,8 @@
   Four accessory collections are widened by adding patterns (row +rear-delt pull, pull-up
   +lat isolation, vertical press +shoulder abduction/isolation, split squat +knee
   extension); main/support collections are unchanged and the unilateral-hinge/hip-extension
-  overlap is deliberately excluded. Rust input schema `18` (candidate/previous-choice `lift_group_family`
-  removed), role-quality snapshot `role-quality-v4`, prescription inputs
+  overlap is deliberately excluded. Rust input schema `20` (candidate/previous-choice `lift_group_family`
+  removed, merging the issue #98 PR 1/2 core derivation at schemas `18`/`19`), role-quality snapshot `role-quality-v4`, prescription inputs
   `prescription-inputs-v11`. Accepted consequence: optional pushups/kettlebell swings may
   be judged covered by main horizontal-push/hinge work.
 

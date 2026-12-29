@@ -557,7 +557,7 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
             }
         }
     }
-    if let Some(facts) = &input.undulation {
+    if let Some(facts) = &input.resolved_undulation {
         if facts.cycle_week == 0 || facts.plan.is_empty() {
             return Err(invalid(
                 "undulation cycle_week/plan is malformed".to_string(),

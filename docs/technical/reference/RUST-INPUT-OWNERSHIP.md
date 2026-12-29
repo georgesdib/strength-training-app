@@ -1,10 +1,10 @@
 # Rust resolver input ownership ledger
 
-**Status:** PR 0 reference for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28. The current code is still the schema-v16 behaviour described in "Current derivation"; the "Target owner" and PR columns are the agreed plan, not claims of implementation. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
+**Status:** PR 0 reference and PR 1-2 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-29. PR 1 is implemented at input schema v18 and PR 2 at schema v19; issue #113 stage 2 removes `lift_group_family` at schema v20 (see implementation sections below); the "Current derivation" column records the pre-PR-1 adapter behaviour, and PR 3-5 remain planned. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
 
 This ledger is the field-by-field audit behind #98. It covers every input field that the
-Python adapter derives instead of copying a raw host fact, taxonomy/config projection or
-request setting, at schema v16. It exists so a derivation moves once: from the adapter to
+Python adapter derived instead of copying a raw host fact, taxonomy/config projection or
+request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v20, which combines the issue #98 PR 1/2 moves with issue #113 stage 2. It exists so a derivation moves once: from the adapter to
 the Rust core, or is explicitly kept as an adapter fact or permanent adapter step.
 
 ## Ownership rule
@@ -37,8 +37,8 @@ The three buckets of #98 map as follows: `Core` is core derivation from exported
 | PR | Scope |
 |---|---|
 | PR 0 | This ledger and the cross-repository on-device adapter contract; no behaviour change. |
-| PR 1 | Compact derivations already representable: DUP cycle; continuity gap/anchor; session hinge-day; competition-window top-set resolution; `top_set_would_apply`/`top_set_lift_ineligible`; exposure. |
-| PR 2 | Raw safety facts: injury/flare/back-flare state; eligibility/veto/suitability/injury facts; per-lift injury ceiling; removal of the substitution pre-validation duplicate. |
+| PR 1 | Compact derivations already representable: DUP cycle; continuity gap/anchor; session hinge-day; competition-window top-set resolution; `top_set_would_apply`/`top_set_lift_ineligible`; exposure. **Implemented 2026-12-28, schema v18.** |
+| PR 2 | Raw safety facts: injury/flare/back-flare state; eligibility/veto/suitability/injury facts; per-lift injury ceiling; removal of the substitution pre-validation duplicate. **Implemented 2026-12-29, schema v19.** |
 | PR 3 | Raw training-history facts: e1RM basis/decay; dwell/last-used; load facts/progression evidence; per-lift components; continuity/VBT calibration. |
 | PR 4 | Raw volume-history facts: volume done/target/band; under-MEV; trim history inputs; scaled spinal spent. |
 | PR 5 | Deload decision trigger/scope; acceptance/deferral/issuance stays adapter state. |
@@ -48,15 +48,37 @@ Each code PR carries a clean-slate schema bump, resolved-YAML fail-fast configur
 core-owned derivation, independent checker re-derivation, synthetic tests, documentation
 updates, bounded raw windows and exporter performance measurement.
 
+## PR 1 implementation (schema v18)
+
+- New raw wire inputs: `calendar` (block start, block-window session/measured date lists, active break intervals, last session, competition date, long-break threshold), raw `undulation` policy (enabled, cycle weeks, layer plans, named schemes, main-only schemes, fallback names, maximal-hinge scheme/allowlist/warning patterns), `session.hinge_day_by_type`, `slots[].allow_top_set`, `settings.competition`, `constraints.top_set.rir_by_scheme`/`default_rir`.
+- Removed wire fields now derived by `resolver-core`'s `prepare` pass: `session.hinge_day`, `slots[].dup`, candidate `exposure`/`top_set_would_apply`/`top_set_lift_ineligible`/`continuity`, and `constraints.top_set.top_rir`/`blockers`.
+- Core derives the block week from calendar facts (trained ISO weeks, break weeks frozen, long-break step-back), the DUP cycle/plan and per-slot scheme/fallback/exclusion/override/warning facts, the competition window and top-set RIRs, top-set eligibility facts, exposure inputs and the continuity gap/anchor. The exporter emits raw facts/policy only; the independent Python validity checker re-derives the same facts from the raw document; schema v18, fixtures and docs updated.
+
+## PR 2 implementation (schema v19)
+
+- New raw wire inputs: top-level `safety` (bounded symptom rows — entry-age window plus latest dated/known-as-of carry-in per region; latest suitability rating per pool candidate; constraint records matching the pool plus supersession-chain closure; injury-region link policy; load-ceiling values/excluded regions; flare policy with back region, mild/full boundary and erector dose; suitability defaults; pattern registry projection), `slots[].flare_override`, candidate `taxonomy_flags`.
+- Removed wire fields now derived by `prepare`: candidate `suitability`/`vetoed`/`veto_reason`/`injury_excluded`/`pattern_disabled`/`injury_regions`/`back_flare_policy`, `load_adjustment.injury_ceiling`, `modifiers.flare`, top-level `back_flare`, `settings.injury_preference.active_regions`.
+- Semantics kept distinct: injury state and modifier flare are known-as-of (logged and recorded on/before the date, entry-age limit for active regions); back-flare state/treatment read the dated state. Mild active flare excludes direct links and irritants, full excludes every linked lift; the ceiling caps direct/indirect links of active regions except YAML `load_ceiling.excluded_regions`. A veto is a hard-exclude constraint only (lowest constraint id records the reason); cannot-do reports `cannot_do` (owner accepted 2026-12-29: veto = hard-exclude only, eligibility unchanged). Unknown/absent candidate pattern is disabled (fail closed).
+- YAML policy added to `config/injuries.v1.yaml`, fail-fast in `InjuryConfig`: `load_ceiling.excluded_regions`, `flare_severity.mild_max_level`/`full_min_level`, and `policy.back_flare` marking exactly one region. Structural policy, editable in the web UI (Settings → Injuries, guarded safety, YAML defaults). The load-ceiling values and `excluded_regions` profile overrides reach both prescription paths; the `flare_severity` boundary and `policy.back_flare` region profile overrides are Rust-core-only, with flag-off Python keeping the YAML boundary and its fixed `low_back` back-flare semantics. Flag-off Python consumers read the same YAML values.
+- Forced substitution: adapter pre-validation deleted. The core runs first; its typed exclusion (or invalid-load-fact refusal, or unknown spinal cost on an otherwise eligible pick) maps to the athlete-actionable error. The prune neutralises the ceiling by stating ceiling policy 1.0/1.0 while keeping the raw rows.
+- The exporter still computes the known-as-of injury signal for the under-MEV `blocked_region` fact only; that moves with volume history in PR 4.
+- Exporter performance (synthetic 36-session store, 20 builds, median): 386 ms vs 394 ms on the clean v18 base (noise-level, no regression); document 132,481 vs 131,894 bytes, of which the safety block is 17,064 bytes (0 symptom rows, 100 suitability rows, 0 constraint rows, 11 regions, 34 patterns in that store).
+
+## Issue #113 stage 2 overlay (schema v20)
+
+- Removed candidate and previous-choice `lift_group_family`; the code-owned `summary.LIFT_GROUPS` family map is deleted. Role-quality grouping now uses the materialised volume-target key.
+- `volume_target_key` remains an adapter fact, now resolved from the configured `volume_key` per pattern in `config/patterns.v1.yaml` (no code mapping).
+- No other #98 ownership changes; PR 3-5 remain planned.
+
 ## Field ledger
 
-"Current derivation (v16)" describes the adapter code before the move. "Target owner" is the
-agreed move target. A dash in the PR column means no #98 PR (adapter fact or permanent adapter
-step).
+"Current derivation (pre-PR-1)" describes the adapter code before the move. "Target owner" is the
+agreed move target; PR 1 rows are implemented at schema v18 and PR 2 rows at schema v19. A dash in the PR column means no
+#98 PR (adapter fact or permanent adapter step).
 
 ### Document, session and slots
 
-| Field(s) | Current derivation (v18) | Target owner | PR |
+| Field(s) | Current derivation (pre-PR-1) | Target owner | PR |
 |---|---|---|---|
 | `schema_version` | Exporter constant; core rejects unknown versions | Permanent adapter (wire contract) | - |
 | `session.date`, `session.session_type` | Request facts | Adapter fact | - |
@@ -71,7 +93,7 @@ step).
 
 ### Candidates
 
-| Field(s) | Current derivation (v18) | Target owner | PR |
+| Field(s) | Current derivation (pre-PR-1) | Target owner | PR |
 |---|---|---|---|
 | `exercise_id`, `pattern`, `volume_target_key`, `primary_muscles`, `main_lift`, `primary_compound`, `loadable`, `time_based`, `bodyweight`, `direct_erector` | Taxonomy, registry and catalogue lookups | Adapter fact (catalogue projection) | - |
 | `spinal_cost` | Base cost from YAML costs/excluded patterns and taxonomy | Adapter fact (config projection; code-defined mapping flagged) | - |
@@ -96,7 +118,7 @@ step).
 
 ### Constraints
 
-| Field(s) | Current derivation (v18) | Target owner | PR |
+| Field(s) | Current derivation (pre-PR-1) | Target owner | PR |
 |---|---|---|---|
 | `constraints.required_patterns` | Policy, session type and registry | Adapter fact (pre-existing structure; out of #98 scope) | - |
 | `constraints.spinal.cap`, `set_factors`, `intensity_factors` | Profile setting and YAML factors | Adapter fact (resolved config) | - |
@@ -109,7 +131,7 @@ step).
 
 ### Modifiers and programme/state inputs
 
-| Field(s) | Current derivation (v18) | Target owner | PR |
+| Field(s) | Current derivation (pre-PR-1) | Target owner | PR |
 |---|---|---|---|
 | `modifiers.flare` | Latest symptom reading known as of the date plus severity mapping | Core, from raw symptom rows | PR2 |
 | `modifiers.continuity_calibration` | Fit over full working-set history plus YAML gates | Core | PR3 |
@@ -131,7 +153,7 @@ step).
 
 ### Settings
 
-| Field(s) | Current derivation (v18) | Target owner | PR |
+| Field(s) | Current derivation (pre-PR-1) | Target owner | PR |
 |---|---|---|---|
 | `settings.dwell.target`, `tau`, `probability`, `exploration_floor` | Resolved settings/YAML | Adapter fact | - |
 | `settings.dwell.seed` | Entropy or caller pin | Permanent adapter | - |

@@ -14,13 +14,24 @@
 //!
 //! P1 delivered the selection core; P2 adds clean modifiers, load
 //! solving, top-set structure, warm-ups, volume ledger and time —
-//! computed once for the winning assignment, never in search.
+//! computed once for the winning assignment, never in search. Issue #98
+//! PR 1 adds the [`prepare`] pass: the adapter supplies raw dated facts and
+//! resolved YAML policy, and the core derives the hinge day, block week,
+//! DUP plan/scheme, competition window and top-set RIR, top-set eligibility,
+//! exposure and continuity before selection. Issue #98 PR 2 extends
+//! `prepare` to the safety facts: injury/flare/back-flare state,
+//! eligibility/veto/suitability/injury facts and the per-lift ceiling,
+//! derived from raw dated rows and resolved policy.
 //!
 //! # Document contract
 //!
-//! Input ([`input::ResolverInput`]) is fully resolved facts: session, slots
-//! with finite raw candidate pools, choose-one groups, constraints and
-//! settings. Nothing requires interpreting config, YAML or history. Unknown
+//! The input document ([`input::ResolverInput`], schema v20) carries raw
+//! dated facts and resolved YAML policy: session and session-type mapping,
+//! calendar facts, raw undulation/scheme policy, raw safety rows/policy,
+//! slots with finite raw candidate pools, choose-one groups, constraints
+//! and settings. [`resolve`](crate::resolve())
+//! runs `prepare` and then the selection pipeline;
+//! [`resolve::resolve_document`] expects already prepared input. Unknown
 //! schema versions and unknown fields are rejected, never guessed.
 //! Output ([`output::ResolverOutput`]) is a resolved assignment or a typed
 //! infeasibility naming the hard constraint and slot. Diagnostics — exclusions with reasons,
@@ -38,6 +49,7 @@
 //! Full reference: `rust/README.md` in the repository. Principles:
 //! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; tracking issue #80.
 
+pub mod dates;
 pub mod dwell;
 pub mod eligibility;
 pub mod evaluator;
@@ -45,6 +57,7 @@ pub mod input;
 pub mod loads;
 pub mod modifiers;
 pub mod output;
+pub mod prepare;
 pub mod programme;
 pub mod resolve;
 pub mod rir;
@@ -172,7 +185,8 @@ pub fn parse_input(json: &str) -> Result<ResolverInput, ResolveError> {
 /// document. Hard-constraint failure is the `infeasible` output
 /// variant, not an error.
 pub fn resolve(input: &ResolverInput) -> Result<ResolverOutput, ResolveError> {
-    resolve::resolve_document(input)
+    let prepared = prepare::prepare(input)?;
+    resolve::resolve_document(&prepared)
 }
 
 /// Convenience for shells: JSON text in, output-or-error document out.
@@ -203,7 +217,15 @@ mod tests {
 
     #[test]
     fn input_round_trips_through_json() {
-        let input = minimal_input();
+        let mut input = minimal_input();
+        // Core-derived fields are not on the wire; this test round-trips
+        // the raw document, so clear the one test-support default that is
+        // normally filled by `prepare`.
+        input.constraints.top_set.top_rir = None;
+        input.modifiers.flare = None;
+        for candidate in &mut input.slots[0].candidates {
+            candidate.suitability = None;
+        }
         let json = serde_json::to_string(&input).unwrap();
         let back = parse_input(&json).unwrap();
         assert_eq!(input, back);
@@ -484,8 +506,10 @@ mod tests {
     fn synthetic_fixture_parses_and_resolves_to_fixture_selection() {
         // Fixed-seed fixture: the selection, exclusions, search stats
         // and quality classes are exact. Dwell draw floats are not
-        // compared bit-for-bit (exp/powf last bits vary by platform);
-        // the fixture output document is the recorded sample.
+        // compared bit-for-bit (exp/powf last bits vary by platform),
+        // and neither is `supplied_load_ratio` (its last bit varies by
+        // build profile); the fixture output document is the recorded
+        // sample.
         let input = parse_input(FIXTURE_INPUT).unwrap();
         assert_eq!(input.schema_version, SUPPORTED_SCHEMA_VERSION);
         assert!(!input.slots.is_empty());
@@ -495,18 +519,22 @@ mod tests {
         match (output, expected) {
             (
                 ResolverOutput::Resolved {
-                    assignment,
+                    mut assignment,
                     diagnostics,
                     warnings,
                     ..
                 },
                 ResolverOutput::Resolved {
-                    assignment: expected_assignment,
+                    assignment: mut expected_assignment,
                     diagnostics: expected_diagnostics,
                     warnings: expected_warnings,
                     ..
                 },
             ) => {
+                for item in assignment.iter_mut().chain(&mut expected_assignment) {
+                    let ratio = &mut item.load_reduction.supplied_load_ratio;
+                    *ratio = (*ratio * 1e12).round() / 1e12;
+                }
                 assert_eq!(assignment, expected_assignment);
                 assert_eq!(diagnostics.exclusions, expected_diagnostics.exclusions);
                 assert_eq!(diagnostics.search, expected_diagnostics.search);
@@ -553,9 +581,10 @@ mod tests {
                 "under_mev",
                 "deload",
                 "settings",
-                "back_flare",
                 "trims",
-                "session_fit"
+                "session_fit",
+                "calendar",
+                "safety"
             ]
         );
         let fixture: serde_json::Value = serde_json::from_str(FIXTURE_INPUT).unwrap();
@@ -580,29 +609,39 @@ mod tests {
             "demands",
             "dwell_count",
             "last_choice_date",
-            "suitability",
-            "vetoed",
-            "injury_excluded",
-            "pattern_disabled",
             "e1rm_basis",
             "load_increment_kg",
             "stimulus_rating",
-            "exposure",
-            "top_set_would_apply",
-            "top_set_lift_ineligible",
-            "injury_regions",
             "load_adjustment",
-            "back_flare_policy",
             "bodyweight",
             "decay_factor",
             "load_fact",
             "direct_erector",
             "rir_window",
             "rounding_increment_kg",
+            "taxonomy_flags",
         ] {
             assert!(
                 candidate_props.contains_key(field),
                 "candidate missing {field}"
+            );
+        }
+        for field in [
+            "exposure",
+            "top_set_would_apply",
+            "top_set_lift_ineligible",
+            "continuity",
+            "suitability",
+            "vetoed",
+            "veto_reason",
+            "injury_excluded",
+            "pattern_disabled",
+            "injury_regions",
+            "back_flare_policy",
+        ] {
+            assert!(
+                !candidate_props.contains_key(field),
+                "core-derived candidate field {field} must not be on the wire"
             );
         }
 
@@ -623,9 +662,9 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 18);
+        assert_eq!(input_schema["properties"]["schema_version"]["const"], 20);
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 18);
+            assert_eq!(variant["properties"]["schema_version"]["const"], 20);
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

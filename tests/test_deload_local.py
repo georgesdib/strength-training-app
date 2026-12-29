@@ -51,14 +51,18 @@ def config_file(tmp_path, regions=("knee",)):
     blocks = [
         f'  {region}:\n'
         f'    label: "{labels[region]}"\n'
-        f'    policy: {{signal: false, deload: true}}\n'
+        f'    policy: {{signal: false, deload: true, back_flare: {str(region == ("low_back" if "low_back" in regions else regions[0])).lower()}}}\n'
         f'    links:\n'
         f'      direct: {{patterns: {patterns[region]}}}\n'
         for region in regions
     ]
     path = tmp_path / "injuries.v1.yaml"
     path.write_text(
-        "load_ceiling: {direct: 0.5, indirect: 0.6}\nregions:\n" + "".join(blocks),
+        "load_ceiling: {direct: 0.5, indirect: 0.6, excluded_regions: "
+        + ("[low_back]" if "low_back" in regions else "[]")
+        + "}\n"
+        "flare_severity: {mild_max_level: 1, full_min_level: 2}\n"
+        "regions:\n" + "".join(blocks),
         encoding="utf-8",
     )
     return injury_signal.InjuryConfig.load(path)

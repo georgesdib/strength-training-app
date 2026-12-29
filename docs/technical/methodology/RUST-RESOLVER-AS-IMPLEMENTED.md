@@ -13,8 +13,13 @@ targets/floors/caps typed as working RIR 0..=5, warm-ups stated
 as `"warm_up"`, schema v11, and continuity calibration in the
 for broader forced shapes, schema v15, issue #105 item 3c, and the
 top-set safety override plus dead input-stub removal, schema v17;
-`lift_group_family` removal and volume-key role-quality grouping,
-schema v18, issue #113 stage 2). It is the "what actually runs"
+issue #98 PR 1: raw policy/calendar facts with core-derived hinge day,
+block week, DUP cycle/scheme, competition/top-set, exposure and
+continuity, schema v18; issue #98 PR 2: raw safety rows/policy with
+core-derived injury/flare/back-flare state, eligibility/veto/
+suitability/injury facts and per-lift ceiling, forced substitution
+core-first with no adapter pre-validation, schema v19; `lift_group_family` removal
+and volume-key role-quality grouping, schema v20, issue #113 stage 2). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -35,7 +40,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v18)
+export (adapter) → input document (JSON, schema v20)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -101,11 +106,12 @@ flag-off path. This covers, among others:
 | Core modifier clamp `core_min_factor` / `core_max_factor` | `config/thresholds.v1.yaml` `modifiers:` | `settings.modifiers.min/max_factor` |
 | Weekly volume targets, band, tolerance | `config/volume.v1.yaml` | `constraints.volume` (exporter-derived done/target per group) |
 | Warm-up percents/reps/bar, set seconds, time target | features config, `config/volume.v1.yaml`, profile | `settings.warmup`, `settings.time`, `constraints.time_target_minutes` |
-| Undulation (DUP) cycle and schemes | `config/templates/undulation.v1.yaml`, `schemes.v1.yaml` (incl. `maximal_hinge_exercise_ids`) | `undulation` session plan + per-slot `dup` facts (§7); missing allowlist/unknown scheme fails the export |
+| Undulation (DUP) cycle and schemes | `config/templates/undulation.v1.yaml` (`fallback_schemes`), `schemes.v1.yaml` (incl. `maximal_hinge_exercise_ids`, `main_only_schemes`, `maximal_hinge_scheme`, `maximal_hinge_warning_patterns`) | raw `undulation` policy + `calendar` facts (§7); missing policy key/unknown scheme fails the export; core derives plan and per-slot schemes |
 | Under-MEV window/add/ceiling/landmarks | `config/volume.v1.yaml` | `under_mev` multi-week landmark facts (§7) |
 | Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
 | Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` (profile-overridable, Load adjustment settings group) | `settings.load_adjustment` (§6); missing key fails fast |
-| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded) | resolved into per-candidate `load_adjustment.injury_ceiling` |
+| Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded, both paths) | resolved into per-candidate `load_adjustment.injury_ceiling` |
+| Structural injury policy (flare boundary, back-flare region) | `config/injuries.v1.yaml` (profile-overridable for the Rust resolver only; flag-off keeps the YAML boundary and `low_back`) | `safety.flare_policy` |
 | Power-work membership + default quality-stop wording | `config/patterns.v1.yaml` (`power_patterns`, `quality_stop_default`) | forced-slot scheme `power`/`quality_stop`; adapter rebuilds read the registry directly |
 | Search node budget | `config/settings-defaults.v1.yaml` (`rust_resolver.node_budget`, profile-overridable) | `settings.node_budget` |
 | Injury-preference level values incl. neutral `unknown` | `config/injury-preference.v1.yaml` `levels:` | `settings.injury_preference.level_values` |
@@ -136,7 +142,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 17) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 20) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
@@ -269,10 +275,10 @@ warning-count component.
 1. **Volume band gate** — post-session total inside
    `[band_low, band_high]` beats outside, unconditionally (§7).
 2. **Top-set intent** — only a *required* intent left unsatisfied,
-   judged on the supplied `top_set_would_apply` fact for the chosen
-   main candidate (the session-main eligibility rule lives in that
-   fact; `main_lift` alone is not sufficient and must not be used).
-   Unknown fact is neutral with a limitation.
+   judged on the core-derived `top_set_would_apply` fact for the chosen
+   main candidate (derived from the raw candidate/slot facts; `main_lift`
+   alone is not sufficient and must not be used). Unknown fact is
+   neutral with a limitation.
 3. **Role classes**, main → secondary → accessory, criteria in
    configured order (specificity, exposure, suitability;
    complementarity, volume usefulness, redundancy; coverage,
@@ -358,9 +364,10 @@ One owner per stage; nothing runs twice. The full table is in
   unconfirmed scheduled deload suggestion-only with no arithmetic.
   No adapter deload reducer runs flag-on.
 - **Injury ceiling + per-lift adjustment are core-owned** (issue
-  #96 PR A): the exporter resolves the ceiling (injury signal +
-  YAML link table/`load_ceiling`, low back excluded) and per-lift
-  component scores per candidate; the core reads the YAML factor
+  #96 PR A; ceiling derivation schema v19, issue #98 PR 2): the
+  exporter supplies raw symptom rows and the YAML link table/
+  `load_ceiling` policy (excluded regions from YAML) and per-lift
+  component scores per candidate; the core derives the ceiling; the core reads the YAML factor
   bands/weights from the document, steps one band down on a
   corroborated trigger, and shapes top-set groups (a bump up to
   the supplied DEC-RESOLVER-14 absorbed limit,
@@ -426,12 +433,17 @@ One owner per stage; nothing runs twice. The full table is in
 - **Typed policy facts** (schema v10, stacked on PR C): policy
   numbers arrive from YAML fail-fast; judgements arrive typed
   (flare severity, exposure signal, deload scope/source, e1RM
-  quality, flare state, hinge-day bool) and are matched, never
-  re-derived from raw levels/strings/session-type names in the
-  core. Absence is typed (`Option` tolerance, required
-  `choose_one_groups`), never a serde default or 0.0 filler,
-  and derived blockers (deload, full flare) are not restamped
-  as flags. Remaining compiled constants are mechanism, named
+  quality, flare state) and are matched, never re-derived from raw
+  levels/strings/session-type names in the core. Absence is typed
+  (`Option` tolerance, required `choose_one_groups`), never a serde
+  default or 0.0 filler. Schema v18 (issue #98 PR 1) extends core
+  derivation to raw policy/calendar facts: hinge day, block week,
+  DUP cycle/scheme, competition window/top-set RIR, exposure and
+  continuity. Schema v19 (issue #98 PR 2) extends it to raw safety
+  rows: severity is derived from the supplied mild/full boundary,
+  never a compiled level, and the three as-of semantics stay
+  distinct (known-as-of injury/modifier flare, dated back-flare).
+  Derived blockers (deload, full flare) are not restamped as flags. Remaining compiled constants are mechanism, named
   with rationale: one float `EPSILON`, the Epley divisor,
   unknown-increment precision, the component-scale neutral point,
   scale bounds and structural counts. The DEC-RESOLVER-14
@@ -472,15 +484,15 @@ One owner per stage; nothing runs twice. The full table is in
   an applied note over cleared groups.
 - **Post-conversion stages**: VBT targets and finalise
   only. They never re-select.
-- **Top-set structure** is core-owned, gated on blockers plus supplied
-  `top_set_would_apply` not false, an `e1rm` load fact, and sees the final DUP scheme:
+- **Top-set structure** is core-owned, gated on blockers plus the
+  core-derived `top_set_would_apply` not false, an `e1rm` load fact, and sees the final DUP scheme:
   groups use final reps/trimmed sets and the per-final-scheme top
   RIR (fallback RIR for a fallback candidate; null resolved RIR
   withholds as outside policy). Blocked required intent is
   `unsatisfied`, preferred is `fallback` — the evaluator gate and the
   emitted structure cannot contradict. After the final session fit,
   an active injury-preference load (computed from the final
-  prescribed sets) and a supplied `top_set_lift_ineligible` primary
+  prescribed sets) and a core-derived `top_set_lift_ineligible` primary
   waive an `outside_policy` top set to `fallback`/`safety_override`
   under either intent (`RESOLVER-ALGORITHM.md` §8.2,
   `DEC-RESOLVER-40`); other blockers keep their existing statuses.
@@ -517,14 +529,16 @@ pick:
    time-based, not-loadable, latest-load reuse, e1RM, or an explicit
    unknown with a typed reason. A forced double-progression pick
    always holds load; it never progresses on an amendment.
-2. **Pre-validate hard facts, fail before the CLI.** Pattern
-   disabled/not permitted, constraint veto (cannot-do is exported as
-   a veto, so it refuses there, in core order), injury exclusion,
-   suitability (unrated under require-can-do, cannot-do, will-not-do,
-   feels-bad — the block settings only change core exclusion wording,
-   neither preference state is ever assignable) and an unknown spinal
-   cost (the core prunes it; unknown is never zero) each raise
-   `ResolverBuildError` (`forced_ineligible` with the named reason).
+2. **Core first, no adapter pre-validation** (schema v19, issue #98
+   PR 2). The pruned document runs through the core; its typed
+   exclusion — pattern disabled, constraint veto (hard-exclude only),
+   injury exclusion, suitability (unrated under require-can-do,
+   cannot-do, will-not-do, feels-bad — the block settings only change
+   core exclusion wording, neither preference state is ever
+   assignable) — maps to `ResolverBuildError` (`forced_ineligible`
+   with the named reason and core detail). An otherwise eligible
+   pick with an unknown spinal cost (the core prunes it; unknown is
+   never zero) refuses the same way.
    **Broader shapes resolve through the same core path (schema
    v15):** bodyweight, power/quality-stop, double-progression,
    time-based, not-loadable, latest-load and no-e1RM-basis picks are
@@ -548,10 +562,10 @@ pick:
    "unconstrained" mechanism value, not a policy cap — §2), top-set
    intent off (an amended item keeps its given shape; set-group
    shaping stays with the caller). Programme facts are neutralised
-   too (issue #96): the forced slot carries `dup: null`, the session
-   undulation plan is cleared and under-MEV is disabled with no
-   groups, so an amended shape never gains DUP reps, a DUP warning
-   or an under-MEV set. Those are session-selection constraints and the rest of
+   too (issue #96, #98): the prune disables the raw undulation policy,
+   sets the forced slot's `allow_top_set` false, and disables under-MEV
+   with no groups, so an amended shape never gains DUP reps, a DUP
+   warning, a top set or an under-MEV set. Those are session-selection constraints and the rest of
    the session is already fixed. Modifier facts are *not*
    neutralised: flare level, continuity anchor and the YAML modifier
    constants reach core load solving exactly as in generation.
@@ -566,8 +580,9 @@ pick:
    in the amendment warnings.
 5. **Back-flare/stack core-owned, trims/session-fit neutralised.**
    The forced
-   candidate carries its hold/dose policy and the session
-   back-flare facts, so the core holds/doses and stack-caps the
+   candidate's hold/dose treatment and the session back-flare state
+   are core-derived from the raw symptom rows, slot override and
+   taxonomy flags, so the core holds/doses and stack-caps the
    single item exactly as in generation; no adapter back-flare
    stage runs. Exposure/MRV/spinal trims and technique/minimum/
    time fit are neutralised on prune (session-selection shaping;
@@ -597,7 +612,7 @@ and acceptance funnel through `_prepare_amendment` →
 `_build_replacement_item` → `engine.resolve_replacement`, so a
 model-suggested candidate the athlete accepts is load-resolved by
 the Rust forced slot flag-on exactly like a hand-picked substitution,
-with the same pre-validation refusals surfacing as proposal warnings
+with the same core-first refusals surfacing as proposal warnings
 at preview and `rust_substitution_failed` at acceptance. A
 model-proposed bodyweight, power, double-progression, time-based,
 not-loadable or no-e1RM-basis substitute uses the same typed
@@ -714,19 +729,21 @@ Consequences, all explicit in prescription notes rather than silent:
   stages say so in their note.
 
 **Undulation (DUP)** is always used by the owner and is core-owned
-flag-on (issue #96). The YAML cycle and block anchor stay
-adapter-side: the exporter resolves them (trained-week index)
-to an ordered session plan plus per-slot facts — layer
-(main when essential, else accessory), plan scheme/reps, fallback
-scheme/reps, excluded ids, maximal-hinge override ids (the allowlist
-moved from code into `schemes.v1.yaml`; missing key or unknown
-scheme fails the export), maximal-hinge warning ids, and
-per-final-scheme top RIRs. A main-only scheme on a non-essential
-slot is pre-resolved to its fallback by the exporter (the
-`Schemes.applicable` rule); the candidate-dependent branch is
-the core's:
+flag-on (issue #96; derivation schema v18, issue #98 PR 1). The
+exporter supplies the raw YAML cycle/scheme policy and the calendar
+facts (block start, block-window session and measured-override dates,
+active break intervals, last session, long-break threshold). The core
+derives the block week (trained ISO weeks, break weeks frozen, long
+break stepping back one) and the cycle week/session plan, then per
+slot the layer (main when essential, else accessory), plan scheme/reps,
+fallback scheme/reps, excluded ids, maximal-hinge override ids (the
+allowlist, main-only schemes, maximal-hinge scheme and warning patterns
+are YAML-owned; a missing key or unknown scheme fails the export),
+maximal-hinge warning ids and per-final-scheme top RIRs. A main-only
+scheme on a non-essential slot is pre-resolved to its fallback in core
+(the `Schemes.applicable` rule); the candidate-dependent branch is:
 excluded and not override-allowed → fallback, otherwise plan scheme.
-Power slots carry `dup: null` and never undulate. Loads, top-set
+Power slots carry no DUP and never undulate. Loads, top-set
 groups and warm-ups solve at final reps in the core — no post-hoc
 rescale, no second modifier pass. Conversion builds the item
 at the final shape, so double-progression/bodyweight loads

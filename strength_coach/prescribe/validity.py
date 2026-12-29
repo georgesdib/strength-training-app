@@ -334,7 +334,7 @@ def validate_prescription_output(
     issues.extend(
         validate_prescription(
             prescription.items, context, document, prescription.session_type,
-            inputs.for_date,
+            inputs.for_date, session_types_body=view.config.session_types,
         )
     )
     return tuple(issues)

@@ -19,7 +19,14 @@ warning re-derived). Selection-time facts (required
 coverage, spinal selection total, stable order, programme
 outcomes) are judged on the pre-trim assignment reconstructed from
 the spinal/minimum/time-fit `removed_slots`; ledger/time/loads/
-top-set are judged on the final fitted assignment prescribed.
+top-set are judged on the final fitted assignment prescribed. Schema v18
+(issue #98 PR 1) is re-derived independently from the raw input first:
+hinge day, block week, DUP plan/scheme, competition window/top-set RIR,
+top-set eligibility, exposure inputs and continuity anchor. Schema v19
+(issue #98 PR 2) safety facts are likewise re-derived from the raw
+`safety` rows/policy: known-as-of injury/modifier-flare state, dated
+back-flare state/treatment, suitability, constraint veto, injury
+exclusion/regions and the per-lift ceiling.
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -41,6 +48,8 @@ exporter produced a document the core rejected.
 
 from __future__ import annotations
 
+import copy
+import datetime as dt
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -48,7 +57,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 18
+SUPPORTED_SCHEMA_VERSION = 20
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -171,6 +180,610 @@ def _epley_load(e1rm_kg: float, reps: int, rir: int) -> float:
     # use), restated here so the checker stays independent; it is
     # not a tunable threshold and does not belong in YAML.
     return e1rm_kg / (1.0 + (reps + rir) / 30.0)
+
+
+def _parse_iso_date(value: Any) -> dt.date | None:
+    if value is None:
+        return None
+    try:
+        return dt.date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def _prepared_block_week(calendar: Mapping[str, Any], session_date: Any) -> int | None:
+    start = _parse_iso_date(calendar.get("block_start_date"))
+    when = _parse_iso_date(session_date)
+    if start is None or when is None or when < start:
+        return None
+    weeks: set[tuple[int, int]] = set()
+    for key in ("session_dates", "measured_override_dates"):
+        values = calendar.get(key) or []
+        if not isinstance(values, list):
+            raise ValueError(f"calendar.{key} must be a list")
+        for value in values:
+            day = _parse_iso_date(value)
+            if day is not None and start <= day <= when:
+                iso = day.isocalendar()
+                weeks.add((iso[0], iso[1]))
+    frozen: set[tuple[int, int]] = set()
+    intervals = calendar.get("break_intervals") or []
+    if not isinstance(intervals, list):
+        raise ValueError("calendar.break_intervals must be a list")
+    for interval in intervals:
+        if not isinstance(interval, Mapping):
+            raise ValueError("calendar.break_intervals entries must be objects")
+        day = _parse_iso_date(interval.get("starts_on"))
+        stop = _parse_iso_date(interval.get("ends_on"))
+        if day is None or stop is None or stop < start or day > when:
+            continue
+        day = max(day, start)
+        stop = min(stop, when)
+        while day <= stop:
+            iso = day.isocalendar()
+            frozen.add((iso[0], iso[1]))
+            day += dt.timedelta(days=1)
+    weeks -= frozen
+    week = max(1, len(weeks))
+    last = _parse_iso_date(calendar.get("last_session_date"))
+    long_gap = calendar.get("long_gap_days")
+    if not isinstance(long_gap, int) or isinstance(long_gap, bool):
+        raise ValueError("calendar.long_gap_days must be an integer")
+    if last is not None and (when - last).days >= long_gap:
+        week = max(1, week - 1)
+    return week
+
+
+def _prepared_competition_window(
+    calendar: Mapping[str, Any], session: Mapping[str, Any], settings: Mapping[str, Any]
+) -> str:
+    competition = settings.get("competition")
+    if not isinstance(competition, Mapping):
+        raise ValueError("settings.competition must be supplied")
+    if not competition.get("override_enabled"):
+        return "none"
+    competition_day = _parse_iso_date(calendar.get("competition_date"))
+    day = _parse_iso_date(session.get("date"))
+    if competition_day is None or day is None:
+        return "none"
+    days = (competition_day - day).days
+    if days < 0:
+        return "none"
+    if days <= int(competition["taper_days"]):
+        return "taper"
+    if days <= int(competition["peak_weeks"]) * 7:
+        return "peak"
+    return "none"
+
+
+def _prepared_top_rir(
+    scheme: str | None, window: str, constraint: Mapping[str, Any]
+) -> int | None:
+    if window == "taper":
+        return None
+    if window == "peak":
+        return 1
+    rir_by_scheme = constraint.get("rir_by_scheme") or {}
+    if not isinstance(rir_by_scheme, Mapping):
+        raise ValueError("constraints.top_set.rir_by_scheme must be an object")
+    raw = rir_by_scheme.get(scheme) if scheme is not None else None
+    if raw is None:
+        raw = constraint.get("default_rir")
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise ValueError("top-set RIR policy must be integer working RIRs")
+    value = max(1, raw)
+    if value > int(constraint["fallback_above_rir"]):
+        return None
+    return value
+
+
+def _prepared_scheme_applicable(
+    undulation: Mapping[str, Any],
+    name: str,
+    scheme: Mapping[str, Any],
+    exercise_id: str,
+    essential: bool,
+) -> bool:
+    override_allowed = (
+        name == undulation.get("maximal_hinge_scheme")
+        and bool(undulation.get("maximal_hinge_allowed"))
+        and exercise_id in (undulation.get("maximal_hinge_exercise_ids") or [])
+    )
+    if exercise_id in (scheme.get("exclude") or []) and not override_allowed:
+        return False
+    return not (name in (undulation.get("main_only_schemes") or []) and not essential)
+
+
+def _prepared_dup_slot(
+    slot: Mapping[str, Any],
+    plan: list[Mapping[str, Any]],
+    window: str,
+    constraint: Mapping[str, Any],
+    undulation: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    scheme_slot = slot.get("scheme") or {}
+    if scheme_slot.get("power") or not plan:
+        return None
+    essential = bool(slot.get("essential"))
+    layer = "main" if essential else "accessory"
+    entry = next((row for row in plan if row.get("layer") == layer), None)
+    if entry is None:
+        return None
+    schemes = undulation.get("schemes") or {}
+    if not isinstance(schemes, Mapping):
+        raise ValueError("undulation.schemes must be an object")
+    fallback_name = (
+        undulation.get("fallback_main") if essential else undulation.get("fallback_accessory")
+    )
+    name = str(entry.get("scheme_name"))
+    if name in (undulation.get("main_only_schemes") or []) and not essential:
+        name = str(fallback_name)
+    if name not in schemes or str(fallback_name) not in schemes:
+        raise ValueError(f"undulation plan/fallback names an unknown scheme for slot {slot.get('id')!r}")
+    scheme = schemes[name]
+    fallback = schemes[str(fallback_name)]
+    override_ids = (
+        sorted(str(item) for item in (undulation.get("maximal_hinge_exercise_ids") or []))
+        if name == undulation.get("maximal_hinge_scheme")
+        and undulation.get("maximal_hinge_allowed")
+        else []
+    )
+    warning_ids: list[str] = []
+    if name == undulation.get("maximal_hinge_scheme") and essential:
+        for candidate in slot.get("candidates") or []:
+            exercise_id = str(candidate.get("exercise_id"))
+            pattern = candidate.get("pattern")
+            if (
+                pattern in (undulation.get("hinge_warning_patterns") or [])
+                and _prepared_scheme_applicable(
+                    undulation, name, scheme, exercise_id, essential
+                )
+            ):
+                warning_ids.append(exercise_id)
+    return {
+        "layer": layer,
+        "scheme_name": name,
+        "reps_low": int(scheme["reps_low"]),
+        "reps_high": int(scheme["reps_high"]),
+        "fallback_name": str(fallback_name),
+        "fallback_reps_low": int(fallback["reps_low"]),
+        "fallback_reps_high": int(fallback["reps_high"]),
+        "excluded_exercise_ids": [str(item) for item in (scheme.get("exclude") or [])],
+        "override_exercise_ids": override_ids,
+        "warning_exercise_ids": warning_ids,
+        "top_rir": _prepared_top_rir(name, window, constraint),
+        "fallback_top_rir": _prepared_top_rir(str(fallback_name), window, constraint),
+    }
+
+
+def _prepared_candidate_facts(
+    slot: Mapping[str, Any],
+    candidate: dict[str, Any],
+    dup: Mapping[str, Any] | None,
+    session_date: Any,
+) -> None:
+    scheme = slot.get("scheme") or {}
+    is_main = slot.get("role") == "main" and bool(slot.get("allow_top_set"))
+    basis = candidate.get("e1rm_basis")
+    exposure = None
+    if is_main and isinstance(basis, Mapping):
+        rir_low = scheme.get("rir_low")
+        reps_low = int(scheme["reps_low"])
+        if dup is not None and not scheme.get("power"):
+            exercise_id = str(candidate.get("exercise_id"))
+            excluded = exercise_id in (dup.get("excluded_exercise_ids") or []) and (
+                exercise_id not in (dup.get("override_exercise_ids") or [])
+            )
+            reps_low = int(dup["fallback_reps_low" if excluded else "reps_low"])
+        intensity = (
+            1.0 / (1.0 + (reps_low + int(rir_low)) / 30.0)
+            if rir_low is not None
+            else None
+        )
+        exposure = {
+            "intensity": intensity,
+            "e1rm_quality": basis.get("quality"),
+            "e1rm_age_days": basis.get("age_days"),
+        }
+    eligible_lift = bool(candidate.get("primary_compound"))
+    essential = bool(slot.get("essential"))
+    rir_low_present = scheme.get("rir_low") is not None
+    sets = int(scheme["sets"])
+    applies = bool(
+        is_main
+        and eligible_lift
+        and essential
+        and rir_low_present
+        and sets >= 2
+        and isinstance(basis, Mapping)
+        and candidate.get("loadable")
+    )
+    if applies and (candidate.get("load_fact") or {}).get("kind") != "e1rm":
+        applies = False
+    last = _parse_iso_date(candidate.get("last_choice_date"))
+    when = _parse_iso_date(session_date)
+    continuity = None
+    if last is not None and when is not None:
+        continuity = {
+            "gap_days": max((when - last).days, 0),
+            "anchor_load_kg": None,
+            "anchor_e1rm_kg": (
+                float(basis["kg"]) if isinstance(basis, Mapping) else None
+            ),
+        }
+    candidate["exposure"] = exposure
+    candidate["top_set_would_apply"] = applies if is_main else None
+    candidate["top_set_lift_ineligible"] = bool(
+        is_main and not eligible_lift and essential and rir_low_present
+    )
+    candidate["continuity"] = continuity
+
+
+
+def _prepare_safety(prepared: dict[str, Any]) -> None:
+    """Re-derive the v19 safety facts from the raw rows/policy.
+
+    Independent restatement of the README safety contract (issue
+    #98 PR 2): known-as-of injury/modifier state vs dated
+    back-flare state, mild/full severity from the supplied
+    boundary, direct/indirect/irritant exclusion, injury ceiling,
+    latest suitability rating with supplied defaults, constraint
+    chains on declared dates, pattern disablement/power, and the
+    back-flare treatment precedence. Malformed safety policy or
+    rows raise, exactly as a document the core would reject.
+    """
+    safety = prepared.get("safety")
+    if not isinstance(safety, Mapping):
+        raise ValueError("input safety must be an object")
+    session = prepared.get("session") or {}
+    day_text = str(session.get("date") or "")
+    day = _parse_iso_date(day_text)
+    if day is None:
+        raise ValueError(f"session.date {day_text!r} is not an ISO date")
+    policy = safety.get("flare_policy") or {}
+    mild_max = policy.get("mild_max_level")
+    full_min = policy.get("full_min_level")
+    if (
+        not isinstance(mild_max, int) or isinstance(mild_max, bool)
+        or not isinstance(full_min, int) or isinstance(full_min, bool)
+        or mild_max < 1 or full_min != mild_max + 1 or full_min > 3
+        or not policy.get("back_region")
+    ):
+        raise ValueError("safety.flare_policy severity boundary is malformed")
+    ceiling_policy = safety.get("load_ceiling") or {}
+    for name in ("direct", "indirect"):
+        value = _num(ceiling_policy.get(name))
+        if value is None or not 0.0 < value <= 1.0:
+            raise ValueError(f"safety.load_ceiling.{name} must be in (0, 1]")
+
+    def severity(level: int) -> str:
+        if level == 0:
+            return "none"
+        return "mild" if level <= mild_max else "full"
+
+    symptom_rows = safety.get("symptom_rows") or []
+    seen_logs: set[Any] = set()
+    for row in symptom_rows:
+        if row.get("log_id") in seen_logs:
+            raise ValueError(f"duplicate symptom log_id {row.get('log_id')!r}")
+        seen_logs.add(row.get("log_id"))
+        level = row.get("level")
+        if not isinstance(level, int) or isinstance(level, bool) or not 0 <= level <= 3:
+            raise ValueError(f"symptom level {level!r} is off the scale")
+        if _parse_iso_date(str(row.get("logged_on") or "")) is None or _parse_iso_date(
+            str(row.get("recorded_on") or "")
+        ) is None:
+            raise ValueError("symptom row has a malformed date")
+
+    def latest_symptom(region: str, known_as_of: bool) -> Mapping[str, Any] | None:
+        deduped: dict[tuple[str, str], Mapping[str, Any]] = {}
+        for row in symptom_rows:
+            if str(row.get("region") or "").lower() != region:
+                continue
+            if str(row.get("logged_on")) > day_text:
+                continue
+            if known_as_of and str(row.get("recorded_on")) > day_text:
+                continue
+            key = (str(row.get("logged_on")), str(row.get("timing")))
+            current = deduped.get(key)
+            if current is None or int(row["log_id"]) > int(current["log_id"]):
+                deduped[key] = row
+        if not deduped:
+            return None
+        return max(
+            deduped.values(),
+            key=lambda row: (str(row.get("logged_on")), int(row["log_id"])),
+        )
+
+    region_policies = safety.get("injury_regions") or []
+    seen_regions: set[str] = set()
+    active: list[tuple[Mapping[str, Any], str]] = []
+    for region in region_policies:
+        name = str(region.get("region") or "")
+        if not name or name in seen_regions:
+            raise ValueError(f"empty or duplicate injury region {name!r}")
+        seen_regions.add(name)
+        max_age = region.get("max_entry_age_days")
+        if not isinstance(max_age, int) or isinstance(max_age, bool) or max_age <= 0:
+            raise ValueError(f"{name} max_entry_age_days must be positive")
+        if not region.get("signal_enabled"):
+            continue
+        latest = latest_symptom(name, known_as_of=True)
+        if latest is None or int(latest["level"]) == 0:
+            continue
+        logged = _parse_iso_date(str(latest["logged_on"]))
+        if logged is not None and (day - logged).days <= max_age:
+            active.append((region, severity(int(latest["level"]))))
+
+    settings = prepared.setdefault("settings", {})
+    preference = settings.setdefault("injury_preference", {})
+    preference["active_regions"] = [str(region["region"]) for region, _ in active]
+
+    back_region = str(policy["back_region"])
+    if back_region not in seen_regions:
+        raise ValueError(
+            f"safety.flare_policy.back_region {back_region!r} is not a configured injury region"
+        )
+    known_back = latest_symptom(back_region, known_as_of=True)
+    modifiers = prepared.setdefault("modifiers", {})
+    modifiers["flare"] = (
+        None
+        if known_back is None
+        else {
+            "level": int(known_back["level"]),
+            "severity": severity(int(known_back["level"])),
+        }
+    )
+    dated_back = latest_symptom(back_region, known_as_of=False)
+    dated_flare = dated_back is not None and int(dated_back["level"]) > 0
+    prepared["back_flare"] = (
+        {
+            "level": int(dated_back["level"]),
+            "severity": severity(int(dated_back["level"])),
+            "on": str(dated_back["logged_on"]),
+            "erector_sets": policy.get("erector_sets"),
+            "erector_dose": policy.get("erector_dose"),
+        }
+        if dated_flare and dated_back is not None
+        else None
+    )
+
+    defaults = safety.get("suitability_defaults") or {}
+    suitability: dict[str, dict[str, bool]] = {}
+    rated_on: dict[str, str] = {}
+    seen_ratings: set[tuple[str, str]] = set()
+    for row in safety.get("suitability_rows") or []:
+        exercise_id = str(row.get("exercise_id") or "")
+        rated = str(row.get("rated_on") or "")
+        if _parse_iso_date(rated) is None:
+            raise ValueError(f"suitability rated_on {rated!r} is malformed")
+        if (exercise_id, rated) in seen_ratings:
+            raise ValueError(f"duplicate suitability rating for {exercise_id!r}")
+        seen_ratings.add((exercise_id, rated))
+        if rated > day_text or rated_on.get(exercise_id, "") >= rated:
+            continue
+        rated_on[exercise_id] = rated
+        suitability[exercise_id] = {
+            key: bool(defaults.get(key)) if row.get(key) is None else bool(row.get(key))
+            for key in ("can_do", "will_do", "feels_bad")
+        }
+
+    constraint_rows = safety.get("constraint_rows") or []
+    seen_constraints: set[Any] = set()
+    successors: dict[Any, Mapping[str, Any]] = {}
+    for row in constraint_rows:
+        if row.get("constraint_id") in seen_constraints:
+            raise ValueError(f"duplicate constraint_id {row.get('constraint_id')!r}")
+        seen_constraints.add(row.get("constraint_id"))
+        parent = row.get("supersedes_constraint_id")
+        if parent is not None:
+            if parent in successors:
+                raise ValueError(f"constraint {parent!r} has more than one successor")
+            successors[parent] = row
+        for name in ("since", "settled_on", "recorded_on"):
+            value = row.get(name)
+            if value is not None and _parse_iso_date(str(value)) is None:
+                raise ValueError(f"constraint {name} date is malformed")
+
+    def constraint_start(row: Mapping[str, Any]) -> str:
+        if row.get("retired"):
+            return str(row.get("recorded_on"))
+        return str(row.get("since") or "0000-01-01")
+
+    in_force: list[Mapping[str, Any]] = []
+    for row in constraint_rows:
+        if row.get("retired") or constraint_start(row) > day_text:
+            continue
+        ends = [str(row["settled_on"])] if row.get("settled_on") else []
+        successor = successors.get(row.get("constraint_id"))
+        if successor is not None:
+            ends.append(constraint_start(successor))
+        if ends and day_text >= min(ends):
+            continue
+        in_force.append(row)
+    in_force.sort(key=lambda row: int(row["constraint_id"]))
+
+    patterns = safety.get("patterns") or {}
+    excluded_regions = set(ceiling_policy.get("excluded_regions") or [])
+    unknown_excluded = sorted(excluded_regions - seen_regions)
+    if unknown_excluded:
+        raise ValueError(
+            "safety.load_ceiling.excluded_regions names unknown regions "
+            f"{unknown_excluded}"
+        )
+
+    def link_matches(clause: Any, candidate: Mapping[str, Any]) -> bool:
+        clause = clause or {}
+        if candidate.get("exercise_id") in (clause.get("exercises") or []):
+            return True
+        pattern = candidate.get("pattern")
+        if pattern is not None and pattern in (clause.get("patterns") or []):
+            return True
+        muscles = candidate.get("primary_muscles") or []
+        if any(muscle in muscles for muscle in clause.get("muscles") or []):
+            return True
+        flags = candidate.get("taxonomy_flags") or []
+        return any(flag in flags for flag in clause.get("flags") or [])
+
+    for slot in prepared.get("slots") or []:
+        if not isinstance(slot, dict):
+            continue
+        scheme = slot.get("scheme") or {}
+        for candidate in slot.get("candidates") or []:
+            if not isinstance(candidate, dict):
+                continue
+            exercise_id = str(candidate.get("exercise_id") or "")
+            pattern = candidate.get("pattern")
+            candidate["suitability"] = suitability.get(exercise_id)
+            veto = next(
+                (
+                    row
+                    for row in in_force
+                    if row.get("severity") == "hard_exclude"
+                    and (
+                        exercise_id in (row.get("forbidden_exercises") or [])
+                        or (
+                            pattern is not None
+                            and pattern in (row.get("forbidden_patterns") or [])
+                        )
+                    )
+                ),
+                None,
+            )
+            candidate["vetoed"] = veto is not None
+            candidate["veto_reason"] = (
+                f"hard_exclude constraint {veto['constraint_id']} "
+                f"({veto.get('kind')} {veto.get('region')})"
+                if veto is not None
+                else None
+            )
+            entry = patterns.get(pattern) if pattern is not None else None
+            candidate["pattern_disabled"] = not bool(entry and entry.get("enabled"))
+            candidate["injury_excluded"] = any(
+                link_matches(region.get("irritants"), candidate)
+                or (
+                    link_matches(region.get("direct"), candidate)
+                    if level == "mild"
+                    else link_matches(region.get("direct"), candidate)
+                    or link_matches(region.get("indirect"), candidate)
+                )
+                for region, level in active
+            )
+            candidate["injury_regions"] = sorted(
+                str(region["region"])
+                for region, _ in active
+                if link_matches(region.get("direct"), candidate)
+                or link_matches(region.get("indirect"), candidate)
+            )
+            ceiling = 1.0
+            for region, _ in active:
+                if str(region["region"]) in excluded_regions:
+                    continue
+                if link_matches(region.get("direct"), candidate):
+                    ceiling = min(ceiling, float(ceiling_policy["direct"]))
+                elif link_matches(region.get("indirect"), candidate):
+                    ceiling = min(ceiling, float(ceiling_policy["indirect"]))
+            load_adjustment = candidate.setdefault("load_adjustment", {})
+            if isinstance(load_adjustment, dict):
+                load_adjustment["injury_ceiling"] = ceiling
+            power = bool(scheme.get("power")) or bool(entry and entry.get("power"))
+            override = slot.get("flare_override")
+            if not dated_flare or power:
+                treatment = "none"
+            elif override == "erector_dose" or candidate.get("direct_erector"):
+                treatment = "dose"
+            elif (
+                override == "hold_effort"
+                or slot.get("essential")
+                or "high_fatigue_spinal" in (candidate.get("taxonomy_flags") or [])
+            ):
+                treatment = "hold"
+            else:
+                treatment = "none"
+            candidate["back_flare_policy"] = treatment
+
+
+def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
+    """Re-derive the core-owned facts the rest of the checker consumes.
+
+    Independent Python restatement of the core preparation (issue #98):
+    hinge day, block week, DUP plan/scheme, competition window/top-set RIR,
+    top-set eligibility, exposure and continuity (PR 1), and the safety
+    facts from the raw rows/policy (PR 2). The checker sees the raw
+    document and re-derives from its facts, never from the Rust core.
+    """
+    prepared = copy.deepcopy(document)
+    calendar = prepared.get("calendar")
+    if not isinstance(calendar, Mapping):
+        raise ValueError("input calendar must be an object")
+    session = prepared.get("session")
+    if not isinstance(session, dict):
+        raise ValueError("input session must be an object")
+    hinge_flags = session.get("hinge_day_by_type")
+    if not isinstance(hinge_flags, Mapping):
+        raise ValueError("session.hinge_day_by_type must be an object")
+    session_type = session.get("session_type")
+    flag = hinge_flags.get(session_type)
+    if not isinstance(flag, bool):
+        raise ValueError(
+            f"session.hinge_day_by_type has no boolean flag for {session_type!r}"
+        )
+    session["hinge_day"] = flag
+    settings = prepared.get("settings") or {}
+    if not isinstance(settings, Mapping):
+        raise ValueError("input settings must be an object")
+    constraints = prepared.get("constraints") or {}
+    if not isinstance(constraints, Mapping):
+        raise ValueError("input constraints must be an object")
+    constraint = constraints.get("top_set")
+    if not isinstance(constraint, dict):
+        raise ValueError("input constraints.top_set must be an object")
+    window = _prepared_competition_window(calendar, session, settings)
+    constraint["blockers"] = {"taper": window == "taper"}
+    constraint["top_rir"] = _prepared_top_rir(None, window, constraint)
+    raw_undulation = prepared.get("undulation")
+    if not isinstance(raw_undulation, Mapping):
+        raise ValueError("input undulation policy must be an object")
+    block_week = _prepared_block_week(calendar, session.get("date"))
+    plan: list[Mapping[str, Any]] | None = None
+    cycle_week: int | None = None
+    if raw_undulation.get("enabled") and block_week is not None:
+        cycle = int(raw_undulation["cycle_weeks"])
+        if cycle > 0:
+            cycle_week = ((block_week - 1) % cycle) + 1
+            for entry in raw_undulation.get("weeks") or []:
+                if int(entry.get("week")) == cycle_week:
+                    plan = list(entry.get("plan") or [])
+                    break
+            if not plan:
+                plan = None
+                cycle_week = None
+    prepared["undulation"] = (
+        {"cycle_week": cycle_week, "plan": plan} if plan is not None else None
+    )
+    _prepare_safety(prepared)
+    for slot in prepared.get("slots") or []:
+        if not isinstance(slot, dict):
+            continue
+        dup = _prepared_dup_slot(slot, plan or [], window, constraint, raw_undulation)
+        slot["dup"] = dup
+        for candidate in slot.get("candidates") or []:
+            if isinstance(candidate, dict):
+                _prepared_candidate_facts(
+                    slot, candidate, dup, session.get("date")
+                )
+    return prepared
+
+
+def prepare_document(document: dict[str, Any]) -> dict[str, Any]:
+    """Independently re-derived document (core-owned facts filled).
+
+    Shared with conversion diagnostics so the adapter never
+    re-derives safety/selection facts itself (issue #98): the
+    checker restatement is the one Python derivation, and the
+    validity gate above judges the core output against it.
+    """
+    return _prepare_document(document)
 
 
 LOAD_FACT_KINDS = {
@@ -1294,10 +1907,11 @@ def _expected_top_set(
         return block(blocked_status, blocker)
     if sets < 2:
         return block("not_applicable", "fewer_than_two_sets")
-    # The supplied top_set_would_apply fact is the eligibility
-    # authority, mirroring core decide and the evaluator gate: false
-    # withholds structure even for a taxonomy main lift, true applies
-    # even without the flag, null (unknown) falls back to main_lift.
+    # The core-derived top_set_would_apply fact (re-derived from raw
+    # input in _prepare_document) is the eligibility authority,
+    # mirroring core decide and the evaluator gate: false withholds
+    # structure even for a taxonomy main lift, true applies even
+    # without the flag, null (unknown) falls back to main_lift.
     would_apply = candidate.get("top_set_would_apply")
     outside_policy = (candidate.get("load_fact") or {}).get("kind") != "e1rm" or (
         not would_apply if would_apply is not None else not candidate.get("main_lift")
@@ -3046,6 +3660,16 @@ def validate_output(
         )
         return violations
 
+    # Schema v18 raw input: independently re-derive the core-owned facts
+    # (hinge day, block week, DUP, competition/top-set, exposure,
+    # continuity) before the checks below consume them.
+    try:
+        document = _prepare_document(document)
+    except (KeyError, TypeError, ValueError) as exc:
+        return violations + [
+            Violation("malformed_input", f"input preparation failed: {exc}")
+        ]
+
     # Schema v11 typed RIR in the input document: every absolute
     # target/floor/cap/window bound is a working RIR 0..=5. The
     # core rejects anything above at decode, so such a document
@@ -3277,13 +3901,19 @@ def validate_output(
     # spinal selection total, required coverage, stable order,
     # programme outcomes) judge this list; final-entry, ledger and
     # time checks judge `chosen` (the trimmed session).
+    trims_diag = diagnostics.get("trims")
+    spinal_diag = (
+        trims_diag.get("spinal") if isinstance(trims_diag, Mapping) else None
+    )
     removed_claimed = list(
-        ((diagnostics.get("trims") or {}).get("spinal") or {}).get("removed_slots")
+        (spinal_diag.get("removed_slots") if isinstance(spinal_diag, Mapping) else None)
         or []
     )
     for field in ("minimum", "time_fit"):
+        field_diag = diagnostics.get(field)
         removed_claimed.extend(
-            (diagnostics.get(field) or {}).get("removed_slots") or []
+            (field_diag.get("removed_slots") if isinstance(field_diag, Mapping) else None)
+            or []
         )
     pretrim_chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = list(chosen)
     removed_slot_ids: list[str] = []

@@ -30,22 +30,23 @@ def flare_from(level: int | None) -> bool | None:
     return level >= 1
 
 
-def flare_severity(level: int | None) -> FlareSeverity | None:
+def flare_severity(
+    level: int | None, mild_max_level: int, full_min_level: int
+) -> FlareSeverity | None:
     """Judged severity of a symptom reading, or None if unknown.
 
-    The one mild/full boundary (DEC-SYMPTOM-08): level 0 is
-    settled (`none`), level 1 is `mild` (effort-only back
-    response), levels 2-3 are `full`. Consumers — the flag-off
-    engine, the Rust exporter stamping the core's typed fact —
-    match on this severity and never compare the raw level
-    themselves, so the boundary cannot drift between paths and
-    the Rust core compiles in no level literal. No reading is
-    None: unknown, never "no flare".
+    The mild/full boundary is policy from injuries.v1.yaml
+    `flare_severity` (DEC-SYMPTOM-08, issue #98 PR 2), supplied
+    by the caller: level 0 is settled (`none`), a positive level
+    up to `mild_max_level` is `mild`, from `full_min_level` it
+    is `full`. No boundary is compiled in, here or in the Rust
+    core, so the paths cannot drift. No reading is None:
+    unknown, never "no flare".
     """
     if level is None:
         return None
     if level <= 0:
         return "none"
-    if level == 1:
+    if level <= mild_max_level:
         return "mild"
     return "full"

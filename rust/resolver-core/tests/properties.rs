@@ -276,6 +276,42 @@ fn session_fit_facts() -> SessionFitFacts {
     }
 }
 
+fn calendar_input() -> CalendarInput {
+    CalendarInput {
+        block_start_date: None,
+        last_session_date: None,
+        session_dates: Vec::new(),
+        measured_override_dates: Vec::new(),
+        break_intervals: Vec::new(),
+        competition_date: None,
+        long_gap_days: 56,
+    }
+}
+
+fn undulation_disabled() -> UndulationInput {
+    UndulationInput {
+        enabled: false,
+        cycle_weeks: 0,
+        weeks: Vec::new(),
+        schemes: BTreeMap::new(),
+        main_only_schemes: Vec::new(),
+        fallback_main: "strength".to_string(),
+        fallback_accessory: "accessory".to_string(),
+        maximal_hinge_scheme: "maximal".to_string(),
+        maximal_hinge_allowed: false,
+        maximal_hinge_exercise_ids: Vec::new(),
+        hinge_warning_patterns: Vec::new(),
+    }
+}
+
+fn competition_settings() -> CompetitionSettings {
+    CompetitionSettings {
+        override_enabled: true,
+        peak_weeks: 4,
+        taper_days: 7,
+    }
+}
+
 fn modifier_inputs() -> ModifierInputs {
     fn band() -> ContinuityBandEstimate {
         ContinuityBandEstimate {
@@ -381,6 +417,7 @@ fn candidate(
         }),
         demands: BTreeMap::new(),
         dwell_count,
+        taxonomy_flags: Vec::new(),
         last_choice_date: None,
         suitability: rated.then_some(Suitability {
             can_do,
@@ -433,6 +470,134 @@ fn candidate_spec() -> impl Strategy<Value = CandidateSpec> {
         prop::option::of(0..4_u8),
         any::<bool>(),
     )
+}
+
+/// Translate the generated hard-exclusion spec into the raw
+/// safety rows the core derives from (schema v19): ratings
+/// become suitability rows, vetoes hard-exclude constraint
+/// records, injury exclusions an active synthetic region
+/// direct-linking those exercises, and a disabled spec flag
+/// disables its whole pattern (pattern disablement is
+/// pattern-level, never per-candidate). The candidate spec
+/// fields stay as the assertion oracle.
+fn safety_for(slots: &[SlotInput]) -> SafetyInput {
+    fn link(exercises: Vec<String>) -> ExerciseLink {
+        ExerciseLink {
+            patterns: Vec::new(),
+            muscles: Vec::new(),
+            flags: Vec::new(),
+            exercises,
+        }
+    }
+    let mut suitability_rows = Vec::new();
+    let mut constraint_rows = Vec::new();
+    let mut injured: Vec<String> = Vec::new();
+    let mut disabled: Vec<&str> = Vec::new();
+    for candidate in slots.iter().flat_map(|slot| &slot.candidates) {
+        if let Some(rating) = candidate.suitability {
+            suitability_rows.push(SuitabilityRow {
+                exercise_id: candidate.exercise_id.clone(),
+                rated_on: "2027-01-01".to_string(),
+                can_do: Some(rating.can_do),
+                will_do: Some(rating.will_do),
+                feels_bad: Some(rating.feels_bad),
+            });
+        }
+        if candidate.vetoed {
+            constraint_rows.push(ConstraintRow {
+                constraint_id: constraint_rows.len() as u64 + 1,
+                supersedes_constraint_id: None,
+                retired: false,
+                kind: "synthetic".to_string(),
+                region: "synthetic".to_string(),
+                severity: ConstraintSeverity::HardExclude,
+                forbidden_exercises: vec![candidate.exercise_id.clone()],
+                forbidden_patterns: Vec::new(),
+                since: None,
+                settled_on: None,
+                recorded_on: "2027-01-01".to_string(),
+            });
+        }
+        if candidate.injury_excluded {
+            injured.push(candidate.exercise_id.clone());
+        }
+        if candidate.pattern_disabled {
+            if let Some(pattern) = candidate.pattern.as_deref() {
+                if !disabled.contains(&pattern) {
+                    disabled.push(pattern);
+                }
+            }
+        }
+    }
+    SafetyInput {
+        symptom_rows: vec![
+            SymptomRow {
+                log_id: 1,
+                region: "low_back".to_string(),
+                logged_on: "2027-01-03".to_string(),
+                recorded_on: "2027-01-03".to_string(),
+                timing: "morning".to_string(),
+                level: 0,
+            },
+            SymptomRow {
+                log_id: 2,
+                region: "synthetic".to_string(),
+                logged_on: "2027-01-03".to_string(),
+                recorded_on: "2027-01-03".to_string(),
+                timing: "morning".to_string(),
+                level: 2,
+            },
+        ],
+        suitability_rows,
+        constraint_rows,
+        injury_regions: vec![
+            InjuryRegionPolicy {
+                region: "low_back".to_string(),
+                signal_enabled: true,
+                max_entry_age_days: 14,
+                direct: link(Vec::new()),
+                indirect: link(Vec::new()),
+                irritants: link(Vec::new()),
+            },
+            InjuryRegionPolicy {
+                region: "synthetic".to_string(),
+                signal_enabled: true,
+                max_entry_age_days: 14,
+                direct: link(injured),
+                indirect: link(Vec::new()),
+                irritants: link(Vec::new()),
+            },
+        ],
+        load_ceiling: LoadCeilingPolicy {
+            direct: 0.5,
+            indirect: 0.6,
+            excluded_regions: vec!["low_back".to_string()],
+        },
+        flare_policy: FlarePolicy {
+            back_region: "low_back".to_string(),
+            mild_max_level: 1,
+            full_min_level: 2,
+            erector_sets: 2,
+            erector_dose: DoseCeiling::Bodyweight,
+        },
+        suitability_defaults: Suitability {
+            can_do: true,
+            will_do: true,
+            feels_bad: false,
+        },
+        patterns: PATTERNS
+            .iter()
+            .map(|pattern| {
+                (
+                    (*pattern).to_string(),
+                    PatternPolicy {
+                        enabled: !disabled.contains(pattern),
+                        power: false,
+                    },
+                )
+            })
+            .collect(),
+    }
 }
 
 fn document() -> impl Strategy<Value = ResolverInput> {
@@ -500,6 +665,8 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                                 quality_stop: None,
                             },
                             permitted_patterns: PATTERNS.iter().map(|p| p.to_string()).collect(),
+                            allow_top_set: true,
+                            flare_override: None,
                             dup: None,
                             previous_choice: None,
                             candidates,
@@ -517,14 +684,22 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                 } else {
                     Vec::new()
                 };
+                let safety = safety_for(&slots);
                 ResolverInput {
                     schema_version: SUPPORTED_SCHEMA_VERSION,
                     session: Session {
                         date: "2027-01-04".to_string(),
                         session_type: "squat".to_string(),
+                        hinge_day_by_type: BTreeMap::from([
+                            ("squat".to_string(), false),
+                            ("hinge".to_string(), true),
+                            ("bench_squat".to_string(), false),
+                            ("bench_hinge".to_string(), true),
+                        ]),
                         hinge_day: false,
                     },
                     slots,
+                    safety,
                     choose_one_groups,
                     constraints: Constraints {
                         required_patterns: PATTERNS[..required_count]
@@ -563,12 +738,18 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                             backoff_percent: 0.85,
                             fallback_above_rir: rir(2),
                             max_absorbed_rir_bump: 1,
+                            rir_by_scheme: BTreeMap::from([
+                                ("maximal".to_string(), rir(1)),
+                                ("strength".to_string(), rir(2)),
+                            ]),
+                            default_rir: rir(2),
                             top_rir: Some(rir(1)),
                             blockers: TopSetBlockers { taper: false },
                         },
                     },
                     modifiers: modifier_inputs(),
-                    undulation: None,
+                    calendar: calendar_input(),
+                    undulation: undulation_disabled(),
                     under_mev: under_mev_disabled(),
                     deload: deload_neutral(),
                     back_flare: None,
@@ -610,8 +791,10 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                             warmup_set_seconds: 30.0,
                         },
                         modifiers: modifier_settings(),
+                        competition: competition_settings(),
                         load_adjustment: load_adjustment_settings(),
                     },
+                    resolved_undulation: None,
                 }
             },
         )
@@ -848,6 +1031,7 @@ proptest! {
             e1rm_age_days: Some(3),
         });
         candidate.suitability = None;
+        input.safety.suitability_rows.clear();
         input.settings.eligibility.require_can_do = false;
         // Now remove the facts: classes must read neutral.
         let candidate = &mut input.slots[0].candidates[0];
@@ -882,6 +1066,12 @@ fn document_single_slot() -> ResolverInput {
         session: Session {
             date: "2027-01-04".to_string(),
             session_type: "squat".to_string(),
+            hinge_day_by_type: BTreeMap::from([
+                ("squat".to_string(), false),
+                ("hinge".to_string(), true),
+                ("bench_squat".to_string(), false),
+                ("bench_hinge".to_string(), true),
+            ]),
             hinge_day: false,
         },
         slots: vec![SlotInput {
@@ -900,6 +1090,8 @@ fn document_single_slot() -> ResolverInput {
                 quality_stop: None,
             },
             permitted_patterns: vec!["squat".to_string()],
+            allow_top_set: true,
+            flare_override: None,
             dup: None,
             previous_choice: None,
             candidates: vec![candidate(
@@ -943,12 +1135,18 @@ fn document_single_slot() -> ResolverInput {
                 backoff_percent: 0.85,
                 fallback_above_rir: rir(2),
                 max_absorbed_rir_bump: 1,
+                rir_by_scheme: BTreeMap::from([
+                    ("maximal".to_string(), rir(1)),
+                    ("strength".to_string(), rir(2)),
+                ]),
+                default_rir: rir(2),
                 top_rir: Some(rir(1)),
                 blockers: TopSetBlockers { taper: false },
             },
         },
         modifiers: modifier_inputs(),
-        undulation: None,
+        calendar: calendar_input(),
+        undulation: undulation_disabled(),
         under_mev: under_mev_disabled(),
         deload: deload_neutral(),
         back_flare: None,
@@ -990,9 +1188,13 @@ fn document_single_slot() -> ResolverInput {
                 warmup_set_seconds: 30.0,
             },
             modifiers: modifier_settings(),
+            competition: competition_settings(),
             load_adjustment: load_adjustment_settings(),
         },
+        resolved_undulation: None,
+        safety: safety_for(&[]),
     };
+    input.safety = safety_for(&input.slots);
     input.slots[0].candidates[0].dwell_count = 1;
     input
 }

@@ -1200,6 +1200,7 @@ def _apply_back_flare_stage(
     template: templates.SessionTemplate,
     thresholds,
     post_adjustment_primary_rir,
+    injury_config=None,
 ):
     """Hold effort and cap erector dose for a recorded back flare.
 
@@ -1214,7 +1215,14 @@ def _apply_back_flare_stage(
         # Effort hold runs after the per-lift adjustment; the erector dose ceiling follows it. Keeping the
         # hold out of build_item stops a low-adjustment case from solving load at a harder RIR
         # and then displaying a higher RIR (DEC-BACK-03).
-        mild = flare_severity(context.symptom_level) == "mild"
+        cfg = injury_config or injury_signal_mod.InjuryConfig.load()
+        if cfg.flare_mild_max_level is None or cfg.flare_full_min_level is None:
+            raise ValueError(
+                "injuries config missing required key: flare_severity"
+            )
+        mild = flare_severity(
+            context.symptom_level, cfg.flare_mild_max_level, cfg.flare_full_min_level
+        ) == "mild"
         adjusted_items, flare_hold = _apply_back_flare_effort(
             tuple(items), context, thresholds,
             target_rir=(thresholds.back_flare_mild_main_rir if mild else None),
@@ -1635,7 +1643,8 @@ def _apply_minimum_session_stage(
         )
         target = minimum_target_minutes or minimum_cfg.default_target_minutes
         pre_issues = validate_prescription(
-            tuple(items), context, document, session_type, for_date
+            tuple(items), context, document, session_type, for_date,
+            session_types_body=config.session_types if config is not None else None,
         )
         for exercise_id, reason in constraint_report.vetoes:
             pre_issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
@@ -1882,7 +1891,10 @@ def _finalize_prescription(
                 f"trimmed {', '.join(capped_ids)} to {cap_cfg.accessory_max_sets} set(s)"
             )
 
-    issues = validate_prescription(tuple(items), context, document, session_type, for_date)
+    issues = validate_prescription(
+        tuple(items), context, document, session_type, for_date,
+        session_types_body=config.session_types if config is not None else None,
+    )
     for exercise_id, reason in constraint_report.vetoes:
         issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
 
@@ -2372,12 +2384,14 @@ def _build_on_store(
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
     features = store.features
-    # Region/link table from the bundle document; ceiling values
-    # from the resolved profile (YAML snapshot when unoverridden),
-    # so a settings override moves the flag-off load guard. A
-    # bundle without the injuries document (old saved inputs) falls
-    # back to the file the load guard itself would have read, still
-    # with the profile ceilings applied.
+    # Region/link table from the bundle document; ceiling values and
+    # excluded regions come from the resolved profile, so those
+    # overrides move the flag-off load guard. The structural injury
+    # policy (flare boundary, back-flare region) is Rust-core-only;
+    # flag-off keeps the YAML boundary and low_back semantics
+    # (issue #98 PR 2). A bundle without the injuries document (old
+    # saved inputs) falls back to the file the load guard itself
+    # would have read, still with the profile ceilings applied.
     injury_config = features.injury_config(
         injury_signal_mod.InjuryConfig.from_document(
             config.injuries, taxonomy=store.taxonomy
@@ -2606,6 +2620,7 @@ def _build_on_store(
     warnings.extend(injury_warnings)
     items, flare_note, post_flare_primary_rir, flare_warnings = _apply_back_flare_stage(
         context, items, template, thresholds, post_adjustment_primary_rir,
+        injury_config=injury_config,
     )
     warnings.extend(flare_warnings)
     items, fallback_level, continuity_cal, continuity_warnings = _apply_continuity_stage(
@@ -3921,13 +3936,13 @@ def _apply_undulation(
             name, exercise_id=item.exercise_id, essential=item.essential,
             maximal_hinge_allowed=maximal_hinge_allowed,
         ):
-            name = "strength" if item.essential else "accessory"
+            name = undulation.fallback_for(item.essential)
         scheme = schemes.get(name)
         pattern = context.entity(item.exercise_id).get("pattern")
         if (
-            name == "maximal"
+            name == schemes.maximal_hinge_scheme
             and item.essential
-            and str(pattern) == "hinge"
+            and str(pattern) in schemes.maximal_hinge_warning_patterns
         ):
             hinge_warnings.append(
                 f"DEC-RESOLVER-04: maximal hinge allowed for {item.exercise_id}; "
@@ -4850,9 +4865,12 @@ def validate_prescription(
     document,
     session_type: str,
     for_date: str,
+    *,
+    session_types_body: str | None = None,
 ) -> list[str]:
     """V0-SCOPE §4.4: a prescription must be executable before it is shown."""
     issues: list[str] = []
+    hinge_day = templates.hinge_day_for(session_type, session_types_body)
 
     for item in items:
         if item.load_kg is None:
@@ -4869,7 +4887,7 @@ def validate_prescription(
             )
         if (
             context.entity(item.exercise_id).get("direct_erector", False)
-            and session_type in templates.HINGE_SESSION_TYPES
+            and hinge_day
         ):
             # PRG-SCHED-001: direct erector work never belongs on the hinge day.
             issues.append(f"ERECTOR_ON_HINGE_DAY:{item.exercise_id}")

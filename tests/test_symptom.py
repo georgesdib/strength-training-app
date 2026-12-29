@@ -97,7 +97,7 @@ def test_flare_definition(level, expected):
 def test_flare_severity_is_the_one_boundary(level, expected):
     # The typed fact every consumer matches on; nobody else
     # compares the raw level to decide mild vs full.
-    assert flare_severity(level) == expected
+    assert flare_severity(level, 1, 2) == expected
 
 
 def test_block_week_is_measured_from_the_declaration():
