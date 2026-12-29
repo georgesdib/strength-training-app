@@ -37,6 +37,23 @@ attribution_lookback_days: 7
 load_ceiling:
   direct: 0.50
   indirect: 0.60
+  # Regions that never cap here because another stage owns their
+  # response: the low back's response is the back-flare effort hold
+  # and erector dose ceiling (MOD-BACK-001); capping it here too
+  # would double-apply one reading. Structural policy like the
+  # region links below, not an Athlete Profile setting.
+  excluded_regions: [low_back]
+
+# Flare severity boundary on the 0..=3 symptom scale (DEC-SYMPTOM-08):
+# level 1 is a mild flare (effort hold, direct links excluded), levels
+# 2-3 a full flare (load/RIR response, every linked lift excluded).
+# The boundary is policy, so it lives here and is supplied to every
+# consumer -- the Python paths and the Rust core alike -- never
+# compiled into either. Structural policy, not an Athlete Profile
+# setting: changing it redefines what a recorded level means.
+flare_severity:
+  mild_max_level: 1
+  full_min_level: 2
 
 # Defaults for every region. A region may override any of them inline, using the same key
 # names; only overrides that differ from the default need to be written.
@@ -78,10 +95,11 @@ regions:
   # ---------------------------------------------------------------------
   low_back:
     label: "Low back"
-    # Joins the injury signal; the back rules (MOD-BACK-001) keep reading this region
-    # directly. A local deload on top of it
+    # Joins the injury signal; `back_flare: true` marks the one region
+    # the back-flare stage (MOD-BACK-001) reads. Exactly one region
+    # may carry it. A local deload on top of it
     # cannot double the load cut: the reducer compares against the factor already applied.
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, back_flare: true}
     links:
       # Direct: the spine is the target or is loaded as a prime mover. Hinges put a lumbar
       # moment on the spine even when the erectors are not the "target" (Swinton 2011,

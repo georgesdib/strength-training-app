@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 18,
+  "schema_version": 19,
   "assignment": [
     {
       "slot_id": "power",
@@ -205,21 +205,21 @@
       "accessory_fill_sets": 0,
       "accessory_capped_sets": 0,
       "load_reduction": {
-        "injury_ceiling": 0.5,
-        "factor": 0.9,
+        "injury_ceiling": 0.6,
+        "factor": 0.95,
         "rir_bump": 1,
         "lift_adjustment": 0.0,
         "lift_triggered": false,
         "deload_applied": false,
         "deload_load_ratio": 1.0,
-        "supplied_load_ratio": 0.8780487804878049,
+        "supplied_load_ratio": 0.9268292682926829,
         "technique_ratio": 1.0,
         "technique_factor": null,
         "continuity_band": "short",
         "continuity_factor": 1.0,
         "continuity_calibrated": false,
         "rationale_refs": [
-          "injury_ceiling:0.50",
+          "injury_ceiling:0.60",
           "MOD-GAP-001"
         ]
       },
@@ -340,7 +340,7 @@
         "slot_id": "squat_main",
         "exercise_id": "synthetic_squat_to_box",
         "reason": "constraint_veto",
-        "detail": "synthetic constraint veto"
+        "detail": "hard_exclude constraint 1 (synthetic synthetic)"
       },
       {
         "slot_id": "bench_support",
@@ -580,7 +580,8 @@
         "core_anti_extension=synthetic_ab_wheel"
       ],
       "limitations": [
-        "stimulus_to_fatigue_missing_rating:core_anti_extension"
+        "stimulus_to_fatigue_missing_rating:core_anti_extension",
+        "injury_region_weights_missing:synthetic_shoulder"
       ]
     },
     "search_order": [
@@ -832,7 +833,8 @@
       "filled": []
     },
     "limitations": [
-      "stimulus_to_fatigue_missing_rating:core_anti_extension"
+      "stimulus_to_fatigue_missing_rating:core_anti_extension",
+      "injury_region_weights_missing:synthetic_shoulder"
     ]
   },
   "warnings": [

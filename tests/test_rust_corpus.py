@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 18,
+        "schema_version": 19,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -424,7 +424,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 18,
+        "schema_version": 19,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -865,13 +865,15 @@ def test_validity_safety_override_uses_final_injury_load() -> None:
         {"load_kg": 77.5, "reps": 3, "rir": "warm_up"},
         {"load_kg": 94.0, "reps": 2, "rir": "warm_up"},
     ]
-    document["settings"]["injury_preference"]["active_regions"] = ["low_back"]
-    # Active region but no linked exercise on the final session: the
-    # injury load is zero, so outside_policy (not the safety rewrite)
-    # is expected.
+    # Active region (synthetic_shoulder, schema v19 raw rows)
+    # linked to the chosen lift, but with no region weights the
+    # injury load is zero, so outside_policy (not the safety
+    # rewrite) is expected.
     codes = [v.code for v in validity.validate_output(document, output)]
     assert "top_set_structure" in codes
-    chosen["injury_regions"] = ["low_back"]
+    document["settings"]["injury_preference"]["region_weights"][
+        "synthetic_shoulder"
+    ] = {"axial_spinal": 1.0}
     assert validity.validate_output(document, output) == []
     document["constraints"]["top_set"]["intent"] = "preferred"
     assert validity.validate_output(document, output) == []
@@ -1026,3 +1028,36 @@ def test_rust_cli_present_when_required() -> None:
             "(cargo build --manifest-path rust/Cargo.toml --release "
             "--locked -p resolver-cli)"
         )
+
+
+def test_validity_safety_rederivation_catches_tampered_rows() -> None:
+    """Schema v19: checker re-derives safety from raw rows, so an
+    output that ignores a full flare / veto / cannot-do rating is
+    a violation, not a pass."""
+    document, output = _fixture()
+    assert validity.validate_output(document, output) == []
+    # Raise the synthetic shoulder flare to full: the chosen
+    # indirect-linked lifts are now injury-excluded.
+    tampered = copy.deepcopy(document)
+    for row in tampered["safety"]["symptom_rows"]:
+        if row["region"] == "synthetic_shoulder":
+            row["level"] = 2
+    codes = [v.code for v in validity.validate_output(tampered, output)]
+    assert codes
+    # A hard-exclude constraint on a chosen lift vetoes it.
+    tampered = copy.deepcopy(document)
+    tampered["safety"]["constraint_rows"].append({
+        "constraint_id": 99, "supersedes_constraint_id": None,
+        "retired": False, "kind": "synthetic", "region": "synthetic",
+        "severity": "hard_exclude",
+        "forbidden_exercises": ["synthetic_ssb_squat"],
+        "forbidden_patterns": [], "since": None, "settled_on": None,
+        "recorded_on": "2027-01-01",
+    })
+    codes = [v.code for v in validity.validate_output(tampered, output)]
+    assert codes
+    # Malformed safety policy is malformed input, never guessed.
+    tampered = copy.deepcopy(document)
+    tampered["safety"]["flare_policy"]["full_min_level"] = 3
+    codes = [v.code for v in validity.validate_output(tampered, output)]
+    assert "malformed_input" in codes

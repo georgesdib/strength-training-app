@@ -21,8 +21,13 @@ This page is the how-to. The behaviour those mappings feed is in
 | `max_entry_age_days` | signal + deload | a reading older than this cannot speak for today |
 | `policy.signal` | signal | `false` removes the region from the signal (no ceiling, no selection penalty, no review certificate) |
 | `policy.deload` | deload | `false` keeps the region out of the local reactive deload |
+| `policy.back_flare` | back-flare stage + resolver | marks the one region whose readings drive the back-flare hold/dose; exactly one region must carry it |
+| `load_ceiling.direct` / `.indirect` | load ceiling | load cap while a linked region is active (Athlete Profile overridable) |
+| `load_ceiling.excluded_regions` | load ceiling | regions that never cap here because another stage owns their response (currently `low_back`) |
+| `flare_severity.mild_max_level` / `.full_min_level` | severity derivation | contiguous mild/full boundary on the 0-3 symptom scale |
 
-Nothing else reads the file. A region with both consumers off is recorded and displayed but
+The last four are structural policy like the links: edited in YAML, validated fail-fast at
+load, no Athlete Profile editor. Nothing else reads the file. A region with both consumers off is recorded and displayed but
 changes no prescription.
 
 ## 2. How a lift is matched

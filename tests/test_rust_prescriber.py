@@ -413,7 +413,7 @@ def _triggered_lift_and_ceiling(monkeypatch, ceiling):
     -0.2 adjustment for bench_press and the given ceiling.
     """
     from strength_coach.features.lift_adjustment import LiftComponents
-    from strength_coach.prescribe import engine, rust_export
+    from strength_coach.prescribe import rust_export
 
     monkeypatch.setattr(
         rust_export.lift_adjustment,
@@ -428,13 +428,30 @@ def _triggered_lift_and_ceiling(monkeypatch, ceiling):
             for exercise_id in ids
         },
     )
-    monkeypatch.setattr(
-        engine.load_guard,
-        "injury_ceiling_from_signal",
-        lambda exercise_id, entity=None, *, signal, config=None: (
-            ceiling if exercise_id == "bench_press" else 1.0
-        ),
-    )
+    # The ceiling is core-derived from raw safety rows (schema
+    # v19): inject a synthetic active region indirect-linking
+    # bench_press at the given ceiling value.
+    real_safety = rust_export._safety_document
+
+    def safety_with_ceiling(*args, **kwargs):
+        document = real_safety(*args, **kwargs)
+        document["symptom_rows"].append({
+            "log_id": 999_001, "region": "synthetic_ceiling",
+            "logged_on": "2026-09-06", "recorded_on": "2026-09-06",
+            "timing": "pre_session", "level": 1,
+        })
+        empty = {"patterns": [], "muscles": [], "flags": [], "exercises": []}
+        document["injury_regions"].append({
+            "region": "synthetic_ceiling", "signal_enabled": True,
+            "max_entry_age_days": 14,
+            "direct": dict(empty),
+            "indirect": {**empty, "exercises": ["bench_press"]},
+            "irritants": dict(empty),
+        })
+        document["load_ceiling"]["indirect"] = ceiling
+        return document
+
+    monkeypatch.setattr(rust_export, "_safety_document", safety_with_ceiling)
 
 
 @requires_cli
@@ -995,10 +1012,13 @@ def test_exporter_forced_slot_facts_and_generation_unchanged(synthetic):
     assert len(forced["candidates"]) == 1
     candidate = forced["candidates"][0]
     assert candidate["exercise_id"] == "pull_up"
-    assert candidate["suitability"] is not None
-    assert "e1rm_basis" in candidate and "injury_regions" in candidate
-    assert candidate["vetoed"] is False
-    assert candidate["injury_excluded"] is False
+    assert any(
+        row["exercise_id"] == "pull_up"
+        for row in document["safety"]["suitability_rows"]
+    )
+    assert "e1rm_basis" in candidate and "taxonomy_flags" in candidate
+    assert "vetoed" not in candidate
+    assert "injury_excluded" not in candidate
 
 
 @requires_cli
@@ -1119,7 +1139,7 @@ def test_forced_item_builder_quality_stop_is_yaml_supplied():
     assert any("Mutated YAML stop wording" in w for w in warnings)
 
 
-def test_forced_prevalidation_unit_reasons():
+def test_forced_refusal_maps_core_typed_reasons():
     slot = {
         "id": "swap-1",
         "permitted_patterns": ["squat"],
@@ -1153,27 +1173,34 @@ def test_forced_prevalidation_unit_reasons():
             "unknown_reason": None,
         },
     }
-    ineligible = [
-        ({"pattern_disabled": True}, "pattern_disabled"),
-        ({"pattern": None}, "pattern_not_permitted"),
-        ({"spinal_cost": None}, "spinal_cost_unknown"),
-    ]
-    for overrides, reason in ineligible:
-        with pytest.raises(ResolverBuildError) as excinfo:
-            rust_prescriber._validate_forced_candidate(
-                slot, {**base, **overrides}, {}, eligibility={}
-            )
-        assert excinfo.value.details["rust_failure"] == "forced_ineligible"
-        assert excinfo.value.details["reason"] == reason
-        assert "cannot substitute ex" in str(excinfo.value)
-    with pytest.raises(ResolverBuildError) as excinfo:
-        rust_prescriber._validate_forced_candidate(
-            slot,
-            {**base, "suitability": None},
-            {},
-            eligibility={"require_can_do": True},
-        )
-    assert excinfo.value.details["reason"] == "unrated"
+    # No adapter pre-validation (issue #98 PR 2): the core runs
+    # first and its typed exclusion maps to the athlete-actionable
+    # refusal. Cannot-do is its own reason, never a constraint veto.
+    for reason in (
+        "pattern_disabled", "pattern_not_permitted", "constraint_veto",
+        "injury_excluded", "unrated", "cannot_do", "will_do", "feels_bad",
+    ):
+        output = {"diagnostics": {"exclusions": [{
+            "slot_id": "swap-1", "exercise_id": "ex",
+            "reason": reason, "detail": "core detail",
+        }]}}
+        refusal = rust_prescriber._forced_refusal(output, "swap-1", "ex", base)
+        assert refusal is not None
+        assert refusal.details["rust_failure"] == "forced_ineligible"
+        assert refusal.details["reason"] == reason
+        assert "cannot substitute ex" in str(refusal)
+        assert "core detail" in str(refusal)
+    # Eligible but unplaced with unknown spinal cost: typed refusal.
+    refusal = rust_prescriber._forced_refusal(
+        {"diagnostics": {"exclusions": []}}, "swap-1", "ex",
+        {**base, "spinal_cost": None},
+    )
+    assert refusal is not None
+    assert refusal.details["reason"] == "spinal_cost_unknown"
+    # Eligible and placeable: no refusal.
+    assert rust_prescriber._forced_refusal(
+        {"diagnostics": {"exclusions": []}}, "swap-1", "ex", base
+    ) is None
 
     def fact(**overrides):
         return {**base["load_fact"], **overrides}
@@ -1274,10 +1301,10 @@ def test_forced_prevalidation_unit_reasons():
             },
         ),
     ]
+    from strength_coach.prescribe import rust_validity
+
     for supported_slot, candidate in supported:
-        rust_prescriber._validate_forced_candidate(
-            supported_slot, candidate, {}, eligibility={}
-        )
+        assert rust_validity.load_fact_error(supported_slot, candidate) is None
 
     # Inconsistent facts refuse clearly, naming the shape.
     invalid = [
@@ -1306,18 +1333,17 @@ def test_forced_prevalidation_unit_reasons():
         {**base, "load_fact": fact(kind="bodyweight", base_load_kg=0.0)},
     ]
     for candidate in invalid:
-        with pytest.raises(ResolverBuildError) as excinfo:
-            rust_prescriber._validate_forced_candidate(
-                slot, candidate, {}, eligibility={}
-            )
-        assert excinfo.value.details["rust_failure"] == "forced_invalid_load_fact"
-        assert excinfo.value.details["reason"] == "invalid_load_fact"
-        assert "invalid load fact" in str(excinfo.value)
-        assert "disable the Rust resolver" in str(excinfo.value)
+        assert rust_validity.load_fact_error(slot, candidate) is not None
+    # The core refusal maps to the invalid-fact error shape.
+    error = rust_prescriber._forced_invalid_fact("ex", "e1rm", "core detail")
+    assert error.details["rust_failure"] == "forced_invalid_load_fact"
+    assert error.details["reason"] == "invalid_load_fact"
+    assert "invalid load fact" in str(error)
+    assert "disable the Rust resolver" in str(error)
 
 
 @requires_cli
-def test_flag_on_veto_refuses_before_cli_without_fallback(monkeypatch):
+def test_flag_on_veto_refuses_via_core_without_fallback(monkeypatch):
     from strength_coach.prescribe import engine
     from strength_coach.store import repositories
     from strength_coach.web import plan_amendments
@@ -1334,13 +1360,8 @@ def test_flag_on_veto_refuses_before_cli_without_fallback(monkeypatch):
         )
         conn.commit()
         _enable(conn, RUST_CLI)
-        cli_calls = []
-        monkeypatch.setattr(
-            rust_prescriber,
-            "run_rust_cli",
-            lambda *a, **k: cli_calls.append(a)
-            or (_ for _ in ()).throw(AssertionError("CLI must not run")),
-        )
+        # The core runs first and returns the typed veto reason
+        # (issue #98 PR 2); no adapter pre-validation, no fallback.
         monkeypatch.setattr(
             engine,
             "build_item",
@@ -1351,7 +1372,6 @@ def test_flag_on_veto_refuses_before_cli_without_fallback(monkeypatch):
         with pytest.raises(ResolverBuildError) as excinfo:
             _replacement(conn, "bench_press")
         assert excinfo.value.details["reason"] == "constraint_veto"
-        assert cli_calls == []
         # The amend surface converts the refusal, still no fallback.
         with pytest.raises(plan_amendments.PlanAmendmentError) as amend_exc:
             plan_amendments._build_replacement_item(
@@ -1392,9 +1412,9 @@ def test_flag_on_injury_and_suitability_refuse_without_fallback(monkeypatch):
             ),
         )
         for exercise_id, rating, reason in (
-            # Cannot-do is exported as a constraint veto (suitability:
-            # can_do = 0), which precedes suitability in core order.
-            ("dumbbell_row", {"can_do": False}, "constraint_veto"),
+            # Cannot-do is its own typed reason (issue #98 PR 2),
+            # never folded into the constraint veto.
+            ("dumbbell_row", {"can_do": False}, "cannot_do"),
             ("kettlebell_swing", {"will_do": False}, "will_do"),
             ("leg_extension", {"feels_bad": True}, "feels_bad"),
         ):
@@ -1764,7 +1784,11 @@ def test_forced_prune_neutralises_programme_facts() -> None:
     assert pruned["trims"]["mrv"]["enabled"] is False
     assert pruned["trims"]["spinal"]["prior_cost"] == 0.0
     assert pruned["trims"]["spinal"]["cap"] == 1_000_000
-    assert pruned["back_flare"] is None
+    # Safety rows stay (eligibility/back-flare see real state);
+    # only the ceiling policy is neutralised (schema v19).
+    assert pruned["safety"]["symptom_rows"] == document["safety"]["symptom_rows"]
+    assert pruned["safety"]["load_ceiling"]["direct"] == 1.0
+    assert pruned["safety"]["load_ceiling"]["indirect"] == 1.0
 
 
 @requires_cli

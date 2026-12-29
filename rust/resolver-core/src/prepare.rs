@@ -1,17 +1,23 @@
-//! Core derivation of PR 1 facts from raw inputs (schema v18, issue #98).
+//! Core derivation of policy facts from raw inputs (issue #98).
 //!
 //! The adapter supplies raw dated facts and resolved YAML policy. This pass
 //! derives the session hinge day, block week, DUP plan/per-slot scheme,
 //! competition window and top-set RIR, top-set eligibility facts, exposure
-//! inputs and continuity anchors before the existing selection pipeline runs.
+//! inputs and continuity anchors (schema v18, PR 1), and the safety facts:
+//! injury/flare/back-flare state, suitability, constraint vetoes, pattern
+//! disablement, injury exclusion/regions, the per-lift injury ceiling and
+//! the per-candidate back-flare treatment (schema v19, PR 2), before the
+//! existing selection pipeline runs.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dates::Date;
 use crate::input::{
-    Candidate, CompetitionSettings, ContinuityAnchor, DupSlot, E1rmBasis, ExposureInputs,
-    LoadFactKind, ResolverInput, Role, SlotInput, TopSetBlockers, TopSetConstraint,
-    UndulationFacts, UndulationInput,
+    BackFlareFacts, BackFlarePolicy, Candidate, CompetitionSettings, ConstraintSeverity,
+    ContinuityAnchor, DupSlot, E1rmBasis, ExposureInputs, FlareOverride, FlarePolicy, FlareReading,
+    FlareSeverity, LoadFactKind, ResolverInput, Role, SafetyInput, SlotInput, Suitability,
+    SymptomRow, TopSetBlockers, TopSetConstraint, UndulationFacts, UndulationInput,
+    MAX_FLARE_LEVEL,
 };
 use crate::loads::epley_denominator;
 use crate::rir::WorkingRir;
@@ -310,13 +316,412 @@ fn prepare_candidate(
     );
 }
 
-/// Derive every PR 1 core-owned fact from the raw document (schema v18).
+fn severity(level: u8, policy: &FlarePolicy) -> FlareSeverity {
+    if level == 0 {
+        FlareSeverity::None
+    } else if level <= policy.mild_max_level {
+        FlareSeverity::Mild
+    } else {
+        FlareSeverity::Full
+    }
+}
+
+/// Latest symptom row for one region as of the session date.
+///
+/// The log is append-only, so a correction is a later row: the
+/// latest row wins for each (date, timing), then the latest
+/// surviving row is the state. `known_as_of` additionally
+/// requires the row to have been recorded on or before the
+/// session date — a reading entered later about an earlier
+/// day was not knowledge available then. The dated back-flare
+/// state reads the declared date alone.
+fn latest_symptom<'a>(
+    rows: &'a [SymptomRow],
+    region: &str,
+    session_date: Date,
+    known_as_of: bool,
+) -> Option<&'a SymptomRow> {
+    let mut deduped: BTreeMap<(&str, &str), &SymptomRow> = BTreeMap::new();
+    for row in rows {
+        if row.region.to_lowercase() != region {
+            continue;
+        }
+        let Some(logged) = Date::parse_prefix(&row.logged_on) else {
+            continue;
+        };
+        if logged > session_date {
+            continue;
+        }
+        if known_as_of {
+            let Some(recorded) = Date::parse_prefix(&row.recorded_on) else {
+                continue;
+            };
+            if recorded > session_date {
+                continue;
+            }
+        }
+        let key = (row.logged_on.as_str(), row.timing.as_str());
+        match deduped.get(&key) {
+            Some(current) if current.log_id >= row.log_id => {}
+            _ => {
+                deduped.insert(key, row);
+            }
+        }
+    }
+    deduped
+        .into_values()
+        .max_by_key(|row| (row.logged_on.as_str(), row.log_id))
+}
+
+#[allow(clippy::too_many_lines)] // one exhaustive safety-policy validation table
+fn validate_safety(safety: &SafetyInput, session_date: &str) -> Result<Date, ResolveError> {
+    let day = Date::parse_prefix(session_date).ok_or_else(|| {
+        invalid(format!(
+            "session.date {session_date:?} is not an ISO date; safety state cannot be derived"
+        ))
+    })?;
+    let policy = &safety.flare_policy;
+    if policy.back_region.is_empty()
+        || policy.mild_max_level == 0
+        || policy.full_min_level != policy.mild_max_level + 1
+        || policy.full_min_level > MAX_FLARE_LEVEL
+    {
+        return Err(invalid(format!(
+            "safety.flare_policy severity boundary is malformed (mild_max_level {}, full_min_level {}); \
+             the boundary must split the symptom scale with no gap",
+            policy.mild_max_level, policy.full_min_level
+        )));
+    }
+    for (name, value) in [
+        ("direct", safety.load_ceiling.direct),
+        ("indirect", safety.load_ceiling.indirect),
+    ] {
+        if !value.is_finite() || value <= 0.0 || value > 1.0 {
+            return Err(invalid(format!(
+                "safety.load_ceiling.{name} must be in (0, 1], got {value}"
+            )));
+        }
+    }
+    let mut regions: BTreeSet<&str> = BTreeSet::new();
+    for region in &safety.injury_regions {
+        if region.region.is_empty() || !regions.insert(region.region.as_str()) {
+            return Err(invalid(format!(
+                "safety.injury_regions has an empty or duplicate region {:?}",
+                region.region
+            )));
+        }
+        if region.max_entry_age_days == 0 {
+            return Err(invalid(format!(
+                "safety.injury_regions.{} max_entry_age_days must be positive",
+                region.region
+            )));
+        }
+    }
+    let mut log_ids: BTreeSet<u64> = BTreeSet::new();
+    for row in &safety.symptom_rows {
+        if !log_ids.insert(row.log_id) {
+            return Err(invalid(format!(
+                "safety.symptom_rows has duplicate log_id {}",
+                row.log_id
+            )));
+        }
+        if row.level > MAX_FLARE_LEVEL {
+            return Err(invalid(format!(
+                "safety.symptom_rows log_id {} level {} is off the symptom scale",
+                row.log_id, row.level
+            )));
+        }
+        if Date::parse_prefix(&row.logged_on).is_none()
+            || Date::parse_prefix(&row.recorded_on).is_none()
+        {
+            return Err(invalid(format!(
+                "safety.symptom_rows log_id {} has a malformed logged_on/recorded_on date",
+                row.log_id
+            )));
+        }
+    }
+    let mut ratings: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for row in &safety.suitability_rows {
+        if Date::parse_prefix(&row.rated_on).is_none() {
+            return Err(invalid(format!(
+                "safety.suitability_rows for {:?} has a malformed rated_on date",
+                row.exercise_id
+            )));
+        }
+        if !ratings.insert((row.exercise_id.as_str(), row.rated_on.as_str())) {
+            return Err(invalid(format!(
+                "safety.suitability_rows has duplicate ratings for {:?} on {}",
+                row.exercise_id, row.rated_on
+            )));
+        }
+    }
+    let mut constraint_ids: BTreeSet<u64> = BTreeSet::new();
+    let mut successors: BTreeSet<u64> = BTreeSet::new();
+    for row in &safety.constraint_rows {
+        if !constraint_ids.insert(row.constraint_id) {
+            return Err(invalid(format!(
+                "safety.constraint_rows has duplicate constraint_id {}",
+                row.constraint_id
+            )));
+        }
+        if let Some(parent) = row.supersedes_constraint_id {
+            if !successors.insert(parent) {
+                return Err(invalid(format!(
+                    "safety.constraint_rows constraint {parent} has more than one successor"
+                )));
+            }
+        }
+        for (name, value) in [
+            ("since", row.since.as_deref()),
+            ("settled_on", row.settled_on.as_deref()),
+            ("recorded_on", Some(row.recorded_on.as_str())),
+        ] {
+            if let Some(value) = value {
+                if Date::parse_prefix(value).is_none() {
+                    return Err(invalid(format!(
+                        "safety.constraint_rows constraint {} has a malformed {name} date",
+                        row.constraint_id
+                    )));
+                }
+            }
+        }
+    }
+    Ok(day)
+}
+
+/// Derive every safety fact from the raw rows and resolved
+/// policy (schema v19, issue #98 PR 2).
+///
+/// Injury state: a region is active when its latest
+/// known-as-of reading is a flare no older than the region's
+/// entry-age limit; older or settled readings are not active
+/// (monitoring/review evidence is a display concern, not a
+/// prescription input). A mild active flare excludes direct
+/// links only, a full flare every linked lift, and irritants
+/// exclude at any active reading. The injury ceiling caps
+/// directly/indirectly linked lifts of active regions except
+/// the regions another stage owns. Suitability is the latest
+/// rating on or before the date with supplied defaults for
+/// absent flags. A hard-exclude constraint in force on the
+/// date vetoes by exercise or pattern; supersession and
+/// retirement chains resolve on declared dates. The modifier
+/// flare is the latest known-as-of back reading; the
+/// back-flare state and per-candidate treatment read the
+/// latest dated back reading.
+#[allow(clippy::too_many_lines)] // one linear safety derivation, kept in reading order
+fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
+    let safety = out.safety.clone();
+    let day = validate_safety(&safety, &out.session.date)?;
+    let policy = &safety.flare_policy;
+
+    // Active regions, in configured order, with their severity.
+    let mut active: Vec<(&crate::input::InjuryRegionPolicy, FlareSeverity)> = Vec::new();
+    for region in &safety.injury_regions {
+        if !region.signal_enabled {
+            continue;
+        }
+        let Some(latest) = latest_symptom(&safety.symptom_rows, &region.region, day, true) else {
+            continue;
+        };
+        let logged = Date::parse_prefix(&latest.logged_on).expect("validated above");
+        if latest.level > 0 && day.days_between(logged) <= i64::from(region.max_entry_age_days) {
+            active.push((region, severity(latest.level, policy)));
+        }
+    }
+    out.settings.injury_preference.active_regions = active
+        .iter()
+        .map(|(region, _)| region.region.clone())
+        .collect();
+
+    // Modifier flare: latest known-as-of back reading.
+    out.modifiers.flare =
+        latest_symptom(&safety.symptom_rows, &policy.back_region, day, true).map(|row| {
+            FlareReading {
+                level: row.level,
+                severity: severity(row.level, policy),
+            }
+        });
+
+    // Back-flare state: latest dated back reading.
+    let dated_back = latest_symptom(&safety.symptom_rows, &policy.back_region, day, false);
+    let dated_flare = dated_back.is_some_and(|row| row.level > 0);
+    out.back_flare = dated_back
+        .filter(|row| row.level > 0)
+        .map(|row| BackFlareFacts {
+            level: row.level,
+            severity: severity(row.level, policy),
+            on: Some(row.logged_on.clone()),
+            erector_sets: policy.erector_sets,
+            erector_dose: policy.erector_dose,
+        });
+
+    // Suitability: latest rating on or before the date.
+    let mut suitability: BTreeMap<&str, Suitability> = BTreeMap::new();
+    let mut rated_on: BTreeMap<&str, &str> = BTreeMap::new();
+    for row in &safety.suitability_rows {
+        if row.rated_on.as_str() > out.session.date.as_str() {
+            continue;
+        }
+        if rated_on
+            .get(row.exercise_id.as_str())
+            .is_some_and(|current| *current >= row.rated_on.as_str())
+        {
+            continue;
+        }
+        rated_on.insert(row.exercise_id.as_str(), row.rated_on.as_str());
+        let defaults = safety.suitability_defaults;
+        suitability.insert(
+            row.exercise_id.as_str(),
+            Suitability {
+                can_do: row.can_do.unwrap_or(defaults.can_do),
+                will_do: row.will_do.unwrap_or(defaults.will_do),
+                feels_bad: row.feels_bad.unwrap_or(defaults.feels_bad),
+            },
+        );
+    }
+
+    // Constraints in force on the date, lowest id first so the
+    // recorded veto reason is deterministic.
+    let successor_start: BTreeMap<u64, String> = safety
+        .constraint_rows
+        .iter()
+        .filter_map(|row| {
+            row.supersedes_constraint_id
+                .map(|parent| (parent, constraint_start(row)))
+        })
+        .collect();
+    let mut in_force: Vec<&crate::input::ConstraintRow> = safety
+        .constraint_rows
+        .iter()
+        .filter(|row| {
+            if row.retired {
+                return false;
+            }
+            if constraint_start(row).as_str() > out.session.date.as_str() {
+                return false;
+            }
+            let mut end: Option<&str> = row.settled_on.as_deref();
+            if let Some(successor) = successor_start.get(&row.constraint_id) {
+                end = Some(match end {
+                    Some(current) if current <= successor.as_str() => current,
+                    _ => successor.as_str(),
+                });
+            }
+            end.is_none_or(|end| out.session.date.as_str() < end)
+        })
+        .collect();
+    in_force.sort_by_key(|row| row.constraint_id);
+
+    for slot in &mut out.slots {
+        let essential = slot.essential;
+        let slot_power = slot.scheme.power;
+        let flare_override = slot.flare_override;
+        for candidate in &mut slot.candidates {
+            candidate.suitability = suitability.get(candidate.exercise_id.as_str()).copied();
+            let veto = in_force.iter().find(|row| {
+                row.severity == ConstraintSeverity::HardExclude
+                    && (row
+                        .forbidden_exercises
+                        .iter()
+                        .any(|id| id == &candidate.exercise_id)
+                        || candidate.pattern.as_ref().is_some_and(|pattern| {
+                            row.forbidden_patterns.iter().any(|item| item == pattern)
+                        }))
+            });
+            candidate.vetoed = veto.is_some();
+            candidate.veto_reason = veto.map(|row| {
+                format!(
+                    "hard_exclude constraint {} ({} {})",
+                    row.constraint_id, row.kind, row.region
+                )
+            });
+            candidate.pattern_disabled = match &candidate.pattern {
+                None => true,
+                Some(pattern) => safety
+                    .patterns
+                    .get(pattern)
+                    .is_none_or(|entry| !entry.enabled),
+            };
+            candidate.injury_excluded = active.iter().any(|(region, level)| {
+                region.irritants.matches(candidate)
+                    || match level {
+                        FlareSeverity::Mild => region.direct.matches(candidate),
+                        _ => region.direct.matches(candidate) || region.indirect.matches(candidate),
+                    }
+            });
+            let mut regions: Vec<String> = active
+                .iter()
+                .filter(|(region, _)| {
+                    region.direct.matches(candidate) || region.indirect.matches(candidate)
+                })
+                .map(|(region, _)| region.region.clone())
+                .collect();
+            regions.sort();
+            candidate.injury_regions = regions;
+            let mut ceiling = 1.0_f64;
+            for (region, _) in &active {
+                if safety
+                    .load_ceiling
+                    .excluded_regions
+                    .iter()
+                    .any(|item| item == &region.region)
+                {
+                    continue;
+                }
+                if region.direct.matches(candidate) {
+                    ceiling = ceiling.min(safety.load_ceiling.direct);
+                } else if region.indirect.matches(candidate) {
+                    ceiling = ceiling.min(safety.load_ceiling.indirect);
+                }
+            }
+            candidate.load_adjustment.injury_ceiling = ceiling;
+            let power_exercise = slot_power
+                || candidate.pattern.as_ref().is_some_and(|pattern| {
+                    safety
+                        .patterns
+                        .get(pattern)
+                        .is_some_and(|entry| entry.power)
+                });
+            candidate.back_flare_policy = if !dated_flare || power_exercise {
+                BackFlarePolicy::None
+            } else if flare_override == Some(FlareOverride::ErectorDose) || candidate.direct_erector
+            {
+                BackFlarePolicy::Dose
+            } else if flare_override == Some(FlareOverride::HoldEffort)
+                || essential
+                || candidate
+                    .taxonomy_flags
+                    .iter()
+                    .any(|flag| flag == "high_fatigue_spinal")
+            {
+                BackFlarePolicy::Hold
+            } else {
+                BackFlarePolicy::None
+            };
+        }
+    }
+    Ok(())
+}
+
+fn constraint_start(row: &crate::input::ConstraintRow) -> String {
+    if row.retired {
+        row.recorded_on.clone()
+    } else {
+        row.since
+            .clone()
+            .unwrap_or_else(|| "0000-01-01".to_string())
+    }
+}
+
+/// Derive every core-owned fact from the raw document
+/// (schema v19: PR 1 selection facts and PR 2 safety facts).
 ///
 /// # Errors
 /// [`ResolveError::InvalidInput`] when a required raw fact or configured
 /// scheme is missing or malformed.
 pub fn prepare(input: &ResolverInput) -> Result<ResolverInput, ResolveError> {
     let mut out = input.clone();
+    prepare_safety(&mut out)?;
     out.session.hinge_day = *out
         .session
         .hinge_day_by_type
@@ -517,5 +922,283 @@ mod tests {
             Some(crate::input::E1rmQuality::Ok)
         );
         assert!(prepared.slots[0].dup.is_some());
+    }
+
+    // --- Safety derivation (schema v19, issue #98 PR 2) ---
+
+    fn symptom(log_id: u64, region: &str, logged: &str, recorded: &str, level: u8) -> SymptomRow {
+        SymptomRow {
+            log_id,
+            region: region.to_string(),
+            logged_on: logged.to_string(),
+            recorded_on: recorded.to_string(),
+            timing: "morning".to_string(),
+            level,
+        }
+    }
+
+    fn region(
+        name: &str,
+        direct: Vec<String>,
+        indirect: Vec<String>,
+        irritants: Vec<String>,
+    ) -> crate::input::InjuryRegionPolicy {
+        fn link(exercises: Vec<String>) -> crate::input::ExerciseLink {
+            crate::input::ExerciseLink {
+                patterns: Vec::new(),
+                muscles: Vec::new(),
+                flags: Vec::new(),
+                exercises,
+            }
+        }
+        crate::input::InjuryRegionPolicy {
+            region: name.to_string(),
+            signal_enabled: true,
+            max_entry_age_days: 14,
+            direct: link(direct),
+            indirect: link(indirect),
+            irritants: link(irritants),
+        }
+    }
+
+    #[test]
+    fn safety_derives_active_injury_exclusion_regions_and_ceiling() {
+        let mut doc = input();
+        // Mild shoulder flare: direct link and irritant excluded,
+        // indirect link kept but ceiling-capped at the indirect
+        // value; the direct lift carries the direct ceiling too.
+        doc.safety
+            .symptom_rows
+            .push(symptom(2, "shoulder", "2027-01-03", "2027-01-03", 1));
+        doc.safety.injury_regions.push(region(
+            "shoulder",
+            vec!["a".to_string()],
+            vec!["b".to_string()],
+            Vec::new(),
+        ));
+        let prepared = prepare(&doc).unwrap();
+        let (a, b) = (
+            &prepared.slots[0].candidates[0],
+            &prepared.slots[0].candidates[1],
+        );
+        assert!(a.injury_excluded);
+        assert!(!b.injury_excluded);
+        assert_eq!(a.injury_regions, vec!["shoulder".to_string()]);
+        assert_eq!(b.injury_regions, vec!["shoulder".to_string()]);
+        assert!((a.load_adjustment.injury_ceiling - 0.5).abs() < 1e-9);
+        assert!((b.load_adjustment.injury_ceiling - 0.6).abs() < 1e-9);
+        assert_eq!(
+            prepared.settings.injury_preference.active_regions,
+            vec!["shoulder".to_string()]
+        );
+
+        // Full flare excludes the indirect link as well.
+        doc.safety.symptom_rows[1].level = 2;
+        let prepared = prepare(&doc).unwrap();
+        assert!(prepared.slots[0].candidates[1].injury_excluded);
+
+        // A stale reading (older than the entry-age limit) is
+        // not an active state: nothing excluded or capped.
+        doc.safety.symptom_rows[1].logged_on = "2026-12-01".to_string();
+        doc.safety.symptom_rows[1].recorded_on = "2026-12-01".to_string();
+        let prepared = prepare(&doc).unwrap();
+        assert!(!prepared.slots[0].candidates[0].injury_excluded);
+        assert!(prepared
+            .settings
+            .injury_preference
+            .active_regions
+            .is_empty());
+        assert!(
+            (prepared.slots[0].candidates[0]
+                .load_adjustment
+                .injury_ceiling
+                - 1.0)
+                .abs()
+                < 1e-9
+        );
+    }
+
+    #[test]
+    fn safety_known_as_of_and_dated_back_state_differ() {
+        let mut doc = input();
+        // Back flare declared before the session but recorded
+        // after it: the dated back-flare state sees it, the
+        // known-as-of modifier flare and injury state do not.
+        doc.safety.symptom_rows = vec![symptom(1, "low_back", "2027-01-02", "2027-01-05", 2)];
+        let prepared = prepare(&doc).unwrap();
+        assert!(prepared.modifiers.flare.is_none());
+        let back = prepared.back_flare.expect("dated flare present");
+        assert_eq!(back.level, 2);
+        assert_eq!(back.severity, FlareSeverity::Full);
+        assert_eq!(back.on.as_deref(), Some("2027-01-02"));
+        assert!(prepared
+            .settings
+            .injury_preference
+            .active_regions
+            .is_empty());
+
+        // Recorded in time, the modifier flare is the same
+        // reading with derived severity; a later settled row
+        // clears both states.
+        doc.safety.symptom_rows[0].recorded_on = "2027-01-02".to_string();
+        let prepared = prepare(&doc).unwrap();
+        assert_eq!(
+            prepared.modifiers.flare.map(|flare| flare.severity),
+            Some(FlareSeverity::Full)
+        );
+        doc.safety
+            .symptom_rows
+            .push(symptom(2, "low_back", "2027-01-03", "2027-01-03", 0));
+        let prepared = prepare(&doc).unwrap();
+        assert!(prepared.back_flare.is_none());
+        assert_eq!(
+            prepared.modifiers.flare.map(|flare| flare.severity),
+            Some(FlareSeverity::None)
+        );
+    }
+
+    #[test]
+    fn safety_suitability_latest_rating_and_defaults() {
+        let mut doc = input();
+        doc.safety.suitability_rows = vec![
+            crate::input::SuitabilityRow {
+                exercise_id: "a".to_string(),
+                rated_on: "2026-12-01".to_string(),
+                can_do: Some(false),
+                will_do: None,
+                feels_bad: None,
+            },
+            crate::input::SuitabilityRow {
+                exercise_id: "a".to_string(),
+                rated_on: "2027-01-02".to_string(),
+                can_do: None,
+                will_do: Some(false),
+                feels_bad: None,
+            },
+        ];
+        let prepared = prepare(&doc).unwrap();
+        let rating = prepared.slots[0].candidates[0].suitability.expect("rated");
+        assert!(rating.can_do, "absent flag takes the supplied default");
+        assert!(!rating.will_do);
+        assert!(!rating.feels_bad);
+        assert!(
+            prepared.slots[0].candidates[1].suitability.is_none(),
+            "no row is unrated, distinct from every rating"
+        );
+    }
+
+    #[test]
+    fn safety_constraint_chains_resolve_on_declared_dates() {
+        fn constraint(
+            id: u64,
+            supersedes: Option<u64>,
+            retired: bool,
+            since: Option<&str>,
+            settled: Option<&str>,
+            recorded: &str,
+        ) -> crate::input::ConstraintRow {
+            crate::input::ConstraintRow {
+                constraint_id: id,
+                supersedes_constraint_id: supersedes,
+                retired,
+                kind: "injury".to_string(),
+                region: "shoulder".to_string(),
+                severity: ConstraintSeverity::HardExclude,
+                forbidden_exercises: vec!["a".to_string()],
+                forbidden_patterns: Vec::new(),
+                since: since.map(str::to_string),
+                settled_on: settled.map(str::to_string),
+                recorded_on: recorded.to_string(),
+            }
+        }
+        let mut doc = input();
+        // Settled before the session: not in force.
+        doc.safety.constraint_rows = vec![constraint(
+            1,
+            None,
+            false,
+            Some("2026-12-01"),
+            Some("2027-01-01"),
+            "2026-12-01",
+        )];
+        assert!(!prepare(&doc).unwrap().slots[0].candidates[0].vetoed);
+        // Successor declared for after the session does not end
+        // its predecessor early.
+        doc.safety.constraint_rows = vec![
+            constraint(1, None, false, Some("2026-12-01"), None, "2026-12-01"),
+            constraint(2, Some(1), false, Some("2027-02-01"), None, "2027-01-02"),
+        ];
+        let prepared = prepare(&doc).unwrap();
+        assert!(prepared.slots[0].candidates[0].vetoed);
+        assert_eq!(
+            prepared.slots[0].candidates[0].veto_reason.as_deref(),
+            Some("hard_exclude constraint 1 (injury shoulder)")
+        );
+        // A retirement tombstone ends the chain from the day it
+        // was recorded.
+        doc.safety.constraint_rows = vec![
+            constraint(1, None, false, Some("2026-12-01"), None, "2026-12-01"),
+            constraint(2, Some(1), true, None, None, "2027-01-03"),
+        ];
+        assert!(!prepare(&doc).unwrap().slots[0].candidates[0].vetoed);
+        // Caution records never veto.
+        doc.safety.constraint_rows = vec![constraint(
+            1,
+            None,
+            false,
+            Some("2026-12-01"),
+            None,
+            "2026-12-01",
+        )];
+        doc.safety.constraint_rows[0].severity = ConstraintSeverity::Caution;
+        assert!(!prepare(&doc).unwrap().slots[0].candidates[0].vetoed);
+    }
+
+    #[test]
+    fn safety_pattern_disablement_and_back_flare_policy() {
+        let mut doc = input();
+        doc.safety.symptom_rows = vec![symptom(1, "low_back", "2027-01-03", "2027-01-03", 1)];
+        // Essential main slot: hold. Direct-erector candidate:
+        // dose wins over the essential hold.
+        doc.slots[0].candidates[1].direct_erector = true;
+        let prepared = prepare(&doc).unwrap();
+        assert_eq!(
+            prepared.slots[0].candidates[0].back_flare_policy,
+            BackFlarePolicy::Hold
+        );
+        assert_eq!(
+            prepared.slots[0].candidates[1].back_flare_policy,
+            BackFlarePolicy::Dose
+        );
+        // Power classification exempts the slot entirely.
+        doc.safety.patterns.get_mut("squat").unwrap().power = true;
+        let prepared = prepare(&doc).unwrap();
+        assert_eq!(
+            prepared.slots[0].candidates[0].back_flare_policy,
+            BackFlarePolicy::None
+        );
+        // Disabled and unknown patterns fail closed.
+        doc.safety.patterns.get_mut("squat").unwrap().enabled = false;
+        assert!(prepare(&doc).unwrap().slots[0].candidates[0].pattern_disabled);
+        doc.safety.patterns.clear();
+        assert!(prepare(&doc).unwrap().slots[0].candidates[0].pattern_disabled);
+    }
+
+    #[test]
+    fn safety_malformed_policy_and_rows_fail_fast() {
+        let mut doc = input();
+        doc.safety.flare_policy.full_min_level = 3;
+        assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
+        let mut doc = input();
+        doc.safety.load_ceiling.direct = 1.5;
+        assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
+        let mut doc = input();
+        doc.safety.symptom_rows[0].level = 9;
+        assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
+        let mut doc = input();
+        doc.safety
+            .symptom_rows
+            .push(doc.safety.symptom_rows[0].clone());
+        assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
     }
 }

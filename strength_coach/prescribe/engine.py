@@ -1196,6 +1196,7 @@ def _apply_back_flare_stage(
     template: templates.SessionTemplate,
     thresholds,
     post_adjustment_primary_rir,
+    injury_config=None,
 ):
     """Hold effort and cap erector dose for a recorded back flare.
 
@@ -1210,7 +1211,14 @@ def _apply_back_flare_stage(
         # Effort hold runs after the per-lift adjustment; the erector dose ceiling follows it. Keeping the
         # hold out of build_item stops a low-adjustment case from solving load at a harder RIR
         # and then displaying a higher RIR (DEC-BACK-03).
-        mild = flare_severity(context.symptom_level) == "mild"
+        cfg = injury_config or injury_signal_mod.InjuryConfig.load()
+        if cfg.flare_mild_max_level is None or cfg.flare_full_min_level is None:
+            raise ValueError(
+                "injuries config missing required key: flare_severity"
+            )
+        mild = flare_severity(
+            context.symptom_level, cfg.flare_mild_max_level, cfg.flare_full_min_level
+        ) == "mild"
         adjusted_items, flare_hold = _apply_back_flare_effort(
             tuple(items), context, thresholds,
             target_rir=(thresholds.back_flare_mild_main_rir if mild else None),
@@ -2604,6 +2612,7 @@ def _build_on_store(
     warnings.extend(injury_warnings)
     items, flare_note, post_flare_primary_rir, flare_warnings = _apply_back_flare_stage(
         context, items, template, thresholds, post_adjustment_primary_rir,
+        injury_config=injury_config,
     )
     warnings.extend(flare_warnings)
     items, fallback_level, continuity_cal, continuity_warnings = _apply_continuity_stage(

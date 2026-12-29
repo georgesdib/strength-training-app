@@ -17,7 +17,7 @@ import pytest
 from strength_coach import settings_profile, settings_registry
 from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import injury_signal
-from strength_coach.prescribe import load_guard, rust_export
+from strength_coach.prescribe import load_guard, rust_export, rust_validity
 from strength_coach.prescribe.gather import load_config_bundle
 from strength_coach.store import db, repositories
 
@@ -256,6 +256,11 @@ def test_override_reaches_rust_export() -> None:
     assert exported["lift_weights"] == {"e1rm": 0.3, "rir": 0.1, "vbt": 0.25}
     assert exported["lift_trigger_threshold"] == -0.2
     assert exported["lift_corroborating"] == ["vbt"]
-    main = next(slot for slot in document["slots"] if slot["id"] == "squat_main")
+    # Profile ceiling values travel in the safety policy; the
+    # per-lift ceiling is core-derived (schema v19).
+    assert document["safety"]["load_ceiling"]["direct"] == 0.4
+    assert document["safety"]["load_ceiling"]["indirect"] == 0.55
+    prepared = rust_validity.prepare_document(document)
+    main = next(slot for slot in prepared["slots"] if slot["id"] == "squat_main")
     ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
     assert ssb["load_adjustment"]["injury_ceiling"] == 0.4
