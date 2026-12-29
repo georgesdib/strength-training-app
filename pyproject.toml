@@ -37,6 +37,7 @@ dev = [
 ]
 docs = [
     "Sphinx>=8,<9",
+    "WeasyPrint>=62",
     "mcp>=2,<3",
     "pytest>=8.0",
 ]

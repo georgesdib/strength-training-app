@@ -859,8 +859,14 @@ Rust/Python/future Swift — keep synthetic.
                   # skips cleanly when cargo is absent
 cargo test --manifest-path rust/Cargo.toml --locked
 cargo clippy --manifest-path rust/Cargo.toml --all-targets --locked -- -D warnings
-cargo doc --manifest-path rust/Cargo.toml --no-deps
+python3 tools/build_rust_docs.py   # RUSTDOCFLAGS=-D warnings cargo doc --no-deps --locked
 ```
+
+The generated rustdoc HTML is bundled into the portfolio's combined documentation site and PDF;
+the portfolio's docs build invokes `tools/build_rust_docs.py`. The server-owned
+`tools/rustdocs_pdf.py` (installed by the docs extra) renders the same pages as a standalone PDF
+with `python3 tools/rustdocs_pdf.py`; it also provides the page collector the combined PDF
+imports, so both stay in sync after `cargo doc`.
 
 The Python real-CLI tests hard-code
 `rust/target/release/resolver-cli` and skip when it is absent; the
