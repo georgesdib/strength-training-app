@@ -16,6 +16,17 @@ from strength_coach.utils import exercises
 
 TODAY = "2026-10-26"
 
+# Ledger key lists are YAML structural policy (issue #98 PR 4); tests read
+# them from the loaded config rather than a compiled copy.
+_LEDGER_KEYS = volume_budget.BudgetConfig.load().ledger_keys
+_MANAGED_KEYS = volume_budget.BudgetConfig.load().managed_keys
+
+
+def _budget_config(**kwargs):
+    return volume_budget.BudgetConfig(
+        ledger_keys=_LEDGER_KEYS, managed_keys=_MANAGED_KEYS, **kwargs
+    )
+
 
 def store_with(rows=None):
     training = make_training(rows or [{
@@ -50,7 +61,7 @@ def test_weekly_target_matches_the_six_session_template_sum():
         )
     finally:
         store.close()
-    totals = {key: 0 for key in volume_budget.TARGET_KEYS}
+    totals = {key: 0 for key in _LEDGER_KEYS}
     taxonomy = exercises.taxonomy()
     for entry in entries:
         for item in entry.prescription.items:
@@ -266,7 +277,7 @@ def _rows():
 
 
 def _effective(**values):
-    out = {key: 0.0 for key in volume_budget.TARGET_KEYS}
+    out = {key: 0.0 for key in _LEDGER_KEYS}
     out.update(values)
     return out
 
@@ -275,7 +286,7 @@ def test_plan_tops_up_to_the_bottom_of_the_band():
     plan = volume_budget.plan_session(
         _rows(), completed={}, future_sets=[],
         effective=_effective(squat=5, horizontal_pull=6, core=3),
-        config=volume_budget.BudgetConfig(), time_cap_minutes=80,
+        config=_budget_config(), time_cap_minutes=80,
     )
     assert plan["action"] == "top_up"
     assert plan["total_before"] == 11.0
@@ -296,7 +307,7 @@ def test_plan_trims_accessories_but_never_essentials():
     plan = volume_budget.plan_session(
         rows, completed={}, future_sets=[],
         effective=_effective(squat=10, horizontal_pull=1, core=1),
-        config=volume_budget.BudgetConfig(), time_cap_minutes=80,
+        config=_budget_config(), time_cap_minutes=80,
     )
     assert plan["action"] == "trim"
     assert plan["after"]["squat"] == 10
@@ -310,7 +321,7 @@ def test_the_session_cap_stops_a_top_up():
     plan = volume_budget.plan_session(
         _rows(), completed={}, future_sets=[],
         effective=_effective(squat=10, horizontal_pull=10, core=10),
-        config=volume_budget.BudgetConfig(session_cap_total=12), time_cap_minutes=80,
+        config=_budget_config(session_cap_total=12), time_cap_minutes=80,
     )
     assert plan["action"] == "top_up"
     assert plan["total_after"] == 12.0
@@ -321,7 +332,7 @@ def test_the_time_cap_stops_a_top_up():
     plan = volume_budget.plan_session(
         _rows(), completed={}, future_sets=[],
         effective=_effective(squat=10, horizontal_pull=10, core=10),
-        config=volume_budget.BudgetConfig(), time_cap_minutes=1,
+        config=_budget_config(), time_cap_minutes=1,
     )
     assert plan["time_bound"] is True
     assert plan["added"] == []
@@ -359,7 +370,7 @@ def test_per_pattern_status_catches_a_group_deficit_the_total_hides():
         squat=10, hinge=6.5, horizontal_push=12, horizontal_pull=9,
         vertical_push=3, vertical_pull=4.5, core=6,
     )
-    projected = {key: 0.0 for key in volume_budget.TARGET_KEYS}
+    projected = {key: 0.0 for key in _LEDGER_KEYS}
     projected.update({
         "squat": 10, "hinge": 4, "horizontal_push": 13, "horizontal_pull": 9,
         "vertical_push": 3, "vertical_pull": 4.5, "core": 6,
@@ -445,7 +456,7 @@ def test_report_includes_the_per_pattern_diagnosis():
         report = volume_budget.report(store.connection, TODAY)
     finally:
         store.close()
-    assert set(report["per_pattern"]) == set(volume_budget.MANAGED_KEYS)
+    assert set(report["per_pattern"]) == set(_MANAGED_KEYS)
     hinge = report["per_pattern"]["hinge"]
     assert hinge["target"] == 4.5
     assert "top_up_capacity" in hinge
@@ -463,7 +474,7 @@ def test_allocate_items_trims_an_over_group_and_keeps_essentials():
     ]
     result = volume_budget.allocate_items(
         rows, effective=_effective(squat=5, horizontal_pull=3), completed={},
-        future_sets=[], persistent={}, config=volume_budget.BudgetConfig(),
+        future_sets=[], persistent={}, config=_budget_config(),
         time_cap_minutes=80,
     )
     assert result["actions"]["squat"] == "over"
@@ -484,7 +495,7 @@ def test_allocate_items_tops_up_an_under_group_within_capacity():
     ]
     result = volume_budget.allocate_items(
         rows, effective=_effective(squat=8, horizontal_pull=6), completed={},
-        future_sets=[], persistent={}, config=volume_budget.BudgetConfig(),
+        future_sets=[], persistent={}, config=_budget_config(),
         time_cap_minutes=80,
     )
     assert result["actions"]["squat"] == "under"
@@ -502,7 +513,7 @@ def test_allocate_items_does_not_re_add_a_safety_cut():
     ]
     result = volume_budget.allocate_items(
         rows, effective=_effective(squat=8), completed={}, future_sets=[],
-        persistent={}, config=volume_budget.BudgetConfig(), time_cap_minutes=80,
+        persistent={}, config=_budget_config(), time_cap_minutes=80,
         safety_keys={"squat"},
     )
     assert result["rows"][1]["sets"] == 1
@@ -593,7 +604,7 @@ def test_reduce_caps_every_item_of_a_filled_group_accessories_first():
     ]
     result = volume_budget.cap_session_sets(
         rows, completed={"squat": 10}, effective={"squat": 10},
-        config=volume_budget.BudgetConfig(), policy="reduce",
+        config=_budget_config(), policy="reduce",
         entities={
             # primary_compound is the compound classification (#113
             # stage 2); the row's main_lift flag alone floors nothing.
@@ -618,7 +629,7 @@ def test_the_cap_trims_accessories_before_compounds():
     ]
     result = volume_budget.cap_session_sets(
         rows, completed={"horizontal_pull": 9}, effective={"horizontal_pull": 9},
-        config=volume_budget.BudgetConfig(), policy="reduce",
+        config=_budget_config(), policy="reduce",
         entities={
             "dumbbell_row": {"primary_compound": True},
             "dumbbell_chest_supported_row": {},
@@ -641,7 +652,7 @@ def test_reduce_keeps_an_unfilled_group_and_a_safety_cut():
     result = volume_budget.cap_session_sets(
         rows, completed={"squat": 4, "horizontal_push": 12},
         effective={"squat": 10, "horizontal_push": 12},
-        config=volume_budget.BudgetConfig(), policy="reduce",
+        config=_budget_config(), policy="reduce",
     )
     assert [row["sets"] for row in result["rows"]] == [5, 4]
     assert result["changed"] == []
@@ -656,13 +667,13 @@ def test_preserve_and_drop_floor_behaviour():
     ]
     preserved = volume_budget.cap_session_sets(
         rows, completed={"squat": 6}, effective={"squat": 6},
-        config=volume_budget.BudgetConfig(), policy="preserve",
+        config=_budget_config(), policy="preserve",
     )
     assert preserved["applied"] is False
     assert [row["sets"] for row in preserved["rows"]] == [4, 3]
     dropped = volume_budget.cap_session_sets(
         rows, completed={"squat": 6}, effective={"squat": 6},
-        config=volume_budget.BudgetConfig(), policy="drop",
+        config=_budget_config(), policy="drop",
     )
     assert dropped["rows"] == []
     assert {row["exercise_id"] for row in dropped["removed"]} == {
@@ -679,12 +690,12 @@ def test_reduce_mode_does_not_top_up_another_group():
     ]
     capped = volume_budget.cap_session_sets(
         rows, completed={"squat": 10}, effective={"squat": 10},
-        config=volume_budget.BudgetConfig(), policy="reduce",
+        config=_budget_config(), policy="reduce",
     )
     result = volume_budget.allocate_items(
         capped["rows"], effective=_effective(squat=10, horizontal_pull=9),
         completed={"squat": 10}, future_sets=[], persistent={},
-        config=volume_budget.BudgetConfig(), time_cap_minutes=80,
+        config=_budget_config(), time_cap_minutes=80,
         allow_top_up=False,
     )
     assert result["rows"][1]["sets"] == 1
@@ -722,7 +733,7 @@ def test_reduce_engine_slice_honours_the_profile():
 
 
 def test_allocate_items_projects_with_the_effective_mapping():
-    cfg = volume_budget.BudgetConfig(
+    cfg = _budget_config(
         set_accounting="effective",
         indirect_by_group={"squat": {"core": 0.25}},
     )
@@ -739,7 +750,7 @@ def test_allocate_items_projects_with_the_effective_mapping():
 
 
 def test_plan_session_projects_with_the_effective_mapping():
-    cfg = volume_budget.BudgetConfig(
+    cfg = _budget_config(
         set_accounting="effective",
         indirect_by_group={"squat": {"core": 0.25}},
     )
@@ -766,7 +777,7 @@ def test_compensation_prefers_bench_over_hinge_in_one_slot():
         completed={"squat": 10},
         effective={"squat": 10, "horizontal_push": 12, "hinge": 6.5},
         projected={"squat": 13, "horizontal_push": 10, "hinge": 5},
-        config=volume_budget.BudgetConfig(compensation_enabled=True),
+        config=_budget_config(compensation_enabled=True),
     )
     assert result["status"] == "simulated"
     assert result["freed"] == {"squat": 3}
@@ -787,12 +798,12 @@ def test_compensation_needs_a_filled_accessory_and_is_off_by_default():
     not_filled = volume_budget.simulate_compensation(
         session_type="squat", rows=rows, completed={"squat": 0},
         effective={"squat": 10}, projected={"squat": 3},
-        config=volume_budget.BudgetConfig(compensation_enabled=True),
+        config=_budget_config(compensation_enabled=True),
     )
     disabled = volume_budget.simulate_compensation(
         session_type="squat", rows=rows, completed={"squat": 10},
         effective={"squat": 10}, projected={"squat": 13},
-        config=volume_budget.BudgetConfig(),
+        config=_budget_config(),
     )
     assert not_filled["status"] == "no_filled_accessory"
     assert not_filled["selected"] is None
@@ -810,7 +821,7 @@ def test_compensation_caps_at_the_weekly_high_band():
         session_type="squat", rows=rows, completed={"squat": 10},
         effective={"squat": 10, "horizontal_push": 10},
         projected={"squat": 13, "horizontal_push": 8},
-        config=volume_budget.BudgetConfig(compensation_enabled=True),
+        config=_budget_config(compensation_enabled=True),
     )
     assert result["status"] == "simulated"
     assert result["selected"]["sets"] == 1  # only 1 set of high-band headroom
@@ -827,7 +838,7 @@ def test_compensation_does_not_add_when_weekly_total_is_full():
         session_type="squat", rows=rows, completed={"squat": 10},
         effective={"squat": 10, "horizontal_push": 10},
         projected={"squat": 13, "horizontal_push": 10},
-        config=volume_budget.BudgetConfig(compensation_enabled=True),
+        config=_budget_config(compensation_enabled=True),
     )
     assert result["status"] == "weekly_full"
     assert result["selected"] is None
@@ -842,7 +853,7 @@ def test_compensation_apply_is_enabled_for_the_engine():
         session_type="squat", rows=rows, completed={"squat": 10},
         effective={"squat": 10, "horizontal_push": 12},
         projected={"squat": 13, "horizontal_push": 10},
-        config=volume_budget.BudgetConfig(
+        config=_budget_config(
             compensation_enabled=True, compensation_apply=True,
         ),
     )
@@ -1006,7 +1017,7 @@ def test_drop_builds_a_volume_fill_session():
 
 
 def test_drop_window_is_inclusive_and_shared_with_the_ui():
-    cfg = volume_budget.BudgetConfig()
+    cfg = _budget_config()
     profile = {
         "volume_budget_enabled": 1,
         "main_lift_policy": "drop",
@@ -1158,7 +1169,7 @@ def test_main_lift_flag_alone_does_not_floor_the_cap():
     ]
     result = volume_budget.cap_session_sets(
         rows, completed={"squat": 10}, effective={"squat": 10},
-        config=volume_budget.BudgetConfig(), policy="reduce",
+        config=_budget_config(), policy="reduce",
         entities={"tracked_only": {"main_lift": True}},
     )
     assert [row["sets"] for row in result["rows"]] == [1]

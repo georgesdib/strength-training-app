@@ -18,6 +18,36 @@ import pandas as pd
 from strength_coach.utils import config_io, exercises, pattern_registry
 
 
+def parse_ledger_keys(raw: Mapping[str, Any] | None) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The ordered ledger key lists from `ledger.keys`/`ledger.managed_keys`.
+
+    Structural YAML policy (issue #98 PR 4): required, non-empty, unique, and
+    the managed subset must be contained in the full list. There is no code
+    default; a missing or malformed list fails fast on every path that loads
+    the volume document.
+    """
+    ledger = (raw or {}).get("ledger")
+    if not isinstance(ledger, Mapping):
+        raise ValueError("volume config missing required key: ledger")
+    parsed: dict[str, tuple[str, ...]] = {}
+    for name in ("keys", "managed_keys"):
+        value = ledger.get(name)
+        if not isinstance(value, (list, tuple)) or not value:
+            raise ValueError(f"volume config missing required key: ledger.{name}")
+        keys = tuple(str(key) for key in value)
+        if any(not key for key in keys):
+            raise ValueError(f"volume config ledger.{name} must not contain empty keys")
+        if len(set(keys)) != len(keys):
+            raise ValueError(f"volume config ledger.{name} must not contain duplicates")
+        parsed[name] = keys
+    unknown = [key for key in parsed["managed_keys"] if key not in parsed["keys"]]
+    if unknown:
+        raise ValueError(
+            f"volume config ledger.managed_keys not in ledger.keys: {unknown}"
+        )
+    return parsed["keys"], parsed["managed_keys"]
+
+
 @dataclass(frozen=True)
 class VolumeConfig:
     """Target and accounting settings used to summarize training volume."""
@@ -31,6 +61,10 @@ class VolumeConfig:
     #: no code default; missing keys fail fast on both paths.
     landmarks: dict[str, tuple[float, float, float, float]] = field(kw_only=True)
     apply_mrv_cap: bool = field(kw_only=True)
+    #: Ordered ledger groups from YAML `ledger.keys`/`ledger.managed_keys`
+    #: (issue #98 PR 4): required structural policy, no code default.
+    ledger_keys: tuple[str, ...] = field(kw_only=True)
+    managed_keys: tuple[str, ...] = field(kw_only=True)
     under_mev_enabled: bool = True
     under_mev_weeks: int = 3
     under_mev_add_sets: int = 1
@@ -93,6 +127,7 @@ class VolumeConfig:
                 float(mav[1]),
                 float(value["mrv"]),
             )
+        ledger_keys, managed_keys = parse_ledger_keys(raw)
         coverage = str((raw.get("ledger") or {}).get("coverage", "unknown"))
         if coverage not in ("unknown", "complete"):
             raise ValueError("volume ledger coverage must be unknown or complete")
@@ -111,6 +146,8 @@ class VolumeConfig:
             targets=targets,
             landmarks=landmarks,
             apply_mrv_cap=bool(raw["apply_mrv_cap"]),
+            ledger_keys=ledger_keys,
+            managed_keys=managed_keys,
             under_mev_enabled=bool(under.get("enabled", True)),
             under_mev_weeks=max(1, int(under.get("weeks", 3))),
             under_mev_add_sets=max(1, int(under.get("add_sets", 1))),

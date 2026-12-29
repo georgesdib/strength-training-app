@@ -158,10 +158,10 @@ Three layers, one dependency direction:
 1. **`resolver-core`** — pure, no I/O, no clock, no filesystem, no
    database. The adapter supplies raw dated facts and resolved YAML; the
    core's `prepare` pass derives the core-owned policy facts (schemas v18-v21,
-   issue #98 PRs 1-3; schema v22 supplies the host dwell counters) before
-   selection, and one call returns one output
+   issue #98 PRs 1-3; schema v22 supplies the host dwell counters and adds
+   PR 4's volume-history derivations) before selection, and one call returns one output
    document (`resolve` = prepare + selection; `resolve::resolve_document`
-   expects prepared input). Modules: `prepare`, `history`, `dates`, `eligibility`,
+   expects prepared input). Modules: `prepare`, `history`, `volume_history`, `dates`, `eligibility`,
    `dwell`, `search`, `evaluator`, `role_quality`, `loads`, `modifiers`,
    `top_set`, `volume`, `warmup`, `session_fit`, `programme` (DUP final
    scheme + under-MEV obligation, issue #96), `resolve` (pipeline), plus
@@ -418,7 +418,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 20 (`schema_version: 20`). Unknown versions are rejected with
+Schema version 22 (`schema_version: 22`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -436,9 +436,14 @@ facts/progression evidence, per-lift components (including the VBT
 calibration median) and continuity calibration — from the bounded raw
 `history` rows and resolved policy (schema v21, issue #98 PR 3), before
 selection; the dwell counter is supplied by the adapter from the mutable
-host state, raw and without modulo (schema v22); those derived fields are
-internal and not on the wire. The
-remaining derivation moves (PR 4-5) are tracked field by field in
+host state, raw and without modulo (schema v22); the
+volume/exposure/spinal history facts — weekly ledger done/target/band,
+under-MEV judgements with injury-blocked groups, exposure signal/groups/
+abstentions, MRV prior sets and spinal week/prior cost/mix/spent — come
+from `history.continuity_sets` plus the raw `volume` rows and resolved
+policy (schema v22, issue #98 PR 4); those derived fields are internal and
+not on the wire. The remaining derivation move (PR 5) is tracked field by
+field in
 [docs/technical/reference/RUST-INPUT-OWNERSHIP.md](../docs/technical/reference/RUST-INPUT-OWNERSHIP.md);
 the cross-repository host-adapter contract is
 [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
@@ -459,11 +464,12 @@ injury ceiling, because the back-flare stage owns that region's response.
 | `constraints` | object | Hard constraints and targets for this session/week. |
 | `modifiers` | object | Empty object (schema v21): the flare reading is core-derived from `safety` symptom rows (schema v19) and the continuity calibration from `history` rows (schema v21). Readiness is retired; taper is structure-only. |
 | `history` | object | Bounded raw training-history rows + resolved policy (schema v21, issue #98 PR 3; dwell counters supplied at schema v22): per-candidate `candidate_days` (last-used date)/`dwell_counts` (host mutable counter, raw)/`equivalents`, the `e1rm_applicable` taxonomy projection, `e1rm_sets`/`load_sets`/`lift_sets`/`vbt_sets`/`continuity_sets` row lists (each bounded to its derivation; VBT and continuity read full relevant history), candidate `overrides`/`withdrawals`, and `e1rm_policy`/`progression_policy`/`lift_policy`/`vbt_policy`/`continuity_policy`. Extraction resolves record identity only (voided/superseded excluded, effective velocity resolved); the core derives last-used, basis/decay, load facts, per-lift components and both calibrations, and consumes the supplied dwell counter as-is. Rows stay in memory; snapshots store the document hash/diagnostics, not rows. `e1rm_policy.max_reliable_reps`/`max_usable_reps` are the YAML rep caps (thresholds `load.e1rm_max_*_reps`, profile-resolved, web-UI editable; reliable must not exceed usable). Each row's `flags` is a list of stored flag names typed in the core as `SetFlag` (`REPS_TYPO` is `SetFlag::RepsTypo`, defined host-side once as `ingest.clean.FLAG_REPS_TYPO`; unknown names are preserved and not judged). `vbt_policy.fit_rir_low/high` are working-RIR integers (0..=5; above the scale is malformed at decode). |
+| `volume` | object | Raw volume-history rows + resolved policy (schema v22, issue #98 PR 4): declared-break rows (union-window intersection plus cancellation closure), applied-deload dates, current-week exemptions, the taxonomy `exercise_projection` for every exercise (pattern, configured volume-target key, primary muscles, true taxonomy flags, high-fatigue-spinal gate, taxonomy spinal base cost), and `policy` (profile-resolved volume policy incl. landmarks in policy order and the YAML ledger `keys`/`managed_keys`, budget targets in ledger-key order with profile-resolved set accounting, exposure thresholds, spinal costs/excluded patterns). Set rows are not repeated; derivations read `history.continuity_sets`. A projection key of null with a non-null pattern states an unregistered pattern, rejected only when a derivation needs the key. |
 | `deload` | object | Deload facts (schema v7, issue #96 PR A): `applied` decision fact or null, `suggestion` fact or null, and `config` prescription arithmetic from profile-resolved `deload.v1.yaml`. The adapter computes scheduled/reactive/scope/acceptance and stamps the decision; the core owns the arithmetic (derivation in core is issue #98). |
 | `undulation` | object | Raw DUP policy (schema v18, issue #98 PR 1): enabled, cycle weeks, per-cycle-week layer plans, named schemes (reps + exclusions), main-only schemes, fallback scheme names, maximal-hinge scheme/allowlist/warning patterns. The core derives the block week, cycle week, session plan and per-slot scheme/fallback/exclusion/override/warning facts; `null` is not on the wire. |
-| `under_mev` | object | Multi-week landmark facts (issue #96): `enabled`, `add_sets`, `allow_main_top_up`, and per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`). Judged adapter-side over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
+| `under_mev` | object | Multi-week landmark policy (issue #96): `enabled`, `add_sets`, `allow_main_top_up`. Per-group rows (`group`, `mev`, `average_sets`, `weeks`, `status`, `blocked_region`) are core-derived (schema v22) over the configured window with declared-break reset weeks; groups with no observed sets in the window are absent and carry no obligation. |
 | `safety` | object | Raw safety rows + resolved safety policy (schema v19, issue #98 PR 2): bounded `symptom_rows` (entry-age window plus latest dated/known-as-of carry-in per region), latest `suitability_rows` per pool candidate, `constraint_rows` matching the pool plus supersession-chain closure, `injury_regions` link policy, `load_ceiling` values, `flare_policy` (back region, mild/full boundary, erector dose), `suitability_defaults`, and the `patterns` registry projection. The core derives every safety fact; the ceiling skips the back region; the document stays in memory and snapshots store its hash/diagnostics, not the rows. |
-| `trims` | object | Trim facts (schema v8, issue #96 PR B): `exposure` (opt-in, signal/ratio/abstain/groups + YAML guardrails), `mrv` (enabled + per-group MRV/prior-7-day sets), `spinal` (week, cap, prior scaled cost, YAML band factors; schema v9 adds `prior_mix` exposure counts for the minimum-session gate composition). History judged adapter-side; core owns trim arithmetic. |
+| `trims` | object | Trim policy (schema v8, issue #96 PR B): `exposure` (opt-in + YAML guardrails), `mrv` (enabled + per-group MRV in landmark policy order), `spinal` (cap + YAML band factors). Signal/ratio/abstain/groups, prior-7-day sets and spinal week/prior cost/`prior_mix` are core-derived from the raw volume history (schema v22); the spinal cap/factors must state the same policy as `constraints.spinal`. |
 | `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C; accessory rescue schema v15): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `accessory_fallback_enabled` (true for generation, false in forced prune), `config` (all `minimum-session.v1.yaml` values; no separate accessory-fallback length — rescue target is requested minimum/smallest YAML minimum target capped by time fit), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
 | `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, competition window policy, load adjustment, warm-up, time. |
 
@@ -547,9 +553,9 @@ volume count only the chosen one. A slot belongs to at most one group.
 | Field | Semantics |
 |---|---|
 | `required_patterns` | Materialised volume-target keys that must be covered by distinct slots (raw pattern also covers). Hard; never silently dropped. |
-| `spinal.cap` / `spinal.spent` / `spinal.set_factors` / `spinal.intensity_factors` | Weekly spinal cap (hard veto), scaled cost already spent, and YAML set/intensity band factors (issue #105). |
-| `volume.groups[]` | Per group `target_sets`, `done_sets` this week. Fractional sets are real. |
-| `volume.band_low/high_total_sets` | Total weekly band session should land inside; band gate is first lexicographic component. |
+| `spinal.cap` / `spinal.set_factors` / `spinal.intensity_factors` | Weekly spinal cap (hard veto) and YAML set/intensity band factors (issue #105). Scaled cost already spent is core-derived from the raw volume history (schema v22), not supplied. |
+| `volume.groups[]` | Managed ledger groups in policy order (`group` only). Target/done sets this week are core-derived (schema v22); fractional sets are real. |
+| `volume.band_low/high_total_sets` | Core-derived total weekly band the session should land inside; band gate is first lexicographic component. Not supplied. |
 | `volume.tolerance` / `band_min_sets` | Band tolerance fraction (e.g. 0.10); minimum per-group half-width in sets. |
 | `time_target_minutes` | Planned target or `null`. Soft: over-target is a quality component, not feasibility. |
 | `top_set.intent` | `off`\|`preferred`\|`required`. Required-unsatisfied ranks below applied. |
@@ -591,7 +597,7 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `20`. |
+| `schema_version` | Output version, currently `22`. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
@@ -689,8 +695,12 @@ Infeasibility is not an error and never uses this shape.
 - One integer `schema_version` for input and output; currently `22`.
   Schema v22: the adapter supplies the current mutable dwell counter
   (`history.dwell_counts`, raw, no modulo) from `exercise_dwell_state`;
-  last-used stays history-derived. The previous derived dwell modulo is
-  removed.
+  last-used stays history-derived; and raw volume-history rows/policy
+  (`volume` block; set rows read from `history.continuity_sets`) for
+  core-owned weekly ledger done/target/band, under-MEV judgements with
+  injury-blocked groups, exposure signal/groups/abstentions, MRV prior
+  sets and spinal week/prior cost/mix/spent (issue #98 PR 4; clean-slate,
+  no shim).
   Schema v21: bounded raw history rows/policy for core-owned
   dwell/last-used, e1RM basis/decay (rep caps supplied in
   `e1rm_policy` from thresholds YAML), load facts/progression,
@@ -777,12 +787,9 @@ pools from `prescribe.generator`; dwell/last-used/previous choices via
 records) and resolved safety policy in the `safety` block (schema v19);
 candidate/previous-choice facts (materialised volume-target key from the
 configured pattern mapping, primary muscles, stimulus rating) from production
-taxonomy/role-quality/policy paths; spinal cap from feature settings with spent in scaled
-units and band factors supplied; volume from weekly panel; e1RM basis
-from the production load-base selector. Under-MEV landmark status is
-judged over the configured multi-week window (history frame widened to
-cover it) with declared-break reset weeks and injury-blocked groups,
-via the shared helpers. Issue #98 PR 1 exports raw facts/policy instead
+taxonomy/role-quality/policy paths; spinal cap/band factors from feature
+settings; the raw `volume` rows/policy (schema v22, issue #98 PR 4) for
+core-derived ledger/under-MEV/exposure/MRV/spinal history. Issue #98 PR 1 exports raw facts/policy instead
 of resolving them: `calendar`, the raw DUP policy (`undulation`),
 `session.hinge_day_by_type`, `slots[].allow_top_set`,
 `settings.competition` and the top-set RIR map; the core derives the
@@ -932,8 +939,8 @@ choose-one exactly-one, seeded reproducibility, missing-data
 neutrality, infeasibility only essential/required), round-trips,
 version rejection, unknown fields, fixed-seed fixture selection,
 schema sync, CLI behaviour. Python: exporter synthetic tests incl.
-scaled spinal spent, previous-choice facts and DUP week-3 /
-under-MEV facts; P3 corpus tests
+raw volume block, previous-choice facts and DUP week-3 /
+under-MEV derivation parity; P3 corpus tests
 (`tests/test_rust_corpus.py`): generated history at multiple scales
 incl. gaps, harness end-to-end against the release CLI when built
 (skipped when absent locally, required under CI/REQUIRE_RUST_CLI), validity

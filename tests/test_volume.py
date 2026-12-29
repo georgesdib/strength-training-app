@@ -233,3 +233,48 @@ def test_unilateral_patterns_keep_the_documented_landmarks():
     # DEC-KNEEFLEX-01: a Nordic curl trains the same knee-flexion hamstring tissue as a leg
     # curl, so its sets must not fall outside the ledger.
     assert volume.volume_target_key("hamstring_eccentric") == "knee_flexion"
+
+def test_ledger_key_lists_are_required_yaml_policy():
+    """Issue #98 PR 4: ledger keys/managed_keys are structural YAML, fail-fast."""
+    import copy
+
+    import pytest
+
+    from strength_coach.prescribe import volume_budget
+    from strength_coach.utils import config_io
+
+    raw, _source = config_io.load_yaml("volume")
+    config = volume.VolumeConfig.from_document(raw)
+    assert config.managed_keys == tuple(
+        key for key in config.ledger_keys if key in config.managed_keys
+    )
+    assert set(config.ledger_keys) - set(config.managed_keys) == {
+        "erector_extension", "power_jump",
+    }
+    budget = volume_budget.BudgetConfig.from_document(raw)
+    assert budget.ledger_keys == config.ledger_keys
+    assert budget.managed_keys == config.managed_keys
+
+    for mutate in (
+        lambda doc: doc["ledger"].pop("keys"),
+        lambda doc: doc["ledger"].pop("managed_keys"),
+        lambda doc: doc["ledger"].update(keys=[]),
+        lambda doc: doc["ledger"].update(
+            keys=[*doc["ledger"]["keys"], doc["ledger"]["keys"][0]]
+        ),
+        lambda doc: doc["ledger"].update(
+            managed_keys=[*doc["ledger"]["managed_keys"], "not_a_group"]
+        ),
+    ):
+        broken = copy.deepcopy(raw)
+        mutate(broken)
+        with pytest.raises(ValueError, match="ledger"):
+            volume.VolumeConfig.from_document(broken)
+        with pytest.raises(ValueError, match="ledger"):
+            volume_budget.BudgetConfig.from_document(broken)
+
+    # Budget target maps must match the YAML ledger keys exactly.
+    broken = copy.deepcopy(raw)
+    broken["budget"]["weekly_target"].pop("core")
+    with pytest.raises(ValueError, match="weekly_target"):
+        volume_budget.BudgetConfig.from_document(broken)

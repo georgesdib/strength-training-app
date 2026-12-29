@@ -191,7 +191,9 @@ fn deload_neutral() -> DeloadInput {
     }
 }
 
-fn trim_facts() -> TrimFacts {
+fn trim_facts(cap: f64) -> TrimFacts {
+    // Cap and band factors state the same spinal policy as the
+    // constraint (schema v22: one derivation, two readers).
     TrimFacts {
         exposure: ExposureTrimFacts {
             enabled: false,
@@ -209,37 +211,98 @@ fn trim_facts() -> TrimFacts {
         },
         spinal: SpinalTrimFacts {
             week: "2027-W01".to_string(),
-            cap: 6.0,
+            cap,
             prior_cost: 0.0,
             prior_mix: Vec::new(),
-            set_factors: vec![
-                BandFactor {
-                    max: 3.0,
-                    factor: 0.85,
-                },
-                BandFactor {
-                    max: 5.0,
-                    factor: 1.0,
-                },
-                BandFactor {
-                    max: 1000.0,
-                    factor: 1.15,
-                },
-            ],
-            intensity_factors: vec![
-                BandFactor {
-                    max: 0.75,
-                    factor: 0.85,
-                },
-                BandFactor {
-                    max: 0.85,
-                    factor: 1.0,
-                },
-                BandFactor {
-                    max: 10.0,
-                    factor: 1.15,
-                },
-            ],
+            set_factors: vec![BandFactor {
+                max: 1000.0,
+                factor: 1.0,
+            }],
+            intensity_factors: vec![BandFactor {
+                max: 10.0,
+                factor: 1.0,
+            }],
+        },
+    }
+}
+
+/// Raw volume block for the generated document (schema v22):
+/// the four patterns are the ledger/managed keys, targets sum
+/// to 25 so tolerance 0.6 derives the stated 10..40 band, and
+/// the projection covers every candidate plus the synthetic
+/// done/spinal-prior exercises the continuity rows name. The
+/// generated spent value travels as that prior exercise's base
+/// cost, so the core derives the spent the assertions read.
+fn volume_for(slots: &[SlotInput], spent: f64) -> VolumeInput {
+    let projection = |pattern: Option<&str>, spinal_cost: Option<f64>| ExerciseProjection {
+        pattern: pattern.map(str::to_string),
+        volume_target_key: pattern.map(str::to_string),
+        primary_muscles: Vec::new(),
+        taxonomy_flags: Vec::new(),
+        high_fatigue_spinal: spinal_cost.is_some(),
+        spinal_cost,
+    };
+    let mut exercise_projection: BTreeMap<String, ExerciseProjection> = slots
+        .iter()
+        .flat_map(|slot| &slot.candidates)
+        .map(|candidate| {
+            (
+                candidate.exercise_id.clone(),
+                projection(candidate.pattern.as_deref(), None),
+            )
+        })
+        .collect();
+    for pattern in PATTERNS {
+        exercise_projection.insert(format!("done_{pattern}"), projection(Some(pattern), None));
+    }
+    exercise_projection.insert("spinal_prior".to_string(), projection(None, Some(spent)));
+    let targets: Vec<GroupSets> = PATTERNS
+        .iter()
+        .map(|pattern| GroupSets {
+            group: pattern.to_string(),
+            sets: 6.25,
+        })
+        .collect();
+    VolumeInput {
+        breaks: Vec::new(),
+        deload_applied_dates: Vec::new(),
+        exemptions: Vec::new(),
+        exercise_projection,
+        policy: VolumePolicy {
+            volume: VolumeLedgerPolicy {
+                window_weeks: 4,
+                ledger_coverage: LedgerCoverage::Unknown,
+                set_accounting: SetAccounting::Hard,
+                indirect_by_group: Vec::new(),
+                landmarks: Vec::new(),
+                under_mev_weeks: 3,
+                pattern_volume_keys: PATTERNS
+                    .iter()
+                    .map(|pattern| (pattern.to_string(), pattern.to_string()))
+                    .collect(),
+                keys: PATTERNS.iter().map(|p| p.to_string()).collect(),
+                managed_keys: PATTERNS.iter().map(|p| p.to_string()).collect(),
+            },
+            budget: BudgetPolicy {
+                weekly_target: targets.clone(),
+                weekly_target_effective: targets,
+                set_accounting: SetAccounting::Hard,
+                indirect_by_group: Vec::new(),
+            },
+            exposure: ExposurePolicy {
+                acute_days: 7,
+                chronic_days: 28,
+                effort_max_rir: 4,
+                min_sessions: 8,
+                min_coverage: 0.80,
+                high_ratio: 1.3,
+                low_ratio: 0.7,
+                gap_days: 10,
+            },
+            spinal: SpinalPolicy {
+                costs: BTreeMap::new(),
+                excluded_patterns: Vec::new(),
+            },
         },
     }
 }
@@ -489,6 +552,42 @@ fn candidate_spec() -> impl Strategy<Value = CandidateSpec> {
 /// last-used date. No set rows: basis/load/lift facts read
 /// unknown/neutral, as the generated candidates state.
 fn history_for(slots: &[SlotInput]) -> HistoryInput {
+    // Continuity rows (schema v22): three done sets per pattern
+    // on Monday 2027-01-04 and one spinal-prior set, so the
+    // derived done counts and spent match the generated oracle.
+    let mut continuity_sets: Vec<HistorySet> = Vec::new();
+    let mut next_id = 1_u64;
+    for pattern in PATTERNS {
+        for _ in 0..3 {
+            continuity_sets.push(HistorySet {
+                set_id: next_id,
+                session_id: "done".to_string(),
+                exercise_id: format!("done_{pattern}"),
+                date: "2027-01-04".to_string(),
+                load_kg: Some(100.0),
+                load_basis: Some("external".to_string()),
+                reps: Some(5.0),
+                rir: Some(2.0),
+                is_working_set: true,
+                flags: Vec::new(),
+                velocity_mps: None,
+            });
+            next_id += 1;
+        }
+    }
+    continuity_sets.push(HistorySet {
+        set_id: next_id,
+        session_id: "prior".to_string(),
+        exercise_id: "spinal_prior".to_string(),
+        date: "2027-01-04".to_string(),
+        load_kg: Some(0.0),
+        load_basis: Some("external".to_string()),
+        reps: Some(5.0),
+        rir: Some(2.0),
+        is_working_set: true,
+        flags: Vec::new(),
+        velocity_mps: None,
+    });
     let mut candidate_days = BTreeMap::new();
     let mut dwell_counts = BTreeMap::new();
     let mut equivalents = BTreeMap::new();
@@ -523,7 +622,7 @@ fn history_for(slots: &[SlotInput]) -> HistoryInput {
         load_sets: Vec::new(),
         lift_sets: Vec::new(),
         vbt_sets: Vec::new(),
-        continuity_sets: Vec::new(),
+        continuity_sets,
         overrides: Vec::new(),
         withdrawals: Vec::new(),
         e1rm_policy: E1rmPolicy {
@@ -789,10 +888,11 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                 };
                 let safety = safety_for(&slots);
                 let history = history_for(&slots);
+                let volume = volume_for(&slots, f64::from(spent_half) * 0.5);
                 ResolverInput {
                     schema_version: SUPPORTED_SCHEMA_VERSION,
                     session: Session {
-                        date: "2027-01-04".to_string(),
+                        date: "2027-01-06".to_string(),
                         session_type: "squat".to_string(),
                         hinge_day_by_type: BTreeMap::from([
                             ("squat".to_string(), false),
@@ -805,6 +905,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     slots,
                     safety,
                     history,
+                    volume,
                     choose_one_groups,
                     constraints: Constraints {
                         required_patterns: PATTERNS[..required_count]
@@ -828,13 +929,13 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                                 .iter()
                                 .map(|pattern| VolumeGroupConstraint {
                                     group: pattern.to_string(),
-                                    target_sets: 6.0,
+                                    target_sets: 6.2,
                                     done_sets: 3.0,
                                 })
                                 .collect(),
                             band_low_total_sets: 10.0,
                             band_high_total_sets: 40.0,
-                            tolerance: 0.10,
+                            tolerance: 0.60,
                             band_min_sets: 1.0,
                         },
                         time_target_minutes: Some(90),
@@ -858,7 +959,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     under_mev: under_mev_disabled(),
                     deload: deload_neutral(),
                     back_flare: None,
-                    trims: trim_facts(),
+                    trims: trim_facts(f64::from(cap_half) * 0.5),
                     session_fit: session_fit_facts(),
                     settings: Settings {
                         dwell: DwellSettings {
@@ -1258,7 +1359,7 @@ fn document_single_slot() -> ResolverInput {
         under_mev: under_mev_disabled(),
         deload: deload_neutral(),
         back_flare: None,
-        trims: trim_facts(),
+        trims: trim_facts(6.0),
         session_fit: session_fit_facts(),
         settings: Settings {
             dwell: DwellSettings {
@@ -1302,8 +1403,21 @@ fn document_single_slot() -> ResolverInput {
         resolved_undulation: None,
         safety: safety_for(&[]),
         history: history_for(&[]),
+        volume: volume_for(&[], 0.0),
     };
     input.safety = safety_for(&input.slots);
     input.history = history_for(&input.slots);
+    input.volume = volume_for(&input.slots, 0.0);
+    // Single-slot oracle: squat-only ledger, target 6, band
+    // 5.4..6.6 at tolerance 0.10; done/spent derive from the
+    // continuity rows (3 done squat sets, no spinal prior).
+    input.volume.policy.volume.keys = vec!["squat".to_string()];
+    input.volume.policy.volume.managed_keys = vec!["squat".to_string()];
+    input.volume.policy.budget.weekly_target = vec![GroupSets {
+        group: "squat".to_string(),
+        sets: 6.0,
+    }];
+    input.volume.policy.budget.weekly_target_effective =
+        input.volume.policy.budget.weekly_target.clone();
     input
 }

@@ -715,7 +715,8 @@ fn constraint_start(row: &crate::input::ConstraintRow) -> String {
 }
 
 /// Derive every core-owned fact from the raw document
-/// (schema v19: PR 1 selection facts and PR 2 safety facts).
+/// (schema v22: PR 1 selection, PR 2 safety, PR 3 history and
+/// PR 4 volume-history facts).
 ///
 /// # Errors
 /// [`ResolveError::InvalidInput`] when a required raw fact or configured
@@ -724,6 +725,9 @@ pub fn prepare(input: &ResolverInput) -> Result<ResolverInput, ResolveError> {
     let mut out = input.clone();
     crate::history::prepare_history(&mut out)?;
     prepare_safety(&mut out)?;
+    // Volume history after safety: blocked under-MEV groups read
+    // the derived active injury regions (schema v22, PR 4).
+    crate::volume_history::prepare_volume(&mut out)?;
     out.session.hinge_day = *out
         .session
         .hinge_day_by_type

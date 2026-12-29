@@ -165,9 +165,6 @@
             "cap": {
               "type": "number"
             },
-            "spent": {
-              "type": "number"
-            },
             "set_factors": {
               "type": "array",
               "items": {
@@ -183,7 +180,6 @@
           },
           "required": [
             "cap",
-            "spent",
             "set_factors",
             "intensity_factors"
           ],
@@ -239,12 +235,6 @@
         "volume": {
           "additionalProperties": false,
           "properties": {
-            "band_high_total_sets": {
-              "type": "number"
-            },
-            "band_low_total_sets": {
-              "type": "number"
-            },
             "band_min_sets": {
               "type": "number"
             },
@@ -252,20 +242,12 @@
               "items": {
                 "additionalProperties": false,
                 "properties": {
-                  "done_sets": {
-                    "type": "number"
-                  },
                   "group": {
                     "type": "string"
-                  },
-                  "target_sets": {
-                    "type": "number"
                   }
                 },
                 "required": [
-                  "group",
-                  "target_sets",
-                  "done_sets"
+                  "group"
                 ],
                 "type": "object"
               },
@@ -277,8 +259,6 @@
           },
           "required": [
             "groups",
-            "band_low_total_sets",
-            "band_high_total_sets",
             "tolerance",
             "band_min_sets"
           ],
@@ -1139,63 +1119,12 @@
         },
         "allow_main_top_up": {
           "type": "boolean"
-        },
-        "groups": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "group": {
-                "type": "string"
-              },
-              "mev": {
-                "type": "number"
-              },
-              "average_sets": {
-                "type": "number"
-              },
-              "weeks": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "status": {
-                "enum": [
-                  "under",
-                  "within",
-                  "high",
-                  "over",
-                  "insufficient_training",
-                  "untargeted"
-                ]
-              },
-              "blocked_region": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "group",
-              "mev",
-              "average_sets",
-              "weeks",
-              "status",
-              "blocked_region"
-            ]
-          }
         }
       },
       "required": [
         "enabled",
         "add_sets",
-        "allow_main_top_up",
-        "groups"
+        "allow_main_top_up"
       ]
     },
     "deloadInput": {
@@ -1446,81 +1375,11 @@
         }
       }
     },
-    "exposureGroupFact": {
-      "additionalProperties": false,
-      "properties": {
-        "group": {
-          "type": "string"
-        },
-        "acute_hard_sets": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "chronic_hard_sets": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "baseline": {
-          "type": "number"
-        },
-        "ratio": {
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "signal": {
-          "type": "string",
-          "enum": [
-            "high",
-            "normal",
-            "low",
-            "unknown"
-          ]
-        }
-      },
-      "required": [
-        "group",
-        "acute_hard_sets",
-        "chronic_hard_sets",
-        "baseline",
-        "ratio",
-        "signal"
-      ],
-      "type": "object"
-    },
     "exposureTrimFacts": {
       "additionalProperties": false,
       "properties": {
         "enabled": {
           "type": "boolean"
-        },
-        "signal": {
-          "type": "string",
-          "enum": [
-            "high",
-            "normal",
-            "low",
-            "unknown"
-          ]
-        },
-        "ratio": {
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "abstain": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "groups": {
-          "items": {
-            "$ref": "#/$defs/exposureGroupFact"
-          },
-          "type": "array"
         },
         "max_sets_per_session": {
           "minimum": 0,
@@ -1537,10 +1396,6 @@
       },
       "required": [
         "enabled",
-        "signal",
-        "ratio",
-        "abstain",
-        "groups",
         "max_sets_per_session",
         "max_sets_per_item",
         "floor_sets"
@@ -1556,16 +1411,11 @@
         "mrv": {
           "minimum": 0,
           "type": "integer"
-        },
-        "prior_sets": {
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
         "group",
-        "mrv",
-        "prior_sets"
+        "mrv"
       ],
       "type": "object"
     },
@@ -1607,13 +1457,7 @@
     "spinalTrimFacts": {
       "additionalProperties": false,
       "properties": {
-        "week": {
-          "type": "string"
-        },
         "cap": {
-          "type": "number"
-        },
-        "prior_cost": {
           "type": "number"
         },
         "set_factors": {
@@ -1627,21 +1471,12 @@
             "$ref": "#/$defs/bandFactor"
           },
           "type": "array"
-        },
-        "prior_mix": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/spinalMixEntry"
-          }
         }
       },
       "required": [
-        "week",
         "cap",
-        "prior_cost",
         "set_factors",
-        "intensity_factors",
-        "prior_mix"
+        "intensity_factors"
       ],
       "type": "object"
     },
@@ -1664,23 +1499,6 @@
         "spinal"
       ],
       "type": "object"
-    },
-    "spinalMixEntry": {
-      "additionalProperties": false,
-      "type": "object",
-      "required": [
-        "exercise_id",
-        "exposures"
-      ],
-      "properties": {
-        "exercise_id": {
-          "type": "string"
-        },
-        "exposures": {
-          "type": "integer",
-          "minimum": 0
-        }
-      }
     },
     "rirWindow": {
       "additionalProperties": false,
@@ -2895,6 +2713,421 @@
         "continuity_policy"
       ],
       "type": "object"
+    },
+    "volume": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "breaks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "break_id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "starts_on": {
+                "type": "string"
+              },
+              "ends_on": {
+                "type": "string"
+              },
+              "cancels_break_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "break_id",
+              "starts_on",
+              "ends_on",
+              "cancels_break_id"
+            ]
+          }
+        },
+        "deload_applied_dates": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exemptions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "effective_on": {
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              },
+              "sets": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "effective_on",
+              "pattern",
+              "sets"
+            ]
+          }
+        },
+        "exercise_projection": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "pattern": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "volume_target_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "primary_muscles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "taxonomy_flags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "high_fatigue_spinal": {
+                "type": "boolean"
+              },
+              "spinal_cost": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "pattern",
+              "volume_target_key",
+              "primary_muscles",
+              "taxonomy_flags",
+              "high_fatigue_spinal",
+              "spinal_cost"
+            ]
+          }
+        },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "volume": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "window_weeks": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "ledger_coverage": {
+                  "enum": [
+                    "unknown",
+                    "complete"
+                  ]
+                },
+                "set_accounting": {
+                  "enum": [
+                    "hard",
+                    "effective"
+                  ]
+                },
+                "indirect_by_group": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "group": {
+                        "type": "string"
+                      },
+                      "targets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "group": {
+                              "type": "string"
+                            },
+                            "weight": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "group",
+                            "weight"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "group",
+                      "targets"
+                    ]
+                  }
+                },
+                "landmarks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "group": {
+                        "type": "string"
+                      },
+                      "mev": {
+                        "type": "number"
+                      },
+                      "mav_low": {
+                        "type": "number"
+                      },
+                      "mav_high": {
+                        "type": "number"
+                      },
+                      "mrv": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "group",
+                      "mev",
+                      "mav_low",
+                      "mav_high",
+                      "mrv"
+                    ]
+                  }
+                },
+                "under_mev_weeks": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "pattern_volume_keys": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "managed_keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "window_weeks",
+                "ledger_coverage",
+                "set_accounting",
+                "indirect_by_group",
+                "landmarks",
+                "under_mev_weeks",
+                "pattern_volume_keys",
+                "keys",
+                "managed_keys"
+              ]
+            },
+            "budget": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "weekly_target": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "group": {
+                        "type": "string"
+                      },
+                      "sets": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "group",
+                      "sets"
+                    ]
+                  }
+                },
+                "weekly_target_effective": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "group": {
+                        "type": "string"
+                      },
+                      "sets": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "group",
+                      "sets"
+                    ]
+                  }
+                },
+                "set_accounting": {
+                  "enum": [
+                    "hard",
+                    "effective"
+                  ]
+                },
+                "indirect_by_group": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "group": {
+                        "type": "string"
+                      },
+                      "targets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "group": {
+                              "type": "string"
+                            },
+                            "weight": {
+                              "type": "number"
+                            }
+                          },
+                          "required": [
+                            "group",
+                            "weight"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "group",
+                      "targets"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "weekly_target",
+                "weekly_target_effective",
+                "set_accounting",
+                "indirect_by_group"
+              ]
+            },
+            "exposure": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "acute_days": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "chronic_days": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "effort_max_rir": {
+                  "type": "integer"
+                },
+                "min_sessions": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "min_coverage": {
+                  "type": "number"
+                },
+                "high_ratio": {
+                  "type": "number"
+                },
+                "low_ratio": {
+                  "type": "number"
+                },
+                "gap_days": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "acute_days",
+                "chronic_days",
+                "effort_max_rir",
+                "min_sessions",
+                "min_coverage",
+                "high_ratio",
+                "low_ratio",
+                "gap_days"
+              ]
+            },
+            "spinal": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "costs": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "number"
+                  }
+                },
+                "excluded_patterns": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "costs",
+                "excluded_patterns"
+              ]
+            }
+          },
+          "required": [
+            "volume",
+            "budget",
+            "exposure",
+            "spinal"
+          ]
+        }
+      },
+      "required": [
+        "breaks",
+        "deload_applied_dates",
+        "exemptions",
+        "exercise_projection",
+        "policy"
+      ]
     }
   },
   "$id": "resolver-input.schema.json",
@@ -2952,6 +3185,9 @@
     },
     "history": {
       "$ref": "#/$defs/history"
+    },
+    "volume": {
+      "$ref": "#/$defs/volume"
     }
   },
   "required": [
@@ -2969,7 +3205,8 @@
     "session_fit",
     "calendar",
     "safety",
-    "history"
+    "history",
+    "volume"
   ],
   "title": "Rust resolver input document (issue #80, schema_version 22)",
   "type": "object"

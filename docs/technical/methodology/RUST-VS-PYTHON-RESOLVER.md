@@ -49,8 +49,13 @@ continuity/VBT calibration fits into the core from bounded raw
 history rows/policy (schema v21). The dwell counter stays an adapter
 fact: schema v22 supplies the mutable `exercise_dwell_state` value in
 `history.dwell_counts` (raw, no modulo), matching the Python path.
-Still adapter-side: deload decision and history-derived volume/trim
-facts (including the under-MEV injury-blocked group fact) (PR 4-5 of
+Issue #98 PR 4 moved the history-derived volume/trim facts — weekly
+ledger done/target/band, under-MEV judgements including injury-blocked
+groups, exposure signal/groups/abstentions, MRV prior sets and spinal
+week/prior/mix/spent — into the core from raw volume rows/policy plus
+the continuity set rows (schema v22); profile landmark/MRV overrides,
+profile set accounting and profile spinal factors now reach those
+derivations flag-on. Still adapter-side: the deload decision (PR 5 of
 [#98](https://github.com/georgesdib/strength-training-app/issues/98)).
 The field-by-field ownership ledger is
 [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
@@ -83,9 +88,10 @@ owner alongside the resolver.
 
 ### Rust: band, ledger, under-MEV, caps — inside selection
 
-1. The exporter supplies week-so-far facts: volume done per group,
-   landmarks (MEV/MAV/MRV), band target/tolerance, the under-MEV
-   obligation, scaled spinal cost spent/cap, time target.
+1. The exporter supplies raw week-so-far rows and resolved policy
+   (landmarks MEV/MAV/MRV, band tolerance, spinal cap/factors, time
+   target); the core derives volume done/target/band, the under-MEV
+   obligation and scaled spinal cost spent (schema v22).
 2. Search evaluates complete assignments. Band closeness in the
    quality key prefers assignments that bring weekly volume toward
    target, so under-target patterns are favoured when a slot can cover

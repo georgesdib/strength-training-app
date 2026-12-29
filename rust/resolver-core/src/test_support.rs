@@ -5,20 +5,22 @@
 use std::collections::BTreeMap;
 
 use crate::input::{
-    BackFlarePolicy, BandFactor, Candidate, CandidateLoadAdjustment, ClassScale, Constraints,
-    ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands, ContinuityCalibration,
-    ContinuityPolicy, DecayPolicy, DeloadConfigFacts, DeloadInput, DemandLevel, DoseCeiling,
-    DwellSettings, E1rmPolicy, E1rmSelector, EligibilitySettings, ExerciseLink, ExposureSettings,
-    ExposureTrimFacts, FactorBand, FlarePolicy, HistoryInput, HistorySet, InjuryPreferenceSettings,
-    InjuryRegionPolicy, LiftPolicy, LoadAdjustmentSettings, LoadCeilingPolicy, LoadFact,
-    LoadFactKind, LoadSource, LoadUnknownReason, MinimumFacts, ModifierInputs, ModifierSettings,
-    MrvTrimFacts, PatternPolicy, ProgressionPolicy, RirWindow, Role, RoleQualityCriteria,
-    RoleQualitySettings, SafetyInput, Scheme, SelectionTax, Session, SessionFitConfig,
-    SessionFitFacts, Settings, SlotInput, SpinalConstraint, SpinalTrimFacts, Suitability,
-    SuitabilityClasses, SuitabilityRow, SymptomRow, TaxMandatoryAxes, TechniqueFacts, TimeFitFacts,
-    TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput,
-    UnratedMode, VbtPolicy, VolumeConstraint, VolumeGroupConstraint, WarmupSettings,
-    SUPPORTED_SCHEMA_VERSION,
+    BackFlarePolicy, BandFactor, BudgetPolicy, Candidate, CandidateLoadAdjustment, ClassScale,
+    Constraints, ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands,
+    ContinuityCalibration, ContinuityPolicy, DecayPolicy, DeloadConfigFacts, DeloadInput,
+    DemandLevel, DoseCeiling, DwellSettings, E1rmPolicy, E1rmSelector, EligibilitySettings,
+    ExerciseLink, ExerciseProjection, ExposurePolicy, ExposureSettings, ExposureTrimFacts,
+    FactorBand, FlarePolicy, GroupSets, HistoryInput, HistorySet, InjuryPreferenceSettings,
+    InjuryRegionPolicy, LandmarkPolicy, LedgerCoverage, LiftPolicy, LoadAdjustmentSettings,
+    LoadCeilingPolicy, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, MinimumFacts,
+    ModifierInputs, ModifierSettings, MrvGroupFact, MrvTrimFacts, PatternPolicy, ProgressionPolicy,
+    RirWindow, Role, RoleQualityCriteria, RoleQualitySettings, SafetyInput, Scheme, SelectionTax,
+    Session, SessionFitConfig, SessionFitFacts, SetAccounting, Settings, SlotInput,
+    SpinalConstraint, SpinalPolicy, SpinalTrimFacts, Suitability, SuitabilityClasses,
+    SuitabilityRow, SymptomRow, TaxMandatoryAxes, TechniqueFacts, TimeFitFacts, TimeSettings,
+    TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput, UnratedMode,
+    VbtPolicy, VolumeConstraint, VolumeGroupConstraint, VolumeInput, VolumeLedgerPolicy,
+    VolumePolicy, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::rir::WorkingRir;
 use crate::ResolverInput;
@@ -271,9 +273,10 @@ pub fn load_adjustment_settings() -> LoadAdjustmentSettings {
     }
 }
 
-/// Neutral trim facts: exposure opt-in off, MRV cap on with no
-/// landmark groups, spinal week empty under a cap nothing reaches
-/// (band factors as in the PRG-SPINE-001 params).
+/// Neutral trim facts: exposure opt-in off, MRV cap on for the
+/// squat landmark, spinal week 2027-W01 under a cap nothing
+/// reaches (band factors as in the PRG-SPINE-001 params; the
+/// same factors the constraint supplies, as one policy).
 #[must_use]
 pub fn trim_facts() -> TrimFacts {
     TrimFacts {
@@ -289,7 +292,11 @@ pub fn trim_facts() -> TrimFacts {
         },
         mrv: MrvTrimFacts {
             enabled: true,
-            groups: Vec::new(),
+            groups: vec![MrvGroupFact {
+                group: "squat".to_string(),
+                mrv: 14,
+                prior_sets: 0,
+            }],
         },
         spinal: SpinalTrimFacts {
             week: "2027-W01".to_string(),
@@ -459,14 +466,8 @@ pub fn input() -> ResolverInput {
             spinal: SpinalConstraint {
                 cap: 6.0,
                 spent: 0.0,
-                set_factors: vec![crate::input::BandFactor {
-                    max: 1000.0,
-                    factor: 1.0,
-                }],
-                intensity_factors: vec![crate::input::BandFactor {
-                    max: 10.0,
-                    factor: 1.0,
-                }],
+                set_factors: trim_facts().spinal.set_factors,
+                intensity_factors: trim_facts().spinal.intensity_factors,
             },
             volume: VolumeConstraint {
                 groups: vec![VolumeGroupConstraint {
@@ -474,8 +475,8 @@ pub fn input() -> ResolverInput {
                     target_sets: 6.0,
                     done_sets: 3.0,
                 }],
-                band_low_total_sets: 5.0,
-                band_high_total_sets: 7.0,
+                band_low_total_sets: 5.4,
+                band_high_total_sets: 6.6,
                 tolerance: 0.10,
                 band_min_sets: 1.0,
             },
@@ -587,6 +588,80 @@ pub fn input() -> ResolverInput {
         resolved_undulation: None,
         safety: safety(),
         history: history(),
+        volume: volume(),
+    }
+}
+
+/// Neutral volume-history block (schema v22): a one-group squat
+/// ledger (target 6, landmark MEV 6 / MAV 8-12 / MRV 14), no
+/// breaks/exemptions/deloads, and a projection for both default
+/// candidates. Three continuity sets today (in `history`) make
+/// the derived done count 3 against the target 6. Tests that
+/// judge a volume derivation mutate the rows/policy they
+/// exercise.
+#[must_use]
+pub fn volume() -> VolumeInput {
+    let projection = |pattern: &str| ExerciseProjection {
+        pattern: Some(pattern.to_string()),
+        volume_target_key: Some(pattern.to_string()),
+        primary_muscles: vec![format!("{pattern}_muscle")],
+        taxonomy_flags: Vec::new(),
+        high_fatigue_spinal: false,
+        spinal_cost: None,
+    };
+    VolumeInput {
+        breaks: Vec::new(),
+        deload_applied_dates: Vec::new(),
+        exemptions: Vec::new(),
+        exercise_projection: BTreeMap::from([
+            ("a".to_string(), projection("squat")),
+            ("b".to_string(), projection("squat")),
+        ]),
+        policy: VolumePolicy {
+            volume: VolumeLedgerPolicy {
+                window_weeks: 4,
+                ledger_coverage: LedgerCoverage::Unknown,
+                set_accounting: SetAccounting::Hard,
+                indirect_by_group: Vec::new(),
+                landmarks: vec![LandmarkPolicy {
+                    group: "squat".to_string(),
+                    mev: 6.0,
+                    mav_low: 8.0,
+                    mav_high: 12.0,
+                    mrv: 14.0,
+                }],
+                under_mev_weeks: 3,
+                pattern_volume_keys: BTreeMap::from([("squat".to_string(), "squat".to_string())]),
+                keys: vec!["squat".to_string()],
+                managed_keys: vec!["squat".to_string()],
+            },
+            budget: BudgetPolicy {
+                weekly_target: vec![GroupSets {
+                    group: "squat".to_string(),
+                    sets: 6.0,
+                }],
+                weekly_target_effective: vec![GroupSets {
+                    group: "squat".to_string(),
+                    sets: 6.0,
+                }],
+                set_accounting: SetAccounting::Hard,
+                indirect_by_group: Vec::new(),
+            },
+            exposure: ExposurePolicy {
+                acute_days: 7,
+                chronic_days: 28,
+                effort_max_rir: 4,
+                min_sessions: 8,
+                min_coverage: 0.80,
+                high_ratio: 1.3,
+                low_ratio: 0.7,
+                gap_days: 10,
+            },
+            spinal: SpinalPolicy {
+                costs: BTreeMap::new(),
+                excluded_patterns: Vec::new(),
+            },
+        },
     }
 }
 
@@ -639,7 +714,12 @@ pub fn history() -> HistoryInput {
         load_sets: Vec::new(),
         lift_sets: Vec::new(),
         vbt_sets: Vec::new(),
-        continuity_sets: Vec::new(),
+        // Three squat sets on the session date: the derived
+        // weekly done count (3 of target 6) the volume ledger
+        // tests read.
+        continuity_sets: (1..=3)
+            .map(|id| history_set(id, "a", "2027-01-04", Some(100.0), Some(5.0), Some(2.0)))
+            .collect(),
         overrides: Vec::new(),
         withdrawals: Vec::new(),
         e1rm_policy: E1rmPolicy {

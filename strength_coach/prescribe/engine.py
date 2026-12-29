@@ -732,7 +732,8 @@ def _build_with_rust(
     # every shape were decided in the core (schema v15).
     injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
     _blocked_volume = _active_injury_volume_keys(
-        injury, keys=features.volume.pattern_volume_keys
+        injury, keys=features.volume.pattern_volume_keys,
+        managed_keys=features.volume.managed_keys,
     )
     vbt_cal = vbt if vbt is not None else _calibration_for(context, for_date, features.vbt)
     lift_adjustment = converted.per_lift_note or {}
@@ -1191,7 +1192,8 @@ def _apply_injury_and_lift_stage(
     # Active injury owns *added* volume, not just load (DEC-INJURY-12): the budget and
     # under-MEV both skip a pattern whose direct links load an active region.
     blocked_volume = _active_injury_volume_keys(
-        injury, keys=resolved.volume.pattern_volume_keys
+        injury, keys=resolved.volume.pattern_volume_keys,
+        managed_keys=resolved.volume.managed_keys,
     )
     vbt_cal = (
         vbt if vbt is not None else _calibration_for(context, for_date, resolved.vbt)
@@ -3197,13 +3199,19 @@ def _apply_spinal_trim(
 def _active_injury_volume_keys(
     signal: injury_signal_mod.InjurySignal,
     keys=None,
+    *,
+    managed_keys,
 ) -> dict[str, str]:
-    """Volume keys blocked for added sets (shared with the Rust exporter, #96).
+    """Volume keys blocked for added sets (DEC-INJURY-12).
 
-    See `volume_budget.active_injury_volume_keys` for the rule
-    (DEC-INJURY-12).
+    See `volume_budget.active_injury_volume_keys` for the rule. The managed
+    key list is the YAML structural policy carried on the resolved volume
+    config (issue #98 PR 4); the flag-on core derives the same map from the
+    exported policy and raw safety facts.
     """
-    return volume_budget_mod.active_injury_volume_keys(signal, keys=keys)
+    return volume_budget_mod.active_injury_volume_keys(
+        signal, keys=keys, managed_keys=managed_keys
+    )
 
 
 def _injury_warnings(signal: injury_signal_mod.InjurySignal,
@@ -4150,9 +4158,11 @@ def _apply_compensation(
     projected = volume_budget_mod.projection(
         data["completed"],
         volume_budget_mod.pattern_sets(
-            rows, entities=context.entities, keys=config.pattern_volume_keys
+            rows, ledger_keys=config.ledger_keys,
+            entities=context.entities, keys=config.pattern_volume_keys,
         ),
         [entry["sets"] for entry in data["future"]],
+        ledger_keys=config.ledger_keys,
     )
     selection = volume_budget_mod.simulate_compensation(
         session_type=session_type,

@@ -1514,8 +1514,9 @@ def test_forced_seed_stored_reuse_and_override_wins(synthetic, monkeypatch):
     assert [slot["id"] for slot in document["slots"]] == ["swap-1"]
     assert document["choose_one_groups"] == []
     assert document["constraints"]["required_patterns"] == []
-    assert document["constraints"]["spinal"]["spent"] == 0.0
-    assert document["constraints"]["volume"]["groups"] == []
+    assert "spent" not in document["constraints"]["spinal"]
+    assert document["constraints"]["spinal"]["cap"] == 1_000_000.0
+    assert document["constraints"]["volume"]["tolerance"] == 1_000_000.0
     assert document["constraints"]["top_set"]["intent"] == "off"
     # The UI override wins over the stored seed.
     _enable(conn, RUST_CLI, **{"rust_resolver.seed_override": 42})
@@ -1810,12 +1811,13 @@ def test_forced_prune_neutralises_programme_facts() -> None:
     assert "dup" not in pruned["slots"][0]
     assert pruned["undulation"]["enabled"] is False
     assert pruned["under_mev"]["enabled"] is False
-    assert pruned["under_mev"]["groups"] == []
+    assert "groups" not in pruned["under_mev"]
     # #96 PR B: trims neutralised, back-flare/stack facts kept.
     assert pruned["trims"]["exposure"]["enabled"] is False
     assert pruned["trims"]["mrv"]["enabled"] is False
-    assert pruned["trims"]["spinal"]["prior_cost"] == 0.0
+    assert "prior_cost" not in pruned["trims"]["spinal"]
     assert pruned["trims"]["spinal"]["cap"] == 1_000_000
+    assert pruned["trims"]["mrv"]["groups"] == document["trims"]["mrv"]["groups"]
     # Safety rows stay (eligibility/back-flare see real state);
     # only the ceiling policy is neutralised (schema v19).
     assert pruned["safety"]["symptom_rows"] == document["safety"]["symptom_rows"]
@@ -1884,7 +1886,7 @@ def test_forced_prune_neutralises_session_fit() -> None:
     assert fit["minimum"]["requested"] is False
     assert fit["time_fit"]["enabled"] is False
     assert fit["config"]["targets_minutes"] == [30, 45, 60]
-    assert pruned["trims"]["spinal"]["prior_mix"] == []
+    assert "prior_mix" not in pruned["trims"]["spinal"]
 
 
 @requires_cli

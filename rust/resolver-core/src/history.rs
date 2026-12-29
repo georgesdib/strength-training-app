@@ -110,7 +110,11 @@ fn rir_within(rir: Option<f64>, low: WorkingRir, high: WorkingRir) -> bool {
 /// load, or reps outside the usable range. A usable effort RIR
 /// folds into the rep count; a warm-up/missing RIR contributes
 /// no adjustment.
-fn set_e1rm(set: &HistorySet, applicable: bool, policy: &E1rmPolicy) -> Option<(f64, E1rmQuality)> {
+pub(crate) fn set_e1rm(
+    set: &HistorySet,
+    applicable: bool,
+    policy: &E1rmPolicy,
+) -> Option<(f64, E1rmQuality)> {
     if !applicable {
         return None;
     }
@@ -142,7 +146,7 @@ fn set_e1rm(set: &HistorySet, applicable: bool, policy: &E1rmPolicy) -> Option<(
     Some((kg, quality))
 }
 
-fn applicable(history: &HistoryInput, exercise_id: &str) -> bool {
+pub(crate) fn applicable(history: &HistoryInput, exercise_id: &str) -> bool {
     history
         .e1rm_applicable
         .get(exercise_id)

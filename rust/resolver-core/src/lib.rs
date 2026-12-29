@@ -25,7 +25,11 @@
 //! extends it to training history ([`history`]): last-used, the
 //! e1RM basis and decay, load facts, per-lift components and the
 //! continuity calibration, derived from bounded raw history rows;
-//! schema v22 supplies the adapter's mutable dwell counter.
+//! schema v22 supplies the adapter's mutable dwell counter. Issue #98
+//! PR 4 extends it to volume history ([`volume_history`]): weekly
+//! volume target/done/band, under-MEV landmarks, exposure/MRV/spinal
+//! trim facts and scaled spinal spent, derived from continuity sets
+//! plus the raw volume block.
 //!
 //! # Document contract
 //!
@@ -72,6 +76,7 @@ pub mod session_fit;
 pub mod time;
 pub mod top_set;
 pub mod volume;
+pub mod volume_history;
 pub mod warmup;
 
 #[cfg(test)]
@@ -227,6 +232,25 @@ mod tests {
         // the raw document, so clear the one test-support default that is
         // normally filled by `prepare`.
         input.constraints.top_set.top_rir = None;
+        // Volume-history derived fields (schema v22) likewise.
+        input.constraints.spinal.spent = 0.0;
+        for group in &mut input.constraints.volume.groups {
+            group.target_sets = 0.0;
+            group.done_sets = 0.0;
+        }
+        input.constraints.volume.band_low_total_sets = 0.0;
+        input.constraints.volume.band_high_total_sets = 0.0;
+        input.under_mev.groups.clear();
+        input.trims.exposure.signal = ExposureSignal::Unknown;
+        input.trims.exposure.ratio = None;
+        input.trims.exposure.abstain.clear();
+        input.trims.exposure.groups.clear();
+        for group in &mut input.trims.mrv.groups {
+            group.prior_sets = 0;
+        }
+        input.trims.spinal.week.clear();
+        input.trims.spinal.prior_cost = 0.0;
+        input.trims.spinal.prior_mix.clear();
         input.modifiers.flare = None;
         input.modifiers.continuity_calibration = crate::input::ContinuityCalibration::default();
         for candidate in &mut input.slots[0].candidates {
@@ -592,7 +616,8 @@ mod tests {
                 "session_fit",
                 "calendar",
                 "safety",
-                "history"
+                "history",
+                "volume"
             ]
         );
         let fixture: serde_json::Value = serde_json::from_str(FIXTURE_INPUT).unwrap();
@@ -651,6 +676,42 @@ mod tests {
                 !candidate_props.contains_key(field),
                 "core-derived candidate field {field} must not be on the wire"
             );
+        }
+
+        // Volume-history derived fields (schema v22) are not on
+        // the wire either; the raw `volume` block replaces them.
+        let defs = &input_schema["$defs"];
+        assert!(defs.get("volume").is_some());
+        assert!(!defs["underMevInput"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("groups"));
+        for field in ["signal", "ratio", "abstain", "groups"] {
+            assert!(!defs["exposureTrimFacts"]["properties"]
+                .as_object()
+                .unwrap()
+                .contains_key(field));
+        }
+        for field in ["week", "prior_cost", "prior_mix"] {
+            assert!(!defs["spinalTrimFacts"]["properties"]
+                .as_object()
+                .unwrap()
+                .contains_key(field));
+        }
+        assert!(!defs["mrvGroupFact"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("prior_sets"));
+        let constraints = &defs["constraints"]["properties"];
+        assert!(!constraints["spinal"]["properties"]
+            .as_object()
+            .unwrap()
+            .contains_key("spent"));
+        for field in ["band_low_total_sets", "band_high_total_sets"] {
+            assert!(!constraints["volume"]["properties"]
+                .as_object()
+                .unwrap()
+                .contains_key(field));
         }
 
         let output_schema: serde_json::Value = serde_json::from_str(OUTPUT_SCHEMA).unwrap();

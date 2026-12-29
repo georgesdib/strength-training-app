@@ -36,14 +36,14 @@ def load_drop(base_path: str | Path | None = None) -> dict[str, Any]:
     }
 
 
-def _validated_slots(raw: Any) -> dict[str, list[dict[str, Any]]]:
+def _validated_slots(raw: Any, managed_keys) -> dict[str, list[dict[str, Any]]]:
     """Validate the editable drop-slot candidates against the taxonomy and set bounds."""
     if not isinstance(raw, dict):
         raise ValueError("drop slots must be an object keyed by movement group")
     taxonomy = exercises.taxonomy().entities
     out: dict[str, list[dict[str, Any]]] = {}
     for group, entries in raw.items():
-        if group not in volume_budget.MANAGED_KEYS:
+        if group not in managed_keys:
             raise ValueError(f"unknown drop group {group!r}")
         if not isinstance(entries, list) or not entries:
             raise ValueError(f"drop group {group!r} needs at least one candidate")
@@ -98,7 +98,10 @@ def save_drop(payload: dict[str, Any], *, base_path: str | Path | None = None) -
         raise ValueError("technique minutes must be between 1 and 120")
     if not 0.0 <= tolerance <= 1.0:
         raise ValueError("tolerance must be between 0 and 1")
-    slots = _validated_slots(payload.get("slots", current["slots"]))
+    slots = _validated_slots(
+        payload.get("slots", current["slots"]),
+        volume_budget.BudgetConfig.load(base).managed_keys,
+    )
 
     existing = {}
     old_text = overlay.read_text(encoding="utf-8") if overlay.is_file() else None
