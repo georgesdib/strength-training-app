@@ -40,8 +40,8 @@ load_ceiling:
   # Regions that never cap here because another stage owns their
   # response: the low back's response is the back-flare effort hold
   # and erector dose ceiling (MOD-BACK-001); capping it here too
-  # would double-apply one reading. Structural policy like the
-  # region links below, not an Athlete Profile setting.
+  # would double-apply one reading. Structural policy; editable
+  # in the web UI (Settings -> Injuries), YAML is the default.
   excluded_regions: [low_back]
 
 # Flare severity boundary on the 0..=3 symptom scale (DEC-SYMPTOM-08):
@@ -49,8 +49,9 @@ load_ceiling:
 # 2-3 a full flare (load/RIR response, every linked lift excluded).
 # The boundary is policy, so it lives here and is supplied to every
 # consumer -- the Python paths and the Rust core alike -- never
-# compiled into either. Structural policy, not an Athlete Profile
-# setting: changing it redefines what a recorded level means.
+# compiled into either. Structural policy, editable in the web UI
+# (Settings -> Injuries): changing it redefines what a recorded
+# level means.
 flare_severity:
   mild_max_level: 1
   full_min_level: 2

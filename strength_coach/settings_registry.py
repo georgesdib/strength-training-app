@@ -150,20 +150,42 @@ def _load_adjustment_values(config: LoadAdjustmentConfig) -> dict[str, Any]:
     }
 
 
-def _injury_ceiling_values(config: InjuryConfig) -> dict[str, Any]:
-    """Flatten injuries `load_ceiling` to registry keys, fail-fast.
+def _injury_values(config: InjuryConfig) -> dict[str, Any]:
+    """Flatten injuries policy to registry keys, fail-fast.
 
-    `None` ceilings mark the missing-file empty config; registering a
-    literal fallback would invent policy, so a missing ceiling fails
-    while the definitions/snapshot are built (issue #96).
+    `None` values mark the missing-file empty config; registering a
+    literal fallback would invent policy, so a missing value fails
+    while the definitions/snapshot are built (issue #96, #98 PR 2).
+    The structural keys (excluded regions, flare boundary, back-flare
+    region) are profile-overridable from the web UI at the owner's
+    request; YAML remains the default source.
     """
     if config.ceiling_direct is None or config.ceiling_indirect is None:
         raise ValueError(
             "injuries config missing required key: load_ceiling.direct/indirect"
         )
+    if config.flare_mild_max_level is None or config.flare_full_min_level is None:
+        raise ValueError(
+            "injuries config missing required key: "
+            "flare_severity.mild_max_level/full_min_level"
+        )
+    if config.back_flare_region is None:
+        raise ValueError(
+            "injuries config must mark exactly one region policy.back_flare"
+        )
     return {
         "injuries.load_ceiling.direct": float(config.ceiling_direct),
         "injuries.load_ceiling.indirect": float(config.ceiling_indirect),
+        "injuries.load_ceiling.excluded_regions": list(
+            config.ceiling_excluded_regions
+        ),
+        "injuries.flare_severity.mild_max_level": int(
+            config.flare_mild_max_level
+        ),
+        "injuries.flare_severity.full_min_level": int(
+            config.flare_full_min_level
+        ),
+        "injuries.policy.back_flare_region": str(config.back_flare_region),
     }
 
 
@@ -186,7 +208,8 @@ def _definitions() -> tuple[SettingDefinition, ...]:
     # loaders (issue #96 PR A keys, registered for the settings panel):
     # no literal default, and a missing YAML key fails fast here.
     load_adjustment = _load_adjustment_values(LoadAdjustmentConfig.load())
-    injury_ceiling = _injury_ceiling_values(InjuryConfig.load())
+    injury_config = InjuryConfig.load()
+    injury_ceiling = _injury_values(injury_config)
     items = [
         _d("undulation.enabled", "DUP", "DUP enabled", "bool", True,
            "templates/undulation.v1.yaml", "prescription_policy",
@@ -324,6 +347,44 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Load fraction kept for a lift that indirectly loads an "
            "actively flaring region (low back excluded).",
            minimum=0.1, maximum=1.0),
+        _d("injuries.load_ceiling.excluded_regions", "Injuries",
+           "Ceiling excluded regions", "list",
+           injury_ceiling["injuries.load_ceiling.excluded_regions"],
+           "injuries.v1.yaml", "guarded_safety",
+           "JSON list of region ids that never cap through the injury "
+           "load ceiling because another stage owns their response "
+           "(low_back: the back-flare hold/dose, MOD-BACK-001; capping "
+           "it here too would double-apply one reading). Unknown region "
+           "ids are rejected at save. Applies to both prescription paths."),
+        _d("injuries.flare_severity.mild_max_level", "Injuries",
+           "Mild flare maximum level", "int",
+           injury_ceiling["injuries.flare_severity.mild_max_level"],
+           "injuries.v1.yaml", "guarded_safety",
+           "Highest symptom level (0-3 scale) still treated as a mild "
+           "flare: effort hold and direct links excluded. Must sit "
+           "immediately below the full-flare minimum with no gap; "
+           "changing it redefines what a recorded level means. "
+           "Applies to both prescription paths.",
+           minimum=1, maximum=2),
+        _d("injuries.flare_severity.full_min_level", "Injuries",
+           "Full flare minimum level", "int",
+           injury_ceiling["injuries.flare_severity.full_min_level"],
+           "injuries.v1.yaml", "guarded_safety",
+           "Lowest symptom level (0-3 scale) treated as a full flare: "
+           "load/RIR response and every linked lift excluded. Must be "
+           "exactly one above the mild maximum. Applies to both "
+           "prescription paths.",
+           minimum=2, maximum=3),
+        _d("injuries.policy.back_flare_region", "Injuries",
+           "Back-flare region", "str",
+           injury_ceiling["injuries.policy.back_flare_region"],
+           "injuries.v1.yaml", "guarded_safety",
+           "The one region whose readings drive the back-flare "
+           "effort hold and erector dose ceiling (MOD-BACK-001, "
+           "policy.back_flare in YAML). Exactly one region carries "
+           "it; choosing another moves the whole stage. Applies to "
+           "both prescription paths.",
+           choices=tuple(injury_config.regions)),
         _d("load_adjustment.factor_bands", "Load adjustment",
            "Ceiling factor bands", "list",
            load_adjustment["load_adjustment.factor_bands"],
@@ -852,7 +913,7 @@ def _snapshot_values() -> dict[str, Any]:
     }
     # Injury ceiling + load adjustment (issue #96 PR A), flattened
     # from the same YAML loaders as the definition defaults.
-    values.update(_injury_ceiling_values(InjuryConfig.load()))
+    values.update(_injury_values(InjuryConfig.load()))
     values.update(_load_adjustment_values(thresholds.load_adjustment))
     # Profile-backed defaults live in config/settings-defaults.v1.yaml. A user override is
     # append-only and effective-dated; these values apply when the profile does not override them.

@@ -264,3 +264,99 @@ def test_override_reaches_rust_export() -> None:
     main = next(slot for slot in prepared["slots"] if slot["id"] == "squat_main")
     ssb = next(c for c in main["candidates"] if c["exercise_id"] == "ssb_squat")
     assert ssb["load_adjustment"]["injury_ceiling"] == 0.4
+
+
+STRUCTURAL_OVERRIDES = {
+    "injuries.load_ceiling.excluded_regions": ["low_back", "knee"],
+    "injuries.flare_severity.mild_max_level": 2,
+    "injuries.flare_severity.full_min_level": 3,
+    "injuries.policy.back_flare_region": "shoulder",
+}
+
+
+def test_structural_injury_keys_registered_with_yaml_defaults() -> None:
+    """Issue #98 PR 2 structural keys: web-UI editable, YAML defaults."""
+    injury = injury_signal.InjuryConfig.load()
+    snap = settings_registry.snapshot()
+    expected = {
+        "injuries.load_ceiling.excluded_regions": list(
+            injury.ceiling_excluded_regions
+        ),
+        "injuries.flare_severity.mild_max_level": injury.flare_mild_max_level,
+        "injuries.flare_severity.full_min_level": injury.flare_full_min_level,
+        "injuries.policy.back_flare_region": injury.back_flare_region,
+    }
+    for key, value in expected.items():
+        definition = settings_registry.BY_KEY[key]
+        assert definition.group == "Injuries", key
+        assert definition.classification == "guarded_safety", key
+        assert definition.source == "injuries.v1.yaml", key
+        assert definition.description, key
+        assert definition.default == value, key
+        assert snap.get(key) == value, key
+    assert set(
+        settings_registry.BY_KEY["injuries.policy.back_flare_region"].choices
+    ) == set(injury.regions)
+
+
+def test_structural_injury_override_reaches_effective_config() -> None:
+    """An override moves the config both prescription paths build."""
+    bundle = load_config_bundle()
+    features = settings_profile.features_from_documents(
+        settings_profile.resolved_registry(STRUCTURAL_OVERRIDES),
+        STRUCTURAL_OVERRIDES,
+        bundle,
+    )
+    config = features.injury_config(injury_signal.InjuryConfig.load())
+    assert config.ceiling_excluded_regions == ("low_back", "knee")
+    assert config.flare_mild_max_level == 2
+    assert config.flare_full_min_level == 3
+    assert config.back_flare_region == "shoulder"
+    assert [
+        name for name, rule in config.regions.items() if rule.back_flare_enabled
+    ] == ["shoulder"]
+
+
+def test_structural_injury_save_validation() -> None:
+    store = db.Store(":memory:")
+    try:
+        conn = store.connection
+        with pytest.raises(ValueError, match="guarded"):
+            settings_profile.save(
+                conn,
+                set_values={"injuries.policy.back_flare_region": "shoulder"},
+                effective_from="2026-01-01",
+            )
+        with pytest.raises(ValueError, match="unconfigured regions"):
+            settings_profile.save(
+                conn,
+                set_values={
+                    "injuries.load_ceiling.excluded_regions": ["nope"]
+                },
+                effective_from="2026-01-01",
+                guard_confirmed=True,
+                reason="synthetic invalid region",
+            )
+        with pytest.raises(ValueError, match="no gap"):
+            settings_profile.save(
+                conn,
+                set_values={
+                    "injuries.flare_severity.mild_max_level": 1,
+                    "injuries.flare_severity.full_min_level": 3,
+                },
+                effective_from="2026-01-01",
+                guard_confirmed=True,
+                reason="synthetic gapped boundary",
+            )
+        settings_profile.save(
+            conn,
+            set_values=STRUCTURAL_OVERRIDES,
+            effective_from="2026-01-01",
+            guard_confirmed=True,
+            reason="synthetic structural override",
+        )
+        features = settings_profile.feature_settings(conn, FOR_DATE)
+        assert features.injury_back_flare_region == "shoulder"
+        assert features.injury_flare_mild_max_level == 2
+    finally:
+        store.close()

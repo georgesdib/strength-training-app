@@ -8,6 +8,7 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
+from types import MappingProxyType
 from typing import Any, cast
 
 from strength_coach import settings_registry
@@ -214,7 +215,46 @@ def _validate_overrides(
         # from the merged registry fails fast at save time instead of
         # at the next prescribe (issue #96).
         _load_adjustment_from_values(resolved_registry(clean))
+    if any(str(key).startswith("injuries.") for key in clean):
+        _validate_injury_values(resolved_registry(clean))
     return clean
+
+
+def _validate_injury_values(
+    values: Mapping[str, Any], regions: Mapping[str, Any] | None = None,
+) -> None:
+    """Cross-field injury policy checks the per-key kinds cannot see.
+
+    Excluded regions must name configured regions, the mild/full
+    boundary must split the 0-3 scale with no gap, and the back-flare
+    region must exist (the registry choices already pin the last).
+    Fails at save time, not at the next prescribe (issue #98 PR 2).
+    """
+    if regions is None:
+        regions = injury_signal_feature.InjuryConfig.load().regions
+    excluded = values["injuries.load_ceiling.excluded_regions"]
+    if not all(isinstance(item, str) for item in excluded):
+        raise ValueError(
+            "injuries.load_ceiling.excluded_regions must be a list of region ids"
+        )
+    unknown = [item for item in excluded if item not in regions]
+    if unknown:
+        raise ValueError(
+            "injuries.load_ceiling.excluded_regions names unconfigured "
+            f"regions {unknown}"
+        )
+    mild_max = int(values["injuries.flare_severity.mild_max_level"])
+    full_min = int(values["injuries.flare_severity.full_min_level"])
+    if mild_max < 1 or full_min != mild_max + 1 or full_min > 3:
+        raise ValueError(
+            "injuries.flare_severity must split the symptom scale with "
+            f"no gap, got mild_max_level={mild_max} full_min_level={full_min}"
+        )
+    back_region = str(values["injuries.policy.back_flare_region"])
+    if back_region not in regions:
+        raise ValueError(
+            f"injuries.policy.back_flare_region names unconfigured region {back_region!r}"
+        )
 
 
 def _load_adjustment_from_values(
@@ -462,6 +502,12 @@ class FeatureSettings:
     # are profile policy.
     injury_ceiling_direct: float
     injury_ceiling_indirect: float
+    # Structural injury policy (issue #98 PR 2), profile-overridable
+    # from the web UI; YAML defaults via the registry snapshot.
+    injury_ceiling_excluded_regions: tuple[str, ...]
+    injury_flare_mild_max_level: int
+    injury_flare_full_min_level: int
+    injury_back_flare_region: str
     vbt: vbt_settings_feature.VbtSettings
     decay: decay_feature.DecayConfig
     continuity: continuity_feature.CalibrationConfig
@@ -483,10 +529,35 @@ class FeatureSettings:
         facts together; the YAML values apply when no override is
         stored because the registry snapshot carries them.
         """
+        _validate_injury_values({
+            "injuries.load_ceiling.excluded_regions": list(
+                self.injury_ceiling_excluded_regions
+            ),
+            "injuries.flare_severity.mild_max_level": (
+                self.injury_flare_mild_max_level
+            ),
+            "injuries.flare_severity.full_min_level": (
+                self.injury_flare_full_min_level
+            ),
+            "injuries.policy.back_flare_region": self.injury_back_flare_region,
+        }, base.regions)
+        regions = {
+            name: replace(
+                rule,
+                back_flare_enabled=name == self.injury_back_flare_region,
+            )
+            for name, rule in base.regions.items()
+        }
         return replace(
             base,
+            regions=MappingProxyType(regions),
             ceiling_direct=float(self.injury_ceiling_direct),
             ceiling_indirect=float(self.injury_ceiling_indirect),
+            ceiling_excluded_regions=tuple(
+                self.injury_ceiling_excluded_regions
+            ),
+            flare_mild_max_level=int(self.injury_flare_mild_max_level),
+            flare_full_min_level=int(self.injury_flare_full_min_level),
         )
 
 
@@ -702,6 +773,19 @@ def features_from_documents(
         thresholds=thresholds,
         injury_ceiling_direct=float(values["injuries.load_ceiling.direct"]),
         injury_ceiling_indirect=float(values["injuries.load_ceiling.indirect"]),
+        injury_ceiling_excluded_regions=tuple(
+            str(item)
+            for item in values["injuries.load_ceiling.excluded_regions"]
+        ),
+        injury_flare_mild_max_level=int(
+            values["injuries.flare_severity.mild_max_level"]
+        ),
+        injury_flare_full_min_level=int(
+            values["injuries.flare_severity.full_min_level"]
+        ),
+        injury_back_flare_region=str(
+            values["injuries.policy.back_flare_region"]
+        ),
         vbt=vbt,
         decay=decay,
         continuity=continuity,
