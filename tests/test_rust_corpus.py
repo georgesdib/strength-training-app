@@ -529,7 +529,8 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
         ),
         (
             "spinal cap lowered under the assignment",
-            lambda doc, out: doc["constraints"]["spinal"].update(cap=1.0),
+            lambda doc, out: (doc["constraints"]["spinal"].update(cap=0.1),
+                              doc["trims"]["spinal"].update(cap=0.1)),
             "spinal_cap",
         ),
         (

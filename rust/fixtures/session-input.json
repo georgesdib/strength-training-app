@@ -575,7 +575,6 @@
     ],
     "spinal": {
       "cap": 6.0,
-      "spent": 1.5,
       "set_factors": [
         {
           "max": 3.0,
@@ -608,28 +607,18 @@
     "volume": {
       "groups": [
         {
-          "group": "squat",
-          "target_sets": 7.5,
-          "done_sets": 4.0
+          "group": "squat"
         },
         {
-          "group": "horizontal_push",
-          "target_sets": 9.0,
-          "done_sets": 6.0
+          "group": "horizontal_push"
         },
         {
-          "group": "horizontal_pull",
-          "target_sets": 9.0,
-          "done_sets": 5.0
+          "group": "horizontal_pull"
         },
         {
-          "group": "core",
-          "target_sets": 6.0,
-          "done_sets": 4.0
+          "group": "core"
         }
       ],
-      "band_low_total_sets": 28.4,
-      "band_high_total_sets": 36.0,
       "tolerance": 0.1,
       "band_min_sets": 1.0
     },
@@ -742,25 +731,7 @@
   "under_mev": {
     "enabled": true,
     "add_sets": 1,
-    "allow_main_top_up": false,
-    "groups": [
-      {
-        "group": "horizontal_pull",
-        "mev": 4.0,
-        "average_sets": 2.0,
-        "weeks": 3,
-        "status": "under",
-        "blocked_region": null
-      },
-      {
-        "group": "squat",
-        "mev": 6.0,
-        "average_sets": 7.0,
-        "weeks": 3,
-        "status": "within",
-        "blocked_region": null
-      }
-    ]
+    "allow_main_top_up": false
   },
   "deload": {
     "applied": null,
@@ -1008,22 +979,33 @@
   "trims": {
     "exposure": {
       "enabled": false,
-      "signal": "unknown",
-      "ratio": null,
-      "abstain": [],
-      "groups": [],
       "max_sets_per_session": 2,
       "max_sets_per_item": 1,
       "floor_sets": 1
     },
     "mrv": {
       "enabled": true,
-      "groups": []
+      "groups": [
+        {
+          "group": "squat",
+          "mrv": 14
+        },
+        {
+          "group": "horizontal_push",
+          "mrv": 14
+        },
+        {
+          "group": "horizontal_pull",
+          "mrv": 11
+        },
+        {
+          "group": "core",
+          "mrv": 11
+        }
+      ]
     },
     "spinal": {
-      "week": "2027-W01",
       "cap": 6.0,
-      "prior_cost": 0.0,
       "set_factors": [
         {
           "max": 3,
@@ -1051,8 +1033,7 @@
           "max": 10,
           "factor": 1.15
         }
-      ],
-      "prior_mix": []
+      ]
     }
   },
   "session_fit": {
@@ -1788,6 +1769,357 @@
         "is_working_set": true,
         "flags": [],
         "velocity_mps": null
+      },
+      {
+        "set_id": 124,
+        "session_id": "s-2026-12-14-synthetic_dumbbell_row",
+        "exercise_id": "synthetic_dumbbell_row",
+        "date": "2026-12-14",
+        "load_kg": 30.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 125,
+        "session_id": "s-2026-12-14-synthetic_dumbbell_row",
+        "exercise_id": "synthetic_dumbbell_row",
+        "date": "2026-12-14",
+        "load_kg": 30.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 126,
+        "session_id": "s-2026-12-14-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-14",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 127,
+        "session_id": "s-2026-12-14-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-14",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 128,
+        "session_id": "s-2026-12-14-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-14",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 129,
+        "session_id": "s-2026-12-14-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-14",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 130,
+        "session_id": "s-2026-12-14-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-14",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 131,
+        "session_id": "s-2026-12-14-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-14",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 132,
+        "session_id": "s-2026-12-14-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-14",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 133,
+        "session_id": "s-2026-12-21-synthetic_dumbbell_row",
+        "exercise_id": "synthetic_dumbbell_row",
+        "date": "2026-12-21",
+        "load_kg": 30.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 134,
+        "session_id": "s-2026-12-21-synthetic_dumbbell_row",
+        "exercise_id": "synthetic_dumbbell_row",
+        "date": "2026-12-21",
+        "load_kg": 30.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 135,
+        "session_id": "s-2026-12-21-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-21",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 136,
+        "session_id": "s-2026-12-21-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-21",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 137,
+        "session_id": "s-2026-12-21-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-21",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 138,
+        "session_id": "s-2026-12-21-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-21",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 139,
+        "session_id": "s-2026-12-21-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-21",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 140,
+        "session_id": "s-2026-12-21-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-21",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 141,
+        "session_id": "s-2026-12-21-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-21",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 142,
+        "session_id": "s-2026-12-28-synthetic_dumbbell_row",
+        "exercise_id": "synthetic_dumbbell_row",
+        "date": "2026-12-28",
+        "load_kg": 30.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 143,
+        "session_id": "s-2026-12-28-synthetic_dumbbell_row",
+        "exercise_id": "synthetic_dumbbell_row",
+        "date": "2026-12-28",
+        "load_kg": 30.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 144,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 145,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 146,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 147,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 148,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 149,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
+      },
+      {
+        "set_id": 150,
+        "session_id": "s-2026-12-28-synthetic_ssb_squat",
+        "exercise_id": "synthetic_ssb_squat",
+        "date": "2026-12-28",
+        "load_kg": 100.0,
+        "load_basis": "total",
+        "reps": 8.0,
+        "rir": 2.0,
+        "is_working_set": true,
+        "flags": [],
+        "velocity_mps": null
       }
     ],
     "overrides": [
@@ -1976,6 +2308,274 @@
       "synthetic_plank": 0,
       "synthetic_squat_to_box": 0,
       "synthetic_ssb_squat": 3
+    }
+  },
+  "volume": {
+    "breaks": [],
+    "deload_applied_dates": [],
+    "exemptions": [],
+    "exercise_projection": {
+      "synthetic_ab_wheel": {
+        "pattern": "core_anti_extension",
+        "volume_target_key": "core",
+        "primary_muscles": [
+          "abdominals"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_belt_squat": {
+        "pattern": "squat",
+        "volume_target_key": "squat",
+        "primary_muscles": [
+          "quadriceps",
+          "glutes"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_box_jump": {
+        "pattern": "power_jump",
+        "volume_target_key": "power_jump",
+        "primary_muscles": [
+          "quadriceps",
+          "glutes"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_cable_row": {
+        "pattern": "horizontal_pull",
+        "volume_target_key": "horizontal_pull",
+        "primary_muscles": [
+          "lats"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_dumbbell_row": {
+        "pattern": "horizontal_pull",
+        "volume_target_key": "horizontal_pull",
+        "primary_muscles": [
+          "lats",
+          "biceps"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_floor_press": {
+        "pattern": "horizontal_push",
+        "volume_target_key": "horizontal_push",
+        "primary_muscles": [
+          "pectorals"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_front_squat": {
+        "pattern": "squat",
+        "volume_target_key": "squat",
+        "primary_muscles": [
+          "quadriceps",
+          "glutes"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 1.0
+      },
+      "synthetic_lat_pulldown": {
+        "pattern": "vertical_pull",
+        "volume_target_key": "vertical_pull",
+        "primary_muscles": [
+          "lats"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_narrow_bench": {
+        "pattern": "horizontal_push",
+        "volume_target_key": "horizontal_push",
+        "primary_muscles": [
+          "triceps",
+          "pectorals"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_paused_bench": {
+        "pattern": "horizontal_push",
+        "volume_target_key": "horizontal_push",
+        "primary_muscles": [
+          "pectorals",
+          "triceps"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_paused_squat": {
+        "pattern": "squat",
+        "volume_target_key": "squat",
+        "primary_muscles": [
+          "quadriceps"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 1.0
+      },
+      "synthetic_plank": {
+        "pattern": "core_isometric",
+        "volume_target_key": "core",
+        "primary_muscles": [
+          "abdominals"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.0
+      },
+      "synthetic_return_lift_01": {
+        "pattern": "squat",
+        "volume_target_key": "squat",
+        "primary_muscles": [
+          "quadriceps"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": null
+      },
+      "synthetic_squat_to_box": {
+        "pattern": "squat",
+        "volume_target_key": "squat",
+        "primary_muscles": [
+          "glutes",
+          "quadriceps"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 1.0
+      },
+      "synthetic_ssb_squat": {
+        "pattern": "squat",
+        "volume_target_key": "squat",
+        "primary_muscles": [
+          "erectors",
+          "glutes",
+          "quadriceps"
+        ],
+        "taxonomy_flags": [],
+        "high_fatigue_spinal": false,
+        "spinal_cost": 0.5
+      }
+    },
+    "policy": {
+      "volume": {
+        "window_weeks": 4,
+        "ledger_coverage": "unknown",
+        "set_accounting": "hard",
+        "indirect_by_group": [],
+        "landmarks": [
+          {
+            "group": "squat",
+            "mev": 6.0,
+            "mav_low": 8.0,
+            "mav_high": 12.0,
+            "mrv": 14.0
+          },
+          {
+            "group": "horizontal_push",
+            "mev": 6.0,
+            "mav_low": 8.0,
+            "mav_high": 12.0,
+            "mrv": 14.0
+          },
+          {
+            "group": "horizontal_pull",
+            "mev": 4.0,
+            "mav_low": 6.0,
+            "mav_high": 9.0,
+            "mrv": 11.0
+          },
+          {
+            "group": "core",
+            "mev": 4.0,
+            "mav_low": 6.0,
+            "mav_high": 9.0,
+            "mrv": 11.0
+          }
+        ],
+        "under_mev_weeks": 3,
+        "pattern_volume_keys": {
+          "core_anti_extension": "core",
+          "core_isometric": "core",
+          "horizontal_pull": "horizontal_pull",
+          "horizontal_push": "horizontal_push",
+          "power_jump": "power_jump",
+          "squat": "squat",
+          "vertical_pull": "vertical_pull"
+        }
+      },
+      "budget": {
+        "weekly_target": [
+          {
+            "group": "squat",
+            "sets": 7.5
+          },
+          {
+            "group": "horizontal_push",
+            "sets": 9.0
+          },
+          {
+            "group": "horizontal_pull",
+            "sets": 9.0
+          },
+          {
+            "group": "core",
+            "sets": 6.0
+          }
+        ],
+        "weekly_target_effective": [
+          {
+            "group": "squat",
+            "sets": 7.5
+          },
+          {
+            "group": "horizontal_push",
+            "sets": 9.0
+          },
+          {
+            "group": "horizontal_pull",
+            "sets": 9.0
+          },
+          {
+            "group": "core",
+            "sets": 6.0
+          }
+        ],
+        "set_accounting": "hard",
+        "indirect_by_group": []
+      },
+      "exposure": {
+        "acute_days": 7,
+        "chronic_days": 28,
+        "effort_max_rir": 4,
+        "min_sessions": 8,
+        "min_coverage": 0.8,
+        "high_ratio": 1.3,
+        "low_ratio": 0.7,
+        "gap_days": 10
+      },
+      "spinal": {
+        "costs": {},
+        "excluded_patterns": []
+      }
     }
   }
 }

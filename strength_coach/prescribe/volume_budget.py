@@ -29,78 +29,11 @@ from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.store import repositories
 from strength_coach.utils import config_io, exercises, pattern_registry
 
-# The ledger's target keys. The managed keys have MEV/MAV/MRV landmarks and are managed by the
-# budget; erector and power work are fixed template doses, included in the weekly total and the
-# session cap but never trimmed or topped up.
-TARGET_KEYS = (
-    "squat", "hinge", "hinge_unilateral", "hip_extension", "knee_flexion",
-    "horizontal_push", "horizontal_pull", "vertical_push", "vertical_pull", "core",
-    "erector_extension", "power_jump",
-)
-MANAGED_KEYS = (
-    "squat", "hinge", "hinge_unilateral", "hip_extension", "knee_flexion",
-    "horizontal_push", "horizontal_pull", "vertical_push", "vertical_pull", "core",
-)
-
-DEFAULT_TARGET = {
-    "squat": 7.5, "hinge": 4.5, "hinge_unilateral": 3.0, "hip_extension": 3.0,
-    "knee_flexion": 6.0, "horizontal_push": 9.0, "horizontal_pull": 9.0,
-    "vertical_push": 3.0, "vertical_pull": 4.5, "core": 6.0,
-    "erector_extension": 3.0, "power_jump": 9.0,
-}
-DEFAULT_CAPS = {
-    "squat": 8, "hinge": 6, "hinge_unilateral": 5, "hip_extension": 4,
-    "knee_flexion": 4, "horizontal_push": 8, "horizontal_pull": 8,
-    "vertical_push": 5, "vertical_pull": 5, "core": 6,
-}
-
-# Matches the minimum-session planner's set cost. It is a planning estimate, not the clock.
-DEFAULT_COMPENSATION_SIMILARITY = {
-    "squat": {"hinge": 0.7, "horizontal_push": 0.2},
-    "hinge": {"squat": 0.7, "horizontal_push": 0.2},
-    "horizontal_push": {"squat": 0.2, "hinge": 0.2, "horizontal_pull": 0.3},
-    "horizontal_pull": {"horizontal_push": 0.3},
-}
-
-DEFAULT_COMPENSATION_SLOTS = {
-    "squat": (
-        {"exercise_id": "dumbbell_bench_press", "group": "horizontal_push", "sets": 3},
-        {"exercise_id": "rdl", "group": "hinge", "sets": 3},
-    ),
-    "bench_squat": (
-        {"exercise_id": "rdl", "group": "hinge", "sets": 3},
-        {"exercise_id": "dumbbell_bench_press", "group": "horizontal_push", "sets": 3},
-    ),
-    "hinge": (
-        {"exercise_id": "dumbbell_bench_press", "group": "horizontal_push", "sets": 3},
-    ),
-    "bench_hinge": (
-        {"exercise_id": "dumbbell_bench_press", "group": "horizontal_push", "sets": 3},
-        {"exercise_id": "rdl", "group": "hinge", "sets": 3},
-    ),
-}
-
-DEFAULT_DROP_SLOTS = {
-    "horizontal_push": (
-        {"exercise_id": "dumbbell_bench_press", "sets": 3},
-        {"exercise_id": "incline_db_bench_press", "sets": 3},
-    ),
-    "hinge": ({"exercise_id": "rdl", "sets": 3},),
-    "horizontal_pull": (
-        {"exercise_id": "dumbbell_chest_supported_row", "sets": 3},
-        {"exercise_id": "dumbbell_row", "sets": 3},
-    ),
-    "vertical_pull": (
-        {"exercise_id": "pull_up", "sets": 3, "load_source": "bodyweight"},
-        {"exercise_id": "lat_pulldown", "sets": 3},
-    ),
-    "vertical_push": ({"exercise_id": "landmine_press", "sets": 3},),
-    "core": (
-        {"exercise_id": "ab_wheel", "sets": 3, "load_source": "bodyweight"},
-        {"exercise_id": "hanging_leg_raise", "sets": 3, "load_source": "bodyweight"},
-    ),
-    "hinge_unilateral": ({"exercise_id": "single_leg_db_rdl", "sets": 3},),
-}
+# Ledger groups are derived from the required YAML `budget.weekly_target`
+# (ordered) and `landmarks` (the managed subset; every landmark must be a
+# target key), fail-fast on both VolumeConfig and BudgetConfig. There are no
+# compiled key lists and no code default maps: all targets, caps,
+# compensation rows and drop slots are required YAML input (issue #98 PR 4).
 
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 
@@ -138,35 +71,21 @@ class BudgetConfig:
     enabled: bool = False
     set_accounting: str = "hard"
     indirect_by_group: Mapping[str, Mapping[str, float]] = field(default_factory=dict)
-    weekly_target: Mapping[str, float] = field(default_factory=lambda: dict(DEFAULT_TARGET))
+    weekly_target: Mapping[str, float] = field(kw_only=True)
     weekly_total: float | None = None
-    weekly_target_effective: Mapping[str, float] = field(default_factory=lambda: dict(DEFAULT_TARGET))
+    weekly_target_effective: Mapping[str, float] = field(kw_only=True)
     weekly_total_effective: float | None = None
     main_lift_floor: int = 2
     compensation_enabled: bool = False
     compensation_apply: bool = False
     compensation_floor: float = 0.1
-    compensation_similarity: Mapping[str, Mapping[str, float]] = field(
-        default_factory=lambda: {
-            key: dict(row) for key, row in DEFAULT_COMPENSATION_SIMILARITY.items()
-        }
-    )
-    compensation_slots: Mapping[str, tuple[Mapping[str, Any], ...]] = field(
-        default_factory=lambda: {
-            key: tuple(dict(entry) for entry in entries)
-            for key, entries in DEFAULT_COMPENSATION_SLOTS.items()
-        }
-    )
+    compensation_similarity: Mapping[str, Mapping[str, float]] = field(kw_only=True)
+    compensation_slots: Mapping[str, tuple[Mapping[str, Any], ...]] = field(kw_only=True)
     drop_enabled: bool = True
     drop_competition_confirm_days: int = 7
     drop_max_slots_per_group: int = 1
     drop_technique_minutes: int = 30
-    drop_slots: Mapping[str, tuple[Mapping[str, Any], ...]] = field(
-        default_factory=lambda: {
-            key: tuple(dict(entry) for entry in entries)
-            for key, entries in DEFAULT_DROP_SLOTS.items()
-        }
-    )
+    drop_slots: Mapping[str, tuple[Mapping[str, Any], ...]] = field(kw_only=True)
     trim_enabled: bool = True
     top_up_enabled: bool = True
     band_min: float = 1.0
@@ -176,7 +95,7 @@ class BudgetConfig:
     top_up_max_sets_per_item_main: int = 5
     set_seconds: float = SET_SECONDS
     session_cap_total: int = 30
-    session_cap_pattern: Mapping[str, int] = field(default_factory=lambda: dict(DEFAULT_CAPS))
+    session_cap_pattern: Mapping[str, int] = field(kw_only=True)
     tolerance: float = 0.10
     warmup_estimate_minutes: float = 5.0
     #: Pattern -> volume target key mapping from the pattern registry
@@ -187,6 +106,12 @@ class BudgetConfig:
     pattern_volume_keys: Mapping[str, str] = field(
         default_factory=dict, compare=False, repr=False
     )
+    #: Ordered ledger and managed groups derived from the required YAML
+    #: `budget.weekly_target` and `landmarks` (issue #98 PR 4); no code
+    #: default. The target/cap/compensation/drop maps are validated against
+    #: them.
+    ledger_keys: tuple[str, ...] = field(kw_only=True)
+    managed_keys: tuple[str, ...] = field(kw_only=True)
     source_path: Path = Path()
 
     def total_target(self) -> float:
@@ -272,29 +197,34 @@ class BudgetConfig:
         }
 
     @staticmethod
-    def _parse_targets(body: Mapping[str, Any]) -> tuple[dict[str, float], float, dict[str, float], float]:
-        """Parse and validate the configured and effective weekly targets.
+    def _parse_targets(
+        body: Mapping[str, Any], ledger_keys: tuple[str, ...]
+    ) -> tuple[dict[str, float], float, dict[str, float], float]:
+        """Parse the required hard and effective weekly target maps.
 
-        ``weekly_total`` is derived from the per-target values; a profile version that still
-        carries a total is ignored rather than validated.
+        ``weekly_target`` is the ordered ledger key source; both maps are
+        required YAML policy (issue #98 PR 4) and no longer fall back to code
+        defaults. ``weekly_total`` is derived and ignored as input.
         """
-        targets = {
-            str(key): float(value)
-            for key, value in (body.get("weekly_target") or DEFAULT_TARGET).items()
-        }
-        unknown = sorted(set(targets) - set(TARGET_KEYS))
-        missing = sorted(set(TARGET_KEYS) - set(targets))
-        if unknown or missing:
+        raw_targets = body.get("weekly_target")
+        if not isinstance(raw_targets, Mapping) or not raw_targets:
+            raise ValueError("volume config missing required key: budget.weekly_target")
+        targets = {str(key): float(value) for key, value in raw_targets.items()}
+        if tuple(targets) != ledger_keys:
             raise ValueError(
-                f"volume budget weekly_target: unknown {unknown}, missing {missing}"
+                "volume budget weekly_target keys must match the derived ledger keys"
             )
         if any(value < 0 for value in targets.values()):
             raise ValueError("volume budget targets must be non-negative")
+        raw_effective = body.get("weekly_target_effective")
+        if not isinstance(raw_effective, Mapping) or not raw_effective:
+            raise ValueError(
+                "volume config missing required key: budget.weekly_target_effective"
+            )
         effective_targets = {
-            str(key): float(value)
-            for key, value in (body.get("weekly_target_effective") or targets).items()
+            str(key): float(value) for key, value in raw_effective.items()
         }
-        if set(effective_targets) != set(TARGET_KEYS):
+        if set(effective_targets) != set(ledger_keys):
             raise ValueError("volume budget effective targets must cover every target key")
         if any(value < 0 for value in effective_targets.values()):
             raise ValueError("volume budget effective targets must be non-negative")
@@ -304,21 +234,28 @@ class BudgetConfig:
         return targets, sum(targets.values()), effective_targets, effective_total
 
     @staticmethod
-    def _parse_compensation(body: Mapping[str, Any]):
+    def _parse_compensation(body: Mapping[str, Any], managed_keys: tuple[str, ...]):
         """Parse the compensation slot definition and its similarity matrix."""
-        comp = body.get("compensation") or {}
+        comp = body.get("compensation")
+        if not isinstance(comp, Mapping):
+            raise ValueError("volume config missing required key: budget.compensation")
         comp_enabled = bool(comp.get("enabled", False))
         comp_apply = bool(comp.get("apply", False))
         comp_floor = float(comp.get("floor", 0.1))
         if not 0.0 <= comp_floor <= 1.0:
             raise ValueError("volume budget compensation floor must be between 0 and 1")
+        similarity_raw = comp.get("similarity")
+        if not isinstance(similarity_raw, Mapping):
+            raise ValueError(
+                "volume config missing required key: budget.compensation.similarity"
+            )
         similarity: dict[str, dict[str, float]] = {}
-        for group, row in (comp.get("similarity") or DEFAULT_COMPENSATION_SIMILARITY).items():
-            if group not in MANAGED_KEYS:
+        for group, row in similarity_raw.items():
+            if group not in managed_keys:
                 raise ValueError(f"volume budget compensation unknown group {group!r}")
             similarity[str(group)] = {}
             for other, value in (row or {}).items():
-                if other not in MANAGED_KEYS:
+                if other not in managed_keys:
                     raise ValueError(
                         f"volume budget compensation unknown group {other!r}"
                     )
@@ -326,14 +263,19 @@ class BudgetConfig:
                 if not 0.0 <= number <= 1.0:
                     raise ValueError("compensation similarity must be between 0 and 1")
                 similarity[str(group)][str(other)] = number
+        slots_raw = comp.get("slots")
+        if not isinstance(slots_raw, Mapping):
+            raise ValueError(
+                "volume config missing required key: budget.compensation.slots"
+            )
         slots: dict[str, tuple[dict[str, Any], ...]] = {}
-        for session, entries in (comp.get("slots") or DEFAULT_COMPENSATION_SLOTS).items():
+        for session, entries in slots_raw.items():
             if session not in SESSION_TYPES:
                 raise ValueError(f"volume budget compensation unknown session {session!r}")
             parsed: list[dict[str, Any]] = []
             for entry in entries:
                 group = str(entry["group"])
-                if group not in MANAGED_KEYS:
+                if group not in managed_keys:
                     raise ValueError(f"compensation slot unknown group {group!r}")
                 sets = int(entry["sets"])
                 if sets < 1:
@@ -360,18 +302,23 @@ class BudgetConfig:
         return comp_enabled, comp_apply, comp_floor, similarity, slots
 
     @staticmethod
-    def _parse_drop(body: Mapping[str, Any]):
+    def _parse_drop(body: Mapping[str, Any], managed_keys: tuple[str, ...]):
         """Parse the competition-volume-drop configuration."""
-        drop = body.get("drop") or {}
+        drop = body.get("drop")
+        if not isinstance(drop, Mapping):
+            raise ValueError("volume config missing required key: budget.drop")
         drop_enabled = bool(drop.get("enabled", True))
         drop_days = int(drop.get("competition_confirm_days", 7))
         drop_max = int(drop.get("max_slots_per_group", 1))
         drop_minutes = int(drop.get("technique_minutes", 30))
         if not 0 <= drop_days <= 28 or drop_max < 1 or drop_minutes <= 0:
             raise ValueError("volume budget drop settings are invalid")
+        slots_raw = drop.get("slots")
+        if not isinstance(slots_raw, Mapping):
+            raise ValueError("volume config missing required key: budget.drop.slots")
         drop_slots: dict[str, tuple[dict[str, Any], ...]] = {}
-        for group, entries in (drop.get("slots") or DEFAULT_DROP_SLOTS).items():
-            if group not in MANAGED_KEYS:
+        for group, entries in slots_raw.items():
+            if group not in managed_keys:
                 raise ValueError(f"volume budget drop unknown group {group!r}")
             parsed_drop: list[dict[str, Any]] = []
             for entry in entries:
@@ -397,7 +344,7 @@ class BudgetConfig:
         return drop_enabled, drop_days, drop_max, drop_minutes, drop_slots
 
     @staticmethod
-    def _parse_limits(body: Mapping[str, Any]):
+    def _parse_limits(body: Mapping[str, Any], managed_keys: tuple[str, ...]):
         """Parse the budget's remaining limits, tolerances and session caps."""
         band_min = float(body.get("band_min", 1.0))
         if band_min < 0:
@@ -412,13 +359,19 @@ class BudgetConfig:
         set_seconds = float(body.get("set_seconds", SET_SECONDS))
         if set_seconds <= 0:
             raise ValueError("volume budget set_seconds must be positive")
-        cap = body.get("session_cap") or {}
+        cap = body.get("session_cap")
+        if not isinstance(cap, Mapping):
+            raise ValueError("volume config missing required key: budget.session_cap")
+        per_pattern_raw = cap.get("per_pattern")
+        if not isinstance(per_pattern_raw, Mapping):
+            raise ValueError(
+                "volume config missing required key: budget.session_cap.per_pattern"
+            )
         per_pattern = {
-            str(key): int(value)
-            for key, value in (cap.get("per_pattern") or DEFAULT_CAPS).items()
+            str(key): int(value) for key, value in per_pattern_raw.items()
         }
-        unknown_caps = sorted(set(per_pattern) - set(MANAGED_KEYS))
-        missing_caps = sorted(set(MANAGED_KEYS) - set(per_pattern))
+        unknown_caps = sorted(set(per_pattern) - set(managed_keys))
+        missing_caps = sorted(set(managed_keys) - set(per_pattern))
         if unknown_caps or missing_caps:
             raise ValueError(
                 f"volume budget session_cap: unknown {unknown_caps}, missing {missing_caps}"
@@ -460,6 +413,10 @@ class BudgetConfig:
         be immutable and may be shared with other readers.
         """
         document = _plain_copy(raw or {})
+        # Ledger membership and order are structural YAML policy. Derive them
+        # from the document before any profile overlay, so a profile may change
+        # target values but cannot add, remove or reorder groups silently.
+        ledger_keys, managed_keys = volume_feature.derive_ledger_keys(document)
         if profile_budget:
             _deep_merge(document.setdefault("budget", {}), _plain_copy(profile_budget))
         body = document.get("budget") or {}
@@ -469,21 +426,23 @@ class BudgetConfig:
         if "allow_main_top_up" not in top_up or top_up["allow_main_top_up"] is None:
             raise ValueError("volume config missing required key: top_up.allow_main_top_up")
         allow_main_top_up = bool(top_up["allow_main_top_up"])
-        targets, _total, effective_targets, effective_total = cls._parse_targets(body)
+        targets, _total, effective_targets, effective_total = cls._parse_targets(
+            body, ledger_keys
+        )
         direct_total = sum(targets.values())
         floor = int(body.get("main_lift_floor", 2))
         if floor < 1:
             raise ValueError("volume budget main_lift_floor must be at least 1")
         (
             comp_enabled, comp_apply, comp_floor, similarity, slots,
-        ) = cls._parse_compensation(body)
+        ) = cls._parse_compensation(body, managed_keys)
         (
             drop_enabled, drop_days, drop_max, drop_minutes, drop_slots,
-        ) = cls._parse_drop(body)
+        ) = cls._parse_drop(body, managed_keys)
         (
             band_min, min_sets, max_top_up_accessory, max_top_up_main, set_seconds,
             per_pattern, total_cap, tolerance, warmup,
-        ) = cls._parse_limits(body)
+        ) = cls._parse_limits(body, managed_keys)
         return cls(
             enabled=bool(body.get("enabled", False)),
             set_accounting=str((body.get("ledger") or {}).get("set_accounting", "hard")),
@@ -523,6 +482,8 @@ class BudgetConfig:
                 if patterns_document is not None
                 else {}
             ),
+            ledger_keys=ledger_keys,
+            managed_keys=managed_keys,
             source_path=source or Path(),
         )
 
@@ -570,7 +531,8 @@ def week_bounds(on_date: str) -> tuple[str, str]:
 
 
 def active_injury_volume_keys(
-    signal: Any, taxonomy: Any = None, keys: Mapping[str, str] | None = None
+    signal: Any, taxonomy: Any = None, keys: Mapping[str, str] | None = None,
+    *, managed_keys: Iterable[str],
 ) -> dict[str, str]:
     """Volume-pattern keys that must not receive *added* sets while a region is active.
 
@@ -599,7 +561,7 @@ def active_injury_volume_keys(
                 key = volume_feature.volume_target_key(str(exercise_id).split(":", 1)[1], keys=keys)
             else:
                 key = pattern_key(str(exercise_id), taxonomy, keys)
-            if key and str(key) in MANAGED_KEYS:
+            if key and str(key) in managed_keys:
                 blocked.setdefault(str(key), region.region)
     return blocked
 
@@ -693,10 +655,11 @@ def pattern_sets(
     rows: Iterable[Mapping[str, Any]],
     mapping: Mapping[str, Mapping[str, float]] | None = None,
     *,
+    ledger_keys: Iterable[str],
     entities: Mapping[str, Any] | None = None,
     keys: Mapping[str, str] | None = None,
 ) -> dict[str, float]:
-    out = {key: 0.0 for key in TARGET_KEYS}
+    out = {key: 0.0 for key in ledger_keys}
     for row in rows:
         key = row.get("key")
         if key is None and row.get("exercise_id"):
@@ -721,9 +684,11 @@ def completed_sets(
     mapping: Mapping[str, Mapping[str, float]] | None = None,
 ) -> dict[str, float]:
     """Working sets in the week before (or through) the date, by ledger key."""
+    view = _view(conn, on_date)
     return completed_sets_from_store(
-        _view(conn, on_date), on_date=on_date, include_today=include_today,
+        view, on_date=on_date, include_today=include_today,
         projected=projected, mapping=mapping,
+        ledger_keys=view.budget.ledger_keys,
     )
 
 
@@ -734,7 +699,10 @@ def completed_sessions(conn, *, on_date: str) -> int:
 
 def exemptions(conn, *, on_date: str) -> dict[str, int]:
     """Sets a safety rule removed this week, by ledger key."""
-    return exemptions_from_store(_view(conn, on_date), on_date=on_date)
+    view = _view(conn, on_date)
+    return exemptions_from_store(
+        view, on_date=on_date, ledger_keys=view.budget.ledger_keys
+    )
 
 
 def plan_drop(
@@ -820,6 +788,7 @@ def completed_sets_from_store(
     mapping: Mapping[str, Mapping[str, float]] | None = None,
     entities: Mapping[str, Any] | None = None,
     keys: Mapping[str, str] | None = None,
+    ledger_keys: Iterable[str],
 ) -> dict[str, float]:
     """Working sets in the week before (or through) the date, by ledger key."""
     start, _ = week_bounds(on_date)
@@ -827,9 +796,9 @@ def completed_sets_from_store(
     if not include_today:
         end = (dt.date.fromisoformat(str(on_date)) - dt.timedelta(days=1)).isoformat()
     if start > end:
-        return {key: 0.0 for key in TARGET_KEYS}
+        return {key: 0.0 for key in ledger_keys}
     frame = store.clean_sets(start=start, end=end)
-    out = {key: 0.0 for key in TARGET_KEYS}
+    out = {key: 0.0 for key in ledger_keys}
     if frame.empty:
         return out
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
@@ -859,9 +828,11 @@ def completed_sessions_from_store(store: StoreView | DocumentView, *, on_date: s
     return 0 if frame.empty else int(frame["occurred_on"].nunique())
 
 
-def exemptions_from_store(store: StoreView | DocumentView, *, on_date: str) -> dict[str, int]:
+def exemptions_from_store(
+    store: StoreView | DocumentView, *, on_date: str, ledger_keys: Iterable[str]
+) -> dict[str, int]:
     start, end = week_bounds(on_date)
-    out = {key: 0 for key in TARGET_KEYS}
+    out = {key: 0 for key in ledger_keys}
     for row in store.volume_exemptions(start=start, end=end):
         key = str(row["pattern"])
         if key in out:
@@ -870,11 +841,12 @@ def exemptions_from_store(store: StoreView | DocumentView, *, on_date: str) -> d
 
 
 def effective_targets(
-    targets: Mapping[str, float], exempt: Mapping[str, int]
+    targets: Mapping[str, float], exempt: Mapping[str, int],
+    *, ledger_keys: Iterable[str],
 ) -> dict[str, float]:
     return {
         key: max(0.0, float(targets.get(key, 0)) - float(exempt.get(key, 0)))
-        for key in TARGET_KEYS
+        for key in ledger_keys
     }
 
 
@@ -891,21 +863,24 @@ def projection(
     completed: Mapping[str, float],
     today: Mapping[str, float],
     future: Iterable[Mapping[str, float]],
+    *, ledger_keys: Iterable[str],
 ) -> dict[str, float]:
-    out = {key: float(completed.get(key, 0)) + float(today.get(key, 0)) for key in TARGET_KEYS}
+    ledger_keys = tuple(ledger_keys)
+    out = {key: float(completed.get(key, 0)) + float(today.get(key, 0)) for key in ledger_keys}
     for sets in future:
-        for key in TARGET_KEYS:
+        for key in ledger_keys:
             out[key] += float(sets.get(key, 0))
     return out
 
 
 def per_pattern_band(
-    effective: Mapping[str, float], tolerance: float, minimum: float = 1.0
+    effective: Mapping[str, float], tolerance: float, minimum: float = 1.0,
+    *, managed_keys: Iterable[str],
 ) -> dict[str, float]:
     """Per-group diagnostic band: at least `minimum` sets, otherwise the configured tolerance."""
     return {
         key: max(float(minimum), tolerance * float(effective.get(key, 0)))
-        for key in MANAGED_KEYS
+        for key in managed_keys
     }
 
 
@@ -921,11 +896,13 @@ def top_up_capacity(
     Accessory items are preferred; essential main lifts count only when
     allow_main_top_up is on. Per-pattern and differentiated per-item caps bound it.
     """
-    current_sets = dict(current or pattern_sets(rows, keys=keys))
+    current_sets = dict(
+        current or pattern_sets(rows, ledger_keys=config.ledger_keys, keys=keys)
+    )
     out: dict[str, dict[str, Any]] = {
-        key: {"sets": 0, "items": []} for key in MANAGED_KEYS
+        key: {"sets": 0, "items": []} for key in config.managed_keys
     }
-    for key in MANAGED_KEYS:
+    for key in config.managed_keys:
         items = [
             row for row in rows
             if row.get("key") == key and config.top_up_eligible(row)
@@ -958,10 +935,13 @@ def per_pattern_status(
     keys: Mapping[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Read-only per-group diagnosis: week status, persistent ledger status and capacity."""
-    bands = per_pattern_band(effective, config.tolerance, config.band_min)
+    bands = per_pattern_band(
+        effective, config.tolerance, config.band_min,
+        managed_keys=config.managed_keys,
+    )
     capacity = top_up_capacity(rows, config=config, keys=keys)
     out: dict[str, dict[str, Any]] = {}
-    for key in MANAGED_KEYS:
+    for key in config.managed_keys:
         target = float(effective.get(key, 0))
         value = float(projected.get(key, 0))
         band = bands[key]
@@ -991,7 +971,7 @@ def feasibility(
     *,
     current_frequency: int,
 ) -> dict[str, Any]:
-    managed = {key: float(targets.get(key, 0)) for key in MANAGED_KEYS}
+    managed = {key: float(targets.get(key, 0)) for key in config.managed_keys}
     total = sum(float(value) for value in targets.values())
     by_total = math.ceil(total / config.session_cap_total) if total > 0 else 0
     by_pattern = max(
@@ -1056,7 +1036,7 @@ def cap_session_sets(
     entities = entities if entities is not None else exercises.taxonomy().entities
     remaining = {
         key: float(effective.get(key, 0.0)) - float(completed.get(key, 0.0))
-        for key in MANAGED_KEYS
+        for key in config.managed_keys
         if float(effective.get(key, 0.0)) > 0
     }
 
@@ -1089,7 +1069,7 @@ def cap_session_sets(
             continue
         floor = max(0, floor_for(row))
         while int(row["sets"]) > floor:
-            if pattern_sets(out, mapping).get(key, 0.0) <= max(remaining[key], 0.0):
+            if pattern_sets(out, mapping, ledger_keys=config.ledger_keys).get(key, 0.0) <= max(remaining[key], 0.0):
                 break
             row["sets"] = int(row["sets"]) - 1
             _delta(changed, row["exercise_id"], key, -1)
@@ -1124,9 +1104,15 @@ def allocate_items(
     """
     out = [dict(row) for row in rows]
     mapping = config.indirect_by_group if config.set_accounting == "effective" else None
-    bands = per_pattern_band(effective, config.tolerance, config.band_min)
+    bands = per_pattern_band(
+        effective, config.tolerance, config.band_min,
+        managed_keys=config.managed_keys,
+    )
     limits = band(effective, config.tolerance)
-    projected = projection(completed, pattern_sets(out, mapping), future_sets)
+    projected = projection(
+        completed, pattern_sets(out, mapping, ledger_keys=config.ledger_keys),
+        future_sets, ledger_keys=config.ledger_keys,
+    )
     before_projected = dict(projected)
     before_total = sum(before_projected.values())
     total = before_total
@@ -1138,7 +1124,10 @@ def allocate_items(
 
     def recompute() -> None:
         nonlocal projected, total
-        projected = projection(completed, pattern_sets(out, mapping), future_sets)
+        projected = projection(
+        completed, pattern_sets(out, mapping, ledger_keys=config.ledger_keys),
+        future_sets, ledger_keys=config.ledger_keys,
+    )
         total = sum(projected.values())
 
     total_over = total > limits["high"]
@@ -1146,7 +1135,7 @@ def allocate_items(
 
     # Only a per-group band breach can produce an action. The total band decides whether to
     # act on it, unless the four-week ledger independently agrees with the same direction.
-    for key in MANAGED_KEYS:
+    for key in config.managed_keys:
         target = float(effective.get(key, 0))
         value = float(projected.get(key, 0))
         band_p = bands[key]
@@ -1246,8 +1235,10 @@ def allocate_items(
         ):
             blocked.append(f"{key}: under, no capacity")
 
-    after = pattern_sets(out, mapping)
-    projected_after = projection(completed, after, future_sets)
+    after = pattern_sets(out, mapping, ledger_keys=config.ledger_keys)
+    projected_after = projection(
+        completed, after, future_sets, ledger_keys=config.ledger_keys
+    )
     return {
         "rows": out,
         "actions": actions,
@@ -1286,9 +1277,12 @@ def plan_session(
     out = [dict(row) for row in rows]
     mapping = config.indirect_by_group if config.set_accounting == "effective" else None
     before = pattern_sets(
-        out, mapping, entities=entities, keys=config.pattern_volume_keys,
+        out, mapping, ledger_keys=config.ledger_keys,
+        entities=entities, keys=config.pattern_volume_keys,
     )
-    projected = projection(completed, before, future_sets)
+    projected = projection(
+        completed, before, future_sets, ledger_keys=config.ledger_keys
+    )
     projected_before = dict(projected)
     total_before_sets = sum(projected_before.values())
     total_effective = sum(float(value) for value in effective.values())
@@ -1305,9 +1299,10 @@ def plan_session(
         projected = projection(
             completed,
             pattern_sets(
-                out, mapping, entities=entities, keys=config.pattern_volume_keys,
+                out, mapping, ledger_keys=config.ledger_keys,
+                entities=entities, keys=config.pattern_volume_keys,
             ),
-            future_sets,
+            future_sets, ledger_keys=config.ledger_keys,
         )
         projected_total = sum(projected.values())
 
@@ -1315,7 +1310,7 @@ def plan_session(
         action = "trim"
         managed = [
             index for index, row in enumerate(out)
-            if row.get("key") in MANAGED_KEYS and not row.get("essential")
+            if row.get("key") in config.managed_keys and not row.get("essential")
         ]
         for index in reversed(managed):
             while (
@@ -1331,7 +1326,7 @@ def plan_session(
         while projected_total < limits["low"]:
             candidates = [
                 index for index, row in enumerate(out)
-                if row.get("key") in MANAGED_KEYS
+                if row.get("key") in config.managed_keys
                 and config.top_up_eligible(row)
                 and int(row["sets"]) < config.top_up_cap(row)
                 and effective.get(row["key"], 0.0) - projected.get(row["key"], 0.0) > 0
@@ -1349,7 +1344,8 @@ def plan_session(
             for index in candidates:
                 key = out[index]["key"]
                 current = pattern_sets(
-                    out, mapping, entities=entities, keys=config.pattern_volume_keys,
+                    out, mapping, ledger_keys=config.ledger_keys,
+                    entities=entities, keys=config.pattern_volume_keys,
                 )
                 if current[key] >= config.session_cap_pattern.get(key, 0):
                     continue
@@ -1379,9 +1375,12 @@ def plan_session(
     if capped["changed"] or capped["removed"]:
         action = "cap"
     after = pattern_sets(
-        out, mapping, entities=entities, keys=config.pattern_volume_keys,
+        out, mapping, ledger_keys=config.ledger_keys,
+        entities=entities, keys=config.pattern_volume_keys,
     )
-    projected_after = projection(completed, after, future_sets)
+    projected_after = projection(
+        completed, after, future_sets, ledger_keys=config.ledger_keys
+    )
     total_after = sum(projected_after.values())
     if not added and not trimmed and not capped["changed"] and not capped["removed"]:
         action = "keep"
@@ -1459,7 +1458,7 @@ def simulate_compensation(
     # A group is a source only when today's completed work already met its target. Its freed
     # sets are the non-essential sets that could move, never the essential work.
     freed: dict[str, int] = {}
-    for key in MANAGED_KEYS:
+    for key in config.managed_keys:
         target = float(effective.get(key, 0))
         if target <= 0 or float(completed.get(key, 0)) < target:
             continue
@@ -1484,7 +1483,7 @@ def simulate_compensation(
 
     source = max(freed, key=lambda key: freed[key])
     freed_total = sum(freed.values())
-    today_sets = pattern_sets(rows)
+    today_sets = pattern_sets(rows, ledger_keys=config.ledger_keys)
     session_total = sum(int(row.get("sets") or 0) for row in rows)
     total_high = band(effective, config.tolerance)["high"]
     projected_total = sum(float(value) for value in projected.values())
@@ -1710,7 +1709,7 @@ def plan_drop_from_store(
         )
 
     filled = {
-        key for key in MANAGED_KEYS
+        key for key in cfg.managed_keys
         if float(effective.get(key, 0)) > 0
         and float(completed.get(key, 0)) >= float(effective.get(key, 0))
     }
@@ -1746,7 +1745,7 @@ def plan_drop_from_store(
         ),
     )
     receivers: list[tuple[float, str]] = []
-    for group in MANAGED_KEYS:
+    for group in cfg.managed_keys:
         if group in filled:
             continue
         shortfall = float(effective.get(group, 0)) - float(projected.get(group, 0))
@@ -1912,10 +1911,10 @@ def report_from_store(
         store, on_date=on_date, include_today=today_done and not revision,
         projected=() if revision else projected_rows, mapping=mapping,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
-        keys=cfg.pattern_volume_keys,
+        keys=cfg.pattern_volume_keys, ledger_keys=cfg.ledger_keys,
     )
-    exempt = exemptions_from_store(store, on_date=on_date)
-    effective = effective_targets(targets, exempt)
+    exempt = exemptions_from_store(store, on_date=on_date, ledger_keys=cfg.ledger_keys)
+    effective = effective_targets(targets, exempt, ledger_keys=cfg.ledger_keys)
     sessions_done = completed_sessions_from_store(
         store, on_date=on_date,
     ) + int(projected_sessions)
@@ -1962,13 +1961,13 @@ def report_from_store(
                 collections_document=store.config.collections,
                 patterns_document=store.config.patterns,
             ),
-            mapping,
+            mapping, ledger_keys=cfg.ledger_keys,
         )
         for session_type in future_types
     ]
 
     today_sets = pattern_sets(
-        today_rows, mapping,
+        today_rows, mapping, ledger_keys=cfg.ledger_keys,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
         keys=cfg.pattern_volume_keys,
     )
@@ -1991,7 +1990,9 @@ def report_from_store(
             ),
         )
         today_sets = dict(plan["after"])
-    projected = projection(completed, today_sets, future_sets)
+    projected = projection(
+        completed, today_sets, future_sets, ledger_keys=cfg.ledger_keys
+    )
     # The four-week ledger is the persistence check: one phase week is not a deficit.
     ledger_start = (dt.date.fromisoformat(str(on_date)) - dt.timedelta(days=28)).isoformat()
     volume_config = volume_feature.VolumeConfig.from_document(
@@ -2010,7 +2011,7 @@ def report_from_store(
             "average": row["group_average"],
         }
         for row in ledger["patterns"]
-        if str(row.get("group")) in MANAGED_KEYS
+        if str(row.get("group")) in cfg.managed_keys
     }
     per_pattern = per_pattern_status(
         targets=targets,
@@ -2172,13 +2173,15 @@ def week_panel_from_store(
     )
     mapping = cfg.indirect_by_group if cfg.set_accounting == "effective" else None
     today_sets = pattern_sets(
-        rows, mapping,
+        rows, mapping, ledger_keys=cfg.ledger_keys,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
         keys=cfg.pattern_volume_keys,
     )
-    after = projection(data["completed"], today_sets, ())
+    after = projection(
+        data["completed"], today_sets, (), ledger_keys=cfg.ledger_keys
+    )
     groups = {}
-    for key in MANAGED_KEYS:
+    for key in cfg.managed_keys:
         target = float(data["effective_targets"].get(key, 0))
         groups[key] = {
             "target": round(target, 1),

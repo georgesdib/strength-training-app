@@ -23,7 +23,9 @@ and volume-key role-quality grouping, schema v20, issue #113 stage 2; issue #98
 PR 3: bounded raw history rows/policy with core-derived last-used, e1RM
 basis/decay, load facts/progression evidence, per-lift components and
 continuity/VBT calibration, schema v21; schema v22 supplies the adapter-owned
-dwell counter in `history.dwell_counts`; the generic injury ceiling skips the
+dwell counter in `history.dwell_counts`; issue #98 PR 4 adds raw volume-history
+rows/policy with core-derived weekly ledger, under-MEV, exposure, MRV prior
+sets and spinal spent/prior, schema v22; the generic injury ceiling skips the
 back-flare region and the independent exclusion field is removed). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
@@ -326,7 +328,8 @@ item 2, schema v12): each distinct chosen exercise contributes
 base cost x set-count band factor (sets aggregated across slots)
 x intensity band factor (highest planned intensity: supplied
 exposure intensity, else Epley ratio at final reps/RIR), and
-`spent` is this week's scaled cost from the rule's own function.
+`spent` is this week's scaled cost, core-derived from the raw
+volume history with the supplied profile-resolved factors (schema v22).
 Band factors are YAML policy (`PRG-SPINE-001.params`, web-UI
 `spinal.override`), supplied in `constraints.spinal`, fail-fast
 when missing. The spinal trim re-judges the final session in the
@@ -420,10 +423,13 @@ One owner per stage; nothing runs twice. The full table is in
   derives the dated back-flare state, severity from the supplied
   mild/full boundary, and the per-candidate hold/dose policy; YAML
   erector dose as a typed ceiling (bodyweight is its own kind,
-  never 0.0), the YAML stack floor, and trim facts (exposure
-  signal/groups + guardrails, MRV landmarks + prior-7-day sets,
-  spinal week/cap/prior scaled cost + band factors — history judged
-  adapter-side, arithmetic in the core). Hold is a max-RIR floor (reviewed when
+  never 0.0), the YAML stack floor, and trim policy (exposure
+  guardrails, MRV landmarks in policy order, spinal cap + band
+  factors); the exposure signal/groups, MRV prior-7-day sets and
+  spinal week/prior scaled cost/mix are core-derived from the raw
+  volume history (schema v22, issue #98 PR 4), as are the weekly
+  ledger done/target/band, under-MEV judgements with
+  injury-blocked groups and spinal spent. Hold is a max-RIR floor (reviewed when
   already there, never a second cut); a full-flare erector dose
   caps sets/load and is exempt from the stack raise; the stack
   cap raises cumulative factors below the floor back to it;
@@ -484,6 +490,12 @@ One owner per stage; nothing runs twice. The full table is in
   YAML feeds the Python estimate), the VBT fit RIR band is
   `WorkingRir`-typed, and set flags arrive as a typed name list
   (`SetFlag`; unknown names preserved, only known ones judged).
+  Schema v22 (issue #98 PR 4) extends it to raw volume-history
+  rows/policy: ledger keys are derived from the ordered budget
+  target policy and managed groups from the landmarks (no key-list
+  duplication in YAML or the document), set rows are read from
+  `history.continuity_sets`, and no adapter panel/report/spinal-cost/
+  injury-signal derivation remains flag-on.
   The compiled methodology definitions are the Epley divisor
   and the MAD scale.
   Derived blockers (deload, full flare) are not restamped as flags. Remaining compiled constants are mechanism, named
@@ -600,14 +612,15 @@ pick:
    check still runs afterwards.
 3. **Prune and neutralise session constraints.** The document sent
    to the CLI holds only the forced slot: choose-one groups and
-   required patterns empty, volume groups empty with a wide band,
-   spinal spent 0 under a wide cap (both `1_000_000`: a finite
-   "unconstrained" mechanism value, not a policy cap — §2), top-set
+   required patterns empty, volume band tolerance and spinal cap
+   stated unbounded (both `1_000_000`: a finite
+   "unconstrained" mechanism value, not a policy cap — §2; the
+   managed/landmark group lists and raw volume rows stay honest,
+   schema v22), top-set
    intent off (an amended item keeps its given shape; set-group
    shaping stays with the caller). Programme facts are neutralised
    too (issue #96, #98): the prune disables the raw undulation policy,
-   sets the forced slot's `allow_top_set` false, and disables under-MEV
-   with no groups, so an amended shape never gains DUP reps, a DUP
+   sets the forced slot's `allow_top_set` false, and disables under-MEV, so an amended shape never gains DUP reps, a DUP
    warning, a top set or an under-MEV set. Those are session-selection constraints and the rest of
    the session is already fixed. Modifier facts are *not*
    neutralised: flare level, continuity anchor and the YAML modifier

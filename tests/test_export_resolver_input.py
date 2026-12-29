@@ -183,7 +183,10 @@ def test_exports_full_document_for_synthetic_session() -> None:
     constraints = document["constraints"]
     assert "squat" in constraints["required_patterns"]
     assert constraints["spinal"]["cap"] == 6.0
-    assert constraints["spinal"]["spent"] == 0.0
+    # Spent is core-derived from the raw volume history (schema
+    # v22, issue #98 PR 4); the checker restates it as 0.0 here.
+    assert "spent" not in constraints["spinal"]
+    assert prepared["constraints"]["spinal"]["spent"] == 0.0
     assert constraints["spinal"]["set_factors"]
     assert constraints["spinal"]["intensity_factors"]
     assert constraints["time_target_minutes"] == 90
@@ -266,12 +269,29 @@ def test_exports_full_document_for_synthetic_session() -> None:
         assert estimate["n"] == 0
         assert estimate["reason"]
     assert document["settings"]["modifiers"]["continuity_short_gap_days"] == 14
-    volume_groups = {row["group"]: row for row in constraints["volume"]["groups"]}
+    # Ledger groups state the managed keys only (derived from the
+    # weekly-target order and landmarks); done/target/band are
+    # core-derived (schema v22) and restated by the checker.
+    ledger = [
+        row["group"]
+        for row in document["volume"]["policy"]["budget"]["weekly_target"]
+    ]
+    landmark_groups = {
+        row["group"]
+        for row in document["volume"]["policy"]["volume"]["landmarks"]
+    }
+    assert constraints["volume"]["groups"] == [
+        {"group": key}
+        for key in ledger if key in landmark_groups
+    ]
+    assert "band_low_total_sets" not in constraints["volume"]
+    prepared_volume = prepared["constraints"]["volume"]
+    volume_groups = {row["group"]: row for row in prepared_volume["groups"]}
     assert volume_groups["squat"]["done_sets"] == 0.0
     assert volume_groups["squat"]["target_sets"] > 0
     assert (
-        constraints["volume"]["band_low_total_sets"]
-        < constraints["volume"]["band_high_total_sets"]
+        prepared_volume["band_low_total_sets"]
+        < prepared_volume["band_high_total_sets"]
     )
 
     settings = document["settings"]
@@ -315,7 +335,8 @@ def test_exports_full_document_for_synthetic_session() -> None:
     assert any(row["group"] == "squat" and row["mrv"] > 0
                for row in trims["mrv"]["groups"])
     assert trims["spinal"]["cap"] == 6.0
-    assert trims["spinal"]["prior_cost"] == 0.0
+    assert "prior_cost" not in trims["spinal"]
+    assert prepared["trims"]["spinal"]["prior_cost"] == 0.0
     assert trims["spinal"]["set_factors"]
     assert trims["spinal"]["intensity_factors"]
     # Session-fit facts (schema v9, #96 PR C): YAML constants
@@ -339,7 +360,8 @@ def test_exports_full_document_for_synthetic_session() -> None:
     }
     assert ssb["direct_erector"] is False
     assert ssb["rounding_increment_kg"] > 0
-    assert trims["spinal"]["prior_mix"] == []
+    assert "prior_mix" not in trims["spinal"]
+    assert prepared["trims"]["spinal"]["prior_mix"] == []
     assert settings["time"]["warmup_set_seconds"] == 30.0
     assert settings["warmup"]["percents"]
     assert settings["time"]["set_seconds"] > 0
@@ -810,11 +832,12 @@ def test_exporter_dup_facts_week_three_maximal() -> None:
     assert row["layer"] == "accessory"
     assert row["scheme_name"] == "accessory"
     assert (row["reps_low"], row["reps_high"]) == (8, 12)
-    # No observed landmark history: enabled, but no obligation groups.
+    # No observed landmark history: enabled, and the derived
+    # obligation groups (schema v22) restate as empty.
     assert document["under_mev"] == {
         "enabled": True, "add_sets": 1, "allow_main_top_up": True,
-        "groups": []
     }
+    assert prepared["under_mev"]["groups"] == []
 
 
 def test_exporter_under_mev_landmark_facts() -> None:
@@ -838,7 +861,9 @@ def test_exporter_under_mev_landmark_facts() -> None:
     finally:
         store.close()
     assert document["under_mev"]["enabled"] is True
-    groups = {row["group"]: row for row in document["under_mev"]["groups"]}
+    assert "groups" not in document["under_mev"]
+    prepared = rust_validity.prepare_document(document)
+    groups = {row["group"]: row for row in prepared["under_mev"]["groups"]}
     assert groups["horizontal_pull"] == {
         "group": "horizontal_pull", "mev": 4.0, "average_sets": 2.0,
         "weeks": 3, "status": "under", "blocked_region": None,

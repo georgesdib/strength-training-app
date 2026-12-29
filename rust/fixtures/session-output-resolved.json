@@ -275,50 +275,50 @@
     {
       "group": "squat",
       "target_sets": 7.5,
-      "done_before_sets": 4.0,
+      "done_before_sets": 0.0,
       "session_sets": 3.0,
-      "after_sets": 7.0,
+      "after_sets": 3.0,
       "band_low_sets": 6.5,
       "band_high_sets": 8.5,
-      "position": "within",
-      "deficit_sets": 0.5,
+      "position": "under",
+      "deficit_sets": 4.5,
       "surplus_sets": 0.0
     },
     {
       "group": "horizontal_push",
       "target_sets": 9.0,
-      "done_before_sets": 6.0,
+      "done_before_sets": 0.0,
       "session_sets": 3.0,
-      "after_sets": 9.0,
+      "after_sets": 3.0,
       "band_low_sets": 8.0,
       "band_high_sets": 10.0,
-      "position": "within",
-      "deficit_sets": 0.0,
+      "position": "under",
+      "deficit_sets": 6.0,
       "surplus_sets": 0.0
     },
     {
       "group": "horizontal_pull",
       "target_sets": 9.0,
-      "done_before_sets": 5.0,
+      "done_before_sets": 0.0,
       "session_sets": 4.0,
-      "after_sets": 9.0,
+      "after_sets": 4.0,
       "band_low_sets": 8.0,
       "band_high_sets": 10.0,
-      "position": "within",
-      "deficit_sets": 0.0,
+      "position": "under",
+      "deficit_sets": 5.0,
       "surplus_sets": 0.0
     },
     {
       "group": "core",
       "target_sets": 6.0,
-      "done_before_sets": 4.0,
+      "done_before_sets": 0.0,
       "session_sets": 3.0,
-      "after_sets": 7.0,
+      "after_sets": 3.0,
       "band_low_sets": 5.0,
       "band_high_sets": 7.0,
-      "position": "within",
-      "deficit_sets": 0.0,
-      "surplus_sets": 1.0
+      "position": "under",
+      "deficit_sets": 3.0,
+      "surplus_sets": 0.0
     }
   ],
   "time_estimate_minutes": 46.5,
@@ -491,7 +491,7 @@
       "pruned_bound": 0
     },
     "quality_key": {
-      "band_inside": true,
+      "band_inside": false,
       "top_set_intent_satisfied": true,
       "role_classes": [
         {
@@ -558,7 +558,7 @@
             },
             {
               "criterion": "productive_volume",
-              "class": 2
+              "class": 3
             },
             {
               "criterion": "stimulus_to_fatigue",
@@ -567,13 +567,13 @@
           ]
         }
       ],
-      "volume_error": 0.047619047619047616,
+      "volume_error": 0.5873015873015873,
       "time_over_target_minutes": 0.0,
       "injury_load": null,
       "warning_count": 0,
       "rank_cost": 0,
-      "spinal_total": 1.98875,
-      "volume_total_after_sets": 32.0,
+      "spinal_total": 0.48874999999999996,
+      "volume_total_after_sets": 13.0,
       "time_estimate_minutes": 47.5,
       "stable_order": [
         "accessory_row=synthetic_dumbbell_row",

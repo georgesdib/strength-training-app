@@ -4,7 +4,8 @@
 //! catalogue, taxonomy, settings and YAML policy into this document;
 //! the core's `prepare` pass derives the policy facts it owns
 //! (calendar/DUP/competition, schema v18; safety, schema v19;
-//! training history, schema v22). The
+//! training history, schema v21, with the adapter-supplied dwell counter
+//! and volume history at schema v22). The
 //! core never reads YAML, SQLite or the clock. Missing data is
 //! explicit (`None` / `Unknown`), never an optimistic default.
 //!
@@ -68,13 +69,24 @@ pub struct ResolverInput {
     /// date, the e1RM basis and decay, load facts, per-lift
     /// components and the continuity calibration in `prepare`.
     pub history: HistoryInput,
+    /// Raw volume-history rows and resolved volume policy
+    /// (schema v22, issue #98 PR 4): declared breaks, applied
+    /// deload dates, current-week exemptions, the taxonomy
+    /// projection and volume/budget/exposure/spinal policy. The
+    /// core derives the weekly volume target/done/band, under-MEV
+    /// landmark facts, exposure/MRV/spinal trim facts and scaled
+    /// spinal spent from `history.continuity_sets` plus this block
+    /// in `prepare`; no set rows are repeated here.
+    pub volume: VolumeInput,
     /// DUP (weekly undulation) policy and raw calendar inputs; the core
     /// derives the cycle week, plan and per-slot scheme (schema v18,
     /// issue #98 PR 1).
     pub undulation: UndulationInput,
-    /// Under-MEV accessory progression facts (schema v6, issue #96):
-    /// multi-week landmark averages resolved adapter-side; the core
-    /// owns the obligation to add the set (or record why it cannot).
+    /// Under-MEV accessory progression policy (schema v6, issue
+    /// #96; derivation schema v22, issue #98 PR 4): supplied
+    /// enablement/dose only; landmark groups are core-derived.
+    /// The core owns the obligation to add the set (or record why
+    /// it cannot).
     pub under_mev: UnderMevInput,
     /// Deload decision facts (schema v7, issue #96 PR A): the adapter
     /// computes scheduled/reactive/scope/acceptance and supplies the
@@ -90,10 +102,11 @@ pub struct ResolverInput {
     /// in the derived modifier flare reading).
     #[serde(skip)]
     pub back_flare: Option<BackFlareFacts>,
-    /// One-directional volume/safety trim facts (schema v8, issue
-    /// #96 PR B): exposure, MRV and spinal trims, judged
-    /// adapter-side from history/config; the core owns removing the
-    /// sets/exposures from the winning assignment.
+    /// One-directional volume/safety trim policy (schema v8, issue
+    /// #96 PR B; history derivation schema v22, issue #98 PR 4):
+    /// supplied opt-ins/guardrails/caps; exposure, MRV-prior and
+    /// spinal-prior facts are core-derived. The core owns removing
+    /// the sets/exposures from the winning assignment.
     pub trims: TrimFacts,
     /// Technique-throttle / minimum-session / time-fit facts
     /// (schema v9, issue #96 PR C): the user-declared technique
@@ -409,8 +422,8 @@ pub struct DupSlot {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-/// Multi-week landmark status for one volume group, judged
-/// adapter-side over the configured under-MEV window.
+/// Multi-week landmark status for one volume group, derived by
+/// `prepare` over the configured under-MEV window (schema v22).
 pub enum LandmarkStatus {
     Under,
     Within,
@@ -425,16 +438,17 @@ pub enum LandmarkStatus {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One landmark group's multi-week facts. Supplied for every judged
-/// group, not only under ones, so diagnostics reconstruct the whole
-/// decision; the obligation applies to `under` groups only.
+/// One landmark group's multi-week facts, derived by `prepare`
+/// (schema v22) for every judged group, not only under ones, so
+/// diagnostics reconstruct the whole decision; the obligation
+/// applies to `under` groups only.
 pub struct UnderMevGroup {
     /// Volume-target (landmark) group key.
     pub group: String,
     /// Minimum effective volume landmark, sets/week.
     pub mev: f64,
-    /// Average weekly sets over the window (effective accounting as
-    /// configured adapter-side).
+    /// Average weekly sets over the window (accounting as
+    /// configured in the volume policy).
     pub average_sets: f64,
     /// Window length in weeks the average was judged over.
     pub weeks: u32,
@@ -448,9 +462,10 @@ pub struct UnderMevGroup {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Under-MEV progression inputs (schema v6, issue #96). All numbers
-/// are YAML-owned and supplied; a disabled feature still carries
-/// them so the document states the configuration honestly.
+/// Under-MEV progression inputs (schema v6, issue #96; group
+/// derivation schema v22, issue #98 PR 4). Supplied numbers are
+/// YAML-owned; a disabled feature still carries them so the
+/// document states the configuration honestly.
 pub struct UnderMevInput {
     /// Whether the progression is enabled (and landmarks exist).
     pub enabled: bool,
@@ -458,8 +473,9 @@ pub struct UnderMevInput {
     pub add_sets: u32,
     /// Allow the main lift to take the set when no accessory can.
     pub allow_main_top_up: bool,
-    /// Judged landmark groups, adapter order (core acts in sorted
-    /// group order).
+    /// Judged landmark groups in sorted group order, derived by
+    /// `prepare` from the volume/safety blocks; not on the wire.
+    #[serde(skip)]
     pub groups: Vec<UnderMevGroup>,
 }
 
@@ -685,8 +701,9 @@ impl DoseCeiling {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Trim facts (schema v8): everything the exposure/MRV/spinal
-/// trims judge from, resolved adapter-side. The core removes only
+/// Trim facts (schema v8; history derivation schema v22): the
+/// supplied exposure/MRV/spinal trim policy plus the history
+/// facts `prepare` derives into it. The core removes only
 /// non-essential sets/exposures from the winner, in this order —
 /// exposure, MRV, spinal — per RESOLVER-ALGORITHM.md.
 pub struct TrimFacts {
@@ -933,21 +950,28 @@ pub struct SessionFitConfig {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Exposure (acute:chronic) trim facts. The report is judged
-/// adapter-side (history windows, abstentions); the core owns the
-/// trim arithmetic and the note outcome. Trim guardrails are YAML
-/// `exposure.trim`, supplied — a missing key fails the export.
+/// Exposure (acute:chronic) trim facts. The report facts are
+/// derived by `prepare` from continuity sets and the volume
+/// policy (schema v22); the core owns the trim arithmetic and
+/// the note outcome. Trim guardrails are YAML `exposure.trim`,
+/// supplied — a missing key fails the export.
 pub struct ExposureTrimFacts {
     /// Athlete opt-in (profile `exposure_trim_enabled`).
     pub enabled: bool,
-    /// Judged report signal (typed, schema v10).
+    /// Derived report signal (typed, schema v10); not on the wire.
+    #[serde(skip)]
     pub signal: ExposureSignal,
-    /// Acute:chronic ratio, if computable.
+    /// Acute:chronic ratio, if computable; derived, not on the wire.
+    #[serde(skip)]
     pub ratio: Option<f64>,
-    /// Abstention reasons when the report cannot judge.
+    /// Abstention reasons when the report cannot judge, in the
+    /// stated evaluation order; derived, not on the wire.
+    #[serde(skip)]
     pub abstain: Vec<String>,
-    /// Per-group report rows, report order; `baseline`/`ratio` are
-    /// the note-rounded values the outcome carries back verbatim.
+    /// Per-group report rows in sorted group order; `baseline`/
+    /// `ratio` are the note-rounded values the outcome carries
+    /// back verbatim. Derived, not on the wire.
+    #[serde(skip)]
     pub groups: Vec<ExposureGroupFact>,
     pub max_sets_per_session: u32,
     pub max_sets_per_item: u32,
@@ -966,25 +990,26 @@ pub struct ExposureGroupFact {
     pub signal: ExposureSignal,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-/// Acute:chronic exposure signal, judged adapter-side over the
-/// configured windows (schema v10 typed fact; wire strings
-/// unchanged). Only `high` trims; `unknown` is an abstention,
-/// never read as normal.
+/// Acute:chronic exposure signal, derived over the configured
+/// windows (schema v10 typed fact; derivation schema v22).
+/// Only `high` trims; `unknown` is an abstention, never read
+/// as normal, and is the pre-`prepare` default.
 pub enum ExposureSignal {
     High,
     Normal,
     Low,
+    #[default]
     Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// MRV volume-cap facts: landmark MRV per group (YAML
-/// `volume.landmarks`) and hard sets already done in the rolling
-/// window the cap judges (prior 7 days, same-date session
-/// excluded as the work being revised).
+/// MRV volume-cap facts: supplied landmark MRV per group (YAML
+/// `volume.landmarks`, profile-resolved) plus the prior-window
+/// set count `prepare` derives (prior 7 days, same-date session
+/// excluded as the work being revised; schema v22).
 pub struct MrvTrimFacts {
     /// `volume.apply_mrv_cap` and landmarks configured.
     pub enabled: bool,
@@ -993,32 +1018,41 @@ pub struct MrvTrimFacts {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One landmark group's MRV and prior-window set count.
+/// One landmark group's supplied MRV and derived prior count.
 pub struct MrvGroupFact {
     pub group: String,
     pub mrv: u32,
+    /// Working sets in the prior 7 days, derived by `prepare`;
+    /// not on the wire.
+    #[serde(skip)]
     pub prior_sets: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// Spinal trim facts: the weekly cap veto (PRG-SPINE-001) judged
-/// on the scaled cost the rule itself uses — base cost per
-/// exposure times the supplied set-count and intensity band
-/// factors (rule-document YAML params) — the same scaled unit
-/// selection charges (issue #105 item 2). `prior_cost` is this week's scaled cost
-/// before the proposed session, adapter-computed with the rule's
-/// own function over performed work; the core adds the proposed
-/// session's exposures and removes non-essential spinal work
-/// while removal actually reduces the week.
+/// on the scaled cost — base cost per exposure times the
+/// supplied set-count and intensity band factors (rule-document
+/// YAML params, profile-resolved) — the same scaled unit
+/// selection charges (issue #105 item 2). `prior_cost` is this
+/// week's scaled cost before the proposed session, derived by
+/// `prepare` from continuity sets and the volume spinal policy
+/// (schema v22); the core adds the proposed session's exposures
+/// and removes non-essential spinal work while removal actually
+/// reduces the week.
 pub struct SpinalTrimFacts {
-    /// ISO week label, e.g. `2027-W01` (documented note shape).
+    /// ISO week label, e.g. `2027-W01` (documented note shape);
+    /// derived from the session date, not on the wire.
+    #[serde(skip)]
     pub week: String,
     pub cap: f64,
+    /// Derived prior scaled cost; not on the wire.
+    #[serde(skip)]
     pub prior_cost: f64,
     /// Prior exposures this week per exercise (schema v9), so
     /// the minimum gate's spinal-cap issue can name the week's
-    /// composition the documented validator names.
+    /// composition. Derived, not on the wire.
+    #[serde(skip)]
     pub prior_mix: Vec<SpinalMixEntry>,
     pub set_factors: Vec<BandFactor>,
     pub intensity_factors: Vec<BandFactor>,
@@ -1358,8 +1392,11 @@ pub struct SpinalConstraint {
     /// Weekly spinal cap, scaled units.
     pub cap: f64,
     /// Scaled cost already spent this week before this session,
-    /// adapter-computed with the rule's own function over performed
-    /// work (same unit the proposed session is charged in).
+    /// derived by `prepare` from continuity sets and the volume
+    /// spinal policy (schema v22; same unit the proposed session
+    /// is charged in, and the same derivation as the spinal
+    /// trim's `prior_cost`). Not on the wire.
+    #[serde(skip)]
     pub spent: f64,
     /// Set-count band factors (rule-document YAML
     /// `PRG-SPINE-001.params.set_factors`, web-UI overridable via
@@ -1371,13 +1408,19 @@ pub struct SpinalConstraint {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Weekly volume target/done for one ledger group.
+/// Weekly volume target/done for one managed ledger group. The
+/// group order is supplied (the managed-key order); target/done
+/// are derived by `prepare` (schema v22).
 pub struct VolumeGroupConstraint {
     /// Ledger group id.
     pub group: String,
-    /// Weekly target sets.
+    /// Weekly target sets after exemptions, note-rounded;
+    /// derived, not on the wire.
+    #[serde(skip)]
     pub target_sets: f64,
-    /// Sets already done this week before this session.
+    /// Sets already done this week, truncated to whole sets;
+    /// derived, not on the wire.
+    #[serde(skip)]
     pub done_sets: f64,
 }
 
@@ -1385,11 +1428,14 @@ pub struct VolumeGroupConstraint {
 #[serde(deny_unknown_fields)]
 /// Volume band the session should land inside.
 pub struct VolumeConstraint {
-    /// Per-group targets.
+    /// Managed groups in supplied order.
     pub groups: Vec<VolumeGroupConstraint>,
-    /// Total weekly band (sum over groups) the session should land inside.
+    /// Total weekly band low over every ledger key; derived by
+    /// `prepare`, not on the wire.
+    #[serde(skip)]
     pub band_low_total_sets: f64,
-    /// Total band high.
+    /// Total band high; derived, not on the wire.
+    #[serde(skip)]
     pub band_high_total_sets: f64,
     /// Band tolerance fraction, e.g. 0.10.
     pub tolerance: f64,
@@ -2446,4 +2492,225 @@ pub struct ContinuityPolicy {
     /// Bootstrap seed: the fit is reproducible from the supplied
     /// policy alone (`SplitMix64` draws, stated in `prepare`).
     pub seed: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Raw volume-history rows and resolved volume policy (schema
+/// v22, issue #98 PR 4).
+///
+/// Working sets are not repeated here: `history.continuity_sets`
+/// already carries every clean working set at or before the
+/// session, and every derivation below filters those rows by its
+/// own window. This block adds only what continuity sets cannot
+/// state:
+///
+/// * `breaks`: declared-break rows intersecting the union of the
+///   under-MEV reset window and the exposure window, with the
+///   cancellation closure in both directions (a cancellation
+///   outside the window still cancels a break inside it);
+/// * `deload_applied_dates`: applied-deload record dates inside
+///   the exposure window;
+/// * `exemptions`: volume-exemption rows effective in the
+///   session's ISO week;
+/// * `exercise_projection`: every taxonomy exercise's pattern,
+///   volume-target key, primary muscles, taxonomy flags and
+///   spinal classification;
+/// * `policy`: the resolved volume/budget/exposure/spinal YAML
+///   policy each derivation judges from. Ledger keys are the
+///   ordered `budget.weekly_target` groups and managed keys are
+///   the ledger groups with landmarks; no key list is compiled
+///   into the core or duplicated in the document.
+///
+/// Extraction bounds rows and resolves record identity only;
+/// every judgement over them is derived in `prepare`. The
+/// document stays in memory: snapshots store its hash and
+/// diagnostics, not these rows.
+pub struct VolumeInput {
+    pub breaks: Vec<BreakRow>,
+    pub deload_applied_dates: Vec<String>,
+    pub exemptions: Vec<ExemptionRow>,
+    pub exercise_projection: BTreeMap<String, ExerciseProjection>,
+    pub policy: VolumePolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One declared-break record. A row with `cancels_break_id` set
+/// is an audit record cancelling that break, never an interval
+/// of its own; cancelled breaks neither reset the under-MEV
+/// clock nor abstain the exposure report.
+pub struct BreakRow {
+    pub break_id: u64,
+    /// ISO date the break starts.
+    pub starts_on: String,
+    /// ISO date the break ends (inclusive).
+    pub ends_on: String,
+    pub cancels_break_id: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One volume-exemption record: sets a safety/recovery rule
+/// removed, credited against the named ledger group's weekly
+/// target. `pattern` already names a ledger group, not a raw
+/// taxonomy pattern; rows naming a group outside the ledger do
+/// not move any target.
+pub struct ExemptionRow {
+    /// ISO date the exemption is effective.
+    pub effective_on: String,
+    pub pattern: String,
+    pub sets: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One taxonomy exercise's volume/spinal classification.
+///
+/// `volume_target_key` is the pattern registry's configured key
+/// for `pattern`. It is `None` when the exercise has no pattern,
+/// and also when the pattern is unregistered — the two states
+/// are told apart by `pattern` itself, and a derivation that
+/// needs the key for an unregistered pattern rejects the
+/// document rather than inventing a group. `spinal_cost` is the
+/// taxonomy base cost only; the high-fatigue gate, excluded
+/// patterns and policy cost overrides are applied by the
+/// derivation, so no resolved cost is duplicated here.
+pub struct ExerciseProjection {
+    pub pattern: Option<String>,
+    pub volume_target_key: Option<String>,
+    pub primary_muscles: Vec<String>,
+    /// Taxonomy boolean properties that hold, sorted.
+    pub taxonomy_flags: Vec<String>,
+    pub high_fatigue_spinal: bool,
+    pub spinal_cost: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Resolved volume policy: every number and key list the volume
+/// derivations judge from, supplied from YAML/profile resolution
+/// and validated fail-fast in `prepare`. Nothing here has a
+/// core-side default.
+pub struct VolumePolicy {
+    pub volume: VolumeLedgerPolicy,
+    pub budget: BudgetPolicy,
+    pub exposure: ExposurePolicy,
+    pub spinal: SpinalPolicy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Ledger coverage: whether an unobserved week in the landmark
+/// window is unknown evidence or a real zero. An explicit
+/// athlete choice, never inferred from a blank frame.
+pub enum LedgerCoverage {
+    Unknown,
+    Complete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Set accounting: direct sets only (`hard`), or direct plus
+/// configured indirect credit (`effective`).
+pub enum SetAccounting {
+    Hard,
+    Effective,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Weekly-ledger policy (volume YAML, profile-resolved): window,
+/// coverage/accounting, indirect credit, landmarks in configured
+/// order, the under-MEV window and the pattern-to-ledger-key
+/// mapping. Ledger keys are derived from the ordered
+/// `budget.weekly_target` rows; managed keys are those ledger
+/// groups with a landmark, in ledger order. Every landmark must
+/// be a ledger key.
+pub struct VolumeLedgerPolicy {
+    pub window_weeks: u32,
+    pub ledger_coverage: LedgerCoverage,
+    pub set_accounting: SetAccounting,
+    pub indirect_by_group: Vec<IndirectCredit>,
+    pub landmarks: Vec<LandmarkPolicy>,
+    pub under_mev_weeks: u32,
+    pub pattern_volume_keys: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Indirect credit one ledger group receives from another under
+/// effective accounting. Entries and targets travel in
+/// configured order: float accumulation follows that order.
+pub struct IndirectCredit {
+    pub group: String,
+    pub targets: Vec<IndirectTarget>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One indirect-credit target and its per-set weight.
+pub struct IndirectTarget {
+    pub group: String,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One group's volume landmarks, sets/week, in configured
+/// order (the MRV trim reads groups in this order).
+pub struct LandmarkPolicy {
+    pub group: String,
+    pub mev: f64,
+    pub mav_low: f64,
+    pub mav_high: f64,
+    pub mrv: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Weekly-budget policy: per-group targets for both accounting
+/// columns in ledger-key order, the accounting the weekly panel
+/// judges by, and the budget's indirect-credit mapping. Band
+/// tolerance/minimum travel in `constraints.volume`.
+pub struct BudgetPolicy {
+    pub weekly_target: Vec<GroupSets>,
+    pub weekly_target_effective: Vec<GroupSets>,
+    pub set_accounting: SetAccounting,
+    pub indirect_by_group: Vec<IndirectCredit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One ledger group's weekly target sets.
+pub struct GroupSets {
+    pub group: String,
+    pub sets: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Acute:chronic exposure policy (exposure YAML): windows,
+/// hard-set effort ceiling, evidence gates and signal
+/// thresholds. Trim guardrails travel in `trims.exposure`.
+pub struct ExposurePolicy {
+    pub acute_days: u32,
+    pub chronic_days: u32,
+    pub effort_max_rir: u32,
+    pub min_sessions: u32,
+    pub min_coverage: f64,
+    pub high_ratio: f64,
+    pub low_ratio: f64,
+    pub gap_days: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Spinal-cost policy (PRG-SPINE-001 params with profile cost
+/// overrides merged): per-exercise base costs and the patterns
+/// whose work never counts. Cap and band factors travel in
+/// `constraints.spinal`/`trims.spinal`.
+pub struct SpinalPolicy {
+    pub costs: BTreeMap<String, f64>,
+    pub excluded_patterns: Vec<String>,
 }

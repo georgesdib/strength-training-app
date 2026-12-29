@@ -345,11 +345,7 @@ def _budget_map_provenance(
         return "local override: config/volume.local.yaml", "local_override", True
     if canonical_keys:
         return VOLUME_CANONICAL, "canonical_config", True
-    return (
-        "python-default: strength_coach/prescribe/volume_budget.py",
-        "python_default",
-        False,
-    )
+    raise ValueError(f"volume budget map {dotted} is required")
 
 
 def _explicit_value(raw: dict, dotted: str) -> bool:
@@ -362,20 +358,8 @@ def _budget_total_provenance(
     local: dict,
     *,
     map_key: str,
-    fallback_map: str | None = None,
 ) -> tuple[str, str, bool]:
-    source, kind, configured = _budget_map_provenance(canonical, local, map_key)
-    if configured:
-        return source, kind, True
-    if fallback_map is not None:
-        source, kind, configured = _budget_map_provenance(canonical, local, fallback_map)
-        if configured:
-            return source, kind, True
-    return (
-        "python-default: strength_coach/prescribe/volume_budget.py",
-        "python_default",
-        False,
-    )
+    return _budget_map_provenance(canonical, local, map_key)
 
 
 def _prescription_group() -> dict[str, Any]:
@@ -552,7 +536,6 @@ def _prescription_group() -> dict[str, Any]:
         volume_raw,
         volume_local,
         map_key="budget.weekly_target_effective",
-        fallback_map="budget.weekly_target",
     )
     rows.append(
         _parameter(

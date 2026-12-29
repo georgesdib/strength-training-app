@@ -9,11 +9,17 @@ third additive step and obeys the same gate (DEC-INJURY-13).
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from conftest import make_training
 
 from strength_coach.features import injury_signal
 from strength_coach.prescribe import build_prescription, engine, volume_budget
 from strength_coach.store import db, importer, repositories
+
+# Ledger key lists are YAML structural policy (issue #98 PR 4).
+_MANAGED_KEYS = volume_budget.BudgetConfig.load().managed_keys
+_LEDGER_KEYS = volume_budget.BudgetConfig.load().ledger_keys
 
 ROWS = [
     {"Date": "2024-01-01", "Exercise": "Competition Squat", "Weight_Used": "100",
@@ -87,7 +93,8 @@ def item(prescription, exercise_id):
 def test_direct_shoulder_links_block_push_patterns_only():
     blocked = engine._active_injury_volume_keys(
         signal(region("shoulder", "active",
-                      ["bench_press", "overhead_press_seated", "lateral_raise"]))
+                      ["bench_press", "overhead_press_seated", "lateral_raise"])),
+        managed_keys=_MANAGED_KEYS,
     )
 
     assert blocked["horizontal_push"] == "shoulder"
@@ -99,7 +106,8 @@ def test_direct_shoulder_links_block_push_patterns_only():
 
 def test_monitoring_blocks_nothing():
     assert engine._active_injury_volume_keys(
-        signal(region("shoulder", "monitoring", ["bench_press"]))
+        signal(region("shoulder", "monitoring", ["bench_press"])),
+        managed_keys=_MANAGED_KEYS,
     ) == {}
 
 
@@ -107,12 +115,13 @@ def test_low_back_blocks_hinge_and_erector_patterns():
     """This lever adds volume, which MOD-BACK-001 never limits, so the back is included."""
     blocked = engine._active_injury_volume_keys(
         signal(region("low_back", "active",
-                      ["conventional_deadlift", "back_extension"]))
+                      ["conventional_deadlift", "back_extension"])),
+        managed_keys=_MANAGED_KEYS,
     )
 
     assert blocked["hinge"] == "low_back"
     # erector_extension is a fixed template dose: the budget never tops it up, so the gate
-    # does not need to list it (it is outside MANAGED_KEYS).
+    # does not need to list it (it is outside the managed keys).
     assert "erector_extension" not in blocked
 
 
@@ -202,7 +211,7 @@ def test_compensation_skips_a_blocked_receiver_and_takes_the_next():
         completed={"squat": 10},
         effective={"squat": 10, "horizontal_push": 12, "hinge": 6.5},
         projected={"squat": 13, "horizontal_push": 10, "hinge": 5},
-        config=volume_budget.BudgetConfig(compensation_enabled=True),
+        config=replace(volume_budget.BudgetConfig.load(), compensation_enabled=True),
         blocked_volume={"horizontal_push": "shoulder"},
     )
 
@@ -222,7 +231,7 @@ def test_compensation_adds_nothing_when_every_receiver_is_blocked():
         completed={"squat": 10},
         effective={"squat": 10, "horizontal_push": 12, "hinge": 6.5},
         projected={"squat": 13, "horizontal_push": 10, "hinge": 5},
-        config=volume_budget.BudgetConfig(compensation_enabled=True),
+        config=replace(volume_budget.BudgetConfig.load(), compensation_enabled=True),
         blocked_volume={"horizontal_push": "shoulder", "hinge": "low_back"},
     )
 

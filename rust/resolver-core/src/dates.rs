@@ -108,6 +108,28 @@ impl Date {
         }
     }
 
+    /// ISO weekday, Monday = 1 .. Sunday = 7.
+    #[must_use]
+    pub const fn iso_weekday(self) -> i64 {
+        // 1970-01-01 was Thursday (ISO weekday 4).
+        (self.days + 3).rem_euclid(7) + 1
+    }
+
+    /// Monday of this date's ISO week.
+    #[must_use]
+    pub const fn monday(self) -> Self {
+        Self {
+            days: self.days - (self.iso_weekday() - 1),
+        }
+    }
+
+    /// ISO week label, e.g. `2027-W01`.
+    #[must_use]
+    pub fn iso_week_label(self) -> String {
+        let (year, week) = self.iso_week();
+        format!("{year}-W{week:02}")
+    }
+
     /// ISO 8601 `(year, week)` for this date (matching Python `isocalendar`).
     #[must_use]
     pub fn iso_week(self) -> (i32, u32) {
@@ -140,6 +162,17 @@ mod tests {
         assert!(Date::parse_prefix("2023-02-29").is_none());
         assert!(Date::parse_prefix("not-a-date").is_none());
         assert_eq!(date("1970-01-01").days_since_epoch(), 0);
+    }
+
+    #[test]
+    fn weekday_monday_and_label() {
+        // 2027-01-04 is a Monday in ISO week 2027-W01.
+        assert_eq!(date("2027-01-04").iso_weekday(), 1);
+        assert_eq!(date("2027-01-10").iso_weekday(), 7);
+        assert_eq!(date("2027-01-10").monday(), date("2027-01-04"));
+        assert_eq!(date("2027-01-04").monday(), date("2027-01-04"));
+        assert_eq!(date("2027-01-04").iso_week_label(), "2027-W01");
+        assert_eq!(date("2023-01-01").iso_week_label(), "2022-W52");
     }
 
     #[test]

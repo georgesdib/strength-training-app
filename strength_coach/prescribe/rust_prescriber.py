@@ -1763,16 +1763,17 @@ def _prune_to_forced_slot(
     # for "unconstrained" that no single forced slot can reach, so the
     # session-selection constraints cannot bind a load solve. The real
     # spinal/volume policy was already applied to the amended plan.
+    # Spent/band are core-derived from the raw volume history
+    # (schema v22), so neutralising states an unbounded cap and a
+    # tolerance so wide the derived band cannot bind; the managed
+    # group list and raw rows stay stated honestly.
     constraints["spinal"] = {
         "cap": 1_000_000.0,
-        "spent": 0.0,
         "set_factors": [{"max": 1000.0, "factor": 1.0}],
         "intensity_factors": [{"max": 10.0, "factor": 1.0}],
     }
     volume = constraints.setdefault("volume", {})
-    volume["groups"] = []
-    volume["band_low_total_sets"] = 0.0
-    volume["band_high_total_sets"] = 1_000_000.0
+    volume["tolerance"] = 1_000_000.0
     top_set = constraints.setdefault("top_set", {})
     top_set["intent"] = "off"
     # Programme shaping never applies to a forced amend shape (#96, #98):
@@ -1783,7 +1784,7 @@ def _prune_to_forced_slot(
     document.setdefault("undulation", {})["enabled"] = False
     under_mev = document.setdefault("under_mev", {})
     under_mev["enabled"] = False
-    under_mev["groups"] = []
+    under_mev.pop("groups", None)
     # Load reduction never applies to a forced amend shape either
     # (schema v7): the amended item keeps the shape/load basis it was
     # given, so the decision facts and the candidate ceiling/
@@ -1816,13 +1817,24 @@ def _prune_to_forced_slot(
     trims = document.setdefault("trims", {})
     exposure = trims.setdefault("exposure", {})
     exposure["enabled"] = False
+    for derived in ("signal", "ratio", "abstain", "groups"):
+        exposure.pop(derived, None)
     mrv = trims.setdefault("mrv", {})
     mrv["enabled"] = False
-    mrv["groups"] = []
+    # MRV groups state the landmark policy order (schema v22);
+    # they stay, disabled, with no supplied prior sets.
+    for group in mrv.get("groups") or []:
+        if isinstance(group, dict):
+            group.pop("prior_sets", None)
     spinal = trims.setdefault("spinal", {})
-    spinal["prior_cost"] = 0.0
-    spinal["prior_mix"] = []
+    for derived in ("week", "prior_cost", "prior_mix"):
+        spinal.pop(derived, None)
+    # One spinal policy, two readers (schema v22): the trim cap
+    # and factors state the same neutralised policy as the
+    # constraint above.
     spinal["cap"] = 1_000_000.0
+    spinal["set_factors"] = [{"max": 1000.0, "factor": 1.0}]
+    spinal["intensity_factors"] = [{"max": 10.0, "factor": 1.0}]
     # Session fit never applies to a forced amend shape either
     # (schema v9): technique/minimum are user requests against a
     # whole session and time fit would trim the shape the

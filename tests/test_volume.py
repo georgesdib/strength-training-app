@@ -233,3 +233,64 @@ def test_unilateral_patterns_keep_the_documented_landmarks():
     # DEC-KNEEFLEX-01: a Nordic curl trains the same knee-flexion hamstring tissue as a leg
     # curl, so its sets must not fall outside the ledger.
     assert volume.volume_target_key("hamstring_eccentric") == "knee_flexion"
+
+def test_ledger_and_managed_groups_derive_from_required_yaml_maps():
+    """Issue #98 PR 4: ledger keys come from weekly_target, managed from landmarks."""
+    import copy
+
+    import pytest
+
+    from strength_coach.prescribe import volume_budget
+    from strength_coach.utils import config_io
+
+    raw, _source = config_io.load_yaml("volume")
+    config = volume.VolumeConfig.from_document(raw)
+    assert config.ledger_keys == tuple(raw["budget"]["weekly_target"])
+    assert set(config.managed_keys) == set(config.landmarks)
+    assert config.managed_keys == tuple(
+        key for key in config.ledger_keys if key in config.landmarks
+    )
+    assert set(config.ledger_keys) - set(config.managed_keys) == {
+        "erector_extension", "power_jump",
+    }
+    budget = volume_budget.BudgetConfig.from_document(raw)
+    assert budget.ledger_keys == config.ledger_keys
+    assert budget.managed_keys == config.managed_keys
+
+    for mutate in (
+        lambda doc: doc["budget"].pop("weekly_target"),
+        lambda doc: doc["budget"].update(weekly_target=[]),
+        lambda doc: doc.pop("landmarks"),
+        lambda doc: doc["landmarks"].update(
+            {"not_a_group": {"mev": 1, "mav": [1, 2], "mrv": 3}}
+        ),
+    ):
+        broken = copy.deepcopy(raw)
+        mutate(broken)
+        with pytest.raises(ValueError, match="volume config|landmarks|weekly_target"):
+            volume.VolumeConfig.from_document(broken)
+        with pytest.raises(ValueError, match="volume config|landmarks|weekly_target"):
+            volume_budget.BudgetConfig.from_document(broken)
+
+    # A landmark must remain a ledger key.
+    broken = copy.deepcopy(raw)
+    broken["budget"]["weekly_target"].pop("core")
+    with pytest.raises(ValueError, match="landmarks.*ledger keys"):
+        volume.VolumeConfig.from_document(broken)
+    with pytest.raises(ValueError, match="landmarks.*ledger keys"):
+        volume_budget.BudgetConfig.from_document(broken)
+
+    # Session caps must cover exactly the managed groups; effective targets
+    # and every budget map are required (no code fallback).
+    for mutate, match in (
+        (lambda doc: doc["budget"].pop("weekly_target_effective"), "weekly_target_effective"),
+        (lambda doc: doc["budget"].pop("session_cap"), "session_cap"),
+        (lambda doc: doc["budget"]["session_cap"]["per_pattern"].pop("core"), "session_cap"),
+        (lambda doc: doc["budget"]["compensation"].pop("similarity"), "compensation"),
+        (lambda doc: doc["budget"]["compensation"].pop("slots"), "compensation"),
+        (lambda doc: doc["budget"]["drop"].pop("slots"), "drop"),
+    ):
+        broken = copy.deepcopy(raw)
+        mutate(broken)
+        with pytest.raises(ValueError, match=match):
+            volume_budget.BudgetConfig.from_document(broken)

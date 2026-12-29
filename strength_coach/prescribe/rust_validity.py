@@ -32,6 +32,12 @@ rows/policy: dwell/last-used, e1RM basis/decay, load
 facts/progression evidence, per-lift components (including the VBT
 calibration median) and the continuity calibration fit; supplied
 derived fields are never trusted because they are not on the wire.
+Schema v22 (issue #98 PR 4) volume/exposure/spinal history is
+likewise re-derived from ``history.continuity_sets`` plus the raw
+``volume`` rows/policy: the weekly ledger constraint, under-MEV
+judgements with injury-blocked regions, the exposure signal/
+groups/abstentions, MRV prior sets and the spinal week/prior
+cost/mix/spent.
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -1952,13 +1958,761 @@ def _prepare_safety(prepared: dict[str, Any]) -> None:
             candidate["back_flare_policy"] = treatment
 
 
+def _prepare_volume(prepared: dict[str, Any]) -> None:
+    """Re-derive the v22 volume/exposure/spinal facts from raw rows.
+
+    Independent restatement of the README volume-history contract
+    (issue #98 PR 4): the weekly ledger constraint (done/target/
+    band), under-MEV group judgements with injury-blocked regions,
+    the acute:chronic exposure signal/groups/abstentions, MRV
+    prior sets, and the spinal week/prior cost/mix/spent are all
+    recomputed from ``history.continuity_sets`` plus the raw
+    ``volume`` rows/policy. Supplied derived fields are malformed
+    (they are not on the wire), and malformed policy or rows raise,
+    exactly as a document the core would reject. Policy values are
+    read from the document, never from a compiled copy.
+    """
+    volume = prepared.get("volume")
+    if not isinstance(volume, Mapping):
+        raise ValueError("input volume must be an object")
+    session = prepared.get("session") or {}
+    day = _parse_iso_date(session.get("date"))
+    if day is None or len(str(session.get("date"))) != 10:
+        raise ValueError("session.date is not an ISO date")
+    constraints = prepared.get("constraints")
+    if not isinstance(constraints, dict):
+        raise ValueError("input constraints must be an object")
+    under_mev = prepared.get("under_mev")
+    if not isinstance(under_mev, dict):
+        raise ValueError("input under_mev must be an object")
+    trims = prepared.get("trims")
+    if not isinstance(trims, dict):
+        raise ValueError("input trims must be an object")
+
+    def supplied(obj: Any, fields: tuple[str, ...], where: str) -> None:
+        if isinstance(obj, Mapping):
+            for field in fields:
+                if field in obj:
+                    raise ValueError(
+                        f"{where}.{field} is core-derived and must not be supplied"
+                    )
+
+    spinal_constraint = constraints.get("spinal")
+    volume_constraint = constraints.get("volume")
+    if not isinstance(spinal_constraint, dict) or not isinstance(
+        volume_constraint, dict
+    ):
+        raise ValueError("input constraints spinal/volume must be objects")
+    supplied(spinal_constraint, ("spent",), "constraints.spinal")
+    supplied(
+        volume_constraint,
+        ("band_low_total_sets", "band_high_total_sets"),
+        "constraints.volume",
+    )
+    for group in volume_constraint.get("groups") or []:
+        supplied(group, ("target_sets", "done_sets"), "constraints.volume.groups[]")
+    supplied(under_mev, ("groups",), "under_mev")
+    exposure_trim = trims.get("exposure")
+    mrv_trim = trims.get("mrv")
+    spinal_trim = trims.get("spinal")
+    if (
+        not isinstance(exposure_trim, dict)
+        or not isinstance(mrv_trim, dict)
+        or not isinstance(spinal_trim, dict)
+    ):
+        raise ValueError("input trims exposure/mrv/spinal must be objects")
+    supplied(
+        exposure_trim, ("signal", "ratio", "abstain", "groups"), "trims.exposure"
+    )
+    for group in mrv_trim.get("groups") or []:
+        supplied(group, ("prior_sets",), "trims.mrv.groups[]")
+    supplied(spinal_trim, ("week", "prior_cost", "prior_mix"), "trims.spinal")
+
+    def finite(value: Any) -> float | None:
+        number = _num(value)
+        return number if number is not None and math.isfinite(number) else None
+
+    def nonneg(value: Any, where: str) -> float:
+        number = finite(value)
+        if number is None or number < 0.0:
+            raise ValueError(f"{where} must be a finite non-negative number")
+        return number
+
+    def positive_int(value: Any, where: str) -> int:
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise ValueError(f"{where} must be a positive integer")
+        return value
+
+    policy = volume.get("policy")
+    if not isinstance(policy, Mapping):
+        raise ValueError("volume.policy must be an object")
+    ledger_policy = policy.get("volume")
+    budget_policy = policy.get("budget")
+    exposure_policy = policy.get("exposure")
+    spinal_policy = policy.get("spinal")
+    if (
+        not isinstance(ledger_policy, Mapping)
+        or not isinstance(budget_policy, Mapping)
+        or not isinstance(exposure_policy, Mapping)
+        or not isinstance(spinal_policy, Mapping)
+    ):
+        raise ValueError("volume.policy volume/budget/exposure/spinal must be objects")
+
+    supplied(
+        ledger_policy,
+        ("keys", "managed_keys"),
+        "volume.policy.volume",
+    )
+    def target_rows(name: str) -> list[tuple[str, float]]:
+        rows = budget_policy.get(name)
+        if (
+            not isinstance(rows, list)
+            or not rows
+            or any(not isinstance(row, Mapping) for row in rows)
+        ):
+            raise ValueError(
+                f"volume.policy.budget.{name} must be a non-empty list of objects"
+            )
+        parsed: list[tuple[str, float]] = []
+        for row in rows:
+            group = str(row.get("group") or "")
+            if not group:
+                raise ValueError(f"volume.policy.budget.{name} group must be non-empty")
+            parsed.append((group, nonneg(row.get("sets"), f"budget {name} sets")))
+        return parsed
+
+    weekly_target = target_rows("weekly_target")
+    keys = [group for group, _sets in weekly_target]
+    if len(set(keys)) != len(keys):
+        raise ValueError("volume.policy.budget.weekly_target repeats a group")
+    weekly_target_effective = target_rows("weekly_target_effective")
+    if [group for group, _sets in weekly_target_effective] != keys:
+        raise ValueError(
+            "volume.policy.budget.weekly_target_effective must list the ledger keys in order"
+        )
+    positive_int(ledger_policy.get("window_weeks"), "volume window_weeks")
+    under_weeks = positive_int(
+        ledger_policy.get("under_mev_weeks"), "volume under_mev_weeks"
+    )
+    coverage = ledger_policy.get("ledger_coverage")
+    if coverage not in ("unknown", "complete"):
+        raise ValueError("volume ledger_coverage must be unknown or complete")
+    for part, where in (
+        (ledger_policy, "volume.policy.volume"),
+        (budget_policy, "volume.policy.budget"),
+    ):
+        if part.get("set_accounting") not in ("hard", "effective"):
+            raise ValueError(f"{where}.set_accounting must be hard or effective")
+
+    landmarks: list[dict[str, Any]] = []
+    seen_landmarks: set[str] = set()
+    for row in ledger_policy.get("landmarks") or []:
+        if not isinstance(row, Mapping) or not str(row.get("group") or ""):
+            raise ValueError("volume landmark group must be non-empty")
+        group = str(row["group"])
+        if group in seen_landmarks:
+            raise ValueError(f"duplicate volume landmark {group!r}")
+        seen_landmarks.add(group)
+        landmarks.append(
+            {
+                "group": group,
+                "mev": nonneg(row.get("mev"), f"landmark {group} mev"),
+                "mav_low": nonneg(row.get("mav_low"), f"landmark {group} mav_low"),
+                "mav_high": nonneg(
+                    row.get("mav_high"), f"landmark {group} mav_high"
+                ),
+                "mrv": nonneg(row.get("mrv"), f"landmark {group} mrv"),
+            }
+        )
+    landmark_by_group = {row["group"]: row for row in landmarks}
+    if not landmark_by_group:
+        raise ValueError("volume.policy.volume.landmarks must not be empty")
+    unknown_landmarks = sorted(set(landmark_by_group) - set(keys))
+    if unknown_landmarks:
+        raise ValueError(
+            "volume landmarks must be ledger keys in budget.weekly_target: "
+            f"{unknown_landmarks}"
+        )
+    managed = [key for key in keys if key in landmark_by_group]
+    if set(managed) != set(landmark_by_group):
+        raise ValueError("volume managed groups must be exactly the landmark groups")
+
+    pattern_keys_raw = ledger_policy.get("pattern_volume_keys")
+    if not isinstance(pattern_keys_raw, Mapping):
+        raise ValueError("volume pattern_volume_keys must be an object")
+    pattern_keys: dict[str, str] = {}
+    for pattern, key in pattern_keys_raw.items():
+        if not str(pattern) or not str(key or ""):
+            raise ValueError("volume pattern_volume_keys entries must be non-empty")
+        pattern_keys[str(pattern)] = str(key)
+
+    def indirect(part: Mapping[str, Any], where: str) -> dict[str, list[tuple[str, float]]]:
+        rows = part.get("indirect_by_group")
+        if not isinstance(rows, list):
+            raise ValueError(f"{where}.indirect_by_group must be a list")
+        parsed: dict[str, list[tuple[str, float]]] = {}
+        for row in rows:
+            if not isinstance(row, Mapping) or not str(row.get("group") or ""):
+                raise ValueError(f"{where} indirect group must be non-empty")
+            group = str(row["group"])
+            if group in parsed:
+                raise ValueError(f"duplicate {where} indirect group {group!r}")
+            targets: list[tuple[str, float]] = []
+            seen: set[str] = set()
+            for target in row.get("targets") or []:
+                if not isinstance(target, Mapping) or not str(
+                    target.get("group") or ""
+                ):
+                    raise ValueError(f"{where} indirect target must be non-empty")
+                name = str(target["group"])
+                if name == group:
+                    raise ValueError(f"{where} indirect credit must not target itself")
+                if name in seen:
+                    raise ValueError(f"duplicate {where} indirect target {name!r}")
+                seen.add(name)
+                targets.append(
+                    (name, nonneg(target.get("weight"), f"{where} indirect weight"))
+                )
+            parsed[group] = targets
+        return parsed
+
+    volume_indirect = indirect(ledger_policy, "volume.policy.volume")
+    budget_indirect = indirect(budget_policy, "volume.policy.budget")
+
+    acute_days = positive_int(exposure_policy.get("acute_days"), "exposure acute_days")
+    chronic_days = positive_int(
+        exposure_policy.get("chronic_days"), "exposure chronic_days"
+    )
+    effort_max_rir = exposure_policy.get("effort_max_rir")
+    if not isinstance(effort_max_rir, int) or isinstance(effort_max_rir, bool):
+        raise ValueError("exposure effort_max_rir must be an integer")
+    min_sessions = exposure_policy.get("min_sessions")
+    if (
+        not isinstance(min_sessions, int)
+        or isinstance(min_sessions, bool)
+        or min_sessions < 0
+    ):
+        raise ValueError("exposure min_sessions must be a non-negative integer")
+    min_coverage = finite(exposure_policy.get("min_coverage"))
+    if min_coverage is None or not 0.0 <= min_coverage <= 1.0:
+        raise ValueError("exposure min_coverage must be within [0, 1]")
+    high_ratio = finite(exposure_policy.get("high_ratio"))
+    low_ratio = finite(exposure_policy.get("low_ratio"))
+    if high_ratio is None or high_ratio <= 0 or low_ratio is None or low_ratio <= 0:
+        raise ValueError("exposure ratios must be finite and positive")
+    gap_days = exposure_policy.get("gap_days")
+    if not isinstance(gap_days, int) or isinstance(gap_days, bool) or gap_days < 0:
+        raise ValueError("exposure gap_days must be a non-negative integer")
+
+    spinal_costs_raw = spinal_policy.get("costs")
+    if not isinstance(spinal_costs_raw, Mapping):
+        raise ValueError("volume.policy.spinal.costs must be an object")
+    spinal_costs = {
+        str(name): nonneg(value, f"spinal cost {name}")
+        for name, value in spinal_costs_raw.items()
+    }
+    excluded_patterns = spinal_policy.get("excluded_patterns")
+    if not isinstance(excluded_patterns, list) or any(
+        not str(item) for item in excluded_patterns
+    ) or len(set(map(str, excluded_patterns))) != len(excluded_patterns):
+        raise ValueError("spinal excluded_patterns must hold unique non-empty patterns")
+    excluded = {str(item) for item in excluded_patterns}
+
+    # Raw rows: breaks (with cancellation closure stated, not
+    # inferred), deload dates, exemptions, exercise projection.
+    breaks: list[dict[str, Any]] = []
+    break_ids: set[int] = set()
+    for row in volume.get("breaks") or []:
+        if not isinstance(row, Mapping):
+            raise ValueError("volume breaks must be objects")
+        break_id = row.get("break_id")
+        if (
+            not isinstance(break_id, int)
+            or isinstance(break_id, bool)
+            or break_id in break_ids
+        ):
+            raise ValueError(f"duplicate or malformed break_id {break_id!r}")
+        break_ids.add(break_id)
+        starts = _parse_iso_date(row.get("starts_on"))
+        ends = _parse_iso_date(row.get("ends_on"))
+        if starts is None or ends is None or ends < starts:
+            raise ValueError(f"break {break_id} dates are malformed")
+        cancels = row.get("cancels_break_id")
+        if cancels is not None and (
+            not isinstance(cancels, int) or isinstance(cancels, bool)
+        ):
+            raise ValueError(f"break {break_id} cancels_break_id is malformed")
+        if cancels == break_id:
+            raise ValueError(f"break {break_id} cancels itself")
+        breaks.append(
+            {"id": break_id, "starts": starts, "ends": ends, "cancels": cancels}
+        )
+    for row in breaks:
+        if row["cancels"] is not None and row["cancels"] not in break_ids:
+            raise ValueError(f"break {row['id']} cancels an unsupplied break")
+    cancelled_ids = {row["cancels"] for row in breaks if row["cancels"] is not None}
+    active_breaks = [
+        row
+        for row in breaks
+        if row["cancels"] is None and row["id"] not in cancelled_ids
+    ]
+
+    deload_dates: list[dt.date] = []
+    for value in volume.get("deload_applied_dates") or []:
+        parsed = _parse_iso_date(value)
+        if parsed is None or len(str(value)) != 10:
+            raise ValueError(f"deload applied date {value!r} is malformed")
+        deload_dates.append(parsed)
+
+    exemptions: list[tuple[dt.date, str, int]] = []
+    for row in volume.get("exemptions") or []:
+        if not isinstance(row, Mapping):
+            raise ValueError("volume exemptions must be objects")
+        effective = _parse_iso_date(row.get("effective_on"))
+        sets = row.get("sets")
+        if (
+            effective is None
+            or not str(row.get("pattern") or "")
+            or not isinstance(sets, int)
+            or isinstance(sets, bool)
+            or sets < 0
+        ):
+            raise ValueError("volume exemption row is malformed")
+        exemptions.append((effective, str(row["pattern"]), sets))
+
+    projection_raw = volume.get("exercise_projection")
+    if not isinstance(projection_raw, Mapping):
+        raise ValueError("volume.exercise_projection must be an object")
+    projection: dict[str, dict[str, Any]] = {}
+    for exercise_id, row in projection_raw.items():
+        if not str(exercise_id) or not isinstance(row, Mapping):
+            raise ValueError("volume exercise_projection entries must be objects")
+        pattern = row.get("pattern")
+        key = row.get("volume_target_key")
+        if pattern is not None and not isinstance(pattern, str):
+            raise ValueError(f"projection {exercise_id} pattern is malformed")
+        if key is not None and not isinstance(key, str):
+            raise ValueError(f"projection {exercise_id} volume_target_key is malformed")
+        if pattern is None or pattern == "":
+            want_key = None
+        elif pattern == "unknown":
+            want_key = "unknown"
+        else:
+            want_key = pattern_keys.get(pattern)
+        if key != want_key:
+            raise ValueError(
+                f"projection {exercise_id} volume_target_key disagrees with "
+                "pattern_volume_keys"
+            )
+        cost = row.get("spinal_cost")
+        projection[str(exercise_id)] = {
+            "pattern": pattern,
+            "key": key,
+            "muscles": [str(m) for m in row.get("primary_muscles") or []],
+            "flags": [str(f) for f in row.get("taxonomy_flags") or []],
+            "high_fatigue": bool(row.get("high_fatigue_spinal")),
+            "spinal_cost": None if cost is None else nonneg(cost, "projection spinal_cost"),
+        }
+
+    # Supplied group orderings state policy order; anything else is
+    # a document the core would reject.
+    constraint_groups = volume_constraint.get("groups")
+    if not isinstance(constraint_groups, list) or [
+        str(g.get("group")) for g in constraint_groups if isinstance(g, Mapping)
+    ] != managed or len(constraint_groups) != len(managed):
+        raise ValueError("constraints.volume.groups must list the managed keys in order")
+    mrv_groups = mrv_trim.get("groups")
+    if not isinstance(mrv_groups, list) or [
+        str(g.get("group")) for g in mrv_groups if isinstance(g, Mapping)
+    ] != [row["group"] for row in landmarks] or len(mrv_groups) != len(landmarks):
+        raise ValueError("trims.mrv.groups must list the landmarks in order")
+    for supplied_group, landmark in zip(mrv_groups, landmarks, strict=True):
+        if supplied_group.get("mrv") != int(landmark["mrv"]):
+            raise ValueError(
+                f"trims.mrv group {landmark['group']} mrv disagrees with its landmark"
+            )
+    if spinal_constraint.get("cap") != spinal_trim.get("cap") or spinal_constraint.get(
+        "set_factors"
+    ) != spinal_trim.get("set_factors") or spinal_constraint.get(
+        "intensity_factors"
+    ) != spinal_trim.get("intensity_factors"):
+        raise ValueError("constraints/trims spinal cap and factors must agree")
+
+    history = prepared.get("history") or {}
+    frame: list[dict[str, Any]] = []
+    for row in history.get("continuity_sets") or []:
+        if not isinstance(row, Mapping):
+            raise ValueError("history continuity_sets must be objects")
+        if row.get("is_working_set") is not True:
+            raise ValueError("history continuity_sets must hold working sets only")
+        set_date = _parse_iso_date(row.get("date"))
+        if set_date is None or len(str(row.get("date"))) != 10:
+            raise ValueError("history continuity set date is malformed")
+        frame.append({"date": set_date, "row": row})
+
+    def ledger_group(exercise_id: str) -> str | None:
+        entry = projection.get(exercise_id)
+        if entry is None or entry["pattern"] is None or entry["pattern"] == "":
+            return None
+        if entry["key"] is None:
+            raise ValueError(
+                f"exercise {exercise_id} pattern {entry['pattern']!r} is not "
+                "registered in pattern_volume_keys"
+            )
+        return str(entry["key"])
+
+    monday = day - dt.timedelta(days=day.weekday())
+    sunday = monday + dt.timedelta(days=6)
+
+    # Weekly ledger constraint.
+    done: dict[str, float] = {key: 0.0 for key in keys}
+    budget_effective = budget_policy.get("set_accounting") == "effective"
+    for item in frame:
+        if not monday <= item["date"] <= day:
+            continue
+        group = ledger_group(str(item["row"].get("exercise_id") or ""))
+        if group is None or group not in done:
+            continue
+        done[group] += 1.0
+        if budget_effective:
+            for target, weight in budget_indirect.get(group, []):
+                if target in done:
+                    done[target] += weight
+    exempt: dict[str, float] = {key: 0.0 for key in keys}
+    for effective, pattern, sets in exemptions:
+        if monday <= effective <= sunday and pattern in exempt:
+            exempt[pattern] += float(sets)
+    chosen_targets = weekly_target_effective if budget_effective else weekly_target
+    effective_targets = [
+        (group, max(0.0, sets - exempt[group])) for group, sets in chosen_targets
+    ]
+    target_by_group = dict(effective_targets)
+    for group in constraint_groups:
+        name = str(group["group"])
+        group["target_sets"] = round(target_by_group[name], 1)
+        group["done_sets"] = float(int(done[name]))
+    total_target = sum(sets for _group, sets in effective_targets)
+    tolerance = finite(volume_constraint.get("tolerance")) or 0.0
+    half_width = max(0.0, tolerance * total_target)
+    volume_constraint["band_low_total_sets"] = total_target - half_width
+    volume_constraint["band_high_total_sets"] = total_target + half_width
+
+    # Under-MEV judgements.
+    if not under_mev.get("enabled"):
+        under_mev["groups"] = []
+    else:
+        window_start = monday - dt.timedelta(weeks=under_weeks - 1)
+        observed: set[int] = set()
+        direct: dict[str, float] = {}
+        for item in frame:
+            if not window_start <= item["date"] < day:
+                continue
+            exercise_id = str(item["row"].get("exercise_id") or "")
+            entry = projection.get(exercise_id)
+            if entry is None or entry["pattern"] is None:
+                continue
+            observed.add(item["date"].isocalendar()[1])
+            if entry["pattern"] == "":
+                group = ""
+            else:
+                group = ledger_group(exercise_id)
+                if group is None:
+                    continue
+            direct[group] = direct.get(group, 0.0) + 1.0
+        if not observed:
+            under_mev["groups"] = []
+        else:
+            totals = dict(direct)
+            if ledger_policy.get("set_accounting") == "effective":
+                for group, sets in direct.items():
+                    for target, weight in volume_indirect.get(group, []):
+                        if target in landmark_by_group:
+                            totals[target] = totals.get(target, 0.0) + sets * weight
+            if coverage == "complete":
+                labels = {
+                    (window_start + dt.timedelta(weeks=offset)).isocalendar()[1]
+                    for offset in range(under_weeks)
+                }
+            else:
+                labels = set(observed)
+            reset: set[int] = set()
+            for row in active_breaks:
+                begins = max(window_start, row["starts"])
+                finish = min(day, row["ends"])
+                if finish < begins:
+                    continue
+                cursor = begins - dt.timedelta(days=begins.weekday())
+                while cursor <= finish:
+                    reset.add(cursor.isocalendar()[1])
+                    cursor += dt.timedelta(days=7)
+            training_weeks = len((observed - reset) & labels)
+            denominator = max(1, len(labels))
+
+            # Injury-blocked groups: active regions in configured
+            # order, direct links only, first region naming a
+            # managed key wins.
+            active_regions = {
+                str(name)
+                for name in (
+                    (prepared.get("settings") or {}).get("injury_preference") or {}
+                ).get("active_regions")
+                or []
+            }
+            blocked: dict[str, str] = {}
+            safety = prepared.get("safety") or {}
+            for region in safety.get("injury_regions") or []:
+                name = str(region.get("region") or "")
+                if name not in active_regions:
+                    continue
+                direct_link = region.get("direct") or {}
+                link_exercises = {str(e) for e in direct_link.get("exercises") or []}
+                link_patterns = {str(p) for p in direct_link.get("patterns") or []}
+                link_muscles = {str(m) for m in direct_link.get("muscles") or []}
+                link_flags = {str(f) for f in direct_link.get("flags") or []}
+                covered_patterns: set[str] = set()
+                for exercise_id, entry in projection.items():
+                    if not (
+                        exercise_id in link_exercises
+                        or (entry["pattern"] and entry["pattern"] in link_patterns)
+                        or link_muscles.intersection(entry["muscles"])
+                        or link_flags.intersection(entry["flags"])
+                    ):
+                        continue
+                    if entry["pattern"]:
+                        covered_patterns.add(str(entry["pattern"]))
+                    group = ledger_group(exercise_id)
+                    if group is not None and group in managed and group not in blocked:
+                        blocked[group] = name
+                for pattern in link_patterns:
+                    if not pattern or pattern in covered_patterns:
+                        continue
+                    if pattern == "unknown":
+                        group = "unknown"
+                    elif pattern in pattern_keys:
+                        group = pattern_keys[pattern]
+                    else:
+                        raise ValueError(
+                            f"injury direct pattern {pattern!r} is not registered "
+                            "in pattern_volume_keys"
+                        )
+                    if group in managed and group not in blocked:
+                        blocked[group] = name
+
+            groups: list[dict[str, Any]] = []
+            for group in sorted(totals):
+                average = totals[group] / denominator
+                landmark = landmark_by_group.get(group)
+                if landmark is None:
+                    status, mev = "untargeted", 0.0
+                elif training_weeks < len(labels):
+                    status, mev = "insufficient_training", landmark["mev"]
+                elif average < landmark["mev"]:
+                    status, mev = "under", landmark["mev"]
+                elif average > landmark["mrv"]:
+                    status, mev = "over", landmark["mev"]
+                elif average > landmark["mav_high"]:
+                    status, mev = "high", landmark["mev"]
+                else:
+                    status, mev = "within", landmark["mev"]
+                groups.append(
+                    {
+                        "group": group,
+                        "mev": mev,
+                        "average_sets": round(average, 2),
+                        "weeks": under_weeks,
+                        "status": status,
+                        "blocked_region": blocked.get(group),
+                    }
+                )
+            under_mev["groups"] = groups
+
+    # Acute:chronic exposure.
+    acute_start = day - dt.timedelta(days=acute_days - 1)
+    chronic_end = acute_start - dt.timedelta(days=1)
+    chronic_start = chronic_end - dt.timedelta(days=chronic_days - 1)
+    load_start = chronic_start - dt.timedelta(days=7)
+    acute_hard = 0
+    chronic_hard = 0
+    chronic_sets = 0
+    chronic_rated = 0
+    chronic_sessions: set[str] = set()
+    chronic_dates: set[dt.date] = set()
+    frame_any = False
+    group_counts: dict[str, list[int]] = {}
+    for item in frame:
+        if not load_start <= item["date"] <= day:
+            continue
+        frame_any = True
+        row = item["row"]
+        group = ledger_group(str(row.get("exercise_id") or "")) or "unknown"
+        counts = group_counts.setdefault(group, [0, 0])
+        rir = finite(row.get("rir"))
+        hard = rir is not None and rir <= effort_max_rir
+        if item["date"] >= acute_start:
+            if hard:
+                acute_hard += 1
+                counts[0] += 1
+        elif item["date"] >= chronic_start:
+            chronic_sets += 1
+            if rir is not None:
+                chronic_rated += 1
+            chronic_sessions.add(str(row.get("session_id") or ""))
+            chronic_dates.add(item["date"])
+            if hard:
+                chronic_hard += 1
+                counts[1] += 1
+    if not frame_any:
+        gap = 0
+    else:
+        points = [chronic_start, *sorted(chronic_dates), chronic_end]
+        gap = max(
+            (later - earlier).days
+            for earlier, later in zip(points, points[1:], strict=False)
+        )
+    ratio_weeks = chronic_days / 7.0
+    ratio = (
+        acute_hard / (chronic_hard / ratio_weeks)
+        if chronic_hard > 0 and ratio_weeks > 0
+        else None
+    )
+    abstain: list[str] = []
+    if any(
+        row["starts"] <= day and row["ends"] >= chronic_start
+        for row in active_breaks
+    ):
+        abstain.append("break_in_window")
+    if any(chronic_start <= applied <= day for applied in deload_dates):
+        abstain.append("deload_in_window")
+    if len(chronic_sessions) < min_sessions:
+        abstain.append("insufficient_sessions")
+    coverage_fraction = chronic_rated / chronic_sets if chronic_sets else 0.0
+    if coverage_fraction < min_coverage:
+        abstain.append("low_coverage")
+    if chronic_hard <= 0:
+        abstain.append("zero_baseline")
+    if gap > gap_days:
+        abstain.append("gap_in_window")
+
+    def signal_for(value: float | None) -> str:
+        if value is None:
+            return "unknown"
+        if value >= high_ratio:
+            return "high"
+        if value <= low_ratio:
+            return "low"
+        return "normal"
+
+    exposure_trim["signal"] = "unknown" if abstain else signal_for(ratio)
+    exposure_trim["ratio"] = ratio
+    exposure_trim["abstain"] = abstain
+    exposure_groups: list[dict[str, Any]] = []
+    for group in sorted(group_counts):
+        group_acute, group_chronic = group_counts[group]
+        group_ratio = (
+            group_acute / (group_chronic / ratio_weeks)
+            if group_chronic > 0 and ratio_weeks > 0
+            else None
+        )
+        baseline = group_chronic / ratio_weeks if group_chronic else 0.0
+        exposure_groups.append(
+            {
+                "group": group,
+                "acute_hard_sets": group_acute,
+                "chronic_hard_sets": group_chronic,
+                "baseline": round(baseline, 2),
+                "ratio": None if group_ratio is None else round(group_ratio, 2),
+                "signal": signal_for(group_ratio),
+            }
+        )
+    exposure_trim["groups"] = exposure_groups
+
+    # MRV prior sets (strictly inside the trailing week).
+    prior_counts: dict[str, int] = {}
+    for item in frame:
+        if not day - dt.timedelta(days=7) < item["date"] < day:
+            continue
+        group = ledger_group(str(item["row"].get("exercise_id") or ""))
+        if group is not None:
+            prior_counts[group] = prior_counts.get(group, 0) + 1
+    for group in mrv_groups:
+        group["prior_sets"] = prior_counts.get(str(group["group"]), 0)
+
+    # Spinal week cost: one exposure per (session, exercise).
+    e1rm_policy = history.get("e1rm_policy") or {}
+    max_reliable = finite(e1rm_policy.get("max_reliable_reps")) or 0.0
+    max_usable = finite(e1rm_policy.get("max_usable_reps")) or 0.0
+    applicable = history.get("e1rm_applicable") or {}
+    grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for item in frame:
+        if not monday <= item["date"] < day:
+            continue
+        row = item["row"]
+        grouped.setdefault(
+            (str(row.get("session_id") or ""), str(row.get("exercise_id") or "")),
+            [],
+        ).append(row)
+
+    def band_factor(value: float | None, bands: Any) -> float:
+        if value is None:
+            return 1.0
+        for band in bands or []:
+            if value <= float(band["max"]):
+                return float(band["factor"])
+        return 1.0
+
+    prior_cost = 0.0
+    prior_mix: dict[str, int] = {}
+    for (_session_id, exercise_id), rows in sorted(grouped.items()):
+        entry = projection.get(exercise_id)
+        if entry is None or not entry["high_fatigue"]:
+            continue
+        if entry["pattern"] in excluded:
+            continue
+        base = spinal_costs.get(exercise_id, entry["spinal_cost"])
+        if base is None:
+            continue
+        intensities: list[float] = []
+        poisoned = False
+        for row in rows:
+            load = _num(row.get("load_kg"))
+            if load is not None and load == 0.0:
+                continue
+            estimate = _set_e1rm(
+                row, bool(applicable.get(exercise_id)), max_reliable, max_usable
+            )
+            if estimate is None or load is None or estimate[0] == 0.0:
+                poisoned = True
+            else:
+                intensities.append(load / estimate[0])
+        intensity = (
+            None
+            if poisoned or not intensities
+            else sum(intensities) / len(intensities)
+        )
+        prior_cost += (
+            base
+            * band_factor(float(len(rows)), spinal_trim.get("set_factors"))
+            * band_factor(intensity, spinal_trim.get("intensity_factors"))
+        )
+        prior_mix[exercise_id] = prior_mix.get(exercise_id, 0) + 1
+    iso_year, iso_week, _iso_day = day.isocalendar()
+    spinal_trim["week"] = f"{iso_year:04d}-W{iso_week:02d}"
+    spinal_trim["prior_cost"] = prior_cost
+    spinal_trim["prior_mix"] = [
+        {"exercise_id": exercise_id, "exposures": prior_mix[exercise_id]}
+        for exercise_id in sorted(prior_mix)
+    ]
+    spinal_constraint["spent"] = prior_cost
+
+
 def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
     """Re-derive the core-owned facts the rest of the checker consumes.
 
     Independent Python restatement of the core preparation (issue #98):
     hinge day, block week, DUP plan/scheme, competition window/top-set RIR,
-    top-set eligibility, exposure and continuity (PR 1), and the safety
-    facts from the raw rows/policy (PR 2). The checker sees the raw
+    top-set eligibility, exposure and continuity (PR 1), the safety
+    facts from the raw rows/policy (PR 2), the history facts (PR 3)
+    and the volume/exposure/spinal history facts (PR 4). The checker sees the raw
     document and re-derives from its facts, never from the Rust core.
     """
     prepared = copy.deepcopy(document)
@@ -2012,6 +2766,7 @@ def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
     )
     _prepare_history(prepared)
     _prepare_safety(prepared)
+    _prepare_volume(prepared)
     for slot in prepared.get("slots") or []:
         if not isinstance(slot, dict):
             continue

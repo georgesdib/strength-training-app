@@ -146,7 +146,7 @@ def test_no_same_date_session_keeps_the_normal_path():
 
 
 def budget_config():
-    targets = dict(volume_budget.DEFAULT_TARGET)
+    targets = dict(volume_budget.BudgetConfig.load().weekly_target)
     targets["squat"] = 3.0
     total = sum(targets.values())
     return replace(
