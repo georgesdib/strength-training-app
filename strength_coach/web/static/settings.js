@@ -728,7 +728,6 @@ function resolverPreviewFormPayload() {
     date: $("#settings-resolver-preview-date").value,
     session_type: $("#settings-resolver-preview-session").value,
     top_set_intent: value || null,
-    allow_unknown_readiness: $("#settings-resolver-preview-allow-unknown").checked,
   };
 }
 

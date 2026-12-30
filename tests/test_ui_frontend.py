@@ -83,6 +83,19 @@ def test_static_scripts_do_not_call_removed_readiness_routes() -> None:
         assert "readiness_ack" not in source, path.name
 
 
+def test_resolver_preview_payload_does_not_read_the_removed_readiness_checkbox() -> None:
+    """The readiness checkbox left the page with readiness capture; the preview must not read it.
+
+    Reading a removed control throws before the preview request is sent, so the button appears
+    to do nothing. The API no longer accepts or uses the flag.
+    """
+    page = INDEX.read_text(encoding="utf-8")
+    settings = (STATIC / "settings.js").read_text(encoding="utf-8")
+    assert 'id="settings-resolver-preview-allow-unknown"' not in page
+    assert "settings-resolver-preview-allow-unknown" not in settings
+    assert "allow_unknown_readiness" not in settings
+
+
 def test_top_level_script_selectors_exist_in_the_page() -> None:
     """A renamed or removed element must not abort app.js before the boot listener.
 
