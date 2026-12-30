@@ -369,6 +369,7 @@ fn session_fit_facts() -> SessionFitFacts {
             requested: false,
             target_minutes: None,
             include_main: false,
+            accessories_only: false,
         },
         accessory_fallback_enabled: true,
         time_fit: TimeFitFacts {

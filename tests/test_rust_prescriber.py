@@ -2130,3 +2130,163 @@ def test_load_fact_error_allows_bodyweight_fact_in_e1rm_slot() -> None:
         },
     }
     assert rust_validity.load_fact_error(slot, candidate) is None
+
+
+@requires_cli
+def test_flag_on_explicit_accessory_only_session(synthetic):
+    """Schema v24: selecting the accessory type resolves flag-on.
+
+    The adapter shapes the synthetic cross-template pool to the
+    requested target; the core searches the shaped slots. No
+    essential/main item, no top set, explicit minimum note.
+    """
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    prescription = build_prescription(
+        conn, for_date=FOR_DATE, session_type="accessory",
+        minimum_session=True, minimum_target_minutes=30,
+    )
+    assert prescription.session_type == "accessory"
+    assert prescription.items
+    assert not any(item.essential for item in prescription.items)
+    assert all(item.sets <= 4 for item in prescription.items)
+    note = prescription.notes["minimum_session"]
+    assert note["accessories_only"] is True
+    assert note["target_minutes"] == 30
+    assert note["status"] == "applied"
+    assert note["applied"] is True
+    assert note["retained_slots"]
+    assert note["omitted_required_patterns"] == []
+    assert prescription.notes["top_set"]["status"] == "not_applicable"
+    assert prescription.notes["volume_budget"] == {
+        "enabled": False, "status": "derived",
+    }
+    generated = prescription.notes["resolver"]["generated_session"]
+    validate_snapshot(generated)
+    diagnostics = prescription.notes["resolver"]["rust"]["diagnostics"]
+    assert diagnostics["minimum"]["accessories_only"] is True
+    assert diagnostics["accessory_only"]["applied"] is False
+
+
+@requires_cli
+def test_flag_on_minimum_accessories_only_on_normal_type(synthetic):
+    """Accessories-only on a normal type is the same accessory
+    session flag-on, including the profile-maximum fill target
+    when no minimum target is stated."""
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    prescription = build_prescription(
+        conn, for_date=FOR_DATE, session_type="squat",
+        minimum_session=True, minimum_accessories_only=True,
+        minimum_target_minutes=30, top_set_intent="preferred",
+    )
+    assert prescription.session_type == "accessory"
+    assert prescription.items
+    assert not any(item.essential for item in prescription.items)
+    assert prescription.notes["minimum_session"]["accessories_only"] is True
+    assert any(
+        "Top set not applied: accessory-only" in warning
+        for warning in prescription.warnings
+    )
+    # No stated target: shaped to the profile maximum (180 on the
+    # synthetic store), which is not a YAML minimum target — the
+    # typed accessories-only request licenses it in the core.
+    full = build_prescription(conn, for_date=FOR_DATE, session_type="accessory")
+    assert full.session_type == "accessory"
+    assert full.items
+    assert full.notes["minimum_session"]["target_minutes"] == 180
+    assert full.notes["minimum_session"]["status"] == "applied"
+
+
+@requires_cli
+def test_flag_on_accessory_injury_emptied_slot_omitted():
+    """A shaped slot whose pool injury/veto empties is omitted
+    explicitly; the rest of the accessory session still resolves."""
+    from strength_coach.prescribe import rust_export
+    from strength_coach.store import repositories
+
+    store = build_synthetic_store(sessions=36)
+    try:
+        conn = store.connection
+        _enable(conn, RUST_CLI)
+        document = rust_export.build_document(
+            conn, for_date=FOR_DATE, session_type="accessory", seed=42,
+            accessory_target_minutes=30,
+        )
+        # Exporter facts: typed shape, empty required patterns,
+        # non-hinge-day flag, shaped non-essential slots only.
+        assert document["schema_version"] == 24
+        assert document["session"]["session_type"] == "accessory"
+        assert document["session"]["hinge_day_by_type"]["accessory"] is False
+        assert document["constraints"]["required_patterns"] == []
+        minimum = document["session_fit"]["minimum"]
+        assert minimum == {
+            "requested": True, "target_minutes": 30,
+            "include_main": False, "accessories_only": True,
+        }
+        assert document["slots"]
+        assert all(
+            not slot["essential"] and slot["role"] != "main"
+            for slot in document["slots"]
+        )
+        emptied = document["slots"][0]
+        repositories.append_athlete_constraint(
+            conn,
+            kind="contraindication",
+            region="knee",
+            severity="hard_exclude",
+            forbidden_exercises=[
+                c["exercise_id"] for c in emptied["candidates"]
+            ],
+        )
+        conn.commit()
+        prescription = build_prescription(
+            conn, for_date=FOR_DATE, session_type="accessory",
+            minimum_session=True, minimum_target_minutes=30,
+        )
+        assert prescription.items
+        assert not any(item.essential for item in prescription.items)
+        note = prescription.notes["minimum_session"]
+        assert emptied["id"] in note["emptied_slots"]
+        modified = (
+            prescription.notes.get("injury_modified")
+            or prescription.notes.get("modified_session")
+        )
+        assert modified is not None
+        assert emptied["id"] in {
+            row["slot"] for row in modified["omitted_slots"]
+        }
+    finally:
+        store.close()
+
+
+def test_flag_off_accessory_session_amendment_uses_the_synthetic_template(synthetic):
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _disable(conn)
+    item, _warnings, _vbt = engine.resolve_replacement(
+        conn, for_date=FOR_DATE, session_type="accessory",
+        exercise_id="bent_over_row", sets=2, reps_low=8, reps_high=12,
+        rir_target=2, rest_s=120, essential=False, order_index=0,
+    )
+    assert item.exercise_id == "bent_over_row"
+    assert item.essential is False
+    assert item.load_kg is not None
+
+
+@requires_cli
+def test_flag_on_accessory_session_amendment_reaches_the_forced_slot_path(synthetic):
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    item, _warnings, _vbt = engine.resolve_replacement(
+        conn, for_date=FOR_DATE, session_type="accessory",
+        exercise_id="bent_over_row", sets=2, reps_low=8, reps_high=12,
+        rir_target=2, rest_s=120, essential=False, order_index=0,
+    )
+    assert item.exercise_id == "bent_over_row"
+    assert item.essential is False
+    assert item.load_kg is not None
+    assert "rust_forced_substitution" in item.rationale_refs

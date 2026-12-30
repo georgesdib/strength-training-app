@@ -514,11 +514,18 @@ pub fn executability_issues(input: &ResolverInput, items: &[FitItem]) -> Vec<Str
 /// `kept` tracks whole-exercise removals across minimum and
 /// time fit. Returns `(None, None)` when not requested.
 ///
-/// Reduction order (MOD-MIN-001 tiers): non-essential sets
-/// to the accessory floor (reverse template order, estimate
-/// checked after each item), then non-essential exercises whole,
-/// then — only with the deeper tier — essential sets to the
-/// main floor. Never adds work, never changes load/RIR.
+/// Reduction order (MOD-MIN-001 tiers, owner decision
+/// 2026-12-30): exercise by exercise in reverse template order —
+/// trim sets from one non-essential exercise at a time, to zero
+/// (the exercise is then gone), then repeat with the next,
+/// stopping as soon as the target is met, which may leave the
+/// exercise being trimmed with fewer sets. Never round-robin
+/// thinning across exercises: earlier exercises keep their
+/// planned dose. The accessory floor bounds only the last
+/// remaining item (a minimum session is never trimmed to
+/// empty); then — only with the deeper tier — essential sets
+/// fall to the main floor. Never adds work, never changes
+/// load/RIR.
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn apply_minimum(
@@ -539,7 +546,16 @@ pub fn apply_minimum(
         .map(|(item, _)| item.clone())
         .collect();
     let issues = executability_issues(input, &kept_items);
-    if !issues.is_empty() {
+    // An explicit accessory-only session arrives shaped to its
+    // target; when it already fits, no core trim is needed and
+    // the executability gate (which refuses to hide a
+    // non-executable session behind volume reduction) does not
+    // turn the requested shape into an unavailable minimum.
+    // Unknown loads remain item issues downstream. Trimming an
+    // over-target shaped session still requires executability.
+    let shaped_fits =
+        facts.accessories_only && estimate_minutes(input, items, kept) <= f64::from(target);
+    if !issues.is_empty() && !shaped_fits {
         // A hard veto / non-executable session refuses volume
         // reduction rather than hiding behind it.
         let reason = format!("prescription is not executable: {}", issues.join("; "));
@@ -551,6 +567,7 @@ pub fn apply_minimum(
                 reason: reason.clone(),
                 target_minutes: target,
                 include_main: facts.include_main,
+                accessories_only: facts.accessories_only,
                 before_minutes: None,
                 after_minutes: None,
                 removed_sets: None,
@@ -578,53 +595,66 @@ pub fn apply_minimum(
                 reason: reason.clone(),
                 target_minutes: target,
                 include_main: facts.include_main,
+                accessories_only: facts.accessories_only,
                 before_minutes: Some(before),
                 after_minutes: Some(before),
                 removed_sets: Some(0),
                 removed_exercises: Some(Vec::new()),
                 removed_slots: Vec::new(),
             }),
-            Some(Warning {
-                code: "minimum_session".to_string(),
-                message: format!("MOD-MIN-001 not applied: already_short; {reason}"),
-                slot_id: None,
-            }),
+            // An explicit accessory-only session arrives already
+            // shaped to its target adapter-side; the core trim
+            // having nothing to cut is the requested shape
+            // fitting, not MOD-MIN-001 failing to apply, so it
+            // carries no warning. Conversion merges the shape
+            // provenance into the note.
+            if facts.accessories_only {
+                None
+            } else {
+                Some(Warning {
+                    code: "minimum_session".to_string(),
+                    message: format!("MOD-MIN-001 not applied: already_short; {reason}"),
+                    slot_id: None,
+                })
+            },
         );
     }
 
     let mut removed_sets = 0_u32;
     let mut removed_exercises: Vec<String> = Vec::new();
     let mut removed_slots: Vec<RemovedSlot> = Vec::new();
-    // Accessory tier: optional work to the floor, reverse order.
+    // Exercise by exercise, reverse order: concentrate the cut
+    // on one non-essential exercise at a time (see the order
+    // contract above), never thinning every exercise to the
+    // floor round-robin.
     for index in (0..items.len()).rev() {
         if !kept[index] || items[index].essential {
             continue;
         }
-        if items[index].sets > cfg.accessory_floor_sets {
-            removed_sets += items[index].sets - cfg.accessory_floor_sets;
-            items[index].sets = cfg.accessory_floor_sets;
-            items[index].rationale_refs.push("MOD-MIN-001".to_string());
-            if estimate_minutes(input, items, kept) <= f64::from(target) {
+        while items[index].sets > 0 && estimate_minutes(input, items, kept) > f64::from(target) {
+            let remaining = kept.iter().filter(|keep| **keep).count();
+            if remaining <= 1 && items[index].sets <= cfg.accessory_floor_sets {
                 break;
+            }
+            items[index].sets -= 1;
+            removed_sets += 1;
+            if items[index].sets == 0 {
+                removed_exercises.push(items[index].exercise_id.clone());
+                removed_slots.push(RemovedSlot {
+                    slot_id: items[index].slot_id.clone(),
+                    exercise_id: items[index].exercise_id.clone(),
+                });
+                kept[index] = false;
+            } else if !items[index]
+                .rationale_refs
+                .iter()
+                .any(|reference| reference == "MOD-MIN-001")
+            {
+                items[index].rationale_refs.push("MOD-MIN-001".to_string());
             }
         }
-    }
-    // Then remove optional exercises whole, reverse order.
-    if estimate_minutes(input, items, kept) > f64::from(target) {
-        for index in (0..items.len()).rev() {
-            if !kept[index] || items[index].essential {
-                continue;
-            }
-            removed_exercises.push(items[index].exercise_id.clone());
-            removed_slots.push(RemovedSlot {
-                slot_id: items[index].slot_id.clone(),
-                exercise_id: items[index].exercise_id.clone(),
-            });
-            removed_sets += items[index].sets;
-            kept[index] = false;
-            if estimate_minutes(input, items, kept) <= f64::from(target) {
-                break;
-            }
+        if estimate_minutes(input, items, kept) <= f64::from(target) {
+            break;
         }
     }
     // Deeper tier: essential sets to the main floor.
@@ -677,6 +707,7 @@ pub fn apply_minimum(
             reason,
             target_minutes: target,
             include_main: facts.include_main,
+            accessories_only: facts.accessories_only,
             before_minutes: Some(before),
             after_minutes: Some(after),
             removed_sets: Some(removed_sets),
@@ -1065,6 +1096,90 @@ mod tests {
             .unwrap()
             .message
             .contains("NO_LOAD:accessory_a:no working history"));
+    }
+
+    #[test]
+    fn minimum_trims_exercise_by_exercise_not_round_robin() {
+        // Owner decision 2026-12-30: concentrate the cut on the
+        // last exercises to zero/gone; earlier accessories keep
+        // their planned dose.
+        let mut doc = input();
+        doc.session_fit.minimum.requested = true;
+        doc.session_fit.minimum.target_minutes = Some(30);
+        let mut items = vec![
+            fit_item("main_lift", true, 5),
+            fit_item("accessory_a", false, 3),
+            fit_item("accessory_b", false, 3),
+            fit_item("accessory_c", false, 3),
+            fit_item("accessory_d", false, 3),
+        ];
+        items[0].rest_seconds = Some(180);
+        for item in &mut items[1..] {
+            item.rest_seconds = Some(90);
+        }
+        let mut kept = vec![true; 5];
+        let (outcome, _) = apply_minimum(&doc, &mut items, &mut kept);
+        let outcome = outcome.unwrap();
+        assert_eq!(outcome.status, "applied");
+        assert_eq!(kept, vec![true, true, true, false, false]);
+        assert_eq!(items[1].sets, 3);
+        assert_eq!(items[2].sets, 3);
+        assert_eq!(
+            outcome.removed_exercises,
+            Some(vec!["accessory_d".to_string(), "accessory_c".to_string()])
+        );
+        assert_eq!(outcome.removed_sets, Some(6));
+
+        // Stops mid-exercise when the target is met.
+        doc.session_fit.minimum.target_minutes = Some(38);
+        let mut items = vec![
+            fit_item("main_lift", true, 5),
+            fit_item("accessory_a", false, 3),
+            fit_item("accessory_b", false, 3),
+            fit_item("accessory_c", false, 3),
+            fit_item("accessory_d", false, 3),
+        ];
+        items[0].rest_seconds = Some(180);
+        for item in &mut items[1..] {
+            item.rest_seconds = Some(90);
+        }
+        let mut kept = vec![true; 5];
+        let (outcome, _) = apply_minimum(&doc, &mut items, &mut kept);
+        let outcome = outcome.unwrap();
+        assert!(kept.iter().all(|keep| *keep));
+        assert_eq!(items[4].sets, 1);
+        assert_eq!(outcome.removed_sets, Some(2));
+        assert_eq!(
+            items[4]
+                .rationale_refs
+                .iter()
+                .filter(|reference| *reference == "MOD-MIN-001")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn explicit_accessory_shape_already_short_has_no_warning() {
+        // Schema v24: the shaped session already fits its target,
+        // so the core trim is a no-op with no warning, and an
+        // unknown load (an item issue downstream) does not turn
+        // the requested shape into an unavailable minimum.
+        let mut doc = input();
+        doc.session_fit.minimum.requested = true;
+        doc.session_fit.minimum.target_minutes = Some(30);
+        doc.session_fit.minimum.accessories_only = true;
+        let mut items = vec![fit_item("accessory_a", false, 3)];
+        items[0].rest_seconds = Some(90);
+        items[0].load = FitLoad::Unknown("no working history".to_string());
+        items[0].load_kg = None;
+        let mut kept = vec![true];
+        let (outcome, warning) = apply_minimum(&doc, &mut items, &mut kept);
+        let outcome = outcome.unwrap();
+        assert_eq!(outcome.status, "already_short");
+        assert!(outcome.accessories_only);
+        assert!(warning.is_none());
+        assert_eq!(items[0].sets, 3);
     }
 
     #[test]

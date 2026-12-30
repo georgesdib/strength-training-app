@@ -298,6 +298,7 @@ def export_document(
     minimum_target_minutes: int | None = None,
     minimum_include_main: bool = False,
     required_minutes: int | None = None,
+    accessory_shape: Any | None = None,
 ) -> dict[str, Any]:
     """The input document for one build, with per-request facts injected.
 
@@ -323,6 +324,10 @@ def export_document(
             store=store,
             forced_slot=forced_slot,
             deload_context=deload_context,
+            accessory_shape=accessory_shape,
+            accessory_target_minutes=(
+                minimum_target_minutes if accessory_shape is None else None
+            ),
         )
     except SessionTargetRequired:
         # The existing prescribe-failure for a missing session target
@@ -354,17 +359,21 @@ def export_document(
                 ),
             }
         )
-    if minimum_session:
+    if minimum_session and not session_fit["minimum"].get("accessories_only"):
         session_fit["minimum"].update(
             {
                 "requested": True,
                 # Explicit target or the YAML default the exporter
-                # supplied; the core validates membership.
+                # supplied; the core validates membership. An
+                # explicit accessory-only shape already carries
+                # its typed requested target from the exporter
+                # (schema v24) and is never restamped here.
                 "target_minutes": int(
                     minimum_target_minutes
                     or session_fit["config"]["default_target_minutes"]
                 ),
                 "include_main": bool(minimum_include_main),
+                "accessories_only": False,
             }
         )
     if required_minutes is not None:
@@ -771,7 +780,7 @@ def _minimum_note(outcome: Any) -> dict[str, Any] | None:
         key: outcome.get(key)
         for key in (
             "requested", "applied", "status", "reason",
-            "target_minutes", "include_main",
+            "target_minutes", "include_main", "accessories_only",
         )
     }
     for key in ("before_minutes", "after_minutes", "removed_sets", "removed_exercises"):
@@ -1852,6 +1861,9 @@ def _prune_to_forced_slot(
     minimum["requested"] = False
     minimum["target_minutes"] = None
     minimum["include_main"] = False
+    # Schema v24: a forced pick is never the explicit
+    # accessory-only shape, even when amending one.
+    minimum["accessories_only"] = False
     time_fit = session_fit.setdefault("time_fit", {})
     time_fit["enabled"] = False
     # The accessory-only rescue never applies to a forced pick:

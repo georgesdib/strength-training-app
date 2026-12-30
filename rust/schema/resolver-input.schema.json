@@ -1442,10 +1442,12 @@
     "minimumFacts": {
       "additionalProperties": false,
       "type": "object",
+      "description": "Minimum-session request (schema v24 adds accessories_only: explicit accessory-only shape, shaped adapter-side to a positive fill target that may be the profile maximum; normal minimum targets stay within config.targets_minutes).",
       "required": [
         "requested",
         "target_minutes",
-        "include_main"
+        "include_main",
+        "accessories_only"
       ],
       "properties": {
         "requested": {
@@ -1459,6 +1461,9 @@
           "minimum": 0
         },
         "include_main": {
+          "type": "boolean"
+        },
+        "accessories_only": {
           "type": "boolean"
         }
       }
@@ -3334,7 +3339,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 23
+      "const": 24
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -3397,6 +3402,6 @@
     "history",
     "volume"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 23)",
+  "title": "Rust resolver input document (issue #80, schema_version 24)",
   "type": "object"
 }

@@ -1068,19 +1068,25 @@ Python stages: VBT targets and finalisation — trim/reduce only,
 never re-select. Technique/minimum/time-fit notes come from core
 diagnostics; no Python technique/minimum/time reducer runs
 flag-on. An explicitly requested accessory-only/minimum session
-remains unsupported flag-on (fails clearly); accessory-only rescue
-for a requested session with no eligible main lift is supported in
-the core (essential slots omitted, explicit warning/notes,
-accessory fill toward the YAML target within caps,
-diagnostics/snapshot/preview outcome, infeasible rescue fails
-clearly). Top-set structure is decided
+(schema v24) is adapter-shaped (synthetic cross-template
+accessory pool, least-trained ranking, fill to the requested
+target within the accessory set cap) and supplied as shaped
+slots with the typed `session_fit.minimum.accessories_only`
+request, empty required patterns and a non-hinge-day flag; the
+core searches them, omits emptied slots, fails typed-infeasible
+if all empty, and trims exercise-by-exercise over target.
+Accessory-only rescue for a requested session with no eligible
+main lift is also supported in the core (essential slots
+omitted, explicit warning/notes, accessory fill toward the
+YAML target within caps, diagnostics/snapshot/preview outcome,
+infeasible rescue fails clearly). Top-set structure is decided
 in the core after back-flare/stack/trims at final sets/load/RIR;
 no adapter reconcile. Stage order: core deload/
 injury precedes back-flare/stack/trims; selection, quality key
 and pre-trim notes judge the pre-trim winner, ledger/time the
 final trimmed session.
 Unsupported shapes fail clearly rather than silently
-using the other resolver: explicitly requested accessory-only sessions, applying a stored selection,
+using the other resolver: applying a stored selection,
 projected forecast items, and the weekly volume-drop shape. Internal
 builds that name a template or force `use_resolver=False` (evaluator
 candidates, forecast) stay Python by design. Amendment
@@ -1127,7 +1133,7 @@ a test asserts flag-off keys are a subset of flag-on.
 | Recovery guard, same-date session | (b) Python reporting (added) | Advisory notes/warnings, no item change. |
 | Drop branch, stored selection | Unsupported | Fail clearly (existing behaviour); notes keys present. |
 | Warm-ups | (a) Rust core | Core ramps at final/dose load (exact even when empty) replace adapter ramps. |
-| Accessory-only rescue | (a) Rust core (schema v15) | Generation only: no eligible main lift omits essential slots, warns explicitly, caps/fills accessory sets toward YAML target within per-slot/volume/MRV/spinal caps; diagnostics/snapshot/preview carry outcome; infeasible rescue fails clearly. Explicit accessory-only request remains unsupported. |
+| Accessory-only rescue | (a) Rust core (schema v15) | Generation only: no eligible main lift omits essential slots, warns explicitly, caps/fills accessory sets toward YAML target within per-slot/volume/MRV/spinal caps; diagnostics/snapshot/preview carry outcome; infeasible rescue fails clearly. Explicit accessory-only request is the separate typed shape (schema v24). |
 | Broader forced load shapes | (a) Rust core (schema v15) | Typed `load_fact` validated/recomputed in core for bodyweight/power/double-progression/time-based/not-loadable/latest-load/unknown; invalid facts fail clearly (409 amendment); model-assisted path identical. |
 | VBT, finalise | (b) Python | As before. |
 | Technique throttle, minimum session, time fit | (a) Rust core (#96 PR C) | Exporter supplies request scope + YAML constants fail-fast; core compares technique against the cumulative automatic factor (never a second cut), gates minimum on executability, trims minimum then time fit. Design choices, by principle: an unknown/power load does not disable time fit (the estimate needs sets/rest/warm-ups only); the fit estimate counts core warm-up rungs; a supplied-base positive load counts as technique-capped even if rounding absorbs it; double-progression zero base is judged zero for the minimum gate; protect-off top-set resize reports fallback. See `docs/technical/methodology/TECHNIQUE-THROTTLE.md` and `RUST-RESOLVER-AS-IMPLEMENTED.md`. |
@@ -1543,9 +1549,14 @@ rules.
   groups only; deload/dose and exposure/MRV/spinal trims run in the
   core before the ledger/time are assembled, so they describe the
   final prescribed session.
-- Explicit accessory-only minimum-session shaping is unsupported
-  flag-on and fails clearly; accessory-only rescue when no main
-  lift is eligible is core-owned (schema v15).
+- Explicit accessory-only minimum-session shaping is
+  adapter-owned and core-resolved flag-on (schema v24, typed
+  `accessories_only`); accessory-only rescue when no main lift
+  is eligible is core-owned (schema v15). Minimum trimming is
+  exercise by exercise in reverse order (sets concentrated on
+  one exercise to zero/gone, then the next), never round-robin
+  thinning; the accessory floor bounds only the last remaining
+  item.
 - Exposure intensity is a scheme-ratio estimate, not the built
   item's set-weighted intensity; P2 modifiers are not reflected in
   the P1 exposure class.

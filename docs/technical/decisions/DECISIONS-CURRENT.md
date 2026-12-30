@@ -4,7 +4,7 @@
 
 This is the current invariant-decision registry, generated from [decisions.v1.yaml](decisions.v1.yaml) and the append-only [decision log](DECISIONS.md). It lists every recorded decision whose status is `active` or `partial`; archived legacy records, fully superseded decisions and withdrawn decisions remain in the log. A partial entry names only the clauses that are no longer current; the full reasoning is in the log. Config values quoted in an old row are historical context: the owning config, rules document and tests are authoritative, and changing them does not require a new decision.
 
-**41 current decisions** — 35 active, 6 partially superseded or withdrawn; **343 archived records** and **22 historical** (superseded or withdrawn) remain in the log only.
+**42 current decisions** — 36 active, 6 partially superseded or withdrawn; **343 archived records** and **22 historical** (superseded or withdrawn) remain in the log only.
 
 ## DEC-ACWR
 
@@ -51,6 +51,10 @@ This is the current invariant-decision registry, generated from [decisions.v1.ya
 ## DEC-LOAD
 
 - **`DEC-LOAD-02`** (2026-10-17) — Bodyweight progression acts on **added load**; total mass is used only for e1RM
+
+## DEC-MIN
+
+- **`DEC-MIN-03`** (2026-12-30) — **Minimum-session trimming is exercise by exercise, never round-robin set thinning.** On both resolver paths the MOD-MIN-001 trim concentrates set cuts on one non-essential exercise at a time in reverse template order — one set at a time to zero, when the exercise is gone, then the next — stopping as soon as the target is met, which may leave the exercise being trimmed with fewer sets. Earlier exercises keep their planned dose. The accessory floor bounds only the last remaining item (a minimum session is never trimmed to empty); essential items are preserved unless the explicit deeper tier reduces them to the main floor. An explicitly requested accessory-only session is supported with the Rust resolver flag-on (schema v24 typed `accessories_only` shape), shaped adapter-side and resolved by the core.
 
 ## DEC-MON
 

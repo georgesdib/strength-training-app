@@ -735,19 +735,61 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
         return Err(invalid("session_fit.config is malformed".to_string()));
     }
     if fit.minimum.requested {
-        match fit.minimum.target_minutes {
-            Some(target) if fit_cfg.targets_minutes.contains(&target) => {}
-            _ => {
-                return Err(invalid(
-                    "session_fit.minimum.target_minutes must be one of config.targets_minutes"
-                        .to_string(),
-                ));
-            }
+        // Schema v24: an explicit accessory-only session is
+        // shaped to its requested fill target, which may be the
+        // profile maximum rather than a YAML minimum target, so
+        // any positive target is accepted exactly in that typed
+        // shape. A normal minimum target stays YAML-bound.
+        let target_ok = match fit.minimum.target_minutes {
+            Some(target) if fit.minimum.accessories_only => target > 0,
+            Some(target) => fit_cfg.targets_minutes.contains(&target),
+            None => false,
+        };
+        if !target_ok {
+            return Err(invalid(
+                "session_fit.minimum.target_minutes must be one of config.targets_minutes \
+                 (any positive target for an explicit accessory-only session)"
+                    .to_string(),
+            ));
         }
     } else if fit.minimum.target_minutes.is_some() {
         return Err(invalid(
             "session_fit.minimum.target_minutes must be null when not requested".to_string(),
         ));
+    }
+    if fit.minimum.accessories_only {
+        // The typed shape is a contract, checked from typed
+        // facts only (never the session-type name): requested,
+        // no deeper main tier, no essential/main slot, and no
+        // required-pattern coverage contract to relax.
+        if !fit.minimum.requested || fit.minimum.include_main {
+            return Err(invalid(
+                "session_fit.minimum.accessories_only requires a requested minimum \
+                 without include_main"
+                    .to_string(),
+            ));
+        }
+        if input
+            .slots
+            .iter()
+            .any(|slot| slot.essential || slot.role == Role::Main)
+        {
+            return Err(invalid(
+                "an explicit accessory-only session must not carry essential or \
+                 main-role slots"
+                    .to_string(),
+            ));
+        }
+        if !input.constraints.required_patterns.is_empty() {
+            return Err(invalid(
+                "an explicit accessory-only session must not carry required patterns".to_string(),
+            ));
+        }
+        if input.slots.is_empty() {
+            return Err(invalid(
+                "an explicit accessory-only session must carry at least one slot".to_string(),
+            ));
+        }
     }
     if fit.time_fit.enabled && fit.time_fit.target_minutes == 0 {
         return Err(invalid(
@@ -1085,6 +1127,24 @@ fn searchable_units(
                 Some(unit.id.clone())
             },
         });
+    }
+    if input.session_fit.minimum.accessories_only && searchable.is_empty() {
+        // Explicit accessory-only shape (schema v24): every
+        // shaped slot's pool was emptied (injury/veto/policy).
+        // An empty session is never a prescription; fail typed
+        // and explicit instead of resolving zero items.
+        return Err(Box::new(infeasible_output(
+            input,
+            InfeasibleConstraint::NoEligibleCandidate,
+            None,
+            "explicit accessory-only session infeasible: no eligible accessory \
+             candidate remains in any shaped slot"
+                .to_string(),
+            exclusions,
+            dwell_ordering,
+            warnings.clone(),
+            AccessoryOnlyOutcome::default(),
+        )));
     }
     if let Some(plan) = &plan {
         if searchable.is_empty() {
@@ -2320,6 +2380,112 @@ mod tests {
         doc.constraints.required_patterns = vec!["squat".into()];
         doc.constraints.volume.groups.clear();
         doc
+    }
+
+    fn explicit_accessory_doc() -> crate::ResolverInput {
+        // Schema v24 explicit accessory-only shape: adapter-shaped
+        // non-essential slots, no required patterns, typed request
+        // with a profile-maximum target (75, not a YAML minimum
+        // target), non-hinge-day flag in the typed mapping.
+        let mut doc = input();
+        doc.session.session_type = "accessory".to_string();
+        doc.session
+            .hinge_day_by_type
+            .insert("accessory".to_string(), false);
+        doc.slots = vec![
+            slot(
+                "acc_row",
+                Role::Accessory,
+                false,
+                vec![candidate("row", "horizontal_pull")],
+            ),
+            slot(
+                "acc_curl",
+                Role::Accessory,
+                false,
+                vec![candidate("curl", "elbow_flexion")],
+            ),
+        ];
+        doc.constraints.required_patterns = Vec::new();
+        doc.constraints.volume.groups.clear();
+        doc.session_fit.minimum.requested = true;
+        doc.session_fit.minimum.target_minutes = Some(75);
+        doc.session_fit.minimum.accessories_only = true;
+        doc
+    }
+
+    #[test]
+    fn explicit_accessory_only_resolves_shaped_slots() {
+        let doc = explicit_accessory_doc();
+        let (assignment, diagnostics, warnings) = resolved(resolve_document(&doc).unwrap());
+        assert_eq!(
+            assignment,
+            vec!["acc_row=row".to_string(), "acc_curl=curl".to_string()]
+        );
+        let minimum = diagnostics.minimum.expect("minimum outcome");
+        assert!(minimum.accessories_only);
+        assert_eq!(minimum.target_minutes, 75);
+        assert_eq!(minimum.status, "already_short");
+        assert!(!warnings.iter().any(|w| w.code == "minimum_session"));
+        assert!(!diagnostics.accessory_only.applied);
+    }
+
+    #[test]
+    fn explicit_accessory_only_emptied_slots_omit_and_all_empty_fails() {
+        // Injury/veto empties one shaped slot: omitted, the rest
+        // still resolves.
+        let mut doc = explicit_accessory_doc();
+        doc.slots[1].candidates[0].vetoed = true;
+        let (assignment, _, warnings) = resolved(resolve_document(&doc).unwrap());
+        assert_eq!(assignment, vec!["acc_row=row".to_string()]);
+        assert!(warnings
+            .iter()
+            .any(|w| w.code == "slot_skipped_no_eligible_candidate"));
+
+        // Every shaped slot emptied: typed infeasibility, never
+        // an empty session.
+        let mut doc = explicit_accessory_doc();
+        for slot in &mut doc.slots {
+            slot.candidates[0].vetoed = true;
+        }
+        match resolve_document(&doc).unwrap() {
+            ResolverOutput::Infeasible { infeasibility, .. } => {
+                assert_eq!(
+                    infeasibility.constraint,
+                    InfeasibleConstraint::NoEligibleCandidate
+                );
+                assert!(infeasibility
+                    .detail
+                    .contains("explicit accessory-only session infeasible"));
+            }
+            other => panic!("expected infeasible, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn explicit_accessory_only_shape_is_validated_typed() {
+        // Essential/main work, required patterns, include_main or
+        // a non-YAML target without the typed shape are invalid.
+        let mut doc = explicit_accessory_doc();
+        doc.slots.push(slot(
+            "support",
+            Role::Secondary,
+            true,
+            vec![candidate("bench", "horizontal_push")],
+        ));
+        assert!(resolve_document(&doc).is_err());
+
+        let mut doc = explicit_accessory_doc();
+        doc.constraints.required_patterns = vec!["horizontal_pull".into()];
+        assert!(resolve_document(&doc).is_err());
+
+        let mut doc = explicit_accessory_doc();
+        doc.session_fit.minimum.include_main = true;
+        assert!(resolve_document(&doc).is_err());
+
+        let mut doc = explicit_accessory_doc();
+        doc.session_fit.minimum.accessories_only = false;
+        assert!(resolve_document(&doc).is_err());
     }
 
     #[test]

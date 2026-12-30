@@ -176,7 +176,16 @@ let search evade the programme.
   and records the outcome in diagnostics, snapshot and preview. If
   even the accessory session is infeasible, it fails clearly rather
   than falling back. An explicitly requested accessory-only/minimum
-  session remains unsupported flag-on. Forced substitution now
+  session is supported flag-on (schema v24): the same adapter
+  minimum-session shape (cross-template accessory pool,
+  least-trained ranking, fill to the requested target within the
+  accessory cap) supplies shaped slots and the typed
+  `accessories_only` request, and the core searches/omits/trims
+  them; Python instead assigns inside the frozen shape with its
+  beam/evaluator. Minimum trimming on both paths is exercise by
+  exercise in reverse order (sets concentrated on one exercise
+  to zero/gone, then the next), never round-robin thinning.
+  Forced substitution now
   covers bodyweight, power/quality-stop, double-progression,
   time-based, not-loadable, latest-load and no-e1RM-basis shapes:
   the adapter supplies a typed `load_fact` with evidence/decision/

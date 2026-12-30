@@ -611,6 +611,7 @@ pub struct TechniqueOutcome {
 /// (`before_minutes`/`after_minutes`/`removed_sets`/
 /// `removed_exercises` absent, as the gate note omits
 /// them); conversion omits absent fields.
+#[allow(clippy::struct_excessive_bools)] // wire note shape, flags read separately
 pub struct MinimumOutcome {
     pub requested: bool,
     pub applied: bool,
@@ -619,6 +620,10 @@ pub struct MinimumOutcome {
     pub reason: String,
     pub target_minutes: u32,
     pub include_main: bool,
+    /// Explicit accessory-only shape (schema v24), echoed from
+    /// the request facts so conversion can label the session
+    /// without parsing the session-type name.
+    pub accessories_only: bool,
     pub before_minutes: Option<f64>,
     pub after_minutes: Option<f64>,
     pub removed_sets: Option<u32>,

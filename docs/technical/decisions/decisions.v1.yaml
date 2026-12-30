@@ -390,6 +390,8 @@ decisions:
     status: archived
   DEC-MIN-02:
     status: archived
+  DEC-MIN-03:
+    status: active
   DEC-MON-01:
     status: active
   DEC-MON-02:

@@ -27,7 +27,8 @@ dwell counter in `history.dwell_counts`; issue #98 PR 4 adds raw volume-history
 rows/policy with core-derived weekly ledger, under-MEV, exposure, MRV prior
 sets and spinal spent/prior, schema v22; issue #98 PR 5 adds raw deload
 schedule/ledger rows and resolved trigger policy with core-derived
-scheduled/reactive/local trigger and scope, schema v23; the generic injury ceiling skips the
+scheduled/reactive/local trigger and scope, schema v23; explicit accessory-only/minimum
+session shape, schema v24; the generic injury ceiling skips the
 back-flare region and the independent exclusion field is removed). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
@@ -49,7 +50,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v23)
+export (adapter) → input document (JSON, schema v24)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -467,18 +468,41 @@ One owner per stage; nothing runs twice. The full table is in
   executability (unknown/non-positive/non-executable load,
   erector-on-hinge-day, RIR window, scaled spinal cap; chosen
   candidates cannot be constraint-vetoed, so no veto term), then
-  trims minimum (accessory floor → accessory removal → optional
-  essential floor) and time fit (accessory sets → accessory
-  removal, never the last item → essential sets). Notes/warnings
+  trims minimum exercise by exercise in reverse order (sets
+  concentrated on one non-essential exercise at a time, to
+  zero/gone, then the next, stopping when the target is met —
+  never round-robin thinning; the accessory floor bounds only
+  the last remaining item, then the optional essential floor)
+  and time fit (accessory sets → accessory removal, never the
+  last item → essential sets). Notes/warnings
   keep the documented shape and pipeline position; selection/quality
   judge the pre-trim winner, ledger/time the final fitted
   session; the checker reconstructs the winner from
   spinal+minimum+time `removed_slots` and re-derives every
   outcome. No adapter technique/minimum/time reducer runs
-  flag-on. An explicitly requested accessory-only/minimum session
-  remains unsupported flag-on and fails clearly; that is distinct
-  from the accessory-only rescue in §6.2, which only triggers when
-  the requested session has no eligible main lift.
+  flag-on. An explicitly requested accessory-only/minimum
+  session (schema v24) is shaped adapter-side by the same
+  minimum-session shape logic as flag-off (synthetic
+  cross-template accessory pool, least-trained ranking, fill to
+  the requested target — explicit minimum target or profile
+  maximum — within the accessory set cap) and supplied as
+  shaped slots with raw candidate facts, empty required
+  patterns, a non-hinge-day flag and the typed
+  `session_fit.minimum.accessories_only` request; the core
+  searches those slots (no main/top-set structure; DUP applies
+  the accessory layer), omits slots whose pools injury/veto
+  emptied, fails typed-infeasible if every shaped slot empties,
+  and trims exercise-by-exercise if the winner exceeds the
+  target. The core rejects a typed accessory document carrying
+  essential/main slots, required patterns, `include_main` or a
+  non-positive target; a normal minimum target stays bound to
+  the YAML targets. When the shaped session already fits, the
+  minimum outcome is `already_short` with no warning and
+  conversion merges the shape provenance (retained/omitted pool
+  slots and patterns, fill sets, emptied slots, core trims)
+  into the `minimum_session` note as applied. That is distinct
+  from the accessory-only rescue in §6.2, which only triggers
+  when the requested session has no eligible main lift.
 - **Typed policy facts** (schema v10, stacked on PR C): policy
   numbers arrive from YAML fail-fast; judgements arrive typed
   (flare severity, exposure signal, deload scope/source, e1RM
@@ -750,9 +774,12 @@ explicit everywhere it matters:
   `accessory_only: true` when rescue was applied/attempted. There is
   no fallback to the other resolver.
 
-An explicitly requested accessory-only/minimum session is a different
-shape and remains unsupported flag-on; §6.2 is rescue for an otherwise
-requested session whose main pool is empty.
+An explicitly requested accessory-only/minimum session is a
+different shape (schema v24, §6.1): adapter-shaped accessory
+slots resolved by the core under the typed `accessories_only`
+request, with its own target and note provenance; §6.2 is
+rescue for an otherwise requested session whose main pool is
+empty.
 
 ## 7. Volume management and undulation
 

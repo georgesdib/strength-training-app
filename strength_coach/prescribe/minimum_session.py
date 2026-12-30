@@ -153,6 +153,100 @@ class ResolverMinimumShape:
     note: dict[str, Any]
     retained_patterns: tuple[str, ...]
 
+@dataclass(frozen=True)
+class AccessoryRequest:
+    """A normalised explicit accessory-only request."""
+
+    session_type: str
+    minimum_session: bool
+    minimum_accessories_only: bool
+    minimum_include_main: bool
+    minimum_target_minutes: int | None
+
+
+ACCESSORY_TOP_SET_WARNING = (
+    "Top set not applied: accessory-only minimum session has no main lift"
+)
+
+
+def normalise_accessory_request(
+    *,
+    session_type: str,
+    minimum_session: bool,
+    minimum_accessories_only: bool,
+    minimum_include_main: bool,
+    minimum_target_minutes: int | None,
+    default_target_minutes: int,
+) -> AccessoryRequest:
+    """Normalise an explicit accessory-only request for every resolver entry point.
+
+    Selecting the accessory session type and selecting accessories-only on a
+    normal type are the same request: the synthetic accessory identity, a minimum
+    session with no main tier, and a positive fill target (the stated target, else
+    the caller's default). Non-accessory requests are returned unchanged.
+    """
+    if session_type != ACCESSORY_SESSION_TYPE and not minimum_accessories_only:
+        return AccessoryRequest(
+            session_type=session_type,
+            minimum_session=minimum_session,
+            minimum_accessories_only=minimum_accessories_only,
+            minimum_include_main=minimum_include_main,
+            minimum_target_minutes=minimum_target_minutes,
+        )
+    return AccessoryRequest(
+        session_type=ACCESSORY_SESSION_TYPE,
+        minimum_session=True,
+        minimum_accessories_only=True,
+        minimum_include_main=False,
+        minimum_target_minutes=(
+            int(minimum_target_minutes)
+            if minimum_target_minutes is not None
+            else int(default_target_minutes)
+        ),
+    )
+
+
+def explicit_accessory_target(*, requested: int | None, required_minutes: int) -> int:
+    """The explicit accessory-only fill target: stated target, else the profile maximum."""
+    return int(requested) if requested is not None else int(required_minutes)
+
+
+def resolver_shape_note(
+    shape: ResolverMinimumShape,
+    *,
+    after_minutes: float | None,
+    unavailable_reason: str | None = None,
+) -> dict[str, Any]:
+    """Complete a shaped minimum-session note with the final outcome.
+
+    `after_minutes` is the final estimate (flag-off) or the core minimum outcome
+    (flag-on); `None` falls back to the shape's own estimate. A core outcome that
+    could not apply because the prescription is not executable sets
+    `unavailable_reason`.
+    """
+    note = dict(shape.note)
+    target = int(note["target_minutes"])
+    before = float(note["before_minutes"])
+    if after_minutes is None:
+        raw_after = note.get("after_minutes")
+        after_minutes = float(raw_after) if raw_after is not None else None
+    note["after_minutes"] = after_minutes
+    if unavailable_reason is not None:
+        note["applied"] = False
+        note["status"] = "unavailable"
+        note["reason"] = unavailable_reason
+        return note
+    note["status"] = (
+        "applied" if after_minutes is not None and after_minutes <= target else "partial"
+    )
+    note["reason"] = (
+        f"estimated {before:.1f} -> {after_minutes or 0.0:.1f} min; "
+        f"target {target} min"
+        if note["status"] == "applied"
+        else f"floors reached at {after_minutes or 0.0:.1f} min; target {target} min"
+    )
+    return note
+
 
 def _slot_pattern(slot: templates.Slot, taxonomy: Mapping[str, Mapping[str, Any]]) -> str:
     ordered = ((slot.default_exercise,) if slot.default_exercise else ()) + slot.members
@@ -433,6 +527,9 @@ def build_resolver_shape(
             for slot in template.slots if slot.id in removed_slots
         ],
     }
+    if is_accessory:
+        note["retained_patterns"] = sorted(retained_patterns)
+        note["omitted_required_patterns"] = []
     return ResolverMinimumShape(
         template=replace(template.pruned(chosen_ids), slots=tuple(resized)),
         note=note,
@@ -485,28 +582,37 @@ def apply(items: Iterable[PrescriptionItem], *, target_minutes: int,
     after = list(current)
     removed_sets = 0
     removed_exercises: list[str] = []
-    # Accessory-only tier: reduce optional work to one set, then remove optional exercises.
+    # Exercise by exercise, not round-robin (owner decision,
+    # 2026-12-30): trim sets from the last non-essential exercise
+    # one at a time — to zero, when the exercise is gone — then
+    # repeat with the next, stopping as soon as the target is met
+    # (which may leave the exercise being trimmed with fewer sets).
+    # A minimum session therefore keeps its earlier exercises at
+    # their planned dose instead of thinning every exercise to the
+    # floor. The accessory floor only bounds the last remaining
+    # item: a minimum session is never trimmed to empty.
     for index in range(len(after) - 1, -1, -1):
         item = after[index]
         if item.essential:
             continue
-        floor = cfg.accessory_floor_sets
-        if item.sets > floor:
-            new_sets = floor
-            removed_sets += item.sets - new_sets
-            after[index] = _change(item, new_sets)
-            if estimate_minutes(after, cfg) <= target_minutes:
+        sets = int(item.sets)
+        while sets > 0 and estimate_minutes(after, cfg) > target_minutes:
+            if len(after) <= 1 and sets <= cfg.accessory_floor_sets:
                 break
-    if estimate_minutes(after, cfg) > target_minutes:
-        for index in range(len(after) - 1, -1, -1):
-            item = after[index]
-            if item.essential:
-                continue
-            removed_exercises.append(item.exercise_id)
-            removed_sets += int(item.sets)
-            del after[index]
-            if estimate_minutes(after, cfg) <= target_minutes:
-                break
+            sets -= 1
+            removed_sets += 1
+            if sets == 0:
+                removed_exercises.append(item.exercise_id)
+                del after[index]
+            else:
+                # _change appends the modifier ref; apply it once.
+                after[index] = (
+                    _change(item, sets)
+                    if MODIFIER not in after[index].rationale_refs
+                    else replace(after[index], sets=sets)
+                )
+        if estimate_minutes(after, cfg) <= target_minutes:
+            break
 
     if include_main and estimate_minutes(after, cfg) > target_minutes:
         for index in range(len(after) - 1, -1, -1):
