@@ -5,7 +5,8 @@
 //! the core's `prepare` pass derives the policy facts it owns
 //! (calendar/DUP/competition, schema v18; safety, schema v19;
 //! training history, schema v21, with the adapter-supplied dwell counter
-//! and volume history at schema v22). The
+//! and volume history at schema v22, and deload trigger/scope at
+//! schema v23). The
 //! core never reads YAML, SQLite or the clock. Missing data is
 //! explicit (`None` / `Unknown`), never an optimistic default.
 //!
@@ -23,7 +24,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 22;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 23;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -88,11 +89,14 @@ pub struct ResolverInput {
     /// The core owns the obligation to add the set (or record why
     /// it cannot).
     pub under_mev: UnderMevInput,
-    /// Deload decision facts (schema v7, issue #96 PR A): the adapter
-    /// computes scheduled/reactive/scope/acceptance and supplies the
-    /// decision; the core owns the arithmetic (sets/load/RIR in scope)
-    /// and the suggestion-only outcome when unconfirmed. Decision
-    /// derivation moving into the core is a later issue (#98).
+    /// Raw deload schedule/ledger facts and resolved trigger policy
+    /// (schema v23, issue #98 PR 5): declared breaks, postponement
+    /// and owner-decision ledger rows, the issuance in hand and how
+    /// this build presents the decision. The core derives the due
+    /// scheduled event, the acceptance overlay, the reactive spinal
+    /// and local triggers, precedence and scope in `prepare`, then
+    /// owns the arithmetic. No applied/suggestion decision is on
+    /// the wire; ledger writes and human copy stay adapter-side.
     pub deload: DeloadInput,
     /// Core-derived live back-flare facts, filled by `prepare` from
     /// the raw symptom rows and flare policy (schema v19, issue
@@ -523,60 +527,237 @@ impl Default for CandidateLoadAdjustment {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Deload facts (schema v7, issue #96 PR A). The decision itself —
-/// scheduled vs reactive, scope, owner acceptance — is computed
-/// adapter-side and supplied as a fact (derivation in core is #98);
-/// the core owns the arithmetic and the notes/warnings outcome.
+/// Deload raw facts and resolved policy (schema v23, issue
+/// #98 PR 5).
+///
+/// The adapter supplies bounded raw records — declared breaks
+/// that can shift or suppress the schedule, postponement and
+/// owner-decision ledger rows at or before the session, the
+/// issuance in hand — plus the full resolved trigger policy.
+/// `prepare` derives the due scheduled occurrence, the owner
+/// acceptance overlay, deferral presentability, the reactive
+/// spinal/local triggers, precedence, scope and the structured
+/// applied/suggestion outcomes into `derived`. The adapter
+/// remains the only ledger writer and composes all human copy
+/// from the structured outcome; a supplied applied/suggestion
+/// decision is malformed input (unknown field), never a fact.
 pub struct DeloadInput {
-    /// The applied decision, if any (accepted scheduled or automatic
-    /// reactive). `None` = no deload reduction this session.
-    pub applied: Option<DeloadDecisionFact>,
-    /// An unconfirmed scheduled deload: suggestion-only. The core
-    /// records the note/warning and changes no set, load or RIR.
-    pub suggestion: Option<DeloadSuggestionFact>,
     /// Prescription arithmetic constants, exported from
     /// `deload.v1.yaml` `prescription` (profile-resolved); always
     /// present so the document states the configuration honestly.
     pub config: DeloadConfigFacts,
+    /// Full resolved trigger policy (`deload.v1.yaml` plus
+    /// profile overrides). Required and validated fail-fast in
+    /// `prepare`; no threshold has a core-side default.
+    pub policy: DeloadPolicy,
+    /// Raw schedule/ledger rows and the presentation facts.
+    pub schedule: DeloadSchedule,
+    /// Core-derived decision/suggestion/evaluation, filled by
+    /// `prepare`; not on the wire.
+    #[serde(skip)]
+    pub derived: Option<crate::deload::DerivedDeload>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// One applied deload decision, as resolved adapter-side. Scope is
-/// explicit so the core never applies a full deload and undoes it:
-/// `full` reduces every item, `local`/`spinal_cost` only the named
-/// exercises.
-pub struct DeloadDecisionFact {
-    pub trigger: String,
-    pub reason: String,
-    pub block_week: Option<u32>,
-    pub scope: DeloadScope,
-    pub scope_source: DeloadScopeSource,
-    /// Usable attributed lifts that narrowed a local scope.
-    pub attribution: Vec<serde_json::Value>,
-    pub regions: Vec<String>,
-    pub patterns: Vec<String>,
-    /// Evidence rows, carried for the documented note shape.
-    pub evidence: Vec<serde_json::Value>,
-    pub policy: String,
-    /// Exercises in scope for `local`/`spinal_cost`; empty for `full`.
-    pub exercise_ids: Vec<String>,
+/// Resolved deload trigger policy. Every value is supplied;
+/// malformed policy (zero interval/threshold/lookback, empty
+/// or duplicated scope confidences, out-of-range arithmetic)
+/// is rejected in `prepare`, never defaulted.
+pub struct DeloadPolicy {
+    /// Master switch: off derives no scheduled/reactive/local
+    /// decision or suggestion.
+    pub enabled: bool,
+    pub scheduled: ScheduledDeloadPolicy,
+    pub reactive: ReactiveDeloadPolicy,
 }
 
-impl DeloadDecisionFact {
-    /// Whether this decision may change one exercise's item.
-    #[must_use]
-    pub fn applies_to(&self, exercise_id: &str) -> bool {
-        self.scope == DeloadScope::Full || self.exercise_ids.iter().any(|id| id == exercise_id)
-    }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Scheduled-trigger policy. The schedule always anchors on
+/// `calendar.block_start_date`; there is no anchor-free
+/// schedule and no switch for one.
+pub struct ScheduledDeloadPolicy {
+    pub enabled: bool,
+    /// Block length in weeks; the final week is the window.
+    pub every_weeks: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Reactive-trigger policy: the spinal consecutive-week
+/// threshold, the local consecutive-flare threshold and the
+/// local scope policy.
+pub struct ReactiveDeloadPolicy {
+    pub enabled: bool,
+    /// Consecutive ISO weeks over the spinal cap required.
+    pub consecutive_weeks: u32,
+    /// Consecutive flaring exposures required per region.
+    pub consecutive_flares: u32,
+    pub local: LocalDeloadPolicy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Local (region-scoped) trigger policy.
+pub struct LocalDeloadPolicy {
+    pub enabled: bool,
+    /// Whether athlete attribution may narrow the scope.
+    pub scope: LocalDeloadScope,
+    /// How far back a flaring exposure still counts, days.
+    pub lookback_days: u32,
+    /// Attribution confidences that may narrow the scope, in
+    /// configured order; non-empty, distinct, from the stored
+    /// vocabulary.
+    pub scope_confidences: Vec<AttributionConfidence>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-/// Deload scope (schema v10 typed fact; wire strings unchanged).
-/// `full` reduces every item; `local`/`spinal_cost` only the named
-/// exercises. An unknown scope is malformed input, never a string
-/// the core silently treats as local.
+/// How a local deload picks its items: `attributed` narrows to
+/// the athlete's recorded lifts when usable, `mapped` keeps
+/// the region map.
+pub enum LocalDeloadScope {
+    Attributed,
+    Mapped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Stored symptom-attribution confidence vocabulary. Which of
+/// these may narrow a scope is supplied policy
+/// (`policy.reactive.local.scope_confidences`).
+pub enum AttributionConfidence {
+    Possible,
+    Likely,
+    Strong,
+}
+
+impl AttributionConfidence {
+    /// Wire name, for structured evidence rows.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Possible => "possible",
+            Self::Likely => "likely",
+            Self::Strong => "strong",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Raw deload schedule/ledger facts for one build.
+///
+/// Bounds: `breaks` carries every declared-break row that can
+/// cover the session or shift the anchor (plus its cancellation
+/// closure); `postponements` and `decisions` carry the ledger
+/// rows recorded at or before the session date, in ledger
+/// order. `presentation` and the pending-decision fields are
+/// adapter facts about who asked and what the owner just
+/// answered; they select composition, never a trigger.
+pub struct DeloadSchedule {
+    pub presentation: DeloadPresentation,
+    /// Issuance in hand, if this build is one. Deferral
+    /// presentability is judged against it.
+    pub issuance_id: Option<String>,
+    /// Owner answer recorded for this issuance before its
+    /// ledger write lands; overlays the stored decision for
+    /// `pending_event_id`.
+    pub pending_owner_decision: Option<OwnerDecision>,
+    pub pending_event_id: Option<String>,
+    pub breaks: Vec<BreakRow>,
+    pub postponements: Vec<PostponementRow>,
+    pub decisions: Vec<ScheduledDecisionRow>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// How one build presents the deload decision. The trigger
+/// and scope derivation is identical in every mode; the mode
+/// selects which outcome applies or is suggested:
+///
+/// * `none`: no derivation (forced/catalogue builds);
+/// * `issuance`: a real issuance — a pending deferred event is
+///   included, an accepted scheduled event applies full and
+///   overrides reactive, otherwise reactive applies and a
+///   presentable scheduled event is suggested;
+/// * `preview`: like `issuance` with no issuance in hand, so a
+///   deferred event is still suggested;
+/// * `forecast`: reactive applies; a scheduled event is only
+///   suggested, and only while unanswered;
+/// * `cli_confirmed`/`cli_unconfirmed`: the owner's explicit
+///   choice for a due event; reactive still pre-empts and the
+///   ledger is not consulted.
+pub enum DeloadPresentation {
+    None,
+    Issuance,
+    Preview,
+    Forecast,
+    CliConfirmed,
+    CliUnconfirmed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Owner answer to a scheduled event, as recorded in the
+/// append-only decision ledger.
+pub enum OwnerDecision {
+    Accepted,
+    Deferred,
+    Dismissed,
+}
+
+impl OwnerDecision {
+    /// Wire name, for structured outcome rows.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Accepted => "accepted",
+            Self::Deferred => "deferred",
+            Self::Dismissed => "dismissed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One raw scheduled-deload postponement ledger row.
+pub struct PostponementRow {
+    pub postponement_id: u64,
+    /// ISO date the postponement was recorded.
+    pub recorded_on: String,
+    /// ISO date the postponed window starts.
+    pub postponed_until: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One raw scheduled-deload owner-decision ledger row. The
+/// latest row for an event is its standing answer; a deferred
+/// row with no later row for its event is a pending deferral.
+pub struct ScheduledDecisionRow {
+    pub decision_id: u64,
+    pub event_id: String,
+    pub schedule_anchor: String,
+    pub window_starts_on: String,
+    pub window_ends_on: String,
+    pub decision: OwnerDecision,
+    /// Recorded timestamp; its date is the decided-on date.
+    pub decided_at: String,
+    /// Issuance that consumed an unissued deferral, if any.
+    pub consumed_by_issuance_id: Option<String>,
+    /// Issuance the deferral covers (`unissued` before any
+    /// issuance spends it); a later issuance asks again.
+    pub reconsider_after_issuance_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Deload scope. `full` reduces every item; `local`/
+/// `spinal_cost` only the named exercises. An unknown scope
+/// is malformed input, never a string silently treated as
+/// local. Automatic decisions are never `full`.
 pub enum DeloadScope {
     Full,
     Local,
@@ -585,22 +766,26 @@ pub enum DeloadScope {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-/// How a deload scope was derived (full decisions: `mapped`).
+/// How a deload scope was derived (full decisions: `mapped`;
+/// the spinal trigger: `spinal`).
 pub enum DeloadScopeSource {
     Mapped,
     Attributed,
     Mixed,
+    Spinal,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-/// An unconfirmed scheduled deload. `reason` is the composed
-/// suggestion copy (adapter wording, `features.deload.suggestion_copy`
-/// — the core never invents policy copy).
-pub struct DeloadSuggestionFact {
-    pub trigger: String,
-    pub reason: String,
-    pub block_week: Option<u32>,
+impl DeloadScopeSource {
+    /// Wire name, for structured evidence rows.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Mapped => "mapped",
+            Self::Attributed => "attributed",
+            Self::Mixed => "mixed",
+            Self::Spinal => "spinal",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -2029,6 +2214,13 @@ pub struct SafetyInput {
     /// Injury-region policy in configured order; active-region
     /// order follows it.
     pub injury_regions: Vec<InjuryRegionPolicy>,
+    /// Exposure-model set weights (injuries YAML
+    /// `load_weights`, schema v23): a directly linked working
+    /// set counts `direct`, an indirectly linked set
+    /// `indirect`, toward a region's `min_session_load`.
+    /// Supplied policy, validated fail-fast; the same weights
+    /// judge the local-deload exposure model in `prepare`.
+    pub load_weights: LoadWeights,
     pub load_ceiling: LoadCeilingPolicy,
     pub flare_policy: FlarePolicy,
     /// Flags an absent field on an existing rating means
@@ -2058,6 +2250,16 @@ pub struct SymptomRow {
     /// Level on the agreed symptom scale; validated against
     /// [`MAX_FLARE_LEVEL`] in `prepare`.
     pub level: u8,
+    /// Athlete attribution (schema v23): the completed session
+    /// the reading is attributed to, if any. Attribution is
+    /// suspicion, not cause; only the local-deload scope
+    /// derivation reads it, under supplied policy.
+    pub attributed_session_id: Option<String>,
+    /// Lift named on the attributed reading, if any.
+    pub attributed_exercise_id: Option<String>,
+    /// Attribution confidence label, if any; validated against
+    /// the stored vocabulary in `prepare`.
+    pub attribution_confidence: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2115,11 +2317,32 @@ pub struct ConstraintRow {
 /// provoke it without loading it.
 pub struct InjuryRegionPolicy {
     pub region: String,
+    /// Display label, for structured local-deload evidence.
+    pub label: String,
     pub signal_enabled: bool,
+    /// Whether this region joins the local-deload trigger
+    /// (injuries YAML `policy.deload`, schema v23).
+    pub deload_enabled: bool,
+    /// Whether athlete attribution may narrow this region's
+    /// local-deload scope (`policy.attribution_scope`,
+    /// profile-resolved). The per-region flag is the authority;
+    /// changing it affects only attribution narrowing.
+    pub attribution_scope_enabled: bool,
+    /// Weighted working sets for a session to count as an
+    /// exposure of this region (`min_session_load`).
+    pub min_session_load: u32,
     pub max_entry_age_days: u32,
     pub direct: ExerciseLink,
     pub indirect: ExerciseLink,
     pub irritants: ExerciseLink,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Exposure-model set weights (injuries YAML `load_weights`).
+pub struct LoadWeights {
+    pub direct: u32,
+    pub indirect: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2577,6 +2800,8 @@ pub struct ExemptionRow {
 /// patterns and policy cost overrides are applied by the
 /// derivation, so no resolved cost is duplicated here.
 pub struct ExerciseProjection {
+    /// Display label, for structured attribution evidence.
+    pub label: String,
     pub pattern: Option<String>,
     pub volume_target_key: Option<String>,
     pub primary_muscles: Vec<String>,

@@ -29,11 +29,15 @@
 //! PR 4 extends it to volume history ([`volume_history`]): weekly
 //! volume target/done/band, under-MEV landmarks, exposure/MRV/spinal
 //! trim facts and scaled spinal spent, derived from continuity sets
-//! plus the raw volume block.
+//! plus the raw volume block. Issue #98 PR 5 extends it to the
+//! deload decision ([`deload`]): scheduled occurrence, acceptance
+//! overlay, reactive spinal/local triggers, precedence and scope,
+//! derived from raw schedule/ledger rows and resolved policy
+//! (schema v23); the core returns structured facts, never copy.
 //!
 //! # Document contract
 //!
-//! The input document ([`input::ResolverInput`], schema v22) carries raw
+//! The input document ([`input::ResolverInput`], schema v23) carries raw
 //! dated facts and resolved YAML policy: session and session-type mapping,
 //! calendar facts, raw undulation/scheme policy, raw safety rows/policy,
 //! slots with finite raw candidate pools, choose-one groups, constraints
@@ -58,6 +62,7 @@
 //! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; tracking issue #80.
 
 pub mod dates;
+pub mod deload;
 pub mod dwell;
 pub mod eligibility;
 pub mod evaluator;
@@ -482,6 +487,7 @@ mod tests {
                 under_mev: UnderMevOutcome::default(),
                 deload: None,
                 deload_suggestion: None,
+                deload_evaluation: None,
                 load_adjustment: LoadAdjustmentOutcome::default(),
                 back_flare: None,
                 load_stack: crate::output::LoadStackOutcome {
@@ -726,7 +732,21 @@ mod tests {
             );
         }
 
+        // Deload derived fields (schema v23) are not on the wire;
+        // raw policy/schedule rows replace the supplied decision.
+        let deload_input = defs["deloadInput"]["properties"].as_object().unwrap();
+        for field in ["applied", "suggestion"] {
+            assert!(
+                !deload_input.contains_key(field),
+                "deload {field} must not be on the wire"
+            );
+        }
+        for field in ["config", "policy", "schedule"] {
+            assert!(deload_input.contains_key(field), "deload missing {field}");
+        }
+
         let output_schema: serde_json::Value = serde_json::from_str(OUTPUT_SCHEMA).unwrap();
+        assert!(output_schema["$defs"].get("deloadEvaluation").is_some());
         let statuses: Vec<&str> = output_schema["oneOf"]
             .as_array()
             .unwrap()
@@ -743,9 +763,15 @@ mod tests {
         // bound working RIR at 5, and state warm-up rungs as
         // "warm_up" — the stored numeric sentinel appears in
         // neither document.
-        assert_eq!(input_schema["properties"]["schema_version"]["const"], 22);
+        assert_eq!(
+            input_schema["properties"]["schema_version"]["const"],
+            SUPPORTED_SCHEMA_VERSION
+        );
         for variant in output_schema["oneOf"].as_array().unwrap() {
-            assert_eq!(variant["properties"]["schema_version"]["const"], 22);
+            assert_eq!(
+                variant["properties"]["schema_version"]["const"],
+                SUPPORTED_SCHEMA_VERSION
+            );
         }
         for schema in [&input_schema, &output_schema] {
             let working = &schema["$defs"]["workingRir"];

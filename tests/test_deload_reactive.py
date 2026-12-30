@@ -184,14 +184,15 @@ def test_an_unexpected_spinal_error_propagates(store, monkeypatch):
         deload.reactive_evaluation(store.connection, "2024-01-12")
 
 
-def test_the_prescription_surfaces_a_failed_evaluation(store):
+def test_the_prescription_surfaces_a_failed_evaluation(store, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuleDocumentError("missing rule document")
+
+    monkeypatch.setattr(deload, "evaluate", broken)
     prescription = build_prescription(
         store.connection,
         for_date="2024-01-12",
-        deload_diagnostics={
-            "status": "failed",
-            "failures": [{"trigger": "spinal_overload", "error": "boom"}],
-        },
+        deload_context=deload.DeloadContext(presentation="issuance"),
     )
     assert prescription.notes["deload_evaluation"]["status"] == "failed"
     assert any("DELOAD-EVAL-FAILED" in warning for warning in prescription.warnings)

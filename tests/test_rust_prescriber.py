@@ -97,7 +97,7 @@ def _stub(tmp_path: Path, mode: str) -> Path:
         "    doc = json.loads(out.stdout)\n"
         "    if MODE == 'infeasible':\n"
         "        doc = {'schema_version': doc['schema_version'], 'status': 'infeasible',\n"
-        "               'assignment': [], 'diagnostics': {'continuity': {**doc['diagnostics']['continuity'], 'items': []}, 'accessory_only': doc['diagnostics']['accessory_only']},\n"
+        "               'assignment': [], 'diagnostics': {'continuity': {**doc['diagnostics']['continuity'], 'items': []}, 'accessory_only': doc['diagnostics']['accessory_only'], 'deload_evaluation': doc['diagnostics']['deload_evaluation']},\n"
         "               'infeasibility': {'constraint': 'no_eligible_candidate',\n"
         "                                 'slot_id': 'squat_main',\n"
         "                                 'detail': 'stub infeasible'}}\n"
@@ -461,10 +461,14 @@ def _triggered_lift_and_ceiling(monkeypatch, ceiling):
             "log_id": 999_001, "region": "synthetic_ceiling",
             "logged_on": "2026-09-06", "recorded_on": "2026-09-06",
             "timing": "pre_session", "level": 1,
+            "attributed_session_id": None, "attributed_exercise_id": None,
+            "attribution_confidence": None,
         })
         empty = {"patterns": [], "muscles": [], "flags": [], "exercises": []}
         document["injury_regions"].append({
-            "region": "synthetic_ceiling", "signal_enabled": True,
+            "region": "synthetic_ceiling", "label": "synthetic ceiling",
+            "signal_enabled": True, "deload_enabled": False,
+            "attribution_scope_enabled": True, "min_session_load": 4,
             "max_entry_age_days": 14,
             "direct": dict(empty),
             "indirect": {**empty, "exercises": ["bench_press"]},
@@ -570,22 +574,44 @@ def test_notes_keys_parity_flag_on_vs_off(synthetic):
     _disable(conn)
 
 
+def _anchor_due_deload(conn):
+    """Anchor the block so FOR_DATE is the due scheduled window (week 6)."""
+    from strength_coach.store import repositories
+
+    repositories.append_athlete_profile(
+        conn, effective_from="2026-08-01", max_session_minutes=180,
+        block_start_date="2026-08-03",
+    )
+
+
+def _clear_anchor(conn):
+    from strength_coach.store import repositories
+
+    repositories.append_athlete_profile(
+        conn, effective_from="2026-08-01", max_session_minutes=180,
+    )
+
+
 @requires_cli
 def test_deload_blocks_top_set_and_reduces_once(synthetic):
-    from strength_coach.features.deload import DeloadDecision
+    from strength_coach.features.deload import DeloadContext
     from strength_coach.prescribe import engine
 
     conn = synthetic.connection
     _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred",
                               # Seed 1 draws bench_press as main (stage 3).
                               "rust_resolver.seed_override": 1})
+    _anchor_due_deload(conn)
     engine.clear_prescription_cache()
-    prescription = build_prescription(
-        conn,
-        for_date=FOR_DATE,
-        session_type="bench_hinge",
-        deload_decision=DeloadDecision(reason="test deload", trigger="scheduled"),
-    )
+    try:
+        prescription = build_prescription(
+            conn,
+            for_date=FOR_DATE,
+            session_type="bench_hinge",
+            deload_context=DeloadContext(presentation="cli_confirmed"),
+        )
+    finally:
+        _clear_anchor(conn)
     main = next(i for i in prescription.items if i.exercise_id == "bench_press")
     assert prescription.notes["top_set"]["status"] == "fallback"
     assert "deload" in prescription.notes["top_set"]["reason"]
@@ -601,8 +627,8 @@ def test_deload_blocks_top_set_and_reduces_once(synthetic):
 
 @requires_cli
 def test_deload_suggestion_is_recorded_without_arithmetic(synthetic):
-    """Unconfirmed scheduled deload: core note/warning, items unchanged."""
-    from strength_coach.features.deload import DeloadDecision
+    """Unconfirmed scheduled deload: derived note/warning, items unchanged."""
+    from strength_coach.features.deload import DeloadContext
     from strength_coach.prescribe import engine
 
     conn = synthetic.connection
@@ -613,26 +639,30 @@ def test_deload_suggestion_is_recorded_without_arithmetic(synthetic):
     baseline = build_prescription(
         conn, for_date=FOR_DATE, session_type="bench_hinge"
     )
+    _anchor_due_deload(conn)
     engine.clear_prescription_cache()
-    prescription = build_prescription(
-        conn,
-        for_date=FOR_DATE,
-        session_type="bench_hinge",
-        deload_suggestion=(
-            DeloadDecision(
-                reason="scheduled deload", trigger="scheduled", block_week=6
-            ),
-            "scheduled deload week 6",
-        ),
+    try:
+        prescription = build_prescription(
+            conn,
+            for_date=FOR_DATE,
+            session_type="bench_hinge",
+            deload_context=DeloadContext(presentation="cli_unconfirmed"),
+        )
+    finally:
+        _clear_anchor(conn)
+    suggestion_reason = (
+        "scheduled deload (block week 6; every 6 weeks). Accepting applies "
+        "the full deload -- fewer sets, load x0.90, RIR +1 -- for the rest "
+        "of the window."
     )
     assert prescription.notes["deload_suggestion"] == {
         "trigger": "scheduled",
-        "reason": "scheduled deload week 6",
+        "reason": suggestion_reason,
         "block_week": 6,
         "applied": False,
     }
     assert prescription.warnings[-1] == (
-        "deload suggested: scheduled deload week 6; "
+        f"deload suggested: {suggestion_reason}; "
         "train as planned unless confirmed"
     )
     assert "deload" not in prescription.notes

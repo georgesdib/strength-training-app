@@ -1130,140 +1130,23 @@
     "deloadInput": {
       "additionalProperties": false,
       "type": "object",
-      "required": [
-        "applied",
-        "suggestion",
-        "config"
-      ],
       "properties": {
-        "applied": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/deloadDecisionFact"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "suggestion": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/deloadSuggestionFact"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "config": {
           "$ref": "#/$defs/deloadConfigFacts"
-        }
-      }
-    },
-    "deloadDecisionFact": {
-      "additionalProperties": false,
-      "type": "object",
-      "required": [
-        "trigger",
-        "reason",
-        "block_week",
-        "scope",
-        "scope_source",
-        "attribution",
-        "regions",
-        "patterns",
-        "evidence",
-        "policy",
-        "exercise_ids"
-      ],
-      "properties": {
-        "trigger": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "block_week": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 0
-        },
-        "scope": {
-          "enum": [
-            "full",
-            "local",
-            "spinal_cost"
-          ]
-        },
-        "scope_source": {
-          "type": "string",
-          "enum": [
-            "mapped",
-            "attributed",
-            "mixed"
-          ]
-        },
-        "attribution": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
-        },
-        "regions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "patterns": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "evidence": {
-          "type": "array",
-          "items": {
-            "type": "object"
-          }
         },
         "policy": {
-          "type": "string"
+          "$ref": "#/$defs/deloadPolicy"
         },
-        "exercise_ids": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "schedule": {
+          "$ref": "#/$defs/deloadSchedule"
         }
-      }
-    },
-    "deloadSuggestionFact": {
-      "additionalProperties": false,
-      "type": "object",
+      },
       "required": [
-        "trigger",
-        "reason",
-        "block_week"
+        "config",
+        "policy",
+        "schedule"
       ],
-      "properties": {
-        "trigger": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
-        },
-        "block_week": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "minimum": 0
-        }
-      }
+      "description": "Raw deload facts and resolved policy (schema v23, issue #98 PR 5); the core derives trigger/scope. No supplied applied/suggestion decision."
     },
     "deloadConfigFacts": {
       "additionalProperties": false,
@@ -1955,7 +1838,7 @@
     "safety": {
       "additionalProperties": false,
       "type": "object",
-      "description": "Raw safety rows and resolved safety policy (schema v19, issue #98 PR 2); the core derives injury/flare state, eligibility facts, injury ceiling and back-flare treatment.",
+      "description": "Raw safety rows and resolved safety policy (schema v19, issue #98 PR 2; symptom attribution, per-region deload policy and load weights schema v23, PR 5); the core derives injury/flare state, eligibility facts, injury ceiling, back-flare treatment and the local deload trigger.",
       "properties": {
         "symptom_rows": {
           "type": "array",
@@ -1985,6 +1868,26 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 3
+              },
+              "attributed_session_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "attributed_exercise_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "attribution_confidence": {
+                "enum": [
+                  "possible",
+                  "likely",
+                  "strong",
+                  null
+                ]
               }
             },
             "required": [
@@ -1993,7 +1896,10 @@
               "logged_on",
               "recorded_on",
               "timing",
-              "level"
+              "level",
+              "attributed_session_id",
+              "attributed_exercise_id",
+              "attribution_confidence"
             ]
           }
         },
@@ -2138,6 +2044,19 @@
               },
               "irritants": {
                 "$ref": "#/$defs/exerciseLink"
+              },
+              "label": {
+                "type": "string"
+              },
+              "deload_enabled": {
+                "type": "boolean"
+              },
+              "attribution_scope_enabled": {
+                "type": "boolean"
+              },
+              "min_session_load": {
+                "type": "integer",
+                "minimum": 1
               }
             },
             "required": [
@@ -2146,7 +2065,11 @@
               "max_entry_age_days",
               "direct",
               "indirect",
-              "irritants"
+              "irritants",
+              "label",
+              "deload_enabled",
+              "attribution_scope_enabled",
+              "min_session_load"
             ]
           }
         },
@@ -2224,6 +2147,24 @@
               "power"
             ]
           }
+        },
+        "load_weights": {
+          "additionalProperties": false,
+          "type": "object",
+          "properties": {
+            "direct": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "indirect": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "direct",
+            "indirect"
+          ]
         }
       },
       "required": [
@@ -2234,7 +2175,8 @@
         "load_ceiling",
         "flare_policy",
         "suitability_defaults",
-        "patterns"
+        "patterns",
+        "load_weights"
       ]
     },
     "historySet": {
@@ -2818,6 +2760,9 @@
                   "number",
                   "null"
                 ]
+              },
+              "label": {
+                "type": "string"
               }
             },
             "required": [
@@ -2826,7 +2771,8 @@
               "primary_muscles",
               "taxonomy_flags",
               "high_fatigue_spinal",
-              "spinal_cost"
+              "spinal_cost",
+              "label"
             ]
           }
         },
@@ -3114,6 +3060,263 @@
         "exercise_projection",
         "policy"
       ]
+    },
+    "deloadPolicy": {
+      "additionalProperties": false,
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "scheduled": {
+          "additionalProperties": false,
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "every_weeks": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "enabled",
+            "every_weeks"
+          ]
+        },
+        "reactive": {
+          "additionalProperties": false,
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "consecutive_weeks": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "consecutive_flares": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "local": {
+              "additionalProperties": false,
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "scope": {
+                  "enum": [
+                    "attributed",
+                    "mapped"
+                  ]
+                },
+                "lookback_days": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "scope_confidences": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "possible",
+                      "likely",
+                      "strong"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "enabled",
+                "scope",
+                "lookback_days",
+                "scope_confidences"
+              ]
+            }
+          },
+          "required": [
+            "enabled",
+            "consecutive_weeks",
+            "consecutive_flares",
+            "local"
+          ]
+        }
+      },
+      "required": [
+        "enabled",
+        "scheduled",
+        "reactive"
+      ],
+      "description": "Full resolved deload trigger policy (schema v23, issue #98 PR 5): YAML/profile policy, fail-fast, no code defaults."
+    },
+    "deloadSchedule": {
+      "additionalProperties": false,
+      "type": "object",
+      "properties": {
+        "presentation": {
+          "enum": [
+            "none",
+            "issuance",
+            "preview",
+            "forecast",
+            "cli_confirmed",
+            "cli_unconfirmed"
+          ]
+        },
+        "issuance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pending_owner_decision": {
+          "enum": [
+            "accepted",
+            "deferred",
+            "dismissed",
+            null
+          ]
+        },
+        "pending_event_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "breaks": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "break_id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "starts_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "ends_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "cancels_break_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "break_id",
+              "starts_on",
+              "ends_on",
+              "cancels_break_id"
+            ]
+          }
+        },
+        "postponements": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "postponement_id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "recorded_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "postponed_until": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "postponement_id",
+              "recorded_on",
+              "postponed_until"
+            ]
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "decision_id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "event_id": {
+                "type": "string"
+              },
+              "schedule_anchor": {
+                "type": "string",
+                "format": "date"
+              },
+              "window_starts_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "window_ends_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "decision": {
+                "enum": [
+                  "accepted",
+                  "deferred",
+                  "dismissed"
+                ]
+              },
+              "decided_at": {
+                "type": "string"
+              },
+              "consumed_by_issuance_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reconsider_after_issuance_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "decision_id",
+              "event_id",
+              "schedule_anchor",
+              "window_starts_on",
+              "window_ends_on",
+              "decision",
+              "decided_at",
+              "consumed_by_issuance_id",
+              "reconsider_after_issuance_id"
+            ]
+          }
+        }
+      },
+      "required": [
+        "presentation",
+        "issuance_id",
+        "pending_owner_decision",
+        "pending_event_id",
+        "breaks",
+        "postponements",
+        "decisions"
+      ],
+      "description": "Bounded raw schedule/ledger rows plus presentation (schema v23): breaks covering/shifting with cancellation closure, postponements/decisions at or before the session date. Ledger writes stay adapter-side."
     }
   },
   "$id": "resolver-input.schema.json",
@@ -3131,7 +3334,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 22
+      "const": 23
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -3194,6 +3397,6 @@
     "history",
     "volume"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 22)",
+  "title": "Rust resolver input document (issue #80, schema_version 23)",
   "type": "object"
 }

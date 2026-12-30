@@ -338,6 +338,7 @@ def test_curls_load_the_biceps_region():
 def test_an_unknown_pattern_in_the_config_is_rejected(tmp_path: Path):
     path = tmp_path / "injuries.v1.yaml"
     path.write_text(
+        "load_weights: {direct: 2, indirect: 1}\n"
         "regions:\n"
         "  knee:\n"
         "    links:\n"
@@ -351,6 +352,7 @@ def test_an_unknown_pattern_in_the_config_is_rejected(tmp_path: Path):
 def test_an_unknown_exercise_id_in_the_config_is_rejected(tmp_path: Path):
     path = tmp_path / "injuries.v1.yaml"
     path.write_text(
+        "load_weights: {direct: 2, indirect: 1}\n"
         "regions:\n"
         "  knee:\n"
         "    links:\n"

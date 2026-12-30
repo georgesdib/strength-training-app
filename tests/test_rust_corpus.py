@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 22,
+        "schema_version": 23,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -426,7 +426,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 22,
+        "schema_version": 23,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -441,6 +441,9 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
             },
             # Schema v15: accessory outcome always present.
             "accessory_only": output["diagnostics"]["accessory_only"],
+            # Schema v23: structured deload evaluation survives
+            # infeasibility.
+            "deload_evaluation": output["diagnostics"]["deload_evaluation"],
         },
         "warnings": [],
     }

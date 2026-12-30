@@ -67,7 +67,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 22
+    assert document["schema_version"] == 23
     # e1RM rep caps travel as supplied policy (thresholds YAML via
     # the profile), never as a core/checker constant.
     assert document["history"]["e1rm_policy"]["max_reliable_reps"] == 10
@@ -200,12 +200,18 @@ def test_exports_full_document_for_synthetic_session() -> None:
     # Programme facts are always present in v7, even with no anchor /
     # no observed landmark history.
     assert "undulation" in document
-    # Load-reduction facts (schema v7, #96 PR A): deload decision
-    # facts are adapter-stamped, so the exporter emits nulls plus the
-    # profile-resolved YAML config; candidate ceiling/component
-    # facts and the YAML bands/weights travel in the document.
-    assert document["deload"]["applied"] is None
-    assert document["deload"]["suggestion"] is None
+    # Deload facts (schema v23, #98 PR 5): no supplied decision;
+    # the exporter emits the profile-resolved policy plus bounded
+    # raw schedule rows (exporter-alone presentation "none"), and
+    # the checker derives nothing for it.
+    assert "applied" not in document["deload"]
+    assert "suggestion" not in document["deload"]
+    assert document["deload"]["policy"]["scheduled"]["every_weeks"] == 6
+    assert document["deload"]["policy"]["reactive"]["local"][
+        "scope_confidences"
+    ] == ["likely", "strong"]
+    assert document["deload"]["schedule"]["presentation"] == "none"
+    assert document["safety"]["load_weights"] == {"direct": 2, "indirect": 1}
     assert document["deload"]["config"]["load_multiplier"] == 0.9
     assert document["deload"]["config"]["primary_rir_cap"] == 4
     assert prepared_ssb["load_adjustment"]["injury_ceiling"] == 1.0

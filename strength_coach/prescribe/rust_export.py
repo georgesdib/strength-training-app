@@ -19,6 +19,15 @@ would see:
   through `StoreView`; safety facts travel as raw bounded rows plus
   resolved policy in the `safety` block (schema v19, issue #98 PR 2)
   and are derived by the core;
+* deload schedule/ledger state travels as raw bounded rows plus the
+  full resolved trigger policy in the `deload` block (schema v23,
+  issue #98 PR 5), with symptom attribution fields and per-region
+  deload policy in the `safety` block; the core derives the due
+  scheduled event, acceptance overlay, reactive spinal/local
+  triggers, precedence and scope. No applied/suggestion decision
+  is stamped here or by the prescriber; ledger writes and human
+  copy stay adapter-side. The exporter alone presents `none`
+  (no derivation) unless the caller passes a `DeloadContext`;
 * volume/exposure/spinal history travels as raw bounded rows plus
   resolved policy in the `volume` block (schema v22, issue #98 PR 4),
   reusing `history.continuity_sets` as the only working-set source;
@@ -105,11 +114,10 @@ Known stubs (also in rust/README.md):
   The factor bands/weights/threshold/component policy travel in
   `settings.load_adjustment` from `thresholds.v1.yaml`, and the
   deload prescription constants travel in `deload.config` from the
-  profile-resolved `deload.v1.yaml`. The deload *decision* itself is
-  a request fact the adapter stamps (`rust_prescriber.export_document`:
-  scheduled/reactive/scope/acceptance stay adapter-side, derivation
-  in core is issue #98); the exporter alone emits applied/suggestion
-  null. The core owns the arithmetic, so no Python injury/per-lift/
+  profile-resolved `deload.v1.yaml`, and the trigger policy plus
+  raw schedule/ledger rows travel in `deload.policy`/`deload.schedule`
+  (schema v23): the core derives scheduled/reactive/scope/acceptance
+  and owns the arithmetic, so no Python injury/per-lift/
   deload reducer runs flag-on and nothing can double-apply. The
   The per-lift history reads the candidate group's last working day
   whenever it was plus its prior-baseline window, and VBT rows are
@@ -215,6 +223,9 @@ from strength_coach.domain.rir import target_for as rir_target_for
 from strength_coach.features import (
     breaks as breaks_feature,
 )
+from strength_coach.features import (
+    deload as deload_feature,
+)
 from strength_coach.features import demands as demands_feature
 from strength_coach.features import (
     derived as derived_feature,
@@ -250,7 +261,7 @@ from strength_coach.rules import registry as rules_registry
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -1271,6 +1282,7 @@ def _volume_document(
             volume_key = None if volume_key is None else str(volume_key)
         spinal_cost = entity.get("spinal_cost")
         projection[str(exercise_id)] = {
+            "label": str(entity.get("display") or exercise_id),
             "pattern": pattern,
             "volume_target_key": volume_key,
             "primary_muscles": [
@@ -1529,6 +1541,7 @@ def _safety_document(
     thresholds: Thresholds,
     candidates: list[str],
     taxonomy: Mapping[str, Any],
+    deload_lookback_days: int,
 ) -> dict[str, Any]:
     """Raw safety rows + resolved safety policy (schema v19, #98 PR 2).
 
@@ -1543,6 +1556,11 @@ def _safety_document(
       before the window — flare state persists until a level-0 row
       and has no age bound, so the carry-ins are what keep an old
       flare visible without shipping the whole log;
+    * symptom rows in the local-deload lookback window
+      (`deload_lookback_days` before the session through the day
+      after it, for the next-morning exposure reading), with their
+      attribution fields (schema v23) — the union bound covers
+      every row the local trigger can read;
     * the latest suitability rating per pool candidate on or
       before the date (bounded by pool size);
     * constraint records that can match a pool candidate by
@@ -1562,6 +1580,8 @@ def _safety_document(
         or injury_config.flare_mild_max_level is None
         or injury_config.flare_full_min_level is None
         or injury_config.back_flare_region is None
+        or injury_config.load_weight_direct is None
+        or injury_config.load_weight_indirect is None
         or not injury_config.regions
     ):
         raise ValueError(
@@ -1585,13 +1605,38 @@ def _safety_document(
             "recorded_on": str(row["created_at"])[:10],
             "timing": str(row["timing"]),
             "level": int(row["level"]),
+            "attributed_session_id": row["attributed_session_id"],
+            "attributed_exercise_id": row["attributed_exercise_id"],
+            "attribution_confidence": row["attribution_confidence"],
         }
 
+    symptom_columns = (
+        "log_id, region, logged_on, created_at, timing, level, "
+        "attributed_session_id, attributed_exercise_id, attribution_confidence"
+    )
+
     for row in conn.execute(
-        f"SELECT log_id, region, logged_on, created_at, timing, level "
+        f"SELECT {symptom_columns} "
         f"FROM symptom_log WHERE lower(region) IN ({placeholders}) "
         f"AND logged_on >= ? AND logged_on <= ? ORDER BY log_id",
         (*region_names, window_start, for_date),
+    ):
+        add_symptom(row)
+    # Local-deload lookback union (schema v23): every row the
+    # local trigger can read, including the next-morning reading
+    # for an exposure on the session date.
+    local_start = (
+        dt.date.fromisoformat(for_date)
+        - dt.timedelta(days=int(deload_lookback_days))
+    ).isoformat()
+    local_end = (
+        dt.date.fromisoformat(for_date) + dt.timedelta(days=1)
+    ).isoformat()
+    for row in conn.execute(
+        f"SELECT {symptom_columns} "
+        f"FROM symptom_log WHERE lower(region) IN ({placeholders}) "
+        f"AND logged_on >= ? AND logged_on <= ? ORDER BY log_id",
+        (*region_names, local_start, local_end),
     ):
         add_symptom(row)
     for region in region_names:
@@ -1603,7 +1648,7 @@ def _safety_document(
                 (region, for_date, for_date) if known_as_of else (region, for_date)
             )
             row = conn.execute(
-                f"SELECT log_id, region, logged_on, created_at, timing, level "
+                f"SELECT {symptom_columns} "
                 f"FROM symptom_log WHERE lower(region) = ? AND logged_on <= ? "
                 f"{clause} ORDER BY logged_on DESC, log_id DESC LIMIT 1",
                 params,
@@ -1707,7 +1752,13 @@ def _safety_document(
         "injury_regions": [
             {
                 "region": rule.region,
+                "label": str(rule.label),
                 "signal_enabled": bool(rule.signal_enabled),
+                "deload_enabled": bool(rule.deload_enabled),
+                "attribution_scope_enabled": bool(
+                    rule.attribution_scope_enabled
+                ),
+                "min_session_load": int(rule.min_session_load),
                 "max_entry_age_days": int(rule.max_entry_age_days),
                 "direct": link(rule.direct),
                 "indirect": link(rule.indirect),
@@ -1715,6 +1766,10 @@ def _safety_document(
             }
             for rule in regions
         ],
+        "load_weights": {
+            "direct": int(injury_config.load_weight_direct),
+            "indirect": int(injury_config.load_weight_indirect),
+        },
         "load_ceiling": {
             "direct": float(injury_config.ceiling_direct),
             "indirect": float(injury_config.ceiling_indirect),
@@ -1736,6 +1791,91 @@ def _safety_document(
     }
 
 
+def _deload_document(
+    conn: sqlite3.Connection,
+    view: StoreView,
+    *,
+    for_date: str,
+    profile: Mapping[str, Any],
+    context: deload_feature.DeloadContext,
+) -> dict[str, Any]:
+    """Raw deload schedule/ledger rows + resolved policy (v23, #125).
+
+    The core derives the due scheduled occurrence, the acceptance
+    overlay, deferral presentability, the reactive spinal/local
+    triggers, precedence and scope from these facts; no decision
+    is resolved here. Bounds:
+
+    * breaks: every declared-break row that can cover the session
+      or shift the anchor (starts on/before the session, ends
+      on/after the block anchor), plus the cancellation closure
+      in both directions;
+    * postponements/decisions: ledger rows recorded at or before
+      the session date, in ledger order (the append-only ledgers
+      are small; the date bound is the stated bound);
+    * a frozen schedule (queued build) replaces the live rows
+      verbatim, so the build derives from the state the owner
+      answered.
+
+    Policy is the profile-resolved `view.features.deload`: every
+    trigger threshold and the arithmetic constants, fail-fast
+    from YAML/profile resolution, no code default.
+    """
+    cfg = view.features.deload
+    if context.frozen_schedule is not None:
+        frozen = context.frozen_schedule
+        breaks = [dict(row) for row in frozen.get("breaks") or []]
+        postponements = [dict(row) for row in frozen.get("postponements") or []]
+        decisions = [dict(row) for row in frozen.get("decisions") or []]
+    else:
+        rows = deload_feature.schedule_rows(
+            conn, for_date, profile.get("block_start_date")
+        )
+        breaks = rows["breaks"]
+        postponements = rows["postponements"]
+        decisions = rows["decisions"]
+    return {
+        "config": {
+            "set_reduction": int(cfg.set_reduction),
+            "minimum_sets": int(cfg.minimum_sets),
+            "include_essential": bool(cfg.include_essential),
+            "load_multiplier": float(cfg.load_multiplier),
+            "rir_add": int(cfg.rir_add),
+            "primary_rir_cap": _working_rir(
+                cfg.primary_rir_cap, "deload primary_rir_cap"
+            ),
+        },
+        "policy": {
+            "enabled": bool(cfg.enabled),
+            "scheduled": {
+                "enabled": bool(cfg.scheduled_enabled),
+                "every_weeks": int(cfg.every_weeks),
+            },
+            "reactive": {
+                "enabled": bool(cfg.reactive_enabled),
+                "consecutive_weeks": int(cfg.reactive_weeks),
+                "consecutive_flares": int(cfg.reactive_flares),
+                "local": {
+                    "enabled": bool(cfg.local_enabled),
+                    "scope": str(cfg.local_scope),
+                    "lookback_days": int(cfg.local_lookback_days),
+                    "scope_confidences": list(cfg.local_scope_confidences),
+                },
+            },
+        },
+        "schedule": {
+            "presentation": context.presentation,
+            "issuance_id": context.issuance_id,
+            "pending_owner_decision": context.pending_owner_decision,
+            "pending_event_id": context.pending_event_id,
+            "breaks": breaks,
+            "postponements": postponements,
+            "decisions": decisions,
+        },
+    }
+
+
+
 def build_document(
     conn: sqlite3.Connection,
     *,
@@ -1745,6 +1885,7 @@ def build_document(
     node_budget: int | None = None,
     store: StoreView | None = None,
     forced_slot: ForcedSlot | None = None,
+    deload_context: deload_feature.DeloadContext | None = None,
 ) -> dict[str, Any]:
     """Resolve one input document from an open connection.
 
@@ -2036,6 +2177,7 @@ def build_document(
             thresholds=thresholds,
             candidates=all_candidates,
             taxonomy=taxonomy,
+            deload_lookback_days=int(view.features.deload.local_lookback_days),
         ),
         "session_fit": session_fit,
         "trims": _trim_supplied(
@@ -2043,25 +2185,13 @@ def build_document(
             profile=profile,
             spinal_rule=spinal_rule,
         ),
-        "deload": {
-            # Decision facts are request state the adapter stamps
-            # (rust_prescriber.export_document); the exporter alone
-            # resolves no deload state. Config is the profile-
-            # resolved YAML prescription arithmetic, always present
-            # so the document states the configuration honestly.
-            "applied": None,
-            "suggestion": None,
-            "config": {
-                "set_reduction": int(view.features.deload.set_reduction),
-                "minimum_sets": int(view.features.deload.minimum_sets),
-                "include_essential": bool(view.features.deload.include_essential),
-                "load_multiplier": float(view.features.deload.load_multiplier),
-                "rir_add": int(view.features.deload.rir_add),
-                "primary_rir_cap": _working_rir(
-                    view.features.deload.primary_rir_cap, "deload primary_rir_cap"
-                ),
-            },
-        },
+        "deload": _deload_document(
+            conn,
+            view,
+            for_date=for_date,
+            profile=profile,
+            context=deload_context or deload_feature.NO_DELOAD,
+        ),
         "settings": {
             "dwell": {
                 "target": int(settings.dwell_target),

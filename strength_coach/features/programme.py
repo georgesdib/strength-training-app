@@ -125,30 +125,14 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
         # intervention, so it must not silently clear on the second projected session. The
         # date-specific settings come from the profile version in force on that date.
         # A scheduled deload is only a suggestion in the forecast; it is never applied here.
-        reactive = None
-        scheduled = None
-        if apply_deload:
-            reactive = deload_feature.reactive_decision(
-                conn, date.isoformat(), history=history, config=resolved.deload,
-            )
-            scheduled = deload_feature.scheduled_decision(
-                conn, date.isoformat(), config=resolved.deload,
-            )
         # A deferral is not presentable here: this forecast is not a prescription request, so
         # it has no issuance to spend on it. Issuance asks again (deferral_reconsiderable).
         # A reactive local deload no longer suppresses the annotation: it is narrower, not
         # stricter, than the scheduled decision, so the forecast must not imply the week is
-        # already reduced everywhere (DEC-PROGRAMME-14). The suggestion
-        # travels into the build (issue #96 PR A): flag-on the core
-        # records it, flag-off the engine applies suggest — either
-        # way it is recorded exactly once.
-        scheduled_suggestion = None
-        suggestion_fact = None
-        if scheduled is not None and scheduled.owner_decision is None:
-            scheduled_suggestion = deload_feature.suggestion_copy(
-                scheduled, reactive, config=resolved.deload
-            )
-            suggestion_fact = (scheduled, scheduled_suggestion)
+        # already reduced everywhere (DEC-PROGRAMME-14). The build derives
+        # both under the forecast presentation (issue #125): reactive
+        # applies, scheduled is only ever suggested, and only while the
+        # owner has not decided.
         prescription = build_prescription(
             conn,
             for_date=date.isoformat(),
@@ -161,17 +145,21 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
             vbt=vbt,
             apply_selection=apply_selection,
             selection_confirmed=selection_confirmed,
-            deload_decision=reactive,
-            deload_suggestion=suggestion_fact,
+            deload_context=(
+                deload_feature.DeloadContext(presentation="forecast")
+                if apply_deload else deload_feature.NO_DELOAD
+            ),
             use_resolver=False,
             projected_items=tuple(prior_items),
             projected_sessions=prior_sessions,
         )
+        deload_note = prescription.notes.get("deload") or {}
+        suggestion_note = prescription.notes.get("deload_suggestion") or {}
         out.append(ProgrammeEntry(
             date.isoformat(), prescription, prescription.session_type,
-            reactive.reason if reactive else None,
-            deload_suggestion=scheduled_suggestion,
-            deload_applied=reactive is not None,
+            deload_note.get("reason"),
+            deload_suggestion=suggestion_note.get("reason"),
+            deload_applied=bool(deload_note),
         ))
         for item in prescription.items:
             projected_items.setdefault(week_start, []).append({

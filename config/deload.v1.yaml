@@ -13,9 +13,9 @@ scheduled:
   # Six weeks is a conservative default. It is deliberately not justified as an optimum:
   # the evidence does not establish one. Change here, not in code.
   every_weeks: 6
-  # Scheduled deloads use the declared block_start_date as the anchor. Without an anchor
-  # there is no honest calendar position, so only reactive triggers run.
-  anchor_required: true
+  # Scheduled deloads use the declared block_start_date as the anchor. There is no
+  # anchor-free schedule: without an anchor there is no honest calendar position, so
+  # only reactive triggers run (issue #125 retired the old anchor_required switch).
 
 reactive:
   enabled: true
@@ -36,10 +36,14 @@ reactive:
     enabled: true
     # Which exercises a regional deload reduces. "attributed" narrows the scope to the lift(s)
     # the athlete named on the qualifying flare readings when the attribution is usable
-    # (confidence likely/strong, the lift is in the region map, the evidence is fresh); the low
-    # back always keeps the map because MOD-BACK-001 owns the back response. "mapped"
+    # (confidence in scope_confidences below, the lift is in the region map, the evidence
+    # is fresh); a region whose injuries policy.attribution_scope is false (the low back,
+    # because MOD-BACK-001 owns the back response) always keeps the map. "mapped"
     # restores the region-map-only scope. DEC-PROGRAMME-15, INJURY-SIGNAL.md section 4.7.
     scope: attributed
+    # Attribution confidences that may narrow the scope. `possible` stays display-only:
+    # a suspected lift is not enough to narrow a safety cut (DEC-PROGRAMME-15).
+    scope_confidences: [likely, strong]
     # How far back a flaring exposure still counts. Bounded on purpose: a long layoff ends the
     # sequence rather than keeping a deload attached to training that is no longer happening.
     lookback_days: 21

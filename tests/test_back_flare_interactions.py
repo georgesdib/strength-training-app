@@ -187,7 +187,7 @@ def test_deload_composes_with_the_flare_ceiling():
         log_flare(store.connection, "2024-01-02")
         prescription = build_prescription(
             store.connection, for_date="2024-01-02", session_type="squat",
-            deload_decision=DeloadDecision(reason="test deload", trigger="test"),
+            _deload_derived=(DeloadDecision(reason="test deload", trigger="test"), None, {"status": "not_activated"}),
         )
 
     erector = item(prescription, "back_extension")

@@ -1,8 +1,12 @@
 """Apply a deload decision to prescription items.
 
-The decision itself lives in `features.deload`. This layer owns the item arithmetic. The
-reducer is one-way: it never raises a set count, never removes an exercise and never pushes a
-primary-compound RIR outside the configured cap.
+The decision itself lives in `features.deload` (flag-off) or is derived
+by the Rust core from raw facts (flag-on, schema v23). This layer owns
+the item arithmetic and the adapter warning/note composition both
+paths share: the core returns structured facts, never copy. The
+reducer is one-way: it never raises a set count, never removes an
+exercise and never pushes a primary-compound RIR outside the
+configured cap.
 """
 
 from __future__ import annotations
@@ -32,9 +36,7 @@ def suggest(
     text = reason or decision.reason
     return replace(
         prescription,
-        warnings=prescription.warnings + (
-            f"deload suggested: {text}; train as planned unless confirmed",
-        ),
+        warnings=prescription.warnings + (suggestion_warning(text),),
         notes={
             **prescription.notes,
             "deload_suggestion": {
@@ -45,6 +47,90 @@ def suggest(
             },
         },
     )
+
+
+
+def deload_warning(decision: DeloadDecision, cfg: DeloadConfig) -> str:
+    """The MOD-DELOAD-001 warning copy for one applied decision.
+
+    One composer for the flag-off reducer and the flag-on
+    conversion (which builds the decision from the core's
+    structured outcome), so the safety story cannot drift
+    between paths.
+    """
+    label = "reactive deload: " if "reactive" in decision.trigger else ""
+    if decision.scope == "local":
+        # The warning is the whole safety story for an automatic scoped change: which region,
+        # which evidence, what it did, and the one action that clears it.
+        if decision.scope_source == "attributed":
+            scope_label = f"{len(decision.exercise_ids)} attributed exercise(s)"
+            unchanged = "items outside the scope unchanged"
+        elif decision.scope_source == "mixed":
+            scope_label = f"{len(decision.exercise_ids)} exercises"
+            unchanged = "attribution used where recorded; items outside the scope unchanged"
+        else:
+            scope_label = f"{len(decision.exercise_ids)} mapped exercises"
+            unchanged = "unrelated patterns unchanged"
+        return (
+            f"MOD-DELOAD-001: {decision.reason}; "
+            f"in scope: {scope_label} "
+            f"({', '.join(decision.regions)}); "
+            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
+            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
+            f"RIR +{cfg.rir_add}; {unchanged}. "
+            f"Clears with a level 0 reading."
+        )
+    elif decision.scope == "spinal_cost":
+        return (
+            f"MOD-DELOAD-001: {label}{decision.reason}; "
+            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
+            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
+            f"RIR +{cfg.rir_add}; in scope: {len(decision.exercise_ids)} high-fatigue "
+            f"spinal exercise(s); unrelated work unchanged. Clears when the weekly spinal "
+            f"cost returns under the cap."
+        )
+    else:
+        return (
+            f"MOD-DELOAD-001: {label}{decision.reason}; "
+            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
+            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
+            f"RIR +{cfg.rir_add}"
+        )
+
+
+def deload_note(
+    decision: DeloadDecision,
+    cfg: DeloadConfig,
+    *,
+    items_changed_sets: int,
+    items_changed_loads: int,
+    rir_capped: int,
+) -> dict:
+    """The documented `deload` note shape for one applied decision."""
+    return {
+        "trigger": decision.trigger,
+        "reason": decision.reason,
+        "block_week": decision.block_week,
+        "scope": decision.scope,
+        "scope_source": decision.scope_source,
+        "attribution": list(decision.attribution),
+        "regions": list(decision.regions),
+        "patterns": list(decision.patterns),
+        "evidence": list(decision.evidence),
+        "policy": decision.policy,
+        "set_reduction": cfg.set_reduction,
+        "minimum_sets": cfg.minimum_sets,
+        "load_multiplier": cfg.load_multiplier,
+        "rir_add": cfg.rir_add,
+        "items_changed_sets": items_changed_sets,
+        "items_changed_loads": items_changed_loads,
+        "rir_capped": rir_capped,
+    }
+
+
+def suggestion_warning(text: str) -> str:
+    """The suggestion warning copy for composed suggestion text."""
+    return f"deload suggested: {text}; train as planned unless confirmed"
 
 
 def apply_items(
@@ -132,63 +218,13 @@ def apply_items(
             rationale_refs=item.rationale_refs + refs,
             load_factor=item.load_factor * applied_ratio,
         ))
-    label = "reactive deload: " if "reactive" in decision.trigger else ""
-    if decision.scope == "local":
-        # The warning is the whole safety story for an automatic scoped change: which region,
-        # which evidence, what it did, and the one action that clears it.
-        if decision.scope_source == "attributed":
-            scope_label = f"{len(decision.exercise_ids)} attributed exercise(s)"
-            unchanged = "items outside the scope unchanged"
-        elif decision.scope_source == "mixed":
-            scope_label = f"{len(decision.exercise_ids)} exercises"
-            unchanged = "attribution used where recorded; items outside the scope unchanged"
-        else:
-            scope_label = f"{len(decision.exercise_ids)} mapped exercises"
-            unchanged = "unrelated patterns unchanged"
-        warning = (
-            f"MOD-DELOAD-001: {decision.reason}; "
-            f"in scope: {scope_label} "
-            f"({', '.join(decision.regions)}); "
-            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
-            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
-            f"RIR +{cfg.rir_add}; {unchanged}. "
-            f"Clears with a level 0 reading."
-        )
-    elif decision.scope == "spinal_cost":
-        warning = (
-            f"MOD-DELOAD-001: {label}{decision.reason}; "
-            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
-            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
-            f"RIR +{cfg.rir_add}; in scope: {len(decision.exercise_ids)} high-fatigue "
-            f"spinal exercise(s); unrelated work unchanged. Clears when the weekly spinal "
-            f"cost returns under the cap."
-        )
-    else:
-        warning = (
-            f"MOD-DELOAD-001: {label}{decision.reason}; "
-            f"sets -{cfg.set_reduction} (floor {cfg.minimum_sets}), "
-            f"load factor {cfg.load_multiplier:.0%} (most restrictive), "
-            f"RIR +{cfg.rir_add}"
-        )
-    note = {
-        "trigger": decision.trigger,
-        "reason": decision.reason,
-        "block_week": decision.block_week,
-        "scope": decision.scope,
-        "scope_source": decision.scope_source,
-        "attribution": list(decision.attribution),
-        "regions": list(decision.regions),
-        "patterns": list(decision.patterns),
-        "evidence": list(decision.evidence),
-        "policy": decision.policy,
-        "set_reduction": cfg.set_reduction,
-        "minimum_sets": cfg.minimum_sets,
-        "load_multiplier": cfg.load_multiplier,
-        "rir_add": cfg.rir_add,
-        "items_changed_sets": changed_sets,
-        "items_changed_loads": changed_loads,
-        "rir_capped": capped_rir,
-    }
+    warning = deload_warning(decision, cfg)
+    note = deload_note(
+        decision, cfg,
+        items_changed_sets=changed_sets,
+        items_changed_loads=changed_loads,
+        rir_capped=capped_rir,
+    )
     return tuple(out), warning, note, "fatigue_reduced"
 
 

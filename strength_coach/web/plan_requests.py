@@ -230,6 +230,13 @@ def queue_plan_request(
     scheduled_snapshot = _scheduled_decision_snapshot(
         conn, scheduled, decision_request, operation, issued_plan_id
     )
+    # Freeze the raw schedule/ledger rows after any decision write, so
+    # the queued build derives the deload from the state the owner
+    # answered (issue #125) instead of a precomputed decision.
+    profile = dict(queries.athlete_profile(conn, as_of=today) or {})
+    frozen_schedule = deload_feature.schedule_rows(
+        conn, today, profile.get("block_start_date")
+    )
 
     created = now if now is not None else ios_workflow.now()
     if created.tzinfo is None:
@@ -252,6 +259,7 @@ def queue_plan_request(
         settings=settings,
         build_inputs={
             "scheduled_deload": scheduled_snapshot,
+            "deload_schedule": frozen_schedule,
             "drop_confirmed": confirmations.get("drop") is True,
             "illness_recovery": bool(recovery),
             "illness_started_on": illness_state.get("started_on"),

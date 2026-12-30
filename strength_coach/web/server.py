@@ -7904,32 +7904,38 @@ class Handler(BaseHTTPRequestHandler):
                 {"top_set_intent": "must be off, preferred or required"},
             )
         resolved_settings = settings_profile.feature_settings(conn, for_date)
-        deload_diagnostics: dict[str, Any] = {}
+        # Read-only presentation state for the payload; the build itself
+        # derives the deload under the preview presentation (issue #125):
+        # an accepted scheduled decision applies the full deload and
+        # subsumes a local reactive scope (DEC-PROGRAMME-14), an
+        # undecided or deferred one is suggested.
         reactive = deload_feature.reactive_decision(
             conn, for_date, config=resolved_settings.deload,
-            diagnostics=deload_diagnostics,
         )
         scheduled = deload_feature.scheduled_decision(
             conn, for_date, config=resolved_settings.deload,
             include_deferred=True,
         )
-        deload_decision = reactive
-        scheduled_suggestion = None
-        if scheduled is not None:
-            if scheduled.owner_decision == "accepted":
-                # Full scope subsumes the local reactive scope, and only one decision ever
-                # reaches the reducer, so the overlap cannot compound (DEC-PROGRAMME-14).
-                deload_decision = scheduled
-            elif scheduled.owner_decision in (None, "deferred"):
-                scheduled_suggestion = scheduled
+        scheduled_suggestion = (
+            scheduled
+            if scheduled is not None
+            and scheduled.owner_decision in (None, "deferred")
+            else None
+        )
+        preview_context = deload_feature.DeloadContext(presentation="preview")
         options = EvaluationInputs(
             minimum_session=minimum_session,
             minimum_target_minutes=target_minutes,
             minimum_include_main=minimum_include_main,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
-            deload_decision=deload_decision,
-            deload_diagnostics=deload_diagnostics,
+            deload_derived=deload_feature.compose_build_decision(
+                conn, for_date, preview_context,
+                config=resolved_settings.deload,
+                injury_config=resolved_settings.injury_config(
+                    injury_signal.InjuryConfig.load()
+                ),
+            ),
             drop_confirmed=_truth(body.get("drop_confirmed")),
             top_set_intent=top_set_intent,
         )
@@ -7954,21 +7960,10 @@ class Handler(BaseHTTPRequestHandler):
                     minimum_include_main=minimum_include_main,
                     technique_throttle=technique_throttle,
                     technique_throttle_pattern=technique_patterns,
-                    deload_decision=deload_decision,
-                    # Suggestion-only deload travels into the build
-                    # (issue #96 PR A) so the Rust preview records
-                    # the same note/warning generation will.
-                    deload_suggestion=(
-                        (
-                            scheduled_suggestion,
-                            deload_feature.suggestion_copy(
-                                scheduled_suggestion, reactive,
-                                config=resolved_settings.deload,
-                            ),
-                        )
-                        if scheduled_suggestion is not None else None
-                    ),
-                    deload_diagnostics=deload_diagnostics,
+                    # The preview presentation derives applied/suggested
+                    # in the build, so the Rust preview records the same
+                    # note/warning generation will (issue #125).
+                    deload_context=preview_context,
                     drop_confirmed=_truth(body.get("drop_confirmed")),
                     top_set_intent=top_set_intent,
                 )
@@ -8027,15 +8022,23 @@ class Handler(BaseHTTPRequestHandler):
                 "details": exc.details,
             }
         prescription = resolved.prescription
+        derived_applied, derived_suggestion, _derived_diag = (
+            options.deload_derived or (None, None, {})
+        )
         suggestion_reason = (
             deload_feature.suggestion_copy(
-                scheduled_suggestion, reactive, config=resolved_settings.deload
+                derived_suggestion,
+                derived_applied
+                if derived_applied is not None
+                and derived_applied.trigger in ("reactive", "reactive_local")
+                else None,
+                config=resolved_settings.deload,
             )
-            if scheduled_suggestion is not None else None
+            if derived_suggestion is not None else None
         )
-        if scheduled_suggestion is not None and suggestion_reason is not None:
+        if derived_suggestion is not None and suggestion_reason is not None:
             prescription = deload_mod.suggest(
-                prescription, scheduled_suggestion, reason=suggestion_reason
+                prescription, derived_suggestion, reason=suggestion_reason
             )
         assignment = dict(resolved.assignment)
         choices = []
@@ -8268,20 +8271,15 @@ class Handler(BaseHTTPRequestHandler):
                 "top_set_intent must be off, preferred or required",
                 {"top_set_intent": "must be off, preferred or required"},
             )
-        # --- deload decision, resolved before the build ---
-        # Resolve deload before building: it must run before minimum session and final
-        # validation, not after validation.
+        # --- deload gate state, resolved before the build ---
+        # The ledger-facing state (event identity, deferral spending,
+        # the owner's answer) is adapter work; the build derives the
+        # trigger/scope itself under the issuance presentation, before
+        # minimum session and final validation (issue #125).
         resolved = settings_profile.feature_settings(conn, for_date)
-        deload_diagnostics: dict[str, Any] = {}
-        reactive = deload_feature.reactive_decision(
-            conn, for_date, config=resolved.deload,
-            diagnostics=deload_diagnostics,
-        )
         scheduled = deload_feature.scheduled_decision(
             conn, for_date, config=resolved.deload, include_deferred=True
         )
-        deload_decision = None
-        scheduled_suggestion = None
         decision_request = body.get("scheduled_deload_decision")
         decision_id = scheduled.owner_decision_id if scheduled is not None else None
         # One identity per build: this request is a distinct issuance, which is what makes a
@@ -8296,30 +8294,22 @@ class Handler(BaseHTTPRequestHandler):
             scheduled, decision_request, request_issuance_id
         )
         # An accepted scheduled decision applies the full deload and subsumes a local reactive
-        # scope; only one decision reaches the reducer, so the overlap cannot compound.
-        if scheduled is not None and owner_decision == "accepted":
-            deload_decision = scheduled
-        elif reactive is not None:
-            deload_decision = reactive
-        # This build is a fresh issuance (minted above), so a deferral asks again here; the
-        # same rule the programme header and the nudge use.
-        if (
-            scheduled is not None
-            and owner_decision != "accepted"
-            and decision_request is None
-            and (
-                owner_decision is None
-                or deload_feature.deferral_reconsiderable(
-                    scheduled, issuance_id=request_issuance_id
-                )
-            )
-        ):
-            scheduled_suggestion = scheduled
-        suggestion_reason = (
-            deload_feature.suggestion_copy(
-                scheduled_suggestion, reactive, config=resolved.deload
-            )
-            if scheduled_suggestion is not None else None
+        # scope; only one decision reaches the reducer, so the overlap cannot compound. This
+        # build is a fresh issuance (minted above), so a deferral asks again here; the same
+        # rule the programme header and the nudge use. Both are derived in
+        # the build from this context: the owner's answer rides as the
+        # pending overlay because its ledger write lands after the build.
+        deload_context = deload_feature.DeloadContext(
+            presentation="issuance",
+            issuance_id=request_issuance_id,
+            pending_owner_decision=(
+                owner_decision if pending_decision_write is not None else None
+            ),
+            pending_event_id=(
+                scheduled.event_id
+                if pending_decision_write is not None and scheduled is not None
+                else None
+            ),
         )
         # --- single deterministic build ---
         prescription = build_prescription(
@@ -8330,16 +8320,7 @@ class Handler(BaseHTTPRequestHandler):
             minimum_target_minutes=target_minutes,
             minimum_include_main=minimum_include_main,
             minimum_accessories_only=minimum_accessories_only,
-            deload_decision=deload_decision,
-            # Suggestion-only deload travels into the build (issue
-            # #96 PR A): core records it flag-on, engine suggest
-            # flag-off, exactly once either way.
-            deload_suggestion=(
-                (scheduled_suggestion, suggestion_reason)
-                if scheduled_suggestion is not None and suggestion_reason is not None
-                else None
-            ),
-            deload_diagnostics=deload_diagnostics,
+            deload_context=deload_context,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
             drop_confirmed=_truth(body.get("drop_confirmed")),
@@ -8400,11 +8381,12 @@ class Handler(BaseHTTPRequestHandler):
             except deload_feature.ScheduledDeloadDecisionError as exc:
                 raise FieldError(str(exc), {"decision": str(exc)}) from exc
         payload = prescription_dict(prescription)
+        suggestion_note = prescription.notes.get("deload_suggestion") or {}
         payload["scheduled_deload"] = (
             {
                 "event_id": scheduled.event_id,
                 "decision_id": decision_id,
-                "reason": suggestion_reason or scheduled.reason,
+                "reason": suggestion_note.get("reason") or scheduled.reason,
                 "window_starts_on": scheduled.window_starts_on,
                 "window_ends_on": scheduled.window_ends_on,
                 "owner_decision": owner_decision,

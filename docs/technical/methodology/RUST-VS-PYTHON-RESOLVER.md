@@ -55,8 +55,13 @@ groups, exposure signal/groups/abstentions, MRV prior sets and spinal
 week/prior/mix/spent — into the core from raw volume rows/policy plus
 the continuity set rows (schema v22); profile landmark/MRV overrides,
 profile set accounting and profile spinal factors now reach those
-derivations flag-on. Still adapter-side: the deload decision (PR 5 of
-[#98](https://github.com/georgesdib/strength-training-app/issues/98)).
+derivations flag-on. Issue #98 PR 5 moved the deload decision —
+scheduled/reactive/local trigger, scope, precedence and
+presentation composition — into the core from raw schedule/ledger
+rows, symptom attribution and resolved policy (schema v23);
+acceptance/deferral/issuance ledger writes and all deload copy
+stay adapter-side, and read-only decision surfaces stay on the
+Python helpers until the read-only core call (#126).
 The field-by-field ownership ledger is
 [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
 cross-repository host-adapter contract is

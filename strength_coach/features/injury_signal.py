@@ -6,7 +6,8 @@ region (low back, biceps, knee, and any region added to `config/injuries.v1.yaml
 Four ideas hold it together:
 
 1. **Exposure is measured, not assumed.** A region is loaded by an exercise according to the
-   link table in `config/injuries.v1.yaml`; direct loading weighs 2, indirect 1. The table is
+   link table in `config/injuries.v1.yaml`; direct/indirect set weights are the YAML
+   `load_weights` policy (shipped 2/1). The table is
    a mechanical mapping, not a causal claim (ASSUMPTION-10).
 2. **Tolerance needs a reading after the load.** A loaded session counts as *tolerated* only
    when a symptom reading exists in the following window and no flare appears in it. No
@@ -64,8 +65,6 @@ _SEVERITY = {
     STATUS_ACTIVE: 4,
 }
 
-WEIGHT_DIRECT = 2
-WEIGHT_INDIRECT = 1
 
 
 class InjuryConfigError(ValueError):
@@ -129,6 +128,16 @@ class RegionRule:
     # suppressing exercises or easing prescriptions (DEC-SYMPTOM-06).
     signal_enabled: bool = True
     deload_enabled: bool = True
+    # Whether athlete attribution may narrow this region's local-deload scope
+    # (`policy.attribution_scope`, issue #125). The per-region flag is the authority:
+    # the low back ships disabled because MOD-BACK-001 owns its response. Changing it
+    # only affects local-deload attribution narrowing, nothing else.
+    attribution_scope_enabled: bool = True
+    # Exposure set weights resolved from YAML `load_weights` (issue #125), carried on
+    # the rule so every consumer reads the same resolved policy. Required in the
+    # document; the defaults here only serve direct construction in tests.
+    load_weight_direct: int = 2
+    load_weight_indirect: int = 1
     # The one region the back-flare stage reads (`policy.back_flare`
     # in injuries.v1.yaml, issue #98 PR 2). Structural: exactly one
     # region carries it, validated at load.
@@ -136,9 +145,9 @@ class RegionRule:
 
     def weight(self, exercise_id: str, props: Mapping[str, Any]) -> int:
         if self.direct.matches(exercise_id, props):
-            return WEIGHT_DIRECT
+            return self.load_weight_direct
         if self.indirect.matches(exercise_id, props):
-            return WEIGHT_INDIRECT
+            return self.load_weight_indirect
         return 0
 
     def window_days(self, prior_flares: int) -> int:
@@ -174,6 +183,10 @@ class InjuryConfig:
     # skipped by the generic ceiling because that stage owns its response.
     flare_mild_max_level: int | None = None
     flare_full_min_level: int | None = None
+    # Exposure set weights (`load_weights`, issue #125). `None` only marks the
+    # missing-file empty config; a present document must state both, fail-fast.
+    load_weight_direct: int | None = None
+    load_weight_indirect: int | None = None
     source_path: Path = Path()
 
     @property
@@ -219,6 +232,14 @@ class InjuryConfig:
         taxonomy: exercises.Taxonomy | None = None,
     ) -> InjuryConfig:
         defaults = raw.get("defaults") or {}
+        weights = raw.get("load_weights") or {}
+        for key in ("direct", "indirect"):
+            value = weights.get(key)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise InjuryConfigError(
+                    f"injuries config load_weights.{key} must be a positive "
+                    f"integer, got {value!r}"
+                )
         taxonomy = taxonomy if taxonomy is not None else exercises.taxonomy()
         known_patterns, known_flags, known_muscles, known_ids = _taxonomy_vocabulary(taxonomy)
 
@@ -261,6 +282,11 @@ class InjuryConfig:
                 signal_enabled=bool(policy.get("signal", True)),
                 deload_enabled=bool(policy.get("deload", True)),
                 back_flare_enabled=bool(policy.get("back_flare", False)),
+                attribution_scope_enabled=bool(
+                    policy.get("attribution_scope", True)
+                ),
+                load_weight_direct=int(weights["direct"]),
+                load_weight_indirect=int(weights["indirect"]),
             )
             _validate_rule(rule)
             regions[region] = rule
@@ -324,6 +350,8 @@ class InjuryConfig:
             ceiling_indirect=float(ceiling["indirect"]),
             flare_mild_max_level=mild_max,
             flare_full_min_level=full_min,
+            load_weight_direct=int(weights["direct"]),
+            load_weight_indirect=int(weights["indirect"]),
             source_path=source,
         )
 
@@ -548,7 +576,7 @@ def _linked_exercises(
     ids: set[str] = set()
     for exercise_id, props in taxonomy.entities.items():
         weight = rule.weight(exercise_id, props)
-        if weight == 0 or (direct_only and weight != WEIGHT_DIRECT):
+        if weight == 0 or (direct_only and not rule.direct.matches(exercise_id, props)):
             continue
         ids.add(exercise_id)
     covered = {taxonomy.entities[i].get("pattern") for i in ids}

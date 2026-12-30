@@ -25,7 +25,9 @@ basis/decay, load facts/progression evidence, per-lift components and
 continuity/VBT calibration, schema v21; schema v22 supplies the adapter-owned
 dwell counter in `history.dwell_counts`; issue #98 PR 4 adds raw volume-history
 rows/policy with core-derived weekly ledger, under-MEV, exposure, MRV prior
-sets and spinal spent/prior, schema v22; the generic injury ceiling skips the
+sets and spinal spent/prior, schema v22; issue #98 PR 5 adds raw deload
+schedule/ledger rows and resolved trigger policy with core-derived
+scheduled/reactive/local trigger and scope, schema v23; the generic injury ceiling skips the
 back-flare region and the independent exclusion field is removed). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
@@ -47,7 +49,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v22)
+export (adapter) → input document (JSON, schema v23)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -115,7 +117,7 @@ flag-off path. This covers, among others:
 | Warm-up percents/reps/bar, set seconds, time target | features config, `config/volume.v1.yaml`, profile | `settings.warmup`, `settings.time`, `constraints.time_target_minutes` |
 | Undulation (DUP) cycle and schemes | `config/templates/undulation.v1.yaml` (`fallback_schemes`), `schemes.v1.yaml` (incl. `maximal_hinge_exercise_ids`, `main_only_schemes`, `maximal_hinge_scheme`, `maximal_hinge_warning_patterns`) | raw `undulation` policy + `calendar` facts (§7); missing policy key/unknown scheme fails the export; core derives plan and per-slot schemes |
 | Under-MEV window/add/ceiling/landmarks | `config/volume.v1.yaml` | `under_mev` multi-week landmark facts (§7) |
-| Deload prescription parameters | `config/deload.v1.yaml` `prescription:` (profile-overridable) | `deload.config` (§6) |
+| Deload trigger + prescription parameters | `config/deload.v1.yaml` (profile-overridable; local scope/lookback/confidences in Settings) | `deload.policy` + `deload.config` (§6); per-region attribution scope and exposure load weights from `config/injuries.v1.yaml` |
 | Injury-ceiling bands, per-lift weights/threshold | `config/thresholds.v1.yaml` `load_adjustment:` (profile-overridable, Load adjustment settings group) | `settings.load_adjustment` (§6); missing key fails fast |
 | Injury-ceiling direct/indirect values | `config/injuries.v1.yaml` `load_ceiling:` (profile-overridable, guarded, both paths; the region carrying `policy.back_flare` is skipped) | resolved into per-candidate `load_adjustment.injury_ceiling` |
 | Structural injury policy (flare boundary, back-flare region) | `config/injuries.v1.yaml` (profile-overridable for the Rust resolver only; flag-off keeps the YAML boundary and `low_back`) | `safety.flare_policy` |
@@ -391,14 +393,21 @@ One owner per stage; nothing runs twice. The full table is in
   modifiers were inventions and were removed.
 - **Taper** blocks top-set structure only; peak week pins top
   RIR 1. No taper load multiplier anywhere.
-- **Deload arithmetic is core-owned** (issue #96 PR A, schema v7):
-  the adapter computes scheduled/reactive/scope/acceptance and
-  supplies the decision as a fact (derivation in the core is issue
-  #98); the core applies sets −1 (floor, never raises), load ×0.90
+- **Deload derivation and arithmetic are core-owned** (issue #98
+  PR 5, schema v23): the adapter supplies bounded raw
+  schedule/ledger rows, symptom attribution rows and the full
+  resolved trigger policy, plus the presentation/issuance/pending
+  owner answer as adapter facts; the core derives the due
+  scheduled occurrence, acceptance overlay, deferral
+  presentability, spinal/local reactive triggers, precedence and
+  scope, applies sets −1 (floor, never raises), load ×0.90
   as the most restrictive single factor, RIR +1 (primary-compound
   cap) in scope, blocks top-set structure, and records an
   unconfirmed scheduled deload suggestion-only with no arithmetic.
-  No adapter deload reducer runs flag-on.
+  It returns structured facts and a structured evaluation
+  diagnostic (a failed reactive evaluation is named, never a
+  silent negative) and no copy; ledger writes and wording stay
+  adapter-side. No adapter deload reducer runs flag-on.
 - **Injury ceiling + per-lift adjustment are core-owned** (issue
   #96 PR A; ceiling derivation schema v19, issue #98 PR 2): the
   exporter supplies raw symptom rows, the YAML link table/

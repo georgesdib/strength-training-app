@@ -1111,6 +1111,7 @@ mod tests {
 
     fn projection(pattern: &str, key: &str) -> ExerciseProjection {
         ExerciseProjection {
+            label: "test".to_string(),
             pattern: Some(pattern.to_string()),
             volume_target_key: Some(key.to_string()),
             primary_muscles: Vec::new(),
@@ -1259,6 +1260,7 @@ mod tests {
         out.volume.exercise_projection.insert(
             "mystery".to_string(),
             ExerciseProjection {
+                label: "test".to_string(),
                 pattern: Some("mystery_pattern".to_string()),
                 volume_target_key: None,
                 primary_muscles: Vec::new(),

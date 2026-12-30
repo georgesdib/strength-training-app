@@ -31,6 +31,7 @@ from strength_coach import __version__, settings_profile
 from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.domain.symptoms import flare_severity
 from strength_coach.features import continuity_calibration, recovery_guard, vbt_calibration
+from strength_coach.features import deload as deload_feature
 from strength_coach.features import e1rm_decay as e1rm_decay_feature
 from strength_coach.features import e1rm_source as e1rm_source_feature
 from strength_coach.features import exposure as exposure_ratio_feature
@@ -123,9 +124,9 @@ def _primary_rir(items, primary_exercise: str | None) -> int | None:
 def _apply_deload_suggestion(prescription: Prescription, suggestion: Any) -> Prescription:
     """Record an unconfirmed scheduled deload suggestion-only (flag-off).
 
-    Accepts a decision or a `(decision, reason)` pair, matching the
-    fact the Rust path stamps into its document, so callers pass the
-    same value whichever path builds.
+    Accepts a decision or a `(decision, reason)` pair; the reason is
+    the composed suggestion copy naming any reactive scope already
+    in force.
     """
     if suggestion is None:
         return prescription
@@ -422,7 +423,7 @@ def _build_with_resolver(
     minimum_accessories_only: bool,
     technique_throttle: bool,
     technique_throttle_pattern: str | Sequence[str] | None,
-    deload_decision,
+    deload_derived,
     drop_confirmed: bool,
     top_set_intent: str | None,
     projected_items: tuple[Mapping[str, Any], ...],
@@ -466,7 +467,7 @@ def _build_with_resolver(
         minimum_accessories_only=minimum_accessories_only,
         technique_throttle=technique_throttle,
         technique_throttle_pattern=technique_throttle_pattern,
-        deload_decision=deload_decision,
+        deload_derived=deload_derived,
         drop_confirmed=drop_confirmed,
         top_set_intent=top_set_intent,
         projected_items=projected_items,
@@ -525,9 +526,7 @@ def _build_with_rust(
     minimum_accessories_only: bool,
     technique_throttle: bool,
     technique_throttle_pattern: str | Sequence[str] | None,
-    deload_decision,
-    deload_suggestion=None,
-    deload_diagnostics: Mapping[str, Any] | None = None,
+    deload_context: deload_feature.DeloadContext,
     drop_confirmed: bool = False,
     top_set_intent: str | None = None,
     projected_items: tuple[Mapping[str, Any], ...] = (),
@@ -609,8 +608,7 @@ def _build_with_rust(
         session_type=session_type,
         seed=seed,
         top_set_intent=top_set_intent,
-        deload_decision=deload_decision,
-        deload_suggestion=deload_suggestion,
+        deload_context=deload_context,
         technique_throttle=technique_throttle,
         technique_throttle_pattern=technique_throttle_pattern,
         minimum_session=minimum_session,
@@ -854,7 +852,10 @@ def _build_with_rust(
         store, context, items, session_type, rule_document, for_date, settings,
         injury, constraint_report, policy_result, required_minutes,
         time_fit_note, budget_note, budget_config, projected_items,
-        projected_sessions, deload_diagnostics, config=config,
+        projected_sessions,
+        converted.deload_evaluation_note
+        if deload_context.presentation != "none" else None,
+        config=config,
         load_stack_floor=resolved_thresholds.automatic_load_stack_floor,
     )
     warnings.extend(final_warnings)
@@ -920,8 +921,11 @@ def _build_with_rust(
         notes["deload"] = deload_note
     if converted.deload_suggestion_note is not None:
         notes["deload_suggestion"] = converted.deload_suggestion_note
-    if deload_diagnostics is not None:
-        notes["deload_evaluation"] = dict(deload_diagnostics)
+    if (
+        converted.deload_evaluation_note is not None
+        and deload_context.presentation != "none"
+    ):
+        notes["deload_evaluation"] = dict(converted.deload_evaluation_note)
     if converted.omitted_slots:
         # Label/cause exactly as Python's _modification_payload: the
         # injury-modified label only when an active injury link was
@@ -2019,9 +2023,8 @@ def build_prescription(
     minimum_accessories_only: bool = False,
     technique_throttle: bool = False,
     technique_throttle_pattern: str | Sequence[str] | None = None,
-    deload_decision: Any | None = None,
-    deload_suggestion: Any | None = None,
-    deload_diagnostics: Mapping[str, Any] | None = None,
+    deload_context: deload_feature.DeloadContext | None = None,
+    _deload_derived: Any | None = None,
     drop_confirmed: bool = False,
     top_set_intent: str | None = None,
     use_resolver: bool | None = None,
@@ -2103,9 +2106,7 @@ def build_prescription(
         minimum_accessories_only=minimum_accessories_only,
         technique_throttle=technique_throttle,
         technique_throttle_pattern=technique_throttle_pattern,
-        deload_decision=deload_decision,
-        deload_suggestion=deload_suggestion,
-        deload_diagnostics=deload_diagnostics,
+        deload_context=deload_context or deload_feature.NO_DELOAD,
         drop_confirmed=drop_confirmed,
         top_set_intent=top_set_intent,
         use_resolver=use_resolver,
@@ -2116,6 +2117,7 @@ def build_prescription(
     )
     prescription = build_from_inputs(
         inputs, store=store, pending=pending, policy_result=policy_result,
+        _deload_derived=_deload_derived,
     )
     if owns_pending:
         # The build computed the calibration rows; writing them is the adapter's job, and it
@@ -2195,6 +2197,7 @@ def build_from_inputs(
     pending: list[Any] | None = None,
     use_cache: bool = True,
     policy_result: Any | None = None,
+    _deload_derived: Any | None = None,
 ) -> Prescription:
     """Build a prescription from the explicit input document.
 
@@ -2224,6 +2227,14 @@ def build_from_inputs(
     # fresh prescribe and draws a fresh seed. A stored/override seed is
     # part of the input document, so those builds cache (and reproduce)
     # normally. The fixed-template path draws no seed and caches as before.
+    # A deload presentation derives from ledger/symptom state the input
+    # document does not carry (issue #125), so its result is not a pure
+    # function of the document digest and must not be memoised: an owner
+    # decision recorded between two otherwise identical builds changes
+    # the answer. Presentation "none" derives nothing and caches as before.
+    deload_presentation = getattr(inputs.deload_context, "presentation", "none")
+    if deload_presentation != "none" or _deload_derived is not None:
+        use_cache = False
     if use_cache and inputs.rust_seed is None and inputs.template is None \
             and inputs.use_resolver is not False:
         settings = getattr(store, "resolver_settings", None)
@@ -2278,9 +2289,8 @@ def build_from_inputs(
         minimum_accessories_only=inputs.minimum_accessories_only,
         technique_throttle=inputs.technique_throttle,
         technique_throttle_pattern=inputs.technique_throttle_pattern,
-        deload_decision=inputs.deload_decision,
-        deload_suggestion=inputs.deload_suggestion,
-        deload_diagnostics=inputs.deload_diagnostics,
+        deload_context=inputs.deload_context or deload_feature.NO_DELOAD,
+        _deload_derived=_deload_derived,
         drop_confirmed=inputs.drop_confirmed,
         top_set_intent=inputs.top_set_intent,
         use_resolver=inputs.use_resolver,
@@ -2404,9 +2414,8 @@ def _build_on_store(
     minimum_accessories_only: bool = False,
     technique_throttle: bool = False,
     technique_throttle_pattern: str | Sequence[str] | None = None,
-    deload_decision: Any | None = None,
-    deload_suggestion: Any | None = None,
-    deload_diagnostics: Mapping[str, Any] | None = None,
+    deload_context: deload_feature.DeloadContext | None = None,
+    _deload_derived: Any | None = None,
     drop_confirmed: bool = False,
     top_set_intent: str | None = None,
     use_resolver: bool | None = None,
@@ -2437,6 +2446,7 @@ def _build_on_store(
     budget = store.budget
     pending = [] if pending is None else pending
     required_minutes = derived.required_minutes
+    deload_context = deload_context or deload_feature.NO_DELOAD
     # Flagged Rust prescriber (issue #80): server-side generation here;
     # amend substitution/addition has its own forced path in
     # `resolve_replacement` (issue #88 part B). Internal builds that
@@ -2465,9 +2475,7 @@ def _build_on_store(
             minimum_accessories_only=minimum_accessories_only,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_throttle_pattern,
-            deload_decision=deload_decision,
-            deload_suggestion=deload_suggestion,
-            deload_diagnostics=deload_diagnostics,
+            deload_context=deload_context,
             drop_confirmed=drop_confirmed,
             top_set_intent=top_set_intent,
             projected_items=projected_items,
@@ -2501,6 +2509,47 @@ def _build_on_store(
         features=features,
         budget=budget,
     )
+    # Flag-off deload derivation, once per build (issue #125): the
+    # Python restatement of the core derivation for this
+    # presentation, from the same resolved policy. Candidate
+    # evaluations share the derived outcome through
+    # `_deload_derived` instead of re-deriving per candidate.
+    if _deload_derived is None:
+        if deload_context.presentation == "none":
+            _deload_derived = (None, None, {"status": "not_evaluated"})
+        elif getattr(store, "conn", None) is None:
+            raise ValueError(
+                "a deload presentation needs a database connection; "
+                "document builds derive no deload state"
+            )
+        else:
+            _deload_derived = deload_feature.compose_build_decision(
+                store.conn,
+                for_date,
+                deload_context,
+                config=features.deload,
+                injury_config=injury_config,
+                history=history,
+            )
+    assert _deload_derived is not None
+    deload_decision, deload_suggestion_event, deload_diagnostics = _deload_derived
+    if deload_context.presentation == "none":
+        deload_diagnostics = None
+    deload_suggestion = None
+    if deload_suggestion_event is not None:
+        reactive_in_force = (
+            deload_decision
+            if deload_decision is not None
+            and deload_decision.trigger in ("reactive", "reactive_local")
+            else None
+        )
+        deload_suggestion = (
+            deload_suggestion_event,
+            deload_feature.suggestion_copy(
+                deload_suggestion_event, reactive_in_force,
+                config=features.deload,
+            ),
+        )
     if resolver_enabled:
         return _apply_deload_suggestion(_build_with_resolver(
             store,
@@ -2520,7 +2569,7 @@ def _build_on_store(
             minimum_accessories_only=minimum_accessories_only,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_throttle_pattern,
-            deload_decision=deload_decision,
+            deload_derived=_deload_derived,
             drop_confirmed=drop_confirmed,
             top_set_intent=top_set_intent,
             projected_items=projected_items,
