@@ -100,7 +100,7 @@ def test_deload_suppresses_top_set_and_keeps_the_plan_executable() -> None:
             for_date="2024-01-15",
             session_type="squat",
             top_set_intent="required",
-            deload_decision=DeloadDecision(reason="test deload", trigger="test"),
+            _deload_derived=(DeloadDecision(reason="test deload", trigger="test"), None, {"status": "not_activated"}),
         )
     main = _item(prescription, "ssb_squat")
     assert main.set_groups == ()

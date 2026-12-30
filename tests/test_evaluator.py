@@ -331,9 +331,7 @@ def test_shared_input_contract_covers_every_build_input() -> None:
         "minimum_accessories_only",
         "technique_throttle",
         "technique_throttle_pattern",
-        "deload_decision",
-        "deload_suggestion",
-        "deload_diagnostics",
+        "_deload_derived",
         "drop_confirmed",
         "top_set_intent",
         "projected_items",
@@ -480,6 +478,10 @@ def test_shared_input_contract_matches_build_signature() -> None:
             # Rust dispatch control (issue #80): seed for the Rust prescriber,
             # not an athlete input the evaluator supplies.
             "rust_seed",
+            # Deload presentation control (issue #125): candidate builds
+            # receive the already-derived outcome, not a new presentation
+            # that would re-derive it per candidate.
+            "deload_context",
         }
     }
     assert set(evaluator.EvaluationInputs().as_build_kwargs()) == optional
@@ -544,7 +546,7 @@ def test_parity_with_minimum_session_and_deload() -> None:
             inputs=evaluator.EvaluationInputs(
                 minimum_session=True,
                 minimum_target_minutes=30,
-                deload_decision=DeloadDecision("test deload", "scheduled"),
+                deload_derived=(DeloadDecision("test deload", "scheduled"), None, {"status": "not_activated"}),
             ),
         )
 

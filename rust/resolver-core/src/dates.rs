@@ -123,6 +123,13 @@ impl Date {
         }
     }
 
+    /// ISO date label, `YYYY-MM-DD`.
+    #[must_use]
+    pub fn iso(self) -> String {
+        let (year, month, day) = civil_from_days(self.days);
+        format!("{year:04}-{month:02}-{day:02}")
+    }
+
     /// ISO week label, e.g. `2027-W01`.
     #[must_use]
     pub fn iso_week_label(self) -> String {

@@ -1,10 +1,10 @@
 # Rust resolver input ownership ledger
 
-**Status:** PR 0 reference and PR 1-4 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-29. PR 1 is implemented at input schema v18, PR 2 at schema v19; issue #113 stage 2 removes `lift_group_family` at schema v20, and the ceiling-ownership follow-up derives the exclusion from the back-flare region; PR 3 is implemented at schema v21, the dwell-counter follow-up supplies the adapter's mutable counter at schema v22, and PR 4 is implemented at schema v22 (see implementation sections below); the "Current derivation" column records the pre-PR-1 adapter behaviour, and PR 5 remains planned. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
+**Status:** PR 0 reference and PR 1-5 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-30. PR 1 is implemented at input schema v18, PR 2 at schema v19; issue #113 stage 2 removes `lift_group_family` at schema v20, and the ceiling-ownership follow-up derives the exclusion from the back-flare region; PR 3 is implemented at schema v21, the dwell-counter follow-up supplies the adapter's mutable counter at schema v22, PR 4 is implemented at schema v22 and PR 5 at schema v23 (see implementation sections below); the "Current derivation" column records the pre-PR-1 adapter behaviour. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
 
 This ledger is the field-by-field audit behind #98. It covers every input field that the
 Python adapter derived instead of copying a raw host fact, taxonomy/config projection or
-request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v22, which combines the issue #98 PR 1-4 moves with issue #113 stage 2, the ceiling-ownership follow-up and the dwell-counter follow-up. It exists so a derivation moves once: from the adapter to
+request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v23, which combines the issue #98 PR 1-5 moves with issue #113 stage 2, the ceiling-ownership follow-up and the dwell-counter follow-up. It exists so a derivation moves once: from the adapter to
 the Rust core, or is explicitly kept as an adapter fact or permanent adapter step.
 
 ## Ownership rule
@@ -41,8 +41,12 @@ The three buckets of #98 map as follows: `Core` is core derivation from exported
 | PR 2 | Raw safety facts: injury/flare/back-flare state; eligibility/veto/suitability/injury facts; per-lift injury ceiling; removal of the substitution pre-validation duplicate. **Implemented 2026-12-29, schema v19.** |
 | PR 3 | Raw training-history facts: e1RM basis/decay; last-used; load facts/progression evidence; per-lift components; continuity/VBT calibration. Dwell count temporarily core-derived, then returned to adapter state at schema v22. **Implemented 2026-12-29, schema v21.** |
 | PR 4 | Raw volume-history facts: volume done/target/band; under-MEV; trim history inputs; scaled spinal spent. **Implemented 2026-12-29, schema v22.** |
-| PR 5 | Deload decision trigger/scope; acceptance/deferral/issuance stays adapter state. |
-| PR 6 | On-device adapter implementation/conformance, only when adapter work is scheduled. |
+| PR 5 | Deload decision trigger/scope; acceptance/deferral/issuance stays adapter state. **Implemented 2026-12-30, schema v23 (issue #125).** |
+
+On-device adapter implementation and conformance is tracked separately in
+[StrengthApp#71](https://github.com/georgesdib/StrengthApp/issues/71); remaining
+server-side adapter work after PR 5 is tracked in
+[strength-training-app#126](https://github.com/georgesdib/strength-training-app/issues/126).
 
 Each code PR carries a clean-slate schema bump, resolved-YAML fail-fast configuration,
 core-owned derivation, independent checker re-derivation, synthetic tests, documentation
@@ -79,11 +83,20 @@ updates, bounded raw windows and exporter performance measurement.
 - Semantics and behaviour fixes: the MRV trim now states profile-resolved landmarks and apply flag (previously the raw document, so profile landmark/MRV overrides were inert flag-on); budget set accounting states the profile-resolved ledger accounting the weekly panel judged by; spinal spent/prior cost use the supplied profile-resolved set/intensity factors (previously rule-YAML factors, so profile factor overrides moved selection charging but not spent), and the constraint/trim cap and factor lists must agree exactly or the document is rejected. Week labels in the under-MEV window are ISO week numbers only, as before. A projection `volume_target_key` of null with a non-null pattern states an unregistered pattern: export does not fail for an unused taxonomy exercise, and a derivation that needs the key rejects the document. The projection `spinal_cost` is the taxonomy base cost only; the core applies the high-fatigue gate, excluded patterns and policy cost overrides. Self-targeting indirect credit is malformed policy (previously skipped). Exposure grouping reads the exported projection taxonomy; the flag-off report reads the shipped taxonomy, so a document-level taxonomy override can make the two group differently.
 - Exporter performance (synthetic 36-session corpus store, 1,899 continuity sets, 20 builds, median, same store/date/method on both sides): 90 ms vs 143 ms on the clean v21 base; document 863,878 vs 826,438 bytes, of which the volume block is 38,242 bytes (145 projection exercises, no break/deload/exemption rows in that store). No set rows are added; the time fall is the deleted adapter derivations.
 
+## PR 5 implementation (schema v23, issue #125)
+
+- New raw wire inputs: `deload.policy` (the full resolved trigger policy: master/scheduled/reactive/local enablement, `every_weeks`, consecutive weeks/flares, local scope/lookback/`scope_confidences`) and `deload.schedule` (presentation, issuance id, pending owner-decision overlay, and bounded raw rows: declared breaks that can cover the session or shift the anchor plus their cancellation closure in both directions; postponement and scheduled-decision ledger rows recorded at or before the session date, in ledger order). `safety.symptom_rows[]` gains the attribution fields (`attributed_session_id`/`attributed_exercise_id`/`attribution_confidence`) and its bound unions the local-deload lookback window through the session's next morning; `safety.injury_regions[]` gains `label`, `deload_enabled`, `attribution_scope_enabled` and `min_session_load`; `safety.load_weights` carries the YAML exposure weights; `volume.exercise_projection[]` gains the display `label` for attribution evidence. Set rows are not repeated: the reactive triggers read `history.continuity_sets`.
+- Removed wire fields now derived by `prepare` (after safety, history and volume): `deload.applied` and `deload.suggestion`. The core derives the due scheduled occurrence (block anchor, break suppression/re-anchoring, postponement re-anchoring, event identity, window, block week), the pending-deferral presentability and acceptance overlay, deferral reconsiderability by issuance, the spinal consecutive-week trigger, the local regional trigger (latest reading, loaded-exposure run, lookback, staleness, attribution narrowing, region union) and the presentation composition. It returns structured decision/suggestion facts plus a structured `deload_evaluation` diagnostic and no human copy; the adapter composes every reason/warning/suggestion string and remains the only ledger writer. A reactive evaluation that cannot be completed (working sets in or after the earliest judged spinal week that cannot be costed) is a structured failed diagnostic, never a silent negative; the local trigger still evaluates and the prescription may still build.
+- Presentation is an adapter fact about who asked, not a decision: `none` (forced/catalogue/exporter-alone builds derive nothing), `issuance` (a real issuance; accepted scheduled applies full and overrides reactive, otherwise reactive applies and a presentable scheduled event is suggested), `preview` (issuance without an issuance id; a deferral is shown), `forecast` (reactive applies, scheduled only suggested while undecided), and `cli_confirmed`/`cli_unconfirmed` (the owner's CLI answer; reactive pre-empts). The pending owner-decision overlay carries an answer whose ledger write lands after a successful build; a queued build freezes the raw schedule rows it was answered under instead of a precomputed decision. Read-only decision/preview surfaces stay on the Python helpers until the read-only core call in issue #126.
+- Policy surface: `deload.reactive.local.enabled`/`scope`/`lookback_days`/`scope_confidences` are profile settings with web UI editors alongside the existing scheduled/reactive policy, validated against the stored confidence vocabulary; per-region `injuries.regions.<region>.attribution_scope` (YAML `policy.attribution_scope`, required, `low_back` false as shipped) controls only local-deload attribution narrowing and is read by both paths. Exposure load weights are YAML-only (`load_weights` in `config/injuries.v1.yaml`, formerly code constants 2/1). `deload.scheduled.anchor_required` is retired: there is no anchor-free schedule, and a stored override is dropped on read. All policy is fail-fast with no code defaults; flag-off Python reads the same YAML/profile policy.
+- Semantics preserved: scheduled suggestion stays separate from the automatic reactive decision; automatic deloads never apply full; spinal pre-empts local; multiple local regions union; event ids/windows, block week, deferral/issuance reconsideration and issuance consumption are unchanged. Two stated bounds can differ from the old unbounded reads: postponement/decision rows are bounded at or before the session date (a later-dated ledger row no longer reaches a retrospective flag-on build), and the spinal trigger judges costability explicitly (above). The profile spinal-cap override now reaches the flag-on trigger derivation through `constraints.spinal.cap`, as it already reached selection charging; that trigger use is Rust-only, while flag-off Python's reactive deload evaluation still reads the cap from the rule document.
+- Exporter performance (synthetic 36-session corpus store, 1,899 continuity sets, 20 builds, median): 98 ms; document 911,730 bytes, of which the deload block is 590 bytes (no schedule rows in that store) and the safety block 15,752 bytes. The growth against the PR 4 measurement (863,878 bytes, 90 ms) is the projection labels and per-region policy fields; no set rows are added.
+
 ## Issue #113 stage 2 overlay (schema v20)
 
 - Removed candidate and previous-choice `lift_group_family`; the code-owned `summary.LIFT_GROUPS` family map is deleted. Role-quality grouping now uses the materialised volume-target key.
 - `volume_target_key` remains an adapter fact, now resolved from the configured `volume_key` per pattern in `config/patterns.v1.yaml` (no code mapping).
-- No other #98 ownership changes in that stage; the ceiling-ownership follow-up below changes the safety ceiling representation. PR 3 is implemented above at schema v21 and PR 4 at schema v22; PR 5 remains planned.
+- No other #98 ownership changes in that stage; the ceiling-ownership follow-up below changes the safety ceiling representation. PR 3 is implemented above at schema v21, PR 4 at schema v22 and PR 5 at schema v23.
 
 ## Ceiling ownership follow-up
 
@@ -93,13 +106,13 @@ updates, bounded raw windows and exporter performance measurement.
 ## Dwell-counter ownership follow-up (schema v22)
 
 - `history.dwell_counts` supplies each candidate's raw current `exercise_dwell_state.done_count` from the adapter. The core no longer derives `dwell_count` from `candidate_days` or reduces it modulo the target. Manual counter edits and target-change reconciliations therefore apply to the Rust path exactly as to Python, and imported history does not enter the dwell counter.
-- `candidate_days` remains solely the last-used-date input. The seed/draw model is unchanged. Schemas, fixtures, exporter, independent validity checker and docs are at v22.
+- `candidate_days` remains solely the last-used-date input. The seed/draw model is unchanged. Schemas, fixtures, exporter, independent validity checker and docs moved to v23 with PR 5.
 - The eight production-dead reference-generator settings (`resolver.tie_break`, `resolver.coverage.*`, `resolver.weights.*`) are retired; the test-only reference generator uses frozen defaults.
 
 ## Field ledger
 
 "Current derivation (pre-PR-1)" describes the adapter code before the move. "Target owner" is the
-agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema v19, PR 3 rows at schema v21 and PR 4 rows at schema v22. A dash in the PR column means no
+agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema v19, PR 3 rows at schema v21, PR 4 rows at schema v22 and PR 5 rows at schema v23. A dash in the PR column means no
 #98 PR (adapter fact or permanent adapter step).
 
 ### Document, session and slots
@@ -164,7 +177,9 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
 | `undulation` | YAML cycle plus block anchor, resolved to the session plan | Core | PR1 |
 | `under_mev.enabled`, `add_sets`, `allow_main_top_up` | Resolved profile/YAML policy | Adapter fact | - |
 | `under_mev.groups[]` | Multi-week volume compute, declared breaks, landmarks and injury blocks | Core | PR4 |
-| `deload.applied`, `deload.suggestion` | Adapter computes scheduled/reactive/local trigger, scope and suggestion copy; acceptance state comes from the ledger | Core for trigger/scope; acceptance and copy composition by adapter | PR5 |
+| `deload.applied`, `deload.suggestion` | Adapter computes scheduled/reactive/local trigger, scope and suggestion copy; acceptance state comes from the ledger | Core for trigger/scope; acceptance and copy composition by adapter | PR5 (removed from the wire at v23) |
+| `deload.policy`, `deload.schedule` | Resolved trigger policy; presentation/issuance/pending overlay; bounded break/postponement/decision ledger rows | Adapter fact (resolved config + raw ledger rows) | PR5 |
+| `safety.symptom_rows[].attributed_*`, `safety.injury_regions[].label`/`deload_enabled`/`attribution_scope_enabled`/`min_session_load`, `safety.load_weights`, `volume.exercise_projection[].label` | Attribution facts, per-region deload policy, YAML exposure weights, display labels | Adapter fact (raw rows + resolved YAML) | PR5 |
 | `deload.config` | YAML prescription constants | Adapter fact | - |
 | `back_flare.level`, `severity`, `on` | Dated symptom state plus severity mapping | Core, from raw symptom rows | PR2 |
 | `back_flare.erector_sets`, `erector_dose` | YAML thresholds | Adapter fact | - |

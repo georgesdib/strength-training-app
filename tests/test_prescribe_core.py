@@ -36,9 +36,11 @@ import pytest
 from conftest import make_training
 
 from strength_coach import settings_profile
+from strength_coach.features import deload
 from strength_coach.prescribe import core, document, engine
 from strength_coach.prescribe.engine import build_from_inputs, build_prescription
 from strength_coach.prescribe.inputs import PrescriptionInputsError
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.prescribe.validity import validate_prescription_output
 from strength_coach.store import db, importer, repositories
 
@@ -888,6 +890,67 @@ def test_result_cache_reuses_a_document_and_replays_calibration_targets(
     changed = replace(source, minimum_target_minutes=30)
     assert build_from_inputs(changed, pending=[]) == "prescription"
     assert len(calls) == 2
+
+
+def test_result_cache_includes_deload_schedule_and_symptom_state(
+    store, monkeypatch,
+) -> None:
+    """A deload build caches, but a new symptom or schedule row invalidates it.
+
+    The input document does not carry those ledgers/rows, so the cache keys on
+    their raw-state digest instead of disabling itself for every presentation.
+    """
+    instance, _path = store
+    source = replace(
+        _gathered_document(store),
+        deload_context=deload.DeloadContext(
+            presentation="issuance", issuance_id="cache-issue-1",
+        ),
+    )
+    view = StoreView.from_connection(instance.connection, "2024-01-15")
+    calls: list[dict] = []
+
+    def fake_build(_view, **kwargs):
+        calls.append(kwargs)
+        return "prescription"
+
+    monkeypatch.setattr(engine, "_build_on_store", fake_build)
+    engine.clear_prescription_cache()
+    assert build_from_inputs(source, store=view) == "prescription"
+    assert build_from_inputs(source, store=view) == "prescription"
+    assert len(calls) == 1
+
+    repositories.append_symptom(
+        instance.connection,
+        logged_on="2024-01-15", timing="pre_session", region="low_back",
+        level=1,
+    )
+    assert build_from_inputs(source, store=view) == "prescription"
+    assert len(calls) == 2
+
+    repositories.append_scheduled_deload_postponement(
+        instance.connection,
+        recorded_on="2024-01-10", postponed_until="2024-02-01",
+        operation_id="cache-test-1",
+    )
+    instance.connection.commit()
+    assert build_from_inputs(source, store=view) == "prescription"
+    assert len(calls) == 3
+
+    derived = (None, None, {"status": "not_activated"})
+    assert build_from_inputs(
+        source, store=view, _deload_derived=derived,
+    ) == "prescription"
+    assert len(calls) == 4
+    assert build_from_inputs(
+        source, store=view, _deload_derived=derived,
+    ) == "prescription"
+    assert len(calls) == 4
+    assert build_from_inputs(
+        source, store=view,
+        _deload_derived=(None, None, {"status": "disabled"}),
+    ) == "prescription"
+    assert len(calls) == 5
 
 
 def test_build_from_inputs_can_bypass_the_result_cache(store, monkeypatch) -> None:

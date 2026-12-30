@@ -13,8 +13,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::input::{
-    ContinuityBand, ContinuityBandStatus, DeloadScope, DeloadScopeSource, DoseCeiling,
-    ExposureGroupFact, ExposureSignal, Role, UndulationLayer,
+    ContinuityBand, ContinuityBandStatus, DoseCeiling, ExposureGroupFact, ExposureSignal, Role,
+    UndulationLayer,
 };
 use crate::rir::{Rir, WorkingRir};
 
@@ -427,19 +427,13 @@ impl Default for LoadReduction {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Deload outcome: the documented `deload` note shape, so note
-/// documented note needs no second derivation adapter-side.
+/// Deload outcome (schema v23): the core-derived decision's
+/// structured facts plus the arithmetic counters. No human
+/// copy: the adapter composes the note/warning wording from
+/// the trigger/scope/evidence facts.
 pub struct DeloadOutcome {
-    pub trigger: String,
-    pub reason: String,
-    pub block_week: Option<u32>,
-    pub scope: DeloadScope,
-    pub scope_source: DeloadScopeSource,
-    pub attribution: Vec<serde_json::Value>,
-    pub regions: Vec<String>,
-    pub patterns: Vec<String>,
-    pub evidence: Vec<serde_json::Value>,
-    pub policy: String,
+    #[serde(flatten)]
+    pub decision: crate::deload::DeloadDecisionFacts,
     pub set_reduction: u32,
     pub minimum_sets: u32,
     pub load_multiplier: f64,
@@ -449,16 +443,14 @@ pub struct DeloadOutcome {
     pub rir_capped: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Suggestion-only deload outcome: the documented `deload_suggestion`
-/// note shape. No set, load or RIR changed.
+/// Suggestion-only deload outcome (schema v23): the structured
+/// scheduled event. No set, load or RIR changed; suggestion
+/// copy is adapter-composed.
 pub struct DeloadSuggestionOutcome {
-    pub trigger: String,
-    pub reason: String,
-    pub block_week: Option<u32>,
-    /// Always false: recorded, not applied.
-    pub applied: bool,
+    #[serde(flatten)]
+    pub suggestion: crate::deload::DeloadSuggestionFacts,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -783,12 +775,19 @@ pub struct Diagnostics {
     /// and every other documented block, so the documented notes are
     /// reconstructible from output alone.
     pub under_mev: UnderMevOutcome,
-    /// Deload outcome (schema v7): the applied decision's note shape,
-    /// or `None` when no deload was applied (or infeasible).
+    /// Deload outcome (schema v23): the core-derived applied
+    /// decision's structured facts and arithmetic counters, or
+    /// `None` when no deload was applied (or infeasible).
     pub deload: Option<DeloadOutcome>,
-    /// Unconfirmed scheduled deload recorded suggestion-only
-    /// (schema v7), or `None`.
+    /// Presentable scheduled deload recorded suggestion-only
+    /// (schema v23), or `None` (or infeasible).
     pub deload_suggestion: Option<DeloadSuggestionOutcome>,
+    /// Structured deload trigger evaluation (schema v23),
+    /// including a failed reactive evaluation. Always present:
+    /// a failure is a non-blocking diagnostic, never a silent
+    /// negative, and it survives infeasibility for other
+    /// reasons.
+    pub deload_evaluation: Option<crate::deload::DeloadEvaluation>,
     /// Injury-ceiling / per-lift outcome (schema v7): warning pieces
     /// and the per-lift note rows for the chosen items.
     pub load_adjustment: LoadAdjustmentOutcome,
@@ -851,6 +850,7 @@ impl Diagnostics {
             under_mev: UnderMevOutcome::default(),
             deload: None,
             deload_suggestion: None,
+            deload_evaluation: None,
             load_adjustment: LoadAdjustmentOutcome::default(),
             back_flare: None,
             load_stack: LoadStackOutcome::default(),

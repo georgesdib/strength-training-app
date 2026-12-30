@@ -5,22 +5,23 @@
 use std::collections::BTreeMap;
 
 use crate::input::{
-    BackFlarePolicy, BandFactor, BudgetPolicy, Candidate, CandidateLoadAdjustment, ClassScale,
-    Constraints, ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands,
-    ContinuityCalibration, ContinuityPolicy, DecayPolicy, DeloadConfigFacts, DeloadInput,
-    DemandLevel, DoseCeiling, DwellSettings, E1rmPolicy, E1rmSelector, EligibilitySettings,
-    ExerciseLink, ExerciseProjection, ExposurePolicy, ExposureSettings, ExposureTrimFacts,
-    FactorBand, FlarePolicy, GroupSets, HistoryInput, HistorySet, InjuryPreferenceSettings,
-    InjuryRegionPolicy, LandmarkPolicy, LedgerCoverage, LiftPolicy, LoadAdjustmentSettings,
-    LoadCeilingPolicy, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, MinimumFacts,
+    AttributionConfidence, BackFlarePolicy, BandFactor, BudgetPolicy, Candidate,
+    CandidateLoadAdjustment, ClassScale, Constraints, ContinuityBandEstimate, ContinuityBandStatus,
+    ContinuityBands, ContinuityCalibration, ContinuityPolicy, DecayPolicy, DeloadConfigFacts,
+    DeloadInput, DeloadPolicy, DeloadPresentation, DeloadSchedule, DemandLevel, DoseCeiling,
+    DwellSettings, E1rmPolicy, E1rmSelector, EligibilitySettings, ExerciseLink, ExerciseProjection,
+    ExposurePolicy, ExposureSettings, ExposureTrimFacts, FactorBand, FlarePolicy, GroupSets,
+    HistoryInput, HistorySet, InjuryPreferenceSettings, InjuryRegionPolicy, LandmarkPolicy,
+    LedgerCoverage, LiftPolicy, LoadAdjustmentSettings, LoadCeilingPolicy, LoadFact, LoadFactKind,
+    LoadSource, LoadUnknownReason, LoadWeights, LocalDeloadPolicy, LocalDeloadScope, MinimumFacts,
     ModifierInputs, ModifierSettings, MrvGroupFact, MrvTrimFacts, PatternPolicy, ProgressionPolicy,
-    RirWindow, Role, RoleQualityCriteria, RoleQualitySettings, SafetyInput, Scheme, SelectionTax,
-    Session, SessionFitConfig, SessionFitFacts, SetAccounting, Settings, SlotInput,
-    SpinalConstraint, SpinalPolicy, SpinalTrimFacts, Suitability, SuitabilityClasses,
-    SuitabilityRow, SymptomRow, TaxMandatoryAxes, TechniqueFacts, TimeFitFacts, TimeSettings,
-    TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts, UnderMevInput, UnratedMode,
-    VbtPolicy, VolumeConstraint, VolumeGroupConstraint, VolumeInput, VolumeLedgerPolicy,
-    VolumePolicy, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
+    ReactiveDeloadPolicy, RirWindow, Role, RoleQualityCriteria, RoleQualitySettings, SafetyInput,
+    ScheduledDeloadPolicy, Scheme, SelectionTax, Session, SessionFitConfig, SessionFitFacts,
+    SetAccounting, Settings, SlotInput, SpinalConstraint, SpinalPolicy, SpinalTrimFacts,
+    Suitability, SuitabilityClasses, SuitabilityRow, SymptomRow, TaxMandatoryAxes, TechniqueFacts,
+    TimeFitFacts, TimeSettings, TopSetBlockers, TopSetConstraint, TopSetIntent, TrimFacts,
+    UnderMevInput, UnratedMode, VbtPolicy, VolumeConstraint, VolumeGroupConstraint, VolumeInput,
+    VolumeLedgerPolicy, VolumePolicy, WarmupSettings, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::rir::WorkingRir;
 use crate::ResolverInput;
@@ -335,12 +336,14 @@ pub fn trim_facts() -> TrimFacts {
     }
 }
 
-/// Neutral deload facts with the values of `deload.v1.yaml` `prescription`.
+/// Neutral deload facts (schema v23): shipped `deload.v1.yaml`
+/// policy values, presentation `none`, no schedule rows, so the
+/// derivation states not-evaluated and changes nothing. Tests
+/// that judge a trigger set the presentation and rows they
+/// exercise.
 #[must_use]
 pub fn deload_input() -> DeloadInput {
     DeloadInput {
-        applied: None,
-        suggestion: None,
         config: DeloadConfigFacts {
             set_reduction: 1,
             minimum_sets: 2,
@@ -349,6 +352,37 @@ pub fn deload_input() -> DeloadInput {
             rir_add: 1,
             primary_rir_cap: rir(4),
         },
+        policy: DeloadPolicy {
+            enabled: true,
+            scheduled: ScheduledDeloadPolicy {
+                enabled: true,
+                every_weeks: 6,
+            },
+            reactive: ReactiveDeloadPolicy {
+                enabled: true,
+                consecutive_weeks: 2,
+                consecutive_flares: 2,
+                local: LocalDeloadPolicy {
+                    enabled: true,
+                    scope: LocalDeloadScope::Attributed,
+                    lookback_days: 21,
+                    scope_confidences: vec![
+                        AttributionConfidence::Likely,
+                        AttributionConfidence::Strong,
+                    ],
+                },
+            },
+        },
+        schedule: DeloadSchedule {
+            presentation: DeloadPresentation::None,
+            issuance_id: None,
+            pending_owner_decision: None,
+            pending_event_id: None,
+            breaks: Vec::new(),
+            postponements: Vec::new(),
+            decisions: Vec::new(),
+        },
+        derived: None,
     }
 }
 
@@ -602,6 +636,7 @@ pub fn input() -> ResolverInput {
 #[must_use]
 pub fn volume() -> VolumeInput {
     let projection = |pattern: &str| ExerciseProjection {
+        label: pattern.to_string(),
         pattern: Some(pattern.to_string()),
         volume_target_key: Some(pattern.to_string()),
         primary_muscles: vec![format!("{pattern}_muscle")],
@@ -820,6 +855,9 @@ pub fn safety() -> SafetyInput {
             recorded_on: "2027-01-03".to_string(),
             timing: "morning".to_string(),
             level: 0,
+            attributed_session_id: None,
+            attributed_exercise_id: None,
+            attribution_confidence: None,
         }],
         suitability_rows: ["a", "b"]
             .iter()
@@ -834,12 +872,20 @@ pub fn safety() -> SafetyInput {
         constraint_rows: Vec::new(),
         injury_regions: vec![InjuryRegionPolicy {
             region: "low_back".to_string(),
+            label: "Low back".to_string(),
             signal_enabled: true,
+            deload_enabled: true,
+            attribution_scope_enabled: false,
+            min_session_load: 2,
             max_entry_age_days: 14,
             direct: link(),
             indirect: link(),
             irritants: link(),
         }],
+        load_weights: LoadWeights {
+            direct: 2,
+            indirect: 1,
+        },
         load_ceiling: LoadCeilingPolicy {
             direct: 0.5,
             indirect: 0.6,

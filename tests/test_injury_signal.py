@@ -9,6 +9,7 @@ The properties that matter:
 
 from __future__ import annotations
 
+import copy
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from conftest import make_training
 from strength_coach.features import injury_signal
 from strength_coach.rules import RuleContext
 from strength_coach.store import db, importer, queries, repositories
-from strength_coach.utils import exercises
+from strength_coach.utils import config_io, exercises
 
 SESSIONS = [
     {"Date": day, "Exercise": "Trap Bar Deadlift", "Weight_Used": "180",
@@ -338,6 +339,7 @@ def test_curls_load_the_biceps_region():
 def test_an_unknown_pattern_in_the_config_is_rejected(tmp_path: Path):
     path = tmp_path / "injuries.v1.yaml"
     path.write_text(
+        "load_weights: {direct: 2, indirect: 1}\n"
         "regions:\n"
         "  knee:\n"
         "    links:\n"
@@ -351,6 +353,7 @@ def test_an_unknown_pattern_in_the_config_is_rejected(tmp_path: Path):
 def test_an_unknown_exercise_id_in_the_config_is_rejected(tmp_path: Path):
     path = tmp_path / "injuries.v1.yaml"
     path.write_text(
+        "load_weights: {direct: 2, indirect: 1}\n"
         "regions:\n"
         "  knee:\n"
         "    links:\n"
@@ -359,6 +362,21 @@ def test_an_unknown_exercise_id_in_the_config_is_rejected(tmp_path: Path):
     )
     with pytest.raises(injury_signal.InjuryConfigError, match="unknown exercises"):
         injury_signal.InjuryConfig.load(path)
+
+
+def test_region_attribution_scope_is_required_and_boolean():
+    raw, source = config_io.load_yaml("injuries")
+    raw = copy.deepcopy(raw)
+    del raw["regions"]["low_back"]["policy"]["attribution_scope"]
+    with pytest.raises(
+        injury_signal.InjuryConfigError,
+        match=r"regions\.low_back\.policy\.attribution_scope",
+    ):
+        injury_signal.InjuryConfig.from_document(raw, source=source)
+
+    raw["regions"]["low_back"]["policy"]["attribution_scope"] = "false"
+    with pytest.raises(injury_signal.InjuryConfigError, match="must be a boolean"):
+        injury_signal.InjuryConfig.from_document(raw, source=source)
 
 
 def test_every_region_maps_some_exercise_and_enables_both_consumers():

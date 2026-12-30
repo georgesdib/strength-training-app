@@ -76,6 +76,10 @@ def _normalise_guard_override(value: Any) -> Any:
 def _normalise_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
     """Apply the compatibility rewrites every read of stored overrides needs."""
     normalised = _normalise_top_set_mode(overrides)
+    # Retired in issue #125: the scheduled deload always anchors on the
+    # declared block start, so a stored anchor_required override no longer
+    # names a setting. Drop it on read; the append-only row is not rewritten.
+    normalised.pop("deload.scheduled.anchor_required", None)
     if "recovery_guard.override" in normalised:
         normalised["recovery_guard.override"] = _normalise_guard_override(
             normalised["recovery_guard.override"]
@@ -217,6 +221,12 @@ def _validate_overrides(
         _load_adjustment_from_values(resolved_registry(clean))
     if any(str(key).startswith("injuries.") for key in clean):
         _validate_injury_values(resolved_registry(clean))
+    if "deload.reactive.local.scope_confidences" in clean:
+        # The list kind cannot see inside the entries; hold a save to the
+        # YAML vocabulary rules (issue #125).
+        deload_feature.validate_scope_confidences(
+            clean["deload.reactive.local.scope_confidences"]
+        )
     return clean
 
 
@@ -243,6 +253,15 @@ def _validate_injury_values(
         raise ValueError(
             f"injuries.policy.back_flare_region names unconfigured region {back_region!r}"
         )
+    for key in values:
+        prefix = "injuries.regions."
+        suffix = ".attribution_scope"
+        if str(key).startswith(prefix) and str(key).endswith(suffix):
+            region = str(key)[len(prefix):-len(suffix)]
+            if region not in regions:
+                raise ValueError(
+                    f"{key} names unconfigured region {region!r}"
+                )
 
 
 def _load_adjustment_from_values(
@@ -511,6 +530,11 @@ class FeatureSettings:
     injury_flare_mild_max_level: int
     injury_flare_full_min_level: int
     injury_back_flare_region: str
+    # Per-region attribution scope (issue #125), resolved from the injuries
+    # YAML flag plus any profile override. Unlike the structural policy
+    # above it applies on BOTH paths: flag-off Python and the Rust core read
+    # the same flag, so a change cannot split the two derivations.
+    injury_attribution_scope: Mapping[str, bool]
     vbt: vbt_settings_feature.VbtSettings
     decay: decay_feature.DecayConfig
     continuity: continuity_feature.CalibrationConfig
@@ -552,13 +576,28 @@ class FeatureSettings:
                 name: replace(
                     rule,
                     back_flare_enabled=name == self.injury_back_flare_region,
+                    attribution_scope_enabled=bool(
+                        self.injury_attribution_scope.get(
+                            name, rule.attribution_scope_enabled
+                        )
+                    ),
                 )
                 for name, rule in base.regions.items()
             }
             flare_mild = int(self.injury_flare_mild_max_level)
             flare_full = int(self.injury_flare_full_min_level)
         else:
-            regions = dict(base.regions)
+            regions = {
+                name: replace(
+                    rule,
+                    attribution_scope_enabled=bool(
+                        self.injury_attribution_scope.get(
+                            name, rule.attribution_scope_enabled
+                        )
+                    ),
+                )
+                for name, rule in base.regions.items()
+            }
             flare_mild = base.flare_mild_max_level
             flare_full = base.flare_full_min_level
         return replace(
@@ -609,10 +648,15 @@ def features_from_documents(
         enabled=bool(values["deload.enabled"]),
         scheduled_enabled=bool(values["deload.scheduled.enabled"]),
         every_weeks=int(values["deload.scheduled.every_weeks"]),
-        anchor_required=bool(values["deload.scheduled.anchor_required"]),
         reactive_enabled=bool(values["deload.reactive.enabled"]),
         reactive_weeks=int(values["deload.reactive.consecutive_weeks"]),
         reactive_flares=int(values["deload.reactive.consecutive_flares"]),
+        local_enabled=bool(values["deload.reactive.local.enabled"]),
+        local_scope=str(values["deload.reactive.local.scope"]),
+        local_lookback_days=int(values["deload.reactive.local.lookback_days"]),
+        local_scope_confidences=deload_feature.validate_scope_confidences(
+            values["deload.reactive.local.scope_confidences"]
+        ),
         set_reduction=int(values["deload.prescription.set_reduction"]),
         minimum_sets=int(values["deload.prescription.minimum_sets_per_item"]),
         include_essential=bool(values["deload.prescription.include_essential"]),
@@ -802,6 +846,12 @@ def features_from_documents(
         injury_back_flare_region=str(
             values["injuries.policy.back_flare_region"]
         ),
+        injury_attribution_scope=MappingProxyType({
+            key[len("injuries.regions."):-len(".attribution_scope")]: bool(value)
+            for key, value in values.items()
+            if key.startswith("injuries.regions.")
+            and key.endswith(".attribution_scope")
+        }),
         vbt=vbt,
         decay=decay,
         continuity=continuity,

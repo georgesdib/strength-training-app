@@ -198,10 +198,12 @@ high-fatigue spinal lifts that compose the weekly cost, and the reducer compares
 factor already applied, so the ceiling and the deload cannot multiply into a double load cut. An exposure with no reading is skipped, a
 clear reading resets the sequence, and the deload ends when a later non-flare reading arrives —
 never because time passed. With `reactive.local.scope: attributed` (the default) the scope
-narrows to the lift(s) recorded on the qualifying readings when the attribution is
-`likely`/`strong`, the lift is in the region map and the evidence is fresh; otherwise the
-mapped scope applies, and the low back always keeps the map (`DEC-PROGRAMME-15`,
-INJURY-SIGNAL §4.7).
+narrows to the lift(s) recorded on the qualifying readings when the attribution
+confidence is in `reactive.local.scope_confidences` (`likely`/`strong` as shipped),
+the lift is in the region map, the evidence is fresh and the region's
+`policy.attribution_scope` allows narrowing; otherwise the mapped scope applies.
+The low back ships with attribution-scope narrowing disabled, so it keeps the map
+unless that per-region switch is changed (`DEC-PROGRAMME-15`, INJURY-SIGNAL §4.7).
 
 **What is deliberately absent.** No 0–10 scale in this release, no trend field, no
 character-to-diagnosis mapping and no character-driven rule. A finer scale needs a table

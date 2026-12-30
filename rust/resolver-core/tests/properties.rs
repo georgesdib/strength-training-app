@@ -177,9 +177,9 @@ fn load_adjustment_settings() -> LoadAdjustmentSettings {
 }
 
 fn deload_neutral() -> DeloadInput {
+    // Presentation none (schema v23): the generated document
+    // derives no deload state.
     DeloadInput {
-        applied: None,
-        suggestion: None,
         config: DeloadConfigFacts {
             set_reduction: 1,
             minimum_sets: 2,
@@ -188,6 +188,37 @@ fn deload_neutral() -> DeloadInput {
             rir_add: 1,
             primary_rir_cap: rir(4),
         },
+        policy: DeloadPolicy {
+            enabled: true,
+            scheduled: ScheduledDeloadPolicy {
+                enabled: true,
+                every_weeks: 6,
+            },
+            reactive: ReactiveDeloadPolicy {
+                enabled: true,
+                consecutive_weeks: 2,
+                consecutive_flares: 2,
+                local: LocalDeloadPolicy {
+                    enabled: true,
+                    scope: LocalDeloadScope::Attributed,
+                    lookback_days: 21,
+                    scope_confidences: vec![
+                        AttributionConfidence::Likely,
+                        AttributionConfidence::Strong,
+                    ],
+                },
+            },
+        },
+        schedule: DeloadSchedule {
+            presentation: DeloadPresentation::None,
+            issuance_id: None,
+            pending_owner_decision: None,
+            pending_event_id: None,
+            breaks: Vec::new(),
+            postponements: Vec::new(),
+            decisions: Vec::new(),
+        },
+        derived: None,
     }
 }
 
@@ -242,6 +273,7 @@ fn trim_facts(cap: f64, patterns: &[&str]) -> TrimFacts {
 /// cost, so the core derives the spent the assertions read.
 fn volume_for(slots: &[SlotInput], spent: f64) -> VolumeInput {
     let projection = |pattern: Option<&str>, spinal_cost: Option<f64>| ExerciseProjection {
+        label: pattern.unwrap_or("synthetic").to_string(),
         pattern: pattern.map(str::to_string),
         volume_target_key: pattern.map(str::to_string),
         primary_muscles: Vec::new(),
@@ -756,6 +788,9 @@ fn safety_for(slots: &[SlotInput]) -> SafetyInput {
                 recorded_on: "2027-01-03".to_string(),
                 timing: "morning".to_string(),
                 level: 0,
+                attributed_session_id: None,
+                attributed_exercise_id: None,
+                attribution_confidence: None,
             },
             SymptomRow {
                 log_id: 2,
@@ -764,6 +799,9 @@ fn safety_for(slots: &[SlotInput]) -> SafetyInput {
                 recorded_on: "2027-01-03".to_string(),
                 timing: "morning".to_string(),
                 level: 2,
+                attributed_session_id: None,
+                attributed_exercise_id: None,
+                attribution_confidence: None,
             },
         ],
         suitability_rows,
@@ -771,7 +809,11 @@ fn safety_for(slots: &[SlotInput]) -> SafetyInput {
         injury_regions: vec![
             InjuryRegionPolicy {
                 region: "low_back".to_string(),
+                label: "Low back".to_string(),
                 signal_enabled: true,
+                deload_enabled: true,
+                attribution_scope_enabled: false,
+                min_session_load: 4,
                 max_entry_age_days: 14,
                 direct: link(Vec::new()),
                 indirect: link(Vec::new()),
@@ -779,13 +821,21 @@ fn safety_for(slots: &[SlotInput]) -> SafetyInput {
             },
             InjuryRegionPolicy {
                 region: "synthetic".to_string(),
+                label: "Synthetic".to_string(),
                 signal_enabled: true,
+                deload_enabled: true,
+                attribution_scope_enabled: true,
+                min_session_load: 4,
                 max_entry_age_days: 14,
                 direct: link(injured),
                 indirect: link(Vec::new()),
                 irritants: link(Vec::new()),
             },
         ],
+        load_weights: LoadWeights {
+            direct: 2,
+            indirect: 1,
+        },
         load_ceiling: LoadCeilingPolicy {
             direct: 0.5,
             indirect: 0.6,

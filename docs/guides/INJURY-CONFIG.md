@@ -13,14 +13,16 @@ This page is the how-to. The behaviour those mappings feed is in
 | key | read by | effect |
 |---|---|---|
 | `regions.<id>.label` | CLI, API, UI | display name only; the id never changes |
-| `links.direct` | signal + deload | weight **2** per working set |
-| `links.indirect` | signal + deload | weight **1** per working set |
+| `links.direct` | signal + deload | `load_weights.direct` per working set (**2** as shipped) |
+| `links.indirect` | signal + deload | `load_weights.indirect` per working set (**1** as shipped) |
 | `links.irritants` | selection only | excluded at any active reading; **no** weight, never exposure |
 | `min_session_load` | signal + deload | weighted sets a session needs to count as an exposure (default 2) |
 | `base_symptom_free_days` etc. | signal | recovery window and tolerated-session requirement |
 | `max_entry_age_days` | signal + deload | a reading older than this cannot speak for today |
 | `policy.signal` | signal | `false` removes the region from the signal (no ceiling, no selection penalty, no review certificate) |
 | `policy.deload` | deload | `false` keeps the region out of the local reactive deload |
+| `policy.attribution_scope` | deload | **Required** boolean; `false` keeps the region map (attribution never narrows its scope); `low_back` ships `false`. Editable per region in Settings; read by both paths; controls only narrowing |
+| `load_weights.direct` / `.indirect` | signal + deload | exposure weight per working set (YAML-only: changing them redefines what a loaded session is) |
 | `policy.back_flare` | back-flare stage + resolver | marks the one region whose readings drive the back-flare hold/dose; exactly one region must carry it. The generic load ceiling also skips this region, so every path treats it as owned by MOD-BACK-001. The profile override moves the Rust resolver only; flag-off Python keeps its fixed `low_back` behavior |
 | `load_ceiling.direct` / `.indirect` | load ceiling | load cap while a linked region is active (Athlete Profile overridable on both paths) |
 | `flare_severity.mild_max_level` / `.full_min_level` | severity derivation | contiguous mild/full boundary on the 0-3 symptom scale. The profile override applies to the Rust resolver only; flag-off Python uses this YAML value |
@@ -171,7 +173,13 @@ reactive:
     enabled: true
     scope: attributed        # attributed (default) or mapped
     lookback_days: 21        # how far back an exposure still counts
+    scope_confidences: [likely, strong]  # confidences that may narrow the scope
 ```
+
+These four local knobs are also profile settings with web UI editors
+(Settings → Deload); the YAML values are the defaults. The scheduled
+deload always anchors on the declared block start — there is no
+anchor-free schedule switch.
 
 Set `local.enabled: false` to stop every regional deload without touching the per-region
 policy. The spinal trigger is unaffected as a trigger, but it now reduces only the

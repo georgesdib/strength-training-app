@@ -229,32 +229,66 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Allow the maximal scheme on hinge lifts; default keeps the back-history exclusion."),
         _d("spinal.override", "Spinal", "Spinal cap, costs and band factors", "table", {},
            "rules/programme.v1.yaml", "guarded_safety",
-           "Guarded weekly cap, per-exercise costs and set/intensity band factors for PRG-SPINE-001 (scaled spinal unit)."),
+           "Guarded weekly cap, per-exercise costs and set/intensity band factors for PRG-SPINE-001 (scaled spinal unit). The deload trigger reads this cap on the Rust resolver only; flag-off deload evaluation uses the rule-document cap."),
         _d("cardio.max_hr_bpm", "Cardio", "Maximum heart rate (HRmax)", "int", _profile_default("cardio.max_hr_bpm"),
            "settings-defaults.v1.yaml", "display",
            "Athlete maximum used as the denominator for percent-HRmax classification; 200 is the "
            "observed default. Changing it reclassifies existing cardio history.",
            minimum=120, maximum=250),
-        _d("deload.enabled", "Deload", "Deload enabled", "bool", True,
-           "deload.v1.yaml", "prescription_policy", "Master deload switch."),
-        _d("deload.scheduled.enabled", "Deload", "Scheduled deload", "bool", True,
-           "deload.v1.yaml", "prescription_policy", "Use the block-week schedule."),
-        _d("deload.scheduled.every_weeks", "Deload", "Scheduled every weeks", "int", 6,
+        # Every deload default derives from deload.v1.yaml (issue #125): the
+        # document is required policy, fail-fast, with no literal default here.
+        _d("deload.enabled", "Deload", "Deload enabled", "bool", bool(deload.enabled),
+           "deload.v1.yaml", "prescription_policy",
+           "Master deload switch. Off: no scheduled, spinal or local deload is "
+           "derived or suggested in either prescription path."),
+        _d("deload.scheduled.enabled", "Deload", "Scheduled deload", "bool",
+           bool(deload.scheduled_enabled),
+           "deload.v1.yaml", "prescription_policy",
+           "Use the block-week schedule. The schedule always anchors on the "
+           "declared block start; there is no anchor-free schedule."),
+        _d("deload.scheduled.every_weeks", "Deload", "Scheduled every weeks", "int",
+           int(deload.every_weeks),
            "deload.v1.yaml", "prescription_policy", "Scheduled deload interval.",
            minimum=1, maximum=52),
-        _d("deload.scheduled.anchor_required", "Deload", "Anchor required", "bool", True,
+        _d("deload.reactive.enabled", "Deload", "Reactive deload", "bool",
+           bool(deload.reactive_enabled),
            "deload.v1.yaml", "prescription_policy",
-           "Require a declared block start before scheduling."),
-        _d("deload.reactive.enabled", "Deload", "Reactive deload", "bool", True,
-           "deload.v1.yaml", "prescription_policy", "Use reactive triggers."),
-        _d("deload.reactive.consecutive_weeks", "Deload", "Reactive weeks", "int", 2,
+           "Use reactive triggers (spinal overload and local region flares)."),
+        _d("deload.reactive.consecutive_weeks", "Deload", "Reactive weeks", "int",
+           int(deload.reactive_weeks),
            "deload.v1.yaml", "prescription_policy",
            "Consecutive over-cap weeks needed for a reactive deload.",
            minimum=1, maximum=8),
-        _d("deload.reactive.consecutive_flares", "Deload", "Reactive flares", "int", 2,
+        _d("deload.reactive.consecutive_flares", "Deload", "Reactive flares", "int",
+           int(deload.reactive_flares),
            "deload.v1.yaml", "prescription_policy",
            "Consecutive flares needed for a reactive deload.",
            minimum=1, maximum=8),
+        _d("deload.reactive.local.enabled", "Deload", "Local reactive deload", "bool",
+           bool(deload.local_enabled),
+           "deload.v1.yaml", "prescription_policy",
+           "Use the region-scoped local trigger. Off: only the spinal reactive "
+           "trigger and the schedule can deload."),
+        _d("deload.reactive.local.scope", "Deload", "Local deload scope", "str",
+           str(deload.local_scope),
+           "deload.v1.yaml", "prescription_policy",
+           "attributed narrows a local deload to the lift(s) named on the "
+           "qualifying flare readings when usable; mapped always uses the "
+           "region map. A region with attribution scope off keeps the map "
+           "either way.",
+           choices=("attributed", "mapped")),
+        _d("deload.reactive.local.lookback_days", "Deload", "Local lookback days",
+           "int", int(deload.local_lookback_days),
+           "deload.v1.yaml", "prescription_policy",
+           "How far back a flaring exposure still counts toward a local deload.",
+           minimum=1, maximum=90),
+        _d("deload.reactive.local.scope_confidences", "Deload",
+           "Attribution scope confidences", "list",
+           list(deload.local_scope_confidences),
+           "deload.v1.yaml", "prescription_policy",
+           "JSON list of attribution confidences (possible, likely, strong) "
+           "that may narrow a local deload to the named lift. Narrowing needs "
+           "the lift in the region map and fresh evidence as well."),
         _d("deload.prescription.set_reduction", "Deload", "Set reduction", "int", int(deload.set_reduction),
            "deload.v1.yaml", "prescription_policy", "Sets removed per item on deload.",
            minimum=0, maximum=4),
@@ -793,6 +827,21 @@ def _definitions() -> tuple[SettingDefinition, ...]:
                 "prescription_policy", f"Configured {name} for {group}.",
                 minimum=0.0, maximum=100.0,
             ))
+    # Per-region attribution scope (issue #125): the injuries YAML flag is the
+    # authority and the profile may override it per region. It only controls
+    # whether athlete attribution may narrow that region's local-deload scope;
+    # the low back ships off because MOD-BACK-001 owns its response. Both
+    # prescription paths read the resolved flag.
+    for region, rule in injury_config.regions.items():
+        items.append(_d(
+            f"injuries.regions.{region}.attribution_scope", "Injuries",
+            f"{rule.label} attribution scope", "bool",
+            bool(rule.attribution_scope_enabled),
+            "injuries.v1.yaml", "prescription_policy",
+            "Allow athlete attribution to narrow this region's local deload "
+            "to the named lift (with attributed scope, a qualifying "
+            "confidence and fresh evidence). Off keeps the region-map scope.",
+        ))
     return tuple(items)
 
 
@@ -888,7 +937,12 @@ def _snapshot_values() -> dict[str, Any]:
         "deload.enabled": bool(deload.enabled),
         "deload.scheduled.enabled": bool(deload.scheduled_enabled),
         "deload.scheduled.every_weeks": int(deload.every_weeks),
-        "deload.scheduled.anchor_required": bool(deload.anchor_required),
+        "deload.reactive.local.enabled": bool(deload.local_enabled),
+        "deload.reactive.local.scope": str(deload.local_scope),
+        "deload.reactive.local.lookback_days": int(deload.local_lookback_days),
+        "deload.reactive.local.scope_confidences": list(
+            deload.local_scope_confidences
+        ),
         "deload.reactive.enabled": bool(deload.reactive_enabled),
         "deload.reactive.consecutive_weeks": int(deload.reactive_weeks),
         "deload.reactive.consecutive_flares": int(deload.reactive_flares),
@@ -974,6 +1028,10 @@ def _snapshot_values() -> dict[str, Any]:
         values[f"volume.landmarks.{group}.mav_low"] = float(mav_low)
         values[f"volume.landmarks.{group}.mav_high"] = float(mav_high)
         values[f"volume.landmarks.{group}.mrv"] = float(mrv)
+    for region, rule in InjuryConfig.load().regions.items():
+        values[f"injuries.regions.{region}.attribution_scope"] = bool(
+            rule.attribution_scope_enabled
+        )
     return values
 
 

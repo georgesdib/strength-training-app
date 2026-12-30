@@ -373,13 +373,12 @@ class PrescriptionInputs:
     minimum_accessories_only: bool = False
     technique_throttle: bool = False
     technique_throttle_pattern: str | Sequence[str] | None = None
-    deload_decision: Any = None
-    # Unconfirmed scheduled deload: a decision or (decision, reason)
-    # pair. Flag-on the core records it suggestion-only; flag-off
-    # the engine applies `deload_mod.suggest` after the build, so
-    # the result is identical either way (issue #96 PR A).
-    deload_suggestion: Any = None
-    deload_diagnostics: Any = None
+    # How this build presents the deload decision (issue #125):
+    # presentation/issuance/pending owner answer/frozen schedule.
+    # The trigger/scope derivation itself is core-owned flag-on
+    # and restated flag-off from the same resolved policy; no
+    # precomputed decision travels in the document.
+    deload_context: Any = None
     drop_confirmed: bool = False
     top_set_intent: str | None = None
     use_resolver: bool | None = None

@@ -1,5 +1,5 @@
 {
-  "schema_version": 22,
+  "schema_version": 23,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -734,12 +734,6 @@
     "allow_main_top_up": false
   },
   "deload": {
-    "applied": null,
-    "suggestion": {
-      "trigger": "scheduled",
-      "reason": "scheduled deload week 6",
-      "block_week": 6
-    },
     "config": {
       "set_reduction": 1,
       "minimum_sets": 2,
@@ -747,6 +741,36 @@
       "load_multiplier": 0.9,
       "rir_add": 1,
       "primary_rir_cap": 4
+    },
+    "policy": {
+      "enabled": true,
+      "scheduled": {
+        "enabled": true,
+        "every_weeks": 6
+      },
+      "reactive": {
+        "enabled": true,
+        "consecutive_weeks": 2,
+        "consecutive_flares": 2,
+        "local": {
+          "enabled": true,
+          "scope": "attributed",
+          "lookback_days": 21,
+          "scope_confidences": [
+            "likely",
+            "strong"
+          ]
+        }
+      }
+    },
+    "schedule": {
+      "presentation": "cli_unconfirmed",
+      "issuance_id": null,
+      "pending_owner_decision": null,
+      "pending_event_id": null,
+      "breaks": [],
+      "postponements": [],
+      "decisions": []
     }
   },
   "settings": {
@@ -1074,7 +1098,7 @@
     "e1rm_window_days": 90
   },
   "calendar": {
-    "block_start_date": "2026-12-21",
+    "block_start_date": "2026-11-30",
     "last_session_date": null,
     "session_dates": [
       "2026-12-22",
@@ -1094,7 +1118,10 @@
         "logged_on": "2027-01-03",
         "recorded_on": "2027-01-03",
         "timing": "morning",
-        "level": 0
+        "level": 0,
+        "attributed_session_id": null,
+        "attributed_exercise_id": null,
+        "attribution_confidence": null
       },
       {
         "log_id": 2,
@@ -1102,7 +1129,10 @@
         "logged_on": "2027-01-03",
         "recorded_on": "2027-01-03",
         "timing": "morning",
-        "level": 1
+        "level": 1,
+        "attributed_session_id": null,
+        "attributed_exercise_id": null,
+        "attribution_confidence": null
       }
     ],
     "suitability_rows": [
@@ -1237,7 +1267,11 @@
           "muscles": [],
           "flags": [],
           "exercises": []
-        }
+        },
+        "label": "low_back",
+        "deload_enabled": true,
+        "attribution_scope_enabled": false,
+        "min_session_load": 4
       },
       {
         "region": "synthetic_shoulder",
@@ -1265,7 +1299,11 @@
           "muscles": [],
           "flags": [],
           "exercises": []
-        }
+        },
+        "label": "synthetic_shoulder",
+        "deload_enabled": true,
+        "attribution_scope_enabled": true,
+        "min_session_load": 4
       }
     ],
     "load_ceiling": {
@@ -1315,6 +1353,10 @@
         "enabled": true,
         "power": false
       }
+    },
+    "load_weights": {
+      "direct": 2,
+      "indirect": 1
     }
   },
   "history": {
@@ -2323,7 +2365,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_ab_wheel"
       },
       "synthetic_belt_squat": {
         "pattern": "squat",
@@ -2334,7 +2377,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_belt_squat"
       },
       "synthetic_box_jump": {
         "pattern": "power_jump",
@@ -2345,7 +2389,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_box_jump"
       },
       "synthetic_cable_row": {
         "pattern": "horizontal_pull",
@@ -2355,7 +2400,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_cable_row"
       },
       "synthetic_dumbbell_row": {
         "pattern": "horizontal_pull",
@@ -2366,7 +2412,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_dumbbell_row"
       },
       "synthetic_floor_press": {
         "pattern": "horizontal_push",
@@ -2376,7 +2423,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_floor_press"
       },
       "synthetic_front_squat": {
         "pattern": "squat",
@@ -2387,7 +2435,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 1.0
+        "spinal_cost": 1.0,
+        "label": "synthetic_front_squat"
       },
       "synthetic_lat_pulldown": {
         "pattern": "vertical_pull",
@@ -2397,7 +2446,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_lat_pulldown"
       },
       "synthetic_narrow_bench": {
         "pattern": "horizontal_push",
@@ -2408,7 +2458,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_narrow_bench"
       },
       "synthetic_paused_bench": {
         "pattern": "horizontal_push",
@@ -2419,7 +2470,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_paused_bench"
       },
       "synthetic_paused_squat": {
         "pattern": "squat",
@@ -2429,7 +2481,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 1.0
+        "spinal_cost": 1.0,
+        "label": "synthetic_paused_squat"
       },
       "synthetic_plank": {
         "pattern": "core_isometric",
@@ -2439,7 +2492,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.0
+        "spinal_cost": 0.0,
+        "label": "synthetic_plank"
       },
       "synthetic_return_lift_01": {
         "pattern": "squat",
@@ -2449,7 +2503,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": null
+        "spinal_cost": null,
+        "label": "synthetic_return_lift_01"
       },
       "synthetic_squat_to_box": {
         "pattern": "squat",
@@ -2460,7 +2515,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 1.0
+        "spinal_cost": 1.0,
+        "label": "synthetic_squat_to_box"
       },
       "synthetic_ssb_squat": {
         "pattern": "squat",
@@ -2472,7 +2528,8 @@
         ],
         "taxonomy_flags": [],
         "high_fatigue_spinal": false,
-        "spinal_cost": 0.5
+        "spinal_cost": 0.5,
+        "label": "synthetic_ssb_squat"
       }
     },
     "policy": {

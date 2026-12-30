@@ -392,6 +392,16 @@
         },
         "accessory_only": {
           "$ref": "#/$defs/accessoryOnlyOutcome"
+        },
+        "deload_evaluation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/deloadEvaluation"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -405,6 +415,7 @@
         "under_mev",
         "deload",
         "deload_suggestion",
+        "deload_evaluation",
         "load_adjustment",
         "back_flare",
         "load_stack",
@@ -1030,31 +1041,13 @@
     "deloadOutcome": {
       "additionalProperties": false,
       "type": "object",
-      "required": [
-        "trigger",
-        "reason",
-        "block_week",
-        "scope",
-        "scope_source",
-        "attribution",
-        "regions",
-        "patterns",
-        "evidence",
-        "policy",
-        "set_reduction",
-        "minimum_sets",
-        "load_multiplier",
-        "rir_add",
-        "items_changed_sets",
-        "items_changed_loads",
-        "rir_capped"
-      ],
       "properties": {
         "trigger": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
+          "enum": [
+            "scheduled",
+            "reactive",
+            "reactive_local"
+          ]
         },
         "block_week": {
           "type": [
@@ -1064,7 +1057,6 @@
           "minimum": 0
         },
         "scope": {
-          "type": "string",
           "enum": [
             "full",
             "local",
@@ -1072,17 +1064,43 @@
           ]
         },
         "scope_source": {
-          "type": "string",
           "enum": [
             "mapped",
             "attributed",
-            "mixed"
+            "mixed",
+            "spinal"
           ]
         },
         "attribution": {
           "type": "array",
           "items": {
-            "type": "object"
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "exercise_id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "confidence": {
+                "type": "string"
+              },
+              "exposure_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "region": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "exercise_id",
+              "label",
+              "confidence",
+              "exposure_on",
+              "region"
+            ]
           }
         },
         "regions": {
@@ -1097,14 +1115,69 @@
             "type": "string"
           }
         },
-        "evidence": {
+        "exercise_ids": {
           "type": "array",
           "items": {
-            "type": "object"
+            "type": "string"
           }
+        },
+        "evidence": {
+          "type": "object",
+          "description": "Structured trigger evidence tagged by kind (scheduled/spinal/local); no human copy."
         },
         "policy": {
           "type": "string"
+        },
+        "event_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schedule_anchor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "window_starts_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "window_ends_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner_decision": {
+          "enum": [
+            "accepted",
+            "deferred",
+            "dismissed",
+            null
+          ]
+        },
+        "owner_decision_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "owner_decided_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner_reconsider_after": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "set_reduction": {
           "type": "integer",
@@ -1133,23 +1206,46 @@
           "type": "integer",
           "minimum": 0
         }
-      }
+      },
+      "required": [
+        "trigger",
+        "block_week",
+        "scope",
+        "scope_source",
+        "attribution",
+        "regions",
+        "patterns",
+        "exercise_ids",
+        "evidence",
+        "policy",
+        "event_id",
+        "schedule_anchor",
+        "window_starts_on",
+        "window_ends_on",
+        "owner_decision",
+        "owner_decision_id",
+        "owner_decided_on",
+        "owner_reconsider_after",
+        "set_reduction",
+        "minimum_sets",
+        "load_multiplier",
+        "rir_add",
+        "items_changed_sets",
+        "items_changed_loads",
+        "rir_capped"
+      ],
+      "description": "Structured applied deload decision plus arithmetic counters (schema v23, issue #98 PR 5); copy is adapter-composed."
     },
     "deloadSuggestionOutcome": {
       "additionalProperties": false,
       "type": "object",
-      "required": [
-        "trigger",
-        "reason",
-        "block_week",
-        "applied"
-      ],
       "properties": {
         "trigger": {
-          "type": "string"
-        },
-        "reason": {
-          "type": "string"
+          "enum": [
+            "scheduled",
+            "reactive",
+            "reactive_local"
+          ]
         },
         "block_week": {
           "type": [
@@ -1160,8 +1256,78 @@
         },
         "applied": {
           "const": false
+        },
+        "evidence": {
+          "type": "object",
+          "description": "Structured trigger evidence tagged by kind (scheduled/spinal/local); no human copy."
+        },
+        "event_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schedule_anchor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "window_starts_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "window_ends_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner_decision": {
+          "enum": [
+            "accepted",
+            "deferred",
+            "dismissed",
+            null
+          ]
+        },
+        "owner_decision_id": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "owner_decided_on": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner_reconsider_after": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
-      }
+      },
+      "required": [
+        "trigger",
+        "block_week",
+        "applied",
+        "evidence",
+        "event_id",
+        "schedule_anchor",
+        "window_starts_on",
+        "window_ends_on",
+        "owner_decision",
+        "owner_decision_id",
+        "owner_decided_on",
+        "owner_reconsider_after"
+      ],
+      "description": "Structured presentable scheduled event, recorded suggestion-only (schema v23); copy is adapter-composed."
     },
     "loadAdjustmentOutcome": {
       "additionalProperties": false,
@@ -1992,6 +2158,87 @@
           "const": "warm_up"
         }
       ]
+    },
+    "deloadEvaluation": {
+      "additionalProperties": false,
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "disabled",
+            "not_evaluated",
+            "activated",
+            "not_activated",
+            "failed"
+          ]
+        },
+        "trigger": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "trigger": {
+                "type": "string"
+              },
+              "error_code": {
+                "type": "string"
+              },
+              "exercise_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "detail": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "trigger",
+              "error_code",
+              "exercise_ids",
+              "detail"
+            ]
+          }
+        },
+        "spinal": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "local": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "scheduled": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "status",
+        "trigger",
+        "failures",
+        "spinal",
+        "local",
+        "scheduled"
+      ],
+      "description": "Structured deload trigger evaluation (schema v23), including a failed reactive evaluation; survives infeasibility."
     }
   },
   "$id": "resolver-output.schema.json",
@@ -2017,7 +2264,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 22
+          "const": 23
         },
         "status": {
           "const": "resolved"
@@ -2089,7 +2336,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 22
+          "const": 23
         },
         "status": {
           "const": "infeasible"
@@ -2111,5 +2358,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 22)"
+  "title": "Rust resolver output document (issue #80, schema_version 23)"
 }

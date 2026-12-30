@@ -27,7 +27,6 @@ from strength_coach import plan_validity, settings_profile
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import injury_signal
 from strength_coach.prescribe import build_prescription, catalogue
-from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import schedule as schedule_mod
 from strength_coach.prescribe.time_fit import SessionTargetRequired, required_target
@@ -134,22 +133,33 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
         accessory_fallback = True
     mark("schedule")
 
-    # Reactive decisions remain automatic and are re-evaluated. Scheduled decisions are frozen
-    # into the request so a later owner choice cannot change a plan already being built.
+    # The build derives the deload (issue #125): reactive triggers are
+    # re-evaluated from live facts, the scheduled side derives from the
+    # raw schedule rows frozen into the request so a later owner choice
+    # cannot change a plan already being built. An accepted scheduled
+    # decision applies the full deload, which subsumes a local reactive
+    # scope; only one decision reaches the reducer.
     resolved = settings_profile.feature_settings(conn, for_date)
     mark("settings")
-    deload_diagnostics: dict[str, Any] = {}
-    reactive = deload_feature.reactive_decision(
-        conn, for_date, config=resolved.deload, diagnostics=deload_diagnostics
-    )
-    scheduled_snapshot = inputs.get("scheduled_deload")
-    scheduled = _decision_from(scheduled_snapshot)
-    # An accepted scheduled decision applies the full deload, which subsumes a local reactive
-    # scope; only one decision reaches the reducer, so the overlap cannot compound.
-    deload_decision = reactive
-    if scheduled is not None and scheduled.owner_decision == "accepted":
-        deload_decision = scheduled
-    scheduled_suggestion = None
+    frozen_schedule = inputs.get("deload_schedule")
+    if isinstance(frozen_schedule, dict):
+        deload_context = deload_feature.DeloadContext(
+            presentation="issuance",
+            issuance_id=issued_plan_id,
+            frozen_schedule=frozen_schedule,
+        )
+    else:
+        # Queued before the frozen-rows freeze: the snapshot's owner
+        # decision rides as the pending overlay over the live schedule.
+        scheduled = _decision_from(inputs.get("scheduled_deload"))
+        deload_context = deload_feature.DeloadContext(
+            presentation="issuance",
+            issuance_id=issued_plan_id,
+            pending_owner_decision=(
+                scheduled.owner_decision if scheduled is not None else None
+            ),
+            pending_event_id=scheduled.event_id if scheduled is not None else None,
+        )
     mark("deload")
 
     target_minutes = (
@@ -172,8 +182,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
         minimum_target_minutes=(
             int(target_minutes) if target_minutes not in (None, "") else None
         ),
-        deload_decision=deload_decision,
-        deload_diagnostics=deload_diagnostics,
+        deload_context=deload_context,
         drop_confirmed=bool(inputs.get("drop_confirmed", False)),
         top_set_intent="off" if recovery else settings.get("top_set_intent"),
         # MOD-TECH-001: a per-session request frozen into the plan at build time. The phone
@@ -204,8 +213,6 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
                 "accessory-only session: no full session type is available",
             ),
         )
-    if scheduled_suggestion is not None:
-        prescription = deload_mod.suggest(prescription, scheduled_suggestion)
     if recovery:
         started_on = str(inputs.get("illness_started_on") or "")
         prescription = dataclasses.replace(

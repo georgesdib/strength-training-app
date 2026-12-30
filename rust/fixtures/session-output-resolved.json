@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 22,
+  "schema_version": 23,
   "assignment": [
     {
       "slot_id": "power",
@@ -659,9 +659,97 @@
     "deload": null,
     "deload_suggestion": {
       "trigger": "scheduled",
-      "reason": "scheduled deload week 6",
       "block_week": 6,
-      "applied": false
+      "applied": false,
+      "evidence": {
+        "kind": "scheduled",
+        "event_id": "scheduled:2026-11-30:2027-01-04",
+        "schedule_anchor": "2026-11-30",
+        "window_starts_on": "2027-01-04",
+        "window_ends_on": "2027-01-10",
+        "block_week": 6,
+        "every_weeks": 6,
+        "postponed_until": null,
+        "postponed_window_reached": false,
+        "deferred_pending": false,
+        "owner_decision": null,
+        "owner_decision_id": null,
+        "owner_decided_on": null,
+        "owner_reconsider_after": null
+      },
+      "event_id": "scheduled:2026-11-30:2027-01-04",
+      "schedule_anchor": "2026-11-30",
+      "window_starts_on": "2027-01-04",
+      "window_ends_on": "2027-01-10",
+      "owner_decision": null,
+      "owner_decision_id": null,
+      "owner_decided_on": null,
+      "owner_reconsider_after": null
+    },
+    "deload_evaluation": {
+      "status": "failed",
+      "trigger": null,
+      "failures": [
+        {
+          "trigger": "spinal_overload",
+          "error_code": "spinal_cost_unavailable",
+          "exercise_ids": [
+            "synthetic_return_lift_02",
+            "synthetic_return_lift_03",
+            "synthetic_return_lift_04",
+            "synthetic_return_lift_05",
+            "synthetic_return_lift_06",
+            "synthetic_return_lift_07",
+            "synthetic_return_lift_08",
+            "synthetic_return_lift_09",
+            "synthetic_return_lift_10",
+            "synthetic_return_lift_11",
+            "synthetic_return_lift_12"
+          ],
+          "detail": null
+        }
+      ],
+      "spinal": {
+        "status": "failed",
+        "trigger": "spinal_overload",
+        "required_weeks": 2,
+        "available_weeks": 0,
+        "weeks": [],
+        "gaps_days": [],
+        "cap": 6.0,
+        "costs": {},
+        "exercise_ids": [],
+        "error_code": "spinal_cost_unavailable",
+        "failure_exercise_ids": [
+          "synthetic_return_lift_02",
+          "synthetic_return_lift_03",
+          "synthetic_return_lift_04",
+          "synthetic_return_lift_05",
+          "synthetic_return_lift_06",
+          "synthetic_return_lift_07",
+          "synthetic_return_lift_08",
+          "synthetic_return_lift_09",
+          "synthetic_return_lift_10",
+          "synthetic_return_lift_11",
+          "synthetic_return_lift_12"
+        ]
+      },
+      "local": {
+        "status": "not_activated",
+        "regions": [],
+        "scope": "attributed",
+        "attribution_notes": [],
+        "failures": []
+      },
+      "scheduled": {
+        "status": "due",
+        "event_id": "scheduled:2026-11-30:2027-01-04",
+        "schedule_anchor": "2026-11-30",
+        "window_starts_on": "2027-01-04",
+        "window_ends_on": "2027-01-10",
+        "block_week": 6,
+        "owner_decision": null
+      }
     },
     "load_adjustment": {
       "applied": true,
@@ -859,11 +947,6 @@
     {
       "code": "continuity",
       "message": "MOD-GAP-001: return-after-gap continuity amended synthetic_dumbbell_row (14-day short gap, x1.000); RIR +1",
-      "slot_id": null
-    },
-    {
-      "code": "deload_suggestion",
-      "message": "deload suggested: scheduled deload week 6; train as planned unless confirmed",
       "slot_id": null
     }
   ]

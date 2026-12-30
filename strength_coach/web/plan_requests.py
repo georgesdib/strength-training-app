@@ -18,6 +18,7 @@ from strength_coach import ios_config, plan_validity, settings_profile
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import illness as illness_feature
+from strength_coach.features import injury_signal
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.store import db, ios_workflow, queries
 
@@ -160,7 +161,8 @@ def queue_plan_request(
 
     resolved = settings_profile.feature_settings(conn, today)
     reactive = deload_feature.reactive_decision(
-        conn, today, config=resolved.deload
+        conn, today, config=resolved.deload,
+        injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
     )
     scheduled = deload_feature.scheduled_decision(
         conn, today, config=resolved.deload, include_deferred=True
@@ -230,6 +232,13 @@ def queue_plan_request(
     scheduled_snapshot = _scheduled_decision_snapshot(
         conn, scheduled, decision_request, operation, issued_plan_id
     )
+    # Freeze the raw schedule/ledger rows after any decision write, so
+    # the queued build derives the deload from the state the owner
+    # answered (issue #125) instead of a precomputed decision.
+    profile = dict(queries.athlete_profile(conn, as_of=today) or {})
+    frozen_schedule = deload_feature.schedule_rows(
+        conn, today, profile.get("block_start_date")
+    )
 
     created = now if now is not None else ios_workflow.now()
     if created.tzinfo is None:
@@ -252,6 +261,7 @@ def queue_plan_request(
         settings=settings,
         build_inputs={
             "scheduled_deload": scheduled_snapshot,
+            "deload_schedule": frozen_schedule,
             "drop_confirmed": confirmations.get("drop") is True,
             "illness_recovery": bool(recovery),
             "illness_started_on": illness_state.get("started_on"),

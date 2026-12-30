@@ -732,34 +732,33 @@ def _cmd_run(args) -> int:
             args.target_minutes = minimum_session_mod.fallback_target_minutes(
                 required_minutes=time_fit_mod.required_target(conn, args.date),
             )
-        # Resolve deload before building: the engine must apply it before minimum session and
-        # final validation, not after validation.
+        # The build derives the deload from raw facts/policy (issue #125);
+        # this read-only check only decides whether to prompt the owner
+        # and which presentation the build derives under. A reactive
+        # safety trigger is always applied, so it is never prompted on.
         resolved = settings_profile.feature_settings(conn, args.date)
-        reactive = deload_feature.reactive_decision(conn, args.date, config=resolved.deload)
+        deload_diagnostics: dict = {}
+        reactive = deload_feature.reactive_decision(
+            conn, args.date, config=resolved.deload,
+            injury_config=resolved.injury_config(injury_signal_mod.InjuryConfig.load()),
+            diagnostics=deload_diagnostics,
+        )
         scheduled = deload_feature.scheduled_decision(conn, args.date, config=resolved.deload)
-        deload_decision = None
-        scheduled_suggestion = None
-        if reactive is not None:
-            # Reactive safety trigger: always applied, even when a scheduled suggestion
-            # was also due.
-            deload_decision = reactive
-            print(f"deload applied: {reactive.reason}")
-        elif scheduled is not None:
-            confirmed = False
+        confirmed = False
+        if reactive is None and scheduled is not None:
             if args.deload == "yes":
                 confirmed = True
             elif args.deload == "ask" and sys.stdin.isatty():
                 print(f"deload suggested: {scheduled.reason}")
                 answer = input("Apply deload for this workout? [y/N] ").strip().lower()
                 confirmed = answer in {"y", "yes"}
-            if confirmed:
-                deload_decision = scheduled
-                print(f"deload applied: {scheduled.reason}")
-            else:
-                scheduled_suggestion = scheduled
-                if args.deload == "ask" and not sys.stdin.isatty():
-                    print("deload suggested; non-interactive run trains as planned "
-                          "(use --deload yes to apply)")
+        if reactive is None and scheduled is None \
+                and deload_diagnostics.get("status") != "failed":
+            deload_context = deload_feature.NO_DELOAD
+        else:
+            deload_context = deload_feature.DeloadContext(
+                presentation="cli_confirmed" if confirmed else "cli_unconfirmed",
+            )
         prescription = build_prescription(
             conn, for_date=args.date, session_type=session_type,
             apply_selection=args.apply_selection,
@@ -769,10 +768,16 @@ def _cmd_run(args) -> int:
             minimum_include_main=args.minimum_include_main,
             technique_throttle=args.technique_throttle,
             technique_throttle_pattern=args.throttle_pattern,
-            deload_decision=deload_decision,
-            deload_suggestion=scheduled_suggestion,
+            deload_context=deload_context,
             drop_confirmed=args.drop_confirm,
         )
+        applied_note = prescription.notes.get("deload") or {}
+        if applied_note.get("reason"):
+            print(f"deload applied: {applied_note['reason']}")
+        elif prescription.notes.get("deload_suggestion") \
+                and args.deload == "ask" and not sys.stdin.isatty():
+            print("deload suggested; non-interactive run trains as planned "
+                  "(use --deload yes to apply)")
         if accessory_fallback:
             active = list(injury_signal_mod.compute(conn, args.date).active_regions)
             prescription = replace(
@@ -1816,15 +1821,18 @@ def _cmd_deload(args) -> int:
     try:
         conn = store.connection
         on_date = args.date or datetime.date.today().isoformat()
-        config = deload_feature.DeloadConfig.load()
+        resolved = settings_profile.feature_settings(conn, on_date)
+        config = resolved.deload
         print(f"deload state on {on_date}")
         if not config.enabled:
-            print("  deload policy is disabled (config/deload.v1.yaml)")
+            print("  deload policy is disabled (resolved settings)")
             return 0
 
-        injury = injury_signal_mod.InjuryConfig.load()
+        injury = resolved.injury_config(injury_signal_mod.InjuryConfig.load())
         enabled = [rule.label for rule in injury.regions.values() if rule.deload_enabled]
-        local = deload_feature.local_deloads(conn, on_date, config=config)
+        local = deload_feature.local_deloads(
+            conn, on_date, config=config, injury_config=injury
+        )
         if local:
             print("  local reactive deloads:")
             for item in local:
@@ -1860,7 +1868,9 @@ def _cmd_deload(args) -> int:
         else:
             print(f"  local reactive deloads: none ({len(enabled)} region(s) enabled)")
 
-        reactive = deload_feature.reactive_decision(conn, on_date, config=config)
+        reactive = deload_feature.reactive_decision(
+            conn, on_date, config=config, injury_config=injury
+        )
         if reactive is not None and reactive.scope == "full":
             print(f"  reactive (full session): {reactive.reason}")
         scheduled = deload_feature.scheduled_decision(conn, on_date, config=config)

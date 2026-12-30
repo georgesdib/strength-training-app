@@ -1186,6 +1186,11 @@ fn infeasible_output(
             under_mev: crate::output::UnderMevOutcome::default(),
             deload: None,
             deload_suggestion: None,
+            deload_evaluation: input
+                .deload
+                .derived
+                .as_ref()
+                .map(|derived| derived.evaluation.clone()),
             load_adjustment: crate::output::LoadAdjustmentOutcome::default(),
             back_flare: None,
             load_stack: crate::output::LoadStackOutcome {
@@ -1685,6 +1690,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         under_mev,
         deload,
         deload_suggestion,
+        deload_evaluation: input
+            .deload
+            .derived
+            .as_ref()
+            .map(|derived| derived.evaluation.clone()),
         load_adjustment,
         back_flare,
         load_stack,
@@ -1893,7 +1903,11 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 &input.constraints.top_set,
                 &input.modifiers,
                 reduced.adjusted.as_ref(),
-                input.deload.applied.is_some(),
+                input
+                    .deload
+                    .derived
+                    .as_ref()
+                    .is_some_and(|derived| derived.applied.is_some()),
                 reduced.hold_raised,
                 reduced.load_reduction.rir_bump,
                 reduced.effective_rir,
@@ -2111,8 +2125,9 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         // Reduction/trim warnings, in the documented wording.
         // Conversion re-inserts each at its documented pipeline
         // position; core order here is
-        // injury/per-lift, back-flare, continuity, load-stack, trims, deload,
-        // suggestion.
+        // injury/per-lift, back-flare, continuity, load-stack, trims.
+        // Deload/suggestion warnings are adapter-composed from the
+        // structured outcomes (schema v23).
         if let Some(warning) = programme::load_adjustment_warning(&load_adjustment_outcome) {
             warnings.push(warning);
         }
@@ -2132,15 +2147,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             warnings.push(warning);
         }
         warnings.extend(trim_result.warnings.iter().cloned());
-        let (deload_outcome, deload_warning) = programme::deload_outcome(input, &reduced_slots);
-        if let Some(warning) = deload_warning {
-            warnings.push(warning);
-        }
-        let (deload_suggestion_outcome, suggestion_warning) =
-            programme::deload_suggestion_outcome(input);
-        if let Some(warning) = suggestion_warning {
-            warnings.push(warning);
-        }
+        let deload_outcome = programme::deload_outcome(input, &reduced_slots);
+        let deload_suggestion_outcome = programme::deload_suggestion_outcome(input);
         // Session-fit warnings (schema v9), in stage order;
         // conversion separates them for pipeline re-insertion.
         for warning in [technique_warning, minimum_warning, time_fit_warning]

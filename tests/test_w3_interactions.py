@@ -32,7 +32,7 @@ def test_deload_rir_cap_keeps_primary_compounds_in_window():
     with store_with(BASE_HISTORY) as store:
         prescription = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
-            deload_decision=DECISION,
+            _deload_derived=(DECISION, None, {"status": "not_activated"}),
         )
     assert not prescription.issues
     for item in prescription.items:
@@ -49,7 +49,7 @@ def test_deload_does_not_undo_mrv_cap():
     with store_with(rows) as store:
         prescription = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
-            deload_decision=DECISION,
+            _deload_derived=(DECISION, None, {"status": "not_activated"}),
         )
     pull = next(i for i in prescription.items if i.exercise_id == "pull_up")
     assert pull.sets == 1
@@ -59,12 +59,12 @@ def test_low_readiness_never_ends_above_normal_with_deload_and_technique():
     with store_with(BASE_HISTORY) as store:
         normal = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
-            technique_throttle=True, deload_decision=DECISION,
+            technique_throttle=True, _deload_derived=(DECISION, None, {"status": "not_activated"}),
         )
     with store_with(BASE_HISTORY) as store:
         low = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
-            technique_throttle=True, deload_decision=DECISION,
+            technique_throttle=True, _deload_derived=(DECISION, None, {"status": "not_activated"}),
         )
     normal_load = next(i.load_kg for i in normal.items if i.exercise_id == "trap_bar_deadlift")
     low_load = next(i.load_kg for i in low.items if i.exercise_id == "trap_bar_deadlift")
@@ -82,7 +82,7 @@ def test_minimum_note_precedes_deload_and_deload_does_not_add_work():
         deloaded = build_prescription(
             store.connection, for_date="2024-01-15", session_type="hinge",
             minimum_session=True, minimum_target_minutes=30,
-            deload_decision=DECISION,
+            _deload_derived=(DECISION, None, {"status": "not_activated"}),
         )
     note = deloaded.notes["minimum_session"]
     # The note records the minimum-session result before deload, so a planned reduction can

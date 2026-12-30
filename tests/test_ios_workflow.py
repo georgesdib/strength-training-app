@@ -22,7 +22,7 @@ from conftest import make_training
 
 from strength_coach import ios_config
 from strength_coach.features.deload import DeloadDecision
-from strength_coach.store import db, importer, ios_devices, ios_workflow, queries
+from strength_coach.store import db, importer, ios_devices, ios_workflow
 from strength_coach.utils import exercises, paths
 from strength_coach.web import ios_plan_worker, plan_requests
 from strength_coach.web import server as web_server
@@ -322,38 +322,39 @@ def test_prescription_issue_requires_idempotency_and_rejects_unknown_fields(ios)
     assert body["fields"]["readiness_ack"] == "not accepted"
 
 
+def _anchor_due_deload(ios):
+    """Anchor the block so today is day one of the week-6 window.
+
+    Issue #125: the queued build derives the deload from the raw
+    schedule rows, so the test states a real anchor instead of
+    monkeypatching a precomputed decision into the build.
+    """
+    from strength_coach.store import repositories
+
+    today = datetime.date.fromisoformat(ios["today"])
+    anchor = today - datetime.timedelta(days=35)
+    store = db.Store(ios["path"])
+    try:
+        repositories.append_athlete_profile(
+            store.connection, effective_from="2000-01-01",
+            sessions_per_week_target=3, max_session_minutes=120,
+            block_start_date=anchor.isoformat(),
+        )
+    finally:
+        store.close()
+    return f"scheduled:{anchor.isoformat()}:{ios['today']}"
+
+
 def test_scheduled_deload_defer_is_persisted_and_frozen_into_the_issued_plan(
-    ios, monkeypatch,
+    ios,
 ):
     token, _ = _paired(ios)
+    event_id = _anchor_due_deload(ios)
     event = DeloadDecision(
         reason="test scheduled deload",
         trigger="scheduled",
         block_week=6,
-        event_id="scheduled:2026-01-01:2026-02-05",
-        schedule_anchor="2026-01-01",
-        window_starts_on="2026-02-05",
-        window_ends_on="2026-02-11",
-    )
-    def scheduled_decision(conn, *args, **kwargs):
-        stored = queries.latest_scheduled_deload_decision(conn, event.event_id)
-        return DeloadDecision(
-            reason=event.reason,
-            trigger=event.trigger,
-            block_week=event.block_week,
-            event_id=event.event_id,
-            schedule_anchor=event.schedule_anchor,
-            window_starts_on=event.window_starts_on,
-            window_ends_on=event.window_ends_on,
-            owner_decision=stored["decision"] if stored else None,
-            owner_decision_id=(
-                int(stored["decision_id"]) if stored else None
-            ),
-        )
-    monkeypatch.setattr(
-        web_server.deload_feature,
-        "scheduled_decision",
-        scheduled_decision,
+        event_id=event_id,
     )
     status, body = _issue(ios, token)
     assert status == 409, body
@@ -411,14 +412,12 @@ def test_scheduled_deload_defer_is_persisted_and_frozen_into_the_issued_plan(
 
 def test_reactive_deload_no_longer_hides_the_scheduled_question(ios, monkeypatch):
     token, _ = _paired(ios)
+    event_id = _anchor_due_deload(ios)
     scheduled = DeloadDecision(
         reason="test scheduled deload",
         trigger="scheduled",
         block_week=6,
-        event_id="scheduled:2026-01-01:2026-02-05",
-        schedule_anchor="2026-01-01",
-        window_starts_on="2026-02-05",
-        window_ends_on="2026-02-11",
+        event_id=event_id,
     )
     reactive = DeloadDecision(
         reason="local reactive deload -- Core",
@@ -427,26 +426,6 @@ def test_reactive_deload_no_longer_hides_the_scheduled_question(ios, monkeypatch
         scope="local",
         regions=("core",),
         exercise_ids=("ab_wheel",),
-    )
-    def scheduled_decision(conn, *args, **kwargs):
-        stored = queries.latest_scheduled_deload_decision(conn, scheduled.event_id)
-        return DeloadDecision(
-            reason=scheduled.reason,
-            trigger=scheduled.trigger,
-            block_week=scheduled.block_week,
-            event_id=scheduled.event_id,
-            schedule_anchor=scheduled.schedule_anchor,
-            window_starts_on=scheduled.window_starts_on,
-            window_ends_on=scheduled.window_ends_on,
-            owner_decision=stored["decision"] if stored else None,
-            owner_decision_id=(
-                int(stored["decision_id"]) if stored else None
-            ),
-        )
-    monkeypatch.setattr(
-        web_server.deload_feature,
-        "scheduled_decision",
-        scheduled_decision,
     )
     monkeypatch.setattr(
         web_server.deload_feature,

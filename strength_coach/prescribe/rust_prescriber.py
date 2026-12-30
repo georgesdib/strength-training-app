@@ -73,6 +73,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from strength_coach.features import deload as deload_feature
+from strength_coach.prescribe import deload as prescribe_deload
 from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import rust_export, rust_validity
 from strength_coach.prescribe import seed as seed_mod
@@ -280,62 +282,6 @@ def _cli_error_detail(stdout: str) -> str | None:
     return None
 
 
-def _json_rows(rows: Any) -> list[dict[str, Any]]:
-    """Decision evidence/attribution rows as plain JSON values.
-
-    The core carries them through to the note verbatim; normalising
-    here (tuples to lists, nested values plain) keeps the input
-    document, the core outcome and the validity checker's
-    recomputation byte-comparable.
-    """
-    return json.loads(json.dumps([dict(row) for row in rows or ()]))
-
-
-def _deload_decision_fact(decision: Any) -> dict[str, Any]:
-    """One applied deload decision as the schema-v7 core fact.
-
-    The adapter computed scheduled/reactive/scope/acceptance; the
-    core owns the arithmetic (issue #96 PR A; derivation in core is
-    #98). Scope travels explicit so the core never applies a full
-    deload and undoes it.
-    """
-    return {
-        "trigger": str(decision.trigger),
-        "reason": str(decision.reason),
-        "block_week": decision.block_week,
-        "scope": str(decision.scope),
-        "scope_source": str(decision.scope_source),
-        "attribution": _json_rows(decision.attribution),
-        "regions": [str(value) for value in decision.regions],
-        "patterns": [str(value) for value in decision.patterns],
-        "evidence": _json_rows(decision.evidence),
-        "policy": str(decision.policy),
-        "exercise_ids": [str(value) for value in decision.exercise_ids],
-    }
-
-
-def _deload_suggestion_fact(suggestion: Any) -> dict[str, Any] | None:
-    """An unconfirmed scheduled deload as the suggestion-only fact.
-
-    Accepts a decision or a `(decision, reason)` pair; `reason` is
-    the composed suggestion copy only the caller has (the core never
-    invents policy wording).
-    """
-    if suggestion is None:
-        return None
-    if isinstance(suggestion, tuple):
-        decision, reason = suggestion
-    else:
-        decision, reason = suggestion, None
-    if decision is None:
-        return None
-    return {
-        "trigger": str(decision.trigger),
-        "reason": str(reason or decision.reason),
-        "block_week": decision.block_week,
-    }
-
-
 def export_document(
     conn: Any,
     *,
@@ -344,8 +290,7 @@ def export_document(
     session_type: str,
     seed: int,
     top_set_intent: str | None,
-    deload_decision: Any | None = None,
-    deload_suggestion: Any | None = None,
+    deload_context: deload_feature.DeloadContext | None = None,
     forced_slot: rust_export.ForcedSlot | None = None,
     technique_throttle: bool = False,
     technique_throttle_pattern: Any | None = None,
@@ -356,13 +301,16 @@ def export_document(
 ) -> dict[str, Any]:
     """The input document for one build, with per-request facts injected.
 
-    The exporter resolves template/pools/history facts; the request
-    facts it cannot see are stamped here: the top-set intent override,
-    the deload decision/suggestion (schema v7, issue #96 PR A) and
-    the technique/minimum request state (schema v9, issue #96 PR C:
-    the request is supplied as a fact and the core owns the
-    arithmetic, so no Python reducer runs flag-on and nothing can
-    double-apply). Competition taper/peak are exporter-resolved.
+    The exporter resolves template/pools/history facts plus the raw
+    deload schedule/ledger rows and resolved trigger policy for the
+    caller's `DeloadContext` (schema v23, issue #125: the core
+    derives the decision; no applied/suggestion fact is stamped);
+    the request facts it cannot see are stamped here: the top-set
+    intent override and the technique/minimum request state
+    (schema v9, issue #96 PR C: the request is supplied as a fact
+    and the core owns the arithmetic, so no Python reducer runs
+    flag-on and nothing can double-apply). Competition taper/peak
+    are exporter-resolved.
     """
     from strength_coach.prescribe.time_fit import SessionTargetRequired
 
@@ -374,6 +322,7 @@ def export_document(
             seed=seed,
             store=store,
             forced_slot=forced_slot,
+            deload_context=deload_context,
         )
     except SessionTargetRequired:
         # The existing prescribe-failure for a missing session target
@@ -388,11 +337,6 @@ def export_document(
         ) from exc
     if top_set_intent is not None:
         document["constraints"]["top_set"]["intent"] = str(top_set_intent)
-    if deload_decision is not None:
-        document["deload"]["applied"] = _deload_decision_fact(deload_decision)
-    suggestion = _deload_suggestion_fact(deload_suggestion)
-    if suggestion is not None:
-        document["deload"]["suggestion"] = suggestion
     session_fit = document["session_fit"]
     if technique_throttle:
         from strength_coach.prescribe import technique_throttle as technique_mod
@@ -459,6 +403,9 @@ class ConvertedSession:
     #: the pipeline position its Python stage occupied.
     deload_note: dict[str, Any] | None = None
     deload_suggestion_note: dict[str, Any] | None = None
+    #: Structured trigger evaluation as the adapter note shape
+    #: (schema v23), including a failed reactive evaluation.
+    deload_evaluation_note: dict[str, Any] | None = None
     per_lift_note: dict[str, Any] | None = None
     load_adjustment_applied: bool = False
     load_adjustment_warning: str | None = None
@@ -990,7 +937,7 @@ def convert(
         code = str(warning.get("code") or "")
         message = str(warning.get("message") or code)
         if code in (
-            "load_adjustment", "deload_applied", "deload_suggestion",
+            "load_adjustment",
             "back_flare", "continuity", "load_stack_cap", "exposure_trim",
             "volume_cap_over_mrv", "volume_cap", "spinal_trim",
             "technique_throttle", "minimum_session", "time_fit",
@@ -1106,6 +1053,61 @@ def convert(
         under_mev_note = {"applied": False}
     deload_outcome = diagnostics.get("deload")
     suggestion_outcome = diagnostics.get("deload_suggestion")
+    # Deload copy is adapter-composed from the core's structured
+    # outcome (schema v23): the same composers the flag-off path
+    # uses, fed by the document's resolved arithmetic config.
+    deload_cfg_raw = (document.get("deload") or {}).get("config") or {}
+    deload_cfg = deload_feature.DeloadConfig(
+        set_reduction=int(deload_cfg_raw.get("set_reduction") or 0),
+        minimum_sets=int(deload_cfg_raw.get("minimum_sets") or 1),
+        include_essential=bool(deload_cfg_raw.get("include_essential")),
+        load_multiplier=float(deload_cfg_raw.get("load_multiplier") or 1.0),
+        rir_add=int(deload_cfg_raw.get("rir_add") or 0),
+        primary_rir_cap=int(deload_cfg_raw.get("primary_rir_cap") or 0),
+    )
+    applied_decision = (
+        deload_feature.decision_from_outcome(deload_outcome)
+        if isinstance(deload_outcome, Mapping) else None
+    )
+    deload_note = (
+        prescribe_deload.deload_note(
+            applied_decision, deload_cfg,
+            items_changed_sets=int(deload_outcome.get("items_changed_sets") or 0),
+            items_changed_loads=int(deload_outcome.get("items_changed_loads") or 0),
+            rir_capped=int(deload_outcome.get("rir_capped") or 0),
+        )
+        if applied_decision is not None
+        and isinstance(deload_outcome, Mapping) else None
+    )
+    deload_warning = (
+        prescribe_deload.deload_warning(applied_decision, deload_cfg)
+        if applied_decision is not None else None
+    )
+    suggestion_note = None
+    suggestion_warning = None
+    if isinstance(suggestion_outcome, Mapping):
+        scheduled_event = deload_feature.suggestion_decision_from_outcome(
+            suggestion_outcome
+        )
+        reactive_in_force = (
+            applied_decision
+            if applied_decision is not None
+            and applied_decision.trigger in ("reactive", "reactive_local")
+            else None
+        )
+        suggestion_text = deload_feature.suggestion_copy(
+            scheduled_event, reactive_in_force, config=deload_cfg,
+        )
+        suggestion_note = {
+            "trigger": scheduled_event.trigger,
+            "reason": suggestion_text,
+            "block_week": scheduled_event.block_week,
+            "applied": False,
+        }
+        suggestion_warning = prescribe_deload.suggestion_warning(suggestion_text)
+    evaluation_note = deload_feature.evaluation_note_from_outcome(
+        diagnostics.get("deload_evaluation")
+    )
     load_adjustment_outcome = diagnostics.get("load_adjustment") or {}
     continuity_outcome = diagnostics.get("continuity") or {}
     continuity_note = {
@@ -1148,15 +1150,14 @@ def convert(
             else None
         ),
         under_mev_note=under_mev_note,
-        deload_note=dict(deload_outcome) if isinstance(deload_outcome, Mapping) else None,
-        deload_suggestion_note=(
-            dict(suggestion_outcome) if isinstance(suggestion_outcome, Mapping) else None
-        ),
+        deload_note=deload_note,
+        deload_suggestion_note=suggestion_note,
+        deload_evaluation_note=evaluation_note,
         per_lift_note=dict(load_adjustment_outcome.get("per_lift") or {}),
         load_adjustment_applied=bool(load_adjustment_outcome.get("applied")),
         load_adjustment_warning=reduction_warnings.get("load_adjustment"),
-        deload_warning=reduction_warnings.get("deload_applied"),
-        deload_suggestion_warning=reduction_warnings.get("deload_suggestion"),
+        deload_warning=deload_warning,
+        deload_suggestion_warning=suggestion_warning,
         back_flare_note=_back_flare_note(diagnostics.get("back_flare")),
         back_flare_warning=reduction_warnings.get("back_flare"),
         load_stack_warning=_load_stack_warning(
@@ -1505,6 +1506,7 @@ def snapshot_and_metadata(
             "under_mev": converted.diagnostics.get("under_mev"),
             "deload": converted.diagnostics.get("deload"),
             "deload_suggestion": converted.diagnostics.get("deload_suggestion"),
+            "deload_evaluation": converted.diagnostics.get("deload_evaluation"),
             "load_adjustment": converted.diagnostics.get("load_adjustment"),
             "back_flare": converted.diagnostics.get("back_flare"),
             "load_stack": converted.diagnostics.get("load_stack"),
@@ -1785,13 +1787,13 @@ def _prune_to_forced_slot(
     under_mev = document.setdefault("under_mev", {})
     under_mev["enabled"] = False
     under_mev.pop("groups", None)
-    # Load reduction never applies to a forced amend shape either
-    # (schema v7): the amended item keeps the shape/load basis it was
-    # given, so the decision facts and the candidate ceiling/
-    # components are neutralised exactly like DUP/under-MEV.
+    # Load reduction never applies to a forced amend shape either:
+    # the amended item keeps the shape/load basis it was given, so
+    # the deload presentation states no derivation (schema v23)
+    # and the candidate ceiling/components are neutralised exactly
+    # like DUP/under-MEV.
     deload = document.setdefault("deload", {})
-    deload["applied"] = None
-    deload["suggestion"] = None
+    deload.setdefault("schedule", {})["presentation"] = "none"
     # Per-lift components are core-derived from the history rows
     # (schema v21), so neutralising them states the lift policy
     # disabled; the rows stay for basis/load-fact derivation.

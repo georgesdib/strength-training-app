@@ -39,6 +39,15 @@ load_ceiling:
   direct: 0.50
   indirect: 0.60
 
+# Exposure-model set weights (issue #125): a working set on a directly linked lift
+# counts `direct`, an indirectly linked set counts `indirect`, toward a region's
+# min_session_load. YAML is authoritative for the Python exposure model and the
+# exported Rust facts; a missing key fails fast. Changing these redefines what a
+# loaded session is, so they are not profile settings.
+load_weights:
+  direct: 2
+  indirect: 1
+
 # Flare severity boundary on the 0..=3 symptom scale (DEC-SYMPTOM-08):
 # level 1 is a mild flare (effort hold, direct links excluded), levels
 # 2-3 a full flare (load/RIR response, every linked lift excluded).
@@ -95,9 +104,11 @@ regions:
     # Joins the injury signal; `back_flare: true` marks the one region
     # the back-flare stage (MOD-BACK-001) reads. Exactly one region
     # may carry it. The profile override is Rust-resolver-only;
-    # flag-off Python keeps its fixed low_back behavior. A local deload on top of it
+    # flag-off Python keeps its fixed low_back behavior. `attribution_scope: false`
+    # keeps the mapped local-deload scope for this region (issue #125): MOD-BACK-001
+    # owns the back response, so attribution never narrows it. A local deload on top of it
     # cannot double the load cut: the reducer compares against the factor already applied.
-    policy: {signal: true, deload: true, back_flare: true}
+    policy: {signal: true, deload: true, back_flare: true, attribution_scope: false}
     links:
       # Direct: the spine is the target or is loaded as a prime mover. Hinges put a lumbar
       # moment on the spine even when the erectors are not the "target" (Swinton 2011,
@@ -125,7 +136,7 @@ regions:
   # stays `biceps` because history, the CLI and the API already use it (DEC-SYMPTOM-03).
   biceps:
     label: "Elbow / upper arm"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       # Everything that pulls with a flexed elbow loads it. Grip is not recorded, so the
       # supinated-versus-neutral distinction cannot be used; that makes this linkage coarse
@@ -146,7 +157,7 @@ regions:
   # ---------------------------------------------------------------------
   knee:
     label: "Knee"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         # Knee-dominant and impact work: the extensor mechanism is the loaded tissue.
@@ -170,7 +181,7 @@ regions:
   # ---------------------------------------------------------------------
   shoulder:
     label: "Shoulder"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         patterns: [horizontal_push, vertical_push, horizontal_push_bw,
@@ -190,7 +201,7 @@ regions:
 
   upper_back:
     label: "Upper back"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         patterns: [horizontal_pull, vertical_pull, rear_delt_pull, upper_trap]
@@ -199,7 +210,7 @@ regions:
 
   core:
     label: "Core"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         patterns: [core, core_flexion, core_anti_extension, core_stability, core_isometric]
@@ -210,7 +221,7 @@ regions:
 
   forearm:
     label: "Forearm"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         # Grip is a property of the exercise, not of the movement shape, so the heavy-grip
@@ -224,7 +235,7 @@ regions:
 
   hip_groin:
     label: "Hip / groin"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         patterns: [hip_extension, squat, squat_unilateral]
@@ -233,7 +244,7 @@ regions:
 
   quadriceps:
     label: "Quadriceps"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         patterns: [squat, squat_unilateral, knee_extension, power_jump]
@@ -242,7 +253,7 @@ regions:
 
   hamstring:
     label: "Hamstring"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         patterns: [hinge, hinge_unilateral, hinge_ballistic, hamstring_eccentric,
@@ -252,7 +263,7 @@ regions:
 
   lower_leg:
     label: "Lower leg"
-    policy: {signal: true, deload: true}
+    policy: {signal: true, deload: true, attribution_scope: true}
     links:
       direct:
         patterns: [plantar_flexion]

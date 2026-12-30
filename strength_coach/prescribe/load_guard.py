@@ -51,7 +51,7 @@ def factor_for(
     return last.factor, last.rir_bump
 
 
-def _ceiling(cfg: injury_signal.InjuryConfig, status: str, weight: int) -> float:
+def _ceiling(cfg: injury_signal.InjuryConfig, status: str, direct: bool) -> float:
     """Load ceiling for one region's status; only an active flare reduces load.
 
     Monitoring used to cap at 80/85%, which meant a clean reading lowered every linked lift
@@ -63,11 +63,7 @@ def _ceiling(cfg: injury_signal.InjuryConfig, status: str, weight: int) -> float
     if status == injury_signal.STATUS_ACTIVE:
         # Values are YAML (`injuries.v1.yaml` `load_ceiling`), supplied
         # through the injury config; no ceiling is compiled in here.
-        ceiling = (
-            cfg.ceiling_direct
-            if weight >= injury_signal.WEIGHT_DIRECT
-            else cfg.ceiling_indirect
-        )
+        ceiling = cfg.ceiling_direct if direct else cfg.ceiling_indirect
         if ceiling is None:
             raise injury_signal.InjuryConfigError(
                 "injuries config missing required key: load_ceiling"
@@ -145,5 +141,5 @@ def _ceiling_from_signal(
         region = sig.region(rule.region)
         if region is None:
             continue
-        ceiling = min(ceiling, _ceiling(cfg, region.status, weight))
+        ceiling = min(ceiling, _ceiling(cfg, region.status, rule.direct.matches(exercise_id, props)))
     return ceiling

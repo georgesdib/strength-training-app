@@ -4,11 +4,23 @@ The evidence for a fixed deload calendar is weak, so this is a configurable poli
 scientific claim. The scheduled trigger needs the declared block anchor; without it, only the
 reactive triggers run. Application lives in `prescribe.deload` to keep this feature layer below
 the prescription layer.
+
+Ownership (issue #98 PR 5, schema v23): this module keeps the flag-off trigger/scope
+implementation, the owner-decision/postponement/issuance ledgers (their only writer) and
+all human copy. Flag-on, the exporter supplies bounded raw schedule/ledger facts plus
+the resolved policy below and the Rust core derives the due event, the acceptance
+overlay, the reactive/local triggers, precedence and scope; the adapter composes the
+note/warning/suggestion copy from the core's structured outcome
+(:func:`decision_from_outcome`, :func:`suggestion_from_outcome`). Read-only decision
+surfaces (programme header, CLI status, the confirmation gates) keep using the helpers
+here; moving them to a read-only core call is issue #126.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -27,15 +39,15 @@ from strength_coach.rules import (
     registry,
 )
 from strength_coach.store import queries, repositories
+from strength_coach.store.symptom_attribution import CONFIDENCES
 from strength_coach.utils import config_io, exercises
 
-#: Confidence labels that may narrow a local deload's scope. `possible` stays display-only: a
-#: suspected lift is not enough to narrow a safety cut (DEC-PROGRAMME-15).
-ATTRIBUTION_SCOPE_CONFIDENCES = frozenset({"likely", "strong"})
-
-#: Regions that never narrow by attribution. The low back is owned by the whole-session back
-#: response (MOD-BACK-001) and has no readiness ceiling, so it keeps the mapped scope.
-ATTRIBUTION_SCOPE_EXCLUDED_REGIONS = frozenset({"low_back"})
+#: The attribution-confidence vocabulary a stored reading may carry. Which of these
+#: may narrow a local deload's scope is YAML policy
+#: (`deload.v1.yaml` `reactive.local.scope_confidences`, profile-overridable), never a
+#: code constant (issue #125): `possible` stays display-only in the shipped policy
+#: because a suspected lift is not enough to narrow a safety cut (DEC-PROGRAMME-15).
+ATTRIBUTION_CONFIDENCES = CONFIDENCES
 
 LOCAL_SCOPE_VALUES = ("attributed", "mapped")
 
@@ -49,10 +61,10 @@ UNCONSUMED_ISSUANCE = "unissued"
 #: Human labels for the diagnostics shown when an attribution was present but not used.
 ATTRIBUTION_NOTE_LABELS = {
     "session_only": "lift not recorded",
-    "low_confidence": "confidence below likely",
+    "low_confidence": "confidence below the scope set",
     "not_in_region_map": "outside the region map",
     "stale_evidence": "evidence stale",
-    "low_back_excluded": "low back keeps the map",
+    "attribution_scope_disabled": "region keeps the map",
 }
 
 
@@ -65,15 +77,71 @@ class ScheduledDeloadDecisionError(ValueError):
         self.status = status
 
 
-def _local_scope(reactive: dict[str, Any]) -> str:
+def _required(document: Mapping[str, Any] | None, path: str) -> Any:
+    """One required YAML policy value, fail-fast naming its path (issue #125).
+
+    Deload policy has no code defaults: a missing key is a configuration error,
+    never a silently assumed trigger threshold or arithmetic constant.
+    """
+    node: Any = document
+    for part in path.split("."):
+        if not isinstance(node, Mapping) or part not in node or node[part] is None:
+            raise ValueError(f"deload config missing required key: {path}")
+        node = node[part]
+    return node
+
+
+def _required_bool(document: Mapping[str, Any] | None, path: str) -> bool:
+    value = _required(document, path)
+    if not isinstance(value, bool):
+        raise ValueError(f"deload config {path} must be a boolean, got {value!r}")
+    return value
+
+
+def _required_int(document: Mapping[str, Any] | None, path: str, *, minimum: int) -> int:
+    value = _required(document, path)
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise ValueError(
+            f"deload config {path} must be an integer >= {minimum}, got {value!r}"
+        )
+    return value
+
+
+def _local_scope(document: Mapping[str, Any] | None) -> str:
     """Read `reactive.local.scope`; reject anything but the two documented values."""
-    raw = (reactive.get("local") or {}).get("scope", "attributed")
-    value = str(raw).strip().lower()
+    value = str(_required(document, "reactive.local.scope")).strip().lower()
     if value not in LOCAL_SCOPE_VALUES:
         raise ValueError(
             "reactive.local.scope must be 'attributed' or 'mapped'"
         )
     return value
+
+
+def validate_scope_confidences(raw: Any) -> tuple[str, ...]:
+    """Validate a scope-confidence list against the stored vocabulary.
+
+    One validator for the YAML document and the profile override, so a
+    settings save is held to exactly the document rules (issue #125).
+    """
+    if not isinstance(raw, (list, tuple)) or not raw:
+        raise ValueError(
+            "deload reactive.local.scope_confidences must be a non-empty list"
+        )
+    values = tuple(str(item).strip().lower() for item in raw)
+    unknown = [value for value in values if value not in ATTRIBUTION_CONFIDENCES]
+    if unknown or len(set(values)) != len(values):
+        raise ValueError(
+            "deload reactive.local.scope_confidences must be distinct values "
+            f"from {ATTRIBUTION_CONFIDENCES}, got {list(raw)!r}"
+        )
+    return values
+
+
+def _scope_confidences(document: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """Read `reactive.local.scope_confidences` against the stored vocabulary."""
+    return validate_scope_confidences(
+        _required(document, "reactive.local.scope_confidences")
+    )
 
 
 @dataclass(frozen=True)
@@ -83,7 +151,6 @@ class DeloadConfig:
     enabled: bool = True
     scheduled_enabled: bool = True
     every_weeks: int = 6
-    anchor_required: bool = True
     reactive_enabled: bool = True
     reactive_weeks: int = 2
     reactive_flares: int = 2
@@ -92,6 +159,9 @@ class DeloadConfig:
     #: How a local deload picks its items: `attributed` narrows to the athlete's recorded lifts
     #: when usable, `mapped` keeps the region map (DEC-PROGRAMME-15).
     local_scope: str = "attributed"
+    #: Attribution confidences that may narrow a local scope (YAML
+    #: `reactive.local.scope_confidences`; required in the document, fail-fast).
+    local_scope_confidences: tuple[str, ...] = ("likely", "strong")
     set_reduction: int = 1
     minimum_sets: int = 2
     include_essential: bool = True
@@ -111,43 +181,57 @@ class DeloadConfig:
         The core-boundary path uses this: the document is part of the input, so the engine never
         reads a file. `load` delegates here so the two paths cannot validate differently.
         """
-        raw = raw or {}
-        scheduled = raw.get("scheduled") or {}
-        reactive = raw.get("reactive") or {}
-        prescription = raw.get("prescription") or {}
-        local_scope = _local_scope(reactive)
-        # YAML is authoritative for the prescription arithmetic (issue
-        # #96): a document missing a prescription key fails fast
-        # instead of silently defaulting the deload depth. There is
-        # no empty-document exception and no code default for
-        # `primary_rir_cap` anywhere.
-        for key in (
-            "set_reduction", "minimum_sets_per_item", "include_essential",
-            "load_multiplier", "rir_add", "primary_rir_cap",
+        # A stated local scope is validated first (an invalid value
+        # is the error even in a sparse document); an empty/missing
+        # document fails naming a required prescription policy path.
+        reactive = raw.get("reactive") if isinstance(raw, Mapping) else None
+        local = reactive.get("local") if isinstance(reactive, Mapping) else None
+        if isinstance(local, Mapping) and local.get("scope") is not None:
+            local_scope = _local_scope(raw)
+            load_multiplier = _required(raw, "prescription.load_multiplier")
+        else:
+            load_multiplier = _required(raw, "prescription.load_multiplier")
+            local_scope = _local_scope(raw)
+        if (
+            isinstance(load_multiplier, bool)
+            or not isinstance(load_multiplier, (int, float))
+            or not 0.0 < float(load_multiplier) <= 1.0
         ):
-            if key not in prescription or prescription[key] is None:
-                raise ValueError(
-                    f"deload config missing required key: prescription.{key}"
-                )
+            raise ValueError(
+                "deload config prescription.load_multiplier must be in (0, 1], "
+                f"got {load_multiplier!r}"
+            )
         return cls(
-            enabled=bool(raw.get("enabled", True)),
-            scheduled_enabled=bool(scheduled.get("enabled", True)),
-            every_weeks=max(1, int(scheduled.get("every_weeks", 6))),
-            anchor_required=bool(scheduled.get("anchor_required", True)),
-            reactive_enabled=bool(reactive.get("enabled", True)),
-            reactive_weeks=max(1, int(reactive.get("consecutive_weeks", 2))),
-            reactive_flares=max(1, int(reactive.get("consecutive_flares", 2))),
-            local_enabled=bool((reactive.get("local") or {}).get("enabled", True)),
-            local_lookback_days=max(
-                1, int((reactive.get("local") or {}).get("lookback_days", 21))
+            enabled=_required_bool(raw, "enabled"),
+            scheduled_enabled=_required_bool(raw, "scheduled.enabled"),
+            every_weeks=_required_int(raw, "scheduled.every_weeks", minimum=1),
+            reactive_enabled=_required_bool(raw, "reactive.enabled"),
+            reactive_weeks=_required_int(
+                raw, "reactive.consecutive_weeks", minimum=1
+            ),
+            reactive_flares=_required_int(
+                raw, "reactive.consecutive_flares", minimum=1
+            ),
+            local_enabled=_required_bool(raw, "reactive.local.enabled"),
+            local_lookback_days=_required_int(
+                raw, "reactive.local.lookback_days", minimum=1
             ),
             local_scope=local_scope,
-            set_reduction=max(0, int(prescription["set_reduction"])),
-            minimum_sets=max(1, int(prescription["minimum_sets_per_item"])),
-            include_essential=bool(prescription["include_essential"]),
-            load_multiplier=float(prescription["load_multiplier"]),
-            rir_add=max(0, int(prescription["rir_add"])),
-            primary_rir_cap=max(0, int(prescription["primary_rir_cap"])),
+            local_scope_confidences=_scope_confidences(raw),
+            set_reduction=_required_int(
+                raw, "prescription.set_reduction", minimum=0
+            ),
+            minimum_sets=_required_int(
+                raw, "prescription.minimum_sets_per_item", minimum=1
+            ),
+            include_essential=_required_bool(
+                raw, "prescription.include_essential"
+            ),
+            load_multiplier=float(load_multiplier),
+            rir_add=_required_int(raw, "prescription.rir_add", minimum=0),
+            primary_rir_cap=_required_int(
+                raw, "prescription.primary_rir_cap", minimum=0
+            ),
             source_path=source or Path(),
         )
 
@@ -322,33 +406,67 @@ def _scheduled_event_context(conn, as_of: str, config: DeloadConfig) -> dict | N
     return occurrence if occurrence is not None and occurrence["due"] else None
 
 
-def _scheduled_occurrence(
-    conn, as_of: str, config: DeloadConfig,
+def scheduled_occurrence_from_rows(
+    *,
+    anchor_raw: str | None,
+    as_of: str,
+    config: DeloadConfig,
+    breaks: Any,
+    postponements: Any,
 ) -> dict | None:
-    """The latest scheduled occurrence at or before `as_of`, due or not.
+    """The latest scheduled occurrence from raw schedule rows, due or not.
 
-    The event identity is returned even when `as_of` is past its window, because the schedule
-    needs it to retire an older unresolved deferral: a block that has come due replaces the
-    previous block's answer whether or not the athlete requested a prescription during it.
+    Pure form of the schedule derivation (issue #125): `breaks` are raw rows
+    (mappings with `starts_on`/`ends_on`/`cancels_break_id`/`break_id`, or
+    objects with those attributes plus a resolved `cancelled` flag) and
+    `postponements` raw ledger rows (`recorded_on`/`postponed_until`, any
+    order; the latest recorded at or before `as_of` wins, ties by
+    `postponement_id`). The flag-off path feeds it the store rows; the
+    exporter ships the same rows to the core, which restates this derivation.
+    Event identity, window, block week and re-anchoring are exactly the
+    historical semantics: a covering break suppresses, the latest break end
+    restarts the clock the day after, and a postponement recorded after that
+    end re-anchors so its window starts at `postponed_until`.
     """
     if not config.enabled or not config.scheduled_enabled:
         return None
-    profile = queries.athlete_profile(conn, as_of=as_of) or {}
-    anchor_raw = profile.get("block_start_date")
     if not anchor_raw:
         return None
-    anchor = dt.date.fromisoformat(str(anchor_raw))
+    anchor = dt.date.fromisoformat(str(anchor_raw)[:10])
     current = dt.date.fromisoformat(as_of)
     if current < anchor:
         return None
-    # A scheduled break suppresses the deload while active and restarts the clock on its
-    # first day back.
-    breaks = [item for item in breaks_feature.all_breaks(conn) if not item.cancelled]
-    if any(item.covers(current.isoformat()) for item in breaks):
-        return None
+
+    def _field(row: Any, name: str) -> Any:
+        if isinstance(row, Mapping):
+            return row.get(name)
+        return getattr(row, name, None)
+
+    cancelled_ids = {
+        int(_field(row, "cancels_break_id"))
+        for row in breaks
+        if _field(row, "cancels_break_id")
+    }
+    active = []
+    for row in breaks:
+        if _field(row, "cancels_break_id"):
+            continue
+        if _field(row, "cancelled"):
+            continue
+        break_id = _field(row, "break_id")
+        if break_id is not None and int(break_id) in cancelled_ids:
+            continue
+        active.append(row)
+    # A scheduled break suppresses the deload while active and restarts the
+    # clock on its first day back.
+    for row in active:
+        starts = dt.date.fromisoformat(str(_field(row, "starts_on"))[:10])
+        ends = dt.date.fromisoformat(str(_field(row, "ends_on"))[:10])
+        if starts <= current <= ends:
+            return None
     latest_end = None
-    for item in breaks:
-        end = dt.date.fromisoformat(item.ends_on)
+    for row in active:
+        end = dt.date.fromisoformat(str(_field(row, "ends_on"))[:10])
         if end < anchor or end > current:
             continue
         if latest_end is None or end > latest_end:
@@ -356,21 +474,35 @@ def _scheduled_occurrence(
     if latest_end is not None:
         anchor = latest_end + dt.timedelta(days=1)
 
-    postponed = queries.latest_scheduled_deload_postponement(
-        conn, as_of=current.isoformat()
+    eligible = [
+        row for row in postponements
+        if dt.date.fromisoformat(str(_field(row, "recorded_on"))[:10]) <= current
+    ]
+    postponed = max(
+        eligible,
+        key=lambda row: (
+            str(_field(row, "recorded_on")),
+            int(_field(row, "postponement_id") or 0),
+        ),
+        default=None,
     )
     postponed_until = None
     if postponed is not None:
-        recorded_on = dt.date.fromisoformat(postponed["recorded_on"])
+        recorded_on = dt.date.fromisoformat(
+            str(_field(postponed, "recorded_on"))[:10]
+        )
         if latest_end is None or recorded_on > latest_end:
-            postponed_until = dt.date.fromisoformat(postponed["postponed_until"])
+            postponed_until = dt.date.fromisoformat(
+                str(_field(postponed, "postponed_until"))[:10]
+            )
             anchor = postponed_until - dt.timedelta(weeks=config.every_weeks - 1)
 
     week = (current - anchor).days // 7 + 1
     if week < 1:
         return None
-    # Every occurrence is a block of `every_weeks` weeks ending in its seven-day window; the
-    # latest one at or before today is the newest block the schedule has produced.
+    # Every occurrence is a block of `every_weeks` weeks ending in its
+    # seven-day window; the latest one at or before today is the newest
+    # block the schedule has produced.
     occurrence = week // config.every_weeks
     if occurrence < 1:
         return None
@@ -393,7 +525,31 @@ def _scheduled_occurrence(
         "window_ends_on": window_end,
         "event_id": f"scheduled:{anchor.isoformat()}:{window_start.isoformat()}",
         "due": window_start <= current <= window_end,
+        "postponed_until": postponed_until,
+        "every_weeks": config.every_weeks,
     }
+
+
+def _scheduled_occurrence(
+    conn, as_of: str, config: DeloadConfig,
+) -> dict | None:
+    """The latest scheduled occurrence at or before `as_of`, due or not.
+
+    The event identity is returned even when `as_of` is past its window, because the schedule
+    needs it to retire an older unresolved deferral: a block that has come due replaces the
+    previous block's answer whether or not the athlete requested a prescription during it.
+    """
+    profile = queries.athlete_profile(conn, as_of=as_of) or {}
+    postponement = queries.latest_scheduled_deload_postponement(
+        conn, as_of=as_of
+    )
+    return scheduled_occurrence_from_rows(
+        anchor_raw=profile.get("block_start_date"),
+        as_of=as_of,
+        config=config,
+        breaks=breaks_feature.all_breaks(conn),
+        postponements=[postponement] if postponement else [],
+    )
 
 
 def record_scheduled_decision(
@@ -749,8 +905,9 @@ def _attribution_scope(
     """Resolve one region's local-deload scope from the athlete's attribution.
 
     `attributed` is returned only when at least one qualifying exposure carries a usable
-    attribution: an explicit lift, confidence `likely`/`strong`, a lift in the region's linked
-    set, fresh evidence, and a region that does not keep the map by policy (the low back). With
+    attribution: an explicit lift, a confidence in the configured scope set, a lift in the
+    region's linked set, fresh evidence, and a region whose injuries
+    `policy.attribution_scope` allows narrowing (the low back ships disabled). With
     no usable attribution the full region map is kept. Anything present but unusable is returned
     as a note so the fallback is visible in the diagnostics, never silent (DEC-PROGRAMME-15).
     """
@@ -759,8 +916,10 @@ def _attribution_scope(
     supplied = [item for item in run if item.get("attributed_session_id")]
     if not supplied:
         return "mapped", [], []
-    if rule.region in ATTRIBUTION_SCOPE_EXCLUDED_REGIONS:
-        return "mapped", [], [_note(item, "low_back_excluded") for item in supplied]
+    if not rule.attribution_scope_enabled:
+        return "mapped", [], [
+            _note(item, "attribution_scope_disabled") for item in supplied
+        ]
     if stale:
         return "mapped", [], [_note(item, "stale_evidence") for item in supplied]
     entities = taxonomy.entities
@@ -772,7 +931,7 @@ def _attribution_scope(
         if exercise_id is None:
             notes.append(_note(item, "session_only"))
             continue
-        if confidence not in ATTRIBUTION_SCOPE_CONFIDENCES:
+        if confidence not in cfg.local_scope_confidences:
             notes.append(_note(item, "low_confidence", confidence=confidence))
             continue
         if exercise_id not in linked:
@@ -972,33 +1131,8 @@ def local_decision(
         (row for item in active for row in item["attribution"]),
         key=lambda row: (row["region"], row["exercise_id"]),
     ))
-    parts = []
-    for item in active:
-        exposures = ", ".join(
-            f"{exposure['exposure_on']} level {exposure['level']}"
-            for exposure in reversed(item["exposures"])
-        )
-        part = f"{item['label']} ({exposures}"
-        if item["scope_source"] == "attributed":
-            labels = ", ".join(row["label"] for row in item["attribution"])
-            part += f"; scoped to {labels} from your attribution"
-        elif item["attribution_notes"]:
-            reasons = sorted({
-                ATTRIBUTION_NOTE_LABELS.get(str(note["reason"]), str(note["reason"]))
-                for note in item["attribution_notes"]
-                if note["reason"] is not None
-            })
-            part += f"; attribution not used ({', '.join(reasons)})"
-        part += ")"
-        parts.append(part)
-    stale = [item["label"] for item in active if item["stale"]]
-    reason = "local reactive deload -- " + "; ".join(parts)
-    if stale:
-        reason += (
-            f"; evidence is stale for {', '.join(stale)} -- a level 0 reading clears it"
-        )
     return DeloadDecision(
-        reason,
+        local_reason(active),
         "reactive_local",
         block_week=_block_week(conn, as_of),
         scope="local",
@@ -1078,6 +1212,7 @@ def scheduled_decision(
 def reactive_decision(
     conn, as_of: str, *, history: History | None = None,
     config: DeloadConfig | None = None,
+    injury_config: injury_signal.InjuryConfig | None = None,
     diagnostics: dict[str, Any] | None = None,
 ) -> DeloadDecision | None:
     """Return an automatic reactive-deload decision for one date.
@@ -1112,7 +1247,8 @@ def reactive_decision(
         )
     local_diagnostics: dict[str, Any] = {}
     decision = local_decision(
-        conn, as_of, config=config, diagnostics=local_diagnostics
+        conn, as_of, config=config, injury_config=injury_config,
+        diagnostics=local_diagnostics,
     )
     if diagnostics is not None:
         diagnostics["local"] = local_diagnostics
@@ -1180,3 +1316,547 @@ def _block_week(conn, as_of: str) -> int | None:
     if current < anchor:
         return None
     return (current - anchor).days // 7 + 1
+
+# ---------------------------------------------------------------------------
+# Build context, composition and structured-outcome copy (issue #125)
+# ---------------------------------------------------------------------------
+
+#: How one prescription build presents the deload decision. The presentation
+#: is an adapter fact (who asked, and whether an issuance is in hand); the
+#: trigger/scope derivation itself is identical in every mode.
+#:
+#: - ``none``: no deload derivation at all (forced/catalogue builds).
+#: - ``issuance``: a real issuance. A pending deferred event is included, an
+#:   accepted scheduled event applies full and overrides reactive, otherwise
+#:   reactive applies and a presentable scheduled event is suggested.
+#: - ``preview``: like issuance but no issuance id, so a deferred event is
+#:   still suggested (the resolver preview surface).
+#: - ``forecast``: programme forecast; reactive applies, a scheduled event is
+#:   only ever suggested and only while unanswered.
+#: - ``cli_confirmed`` / ``cli_unconfirmed``: the CLI's explicit owner choice
+#:   for a due event; reactive still pre-empts, the ledger is not consulted.
+DELOAD_PRESENTATIONS = (
+    "none", "issuance", "preview", "forecast", "cli_confirmed", "cli_unconfirmed",
+)
+
+
+@dataclass(frozen=True)
+class DeloadContext:
+    """Adapter facts one build presents to the deload derivation.
+
+    ``pending_owner_decision`` is the owner's answer recorded for this
+    issuance before the ledger write lands (the web plan build records after
+    a successful build); it overlays the stored decision for
+    ``pending_event_id``. ``frozen_schedule`` carries raw schedule rows
+    frozen at queue time (``breaks``/``postponements``/``decisions`` wire
+    rows) instead of reading the live ledgers, so a queued build derives
+    from the state the owner answered.
+    """
+
+    presentation: str = "none"
+    issuance_id: str | None = None
+    pending_owner_decision: str | None = None
+    pending_event_id: str | None = None
+    frozen_schedule: Mapping[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.presentation not in DELOAD_PRESENTATIONS:
+            raise ValueError(
+                f"unknown deload presentation {self.presentation!r}; "
+                f"expected one of {DELOAD_PRESENTATIONS}"
+            )
+        if self.pending_owner_decision not in (
+            None, "accepted", "deferred", "dismissed",
+        ):
+            raise ValueError(
+                f"unknown pending owner decision {self.pending_owner_decision!r}"
+            )
+
+
+#: The no-deload context every build defaults to.
+NO_DELOAD = DeloadContext()
+
+
+def local_reason(active: Any) -> str:
+    """Human copy for a local decision from its structured region evidence.
+
+    One composer for the flag-off decision and the adapter copy built from
+    the core's structured outcome, so the two paths cannot drift.
+    """
+    parts = []
+    for item in active:
+        exposures = ", ".join(
+            f"{exposure['exposure_on']} level {exposure['level']}"
+            for exposure in reversed(list(item["exposures"]))
+        )
+        part = f"{item['label']} ({exposures}"
+        if item["scope_source"] == "attributed":
+            labels = ", ".join(row["label"] for row in item["attribution"])
+            part += f"; scoped to {labels} from your attribution"
+        elif item["attribution_notes"]:
+            reasons = sorted({
+                ATTRIBUTION_NOTE_LABELS.get(str(note["reason"]), str(note["reason"]))
+                for note in item["attribution_notes"]
+                if note.get("reason") is not None
+            })
+            part += f"; attribution not used ({', '.join(reasons)})"
+        part += ")"
+        parts.append(part)
+    stale = [item["label"] for item in active if item["stale"]]
+    reason = "local reactive deload -- " + "; ".join(parts)
+    if stale:
+        reason += (
+            f"; evidence is stale for {', '.join(stale)} -- a level 0 reading clears it"
+        )
+    return reason
+
+
+def scheduled_reason_from_evidence(evidence: Mapping[str, Any]) -> str:
+    """Human copy for a scheduled event from its structured evidence."""
+    if evidence.get("deferred_pending"):
+        return (
+            "scheduled deload (deferred; window "
+            f"{evidence['window_starts_on']} to {evidence['window_ends_on']})"
+        )
+    postponed_until = evidence.get("postponed_until")
+    if postponed_until and evidence.get("postponed_window_reached"):
+        return (
+            f"scheduled deload (postponed window starting {postponed_until}; "
+            f"every {evidence['every_weeks']} weeks)"
+        )
+    return (
+        f"scheduled deload (block week {evidence['block_week']}; "
+        f"every {evidence['every_weeks']} weeks)"
+    )
+
+
+def spinal_reason_from_evidence(evidence: Mapping[str, Any]) -> str:
+    """Human copy for a spinal decision from its structured evidence."""
+    costs = evidence.get("costs") or {}
+    return (
+        f"{evidence['required_weeks']} consecutive weeks over the spinal cap ("
+        + ", ".join(
+            f"{week}={float(costs[week]):g}" for week in evidence["weeks"]
+        )
+        + f"; cap {float(evidence['cap']):g})"
+    )
+
+
+def decision_from_outcome(outcome: Mapping[str, Any]) -> DeloadDecision:
+    """Adapter copy for the core's structured applied outcome (issue #125).
+
+    The core returns trigger/scope/evidence facts and no human copy; the
+    reason is composed here with the same composers the flag-off path uses.
+    """
+    evidence = outcome.get("evidence") or {}
+    trigger = str(outcome["trigger"])
+    if trigger == "scheduled":
+        reason = scheduled_reason_from_evidence(evidence)
+        evidence_rows: tuple[dict, ...] = ()
+    elif trigger == "reactive":
+        reason = spinal_reason_from_evidence(evidence)
+        evidence_rows = ()
+    elif trigger == "reactive_local":
+        regions = list(evidence.get("regions") or [])
+        reason = local_reason(regions)
+        evidence_rows = tuple(regions)
+    else:
+        raise ValueError(f"unknown deload outcome trigger {trigger!r}")
+    return DeloadDecision(
+        reason=reason,
+        trigger=trigger,
+        block_week=outcome.get("block_week"),
+        scope=str(outcome["scope"]),
+        regions=tuple(outcome.get("regions") or ()),
+        patterns=tuple(outcome.get("patterns") or ()),
+        exercise_ids=tuple(outcome.get("exercise_ids") or ()),
+        scope_source=str(outcome.get("scope_source") or "mapped"),
+        attribution=tuple(outcome.get("attribution") or ()),
+        evidence=evidence_rows,
+        policy=str(outcome.get("policy") or ""),
+        event_id=outcome.get("event_id"),
+        schedule_anchor=outcome.get("schedule_anchor"),
+        window_starts_on=outcome.get("window_starts_on"),
+        window_ends_on=outcome.get("window_ends_on"),
+        owner_decision=outcome.get("owner_decision"),
+        owner_decision_id=outcome.get("owner_decision_id"),
+        owner_decided_on=outcome.get("owner_decided_on"),
+        owner_reconsider_after=outcome.get("owner_reconsider_after"),
+    )
+
+
+def suggestion_decision_from_outcome(
+    outcome: Mapping[str, Any],
+) -> DeloadDecision:
+    """The scheduled event behind a structured suggestion, for copy."""
+    evidence = outcome.get("evidence") or {}
+    return DeloadDecision(
+        reason=scheduled_reason_from_evidence(evidence),
+        trigger="scheduled",
+        block_week=outcome.get("block_week"),
+        event_id=outcome.get("event_id"),
+        schedule_anchor=outcome.get("schedule_anchor"),
+        window_starts_on=outcome.get("window_starts_on"),
+        window_ends_on=outcome.get("window_ends_on"),
+        owner_decision=outcome.get("owner_decision"),
+        owner_decision_id=outcome.get("owner_decision_id"),
+        owner_decided_on=outcome.get("owner_decided_on"),
+        owner_reconsider_after=outcome.get("owner_reconsider_after"),
+    )
+
+
+def evaluation_note_from_outcome(
+    outcome: Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    """The adapter `deload_evaluation` note from the structured evaluation.
+
+    Keeps the historical note shape (`status`/`reason`/`trigger`/`failures`/
+    `spinal`/`flares`/`local`); error and reason copy is composed here from
+    the structured failure codes and evidence.
+    """
+    if outcome is None:
+        return None
+    failures = []
+    for failure in outcome.get("failures") or []:
+        failures.append({
+            "trigger": failure["trigger"],
+            "error": failure_error_copy(failure),
+        })
+    spinal = outcome.get("spinal")
+    spinal_note = None
+    if spinal is not None:
+        spinal_note = {
+            key: spinal.get(key)
+            for key in (
+                "status", "trigger", "required_weeks", "available_weeks",
+                "weeks", "gaps_days", "cap", "costs", "exercise_ids",
+            )
+        }
+        if spinal_note.get("status") == "activated":
+            spinal_note["reason"] = spinal_reason_from_evidence(spinal)
+        elif spinal_note.get("status") == "failed":
+            spinal_note["error"] = failure_error_copy(
+                {"trigger": "spinal_overload", **spinal}
+            )
+    note: dict[str, Any] = {
+        "status": outcome.get("status"),
+        "reason": (
+            spinal_reason_from_evidence(spinal)
+            if spinal and spinal.get("status") == "activated" else None
+        ),
+        "trigger": outcome.get("trigger"),
+        "failures": failures,
+        "spinal": spinal_note,
+        "flares": outcome.get("flares"),
+    }
+    if outcome.get("local") is not None:
+        note["local"] = outcome["local"]
+    return note
+
+
+def failure_error_copy(failure: Mapping[str, Any]) -> str:
+    """Human copy for one structured trigger-evaluation failure."""
+    code = failure.get("error_code") or "evaluation_failed"
+    detail = failure.get("detail")
+    if code == "spinal_cost_unavailable":
+        exercises = ", ".join(failure.get("exercise_ids") or [])
+        return (
+            "SpinalCostUnavailable: working sets in the reactive window "
+            f"cannot be costed ({exercises})"
+        )
+    if code == "local_config_unavailable":
+        return f"LocalConfigUnavailable: {detail or 'injury policy unavailable'}"
+    return f"{code}: {detail}" if detail else str(code)
+
+
+def schedule_rows(conn, for_date: str, anchor_raw: str | None) -> dict[str, list[dict[str, Any]]]:
+    """Bounded raw schedule/ledger rows in wire shape (issue #125).
+
+    The one bound both the exporter and the queued-build freeze use:
+    breaks that can cover the session or shift the anchor (starts
+    on/before the session, ends on/after the block anchor) plus the
+    cancellation closure in both directions; postponement and decision
+    ledger rows recorded at or before the session date, in ledger
+    order. The append-only ledgers are small; the date bound is the
+    stated bound.
+    """
+    anchor = str(anchor_raw or for_date)[:10]
+    break_rows = queries.declared_breaks(conn)
+    included: set[int] = {
+        int(row["break_id"])
+        for row in break_rows
+        if str(row["starts_on"])[:10] <= for_date
+        and str(row["ends_on"])[:10] >= anchor
+    }
+    changed = True
+    while changed:
+        changed = False
+        for row in break_rows:
+            break_id = int(row["break_id"])
+            cancels = row.get("cancels_break_id")
+            cancels = None if cancels is None else int(cancels)
+            if break_id in included and cancels is not None and cancels not in included:
+                included.add(cancels)
+                changed = True
+            if cancels is not None and cancels in included and break_id not in included:
+                included.add(break_id)
+                changed = True
+    breaks = [
+        {
+            "break_id": int(row["break_id"]),
+            "starts_on": str(row["starts_on"])[:10],
+            "ends_on": str(row["ends_on"])[:10],
+            "cancels_break_id": (
+                None if row.get("cancels_break_id") is None
+                else int(row["cancels_break_id"])
+            ),
+        }
+        for row in break_rows
+        if int(row["break_id"]) in included
+    ]
+    postponements = [
+        {
+            "postponement_id": int(row["postponement_id"]),
+            "recorded_on": str(row["recorded_on"])[:10],
+            "postponed_until": str(row["postponed_until"])[:10],
+        }
+        for row in conn.execute(
+            "SELECT postponement_id, recorded_on, postponed_until "
+            "FROM scheduled_deload_postponement "
+            "WHERE recorded_on <= ? ORDER BY postponement_id",
+            (for_date,),
+        )
+    ]
+    decisions = [
+        {
+            "decision_id": int(row["decision_id"]),
+            "event_id": str(row["event_id"]),
+            "schedule_anchor": str(row["schedule_anchor"])[:10],
+            "window_starts_on": str(row["window_starts_on"])[:10],
+            "window_ends_on": str(row["window_ends_on"])[:10],
+            "decision": str(row["decision"]),
+            "decided_at": str(row["decided_at"]),
+            "consumed_by_issuance_id": row["consumed_by_issuance_id"],
+            "reconsider_after_issuance_id": row["reconsider_after_issuance_id"],
+        }
+        for row in conn.execute(
+            "SELECT decision_id, event_id, schedule_anchor, "
+            "window_starts_on, window_ends_on, decision, decided_at, "
+            "consumed_by_issuance_id, reconsider_after_issuance_id "
+            "FROM scheduled_deload_decision "
+            "WHERE substr(decided_at, 1, 10) <= ? ORDER BY decision_id",
+            (for_date,),
+        )
+    ]
+    return {"breaks": breaks, "postponements": postponements, "decisions": decisions}
+
+
+def cache_digest(conn, for_date: str) -> str:
+    """Digest of the raw schedule/symptom state a deload build reads.
+
+    The prescription input document does not carry the schedule decision or
+    postponement ledgers, nor the full symptom rows; the in-process result
+    cache therefore cannot use its document digest alone once a deload
+    presentation is active (issue #125). The ledgers and symptom log are
+    append-only, so one digest of the full schedule ledgers and the symptom
+    rows through the session's next morning captures every fact either deload
+    path can read. The schedule ledgers are deliberately not date-bounded:
+    the flag-off helper can read a later-recorded decision for an old event.
+    """
+    next_day = (
+        dt.date.fromisoformat(str(for_date)[:10]) + dt.timedelta(days=1)
+    ).isoformat()
+    state = {
+        "breaks": [dict(row) for row in conn.execute(
+            "SELECT * FROM declared_break ORDER BY break_id"
+        )],
+        "postponements": [dict(row) for row in conn.execute(
+            "SELECT * FROM scheduled_deload_postponement ORDER BY postponement_id"
+        )],
+        "decisions": [dict(row) for row in conn.execute(
+            "SELECT * FROM scheduled_deload_decision ORDER BY decision_id"
+        )],
+        "symptoms": [dict(row) for row in conn.execute(
+            "SELECT * FROM symptom_log WHERE logged_on <= ? ORDER BY log_id",
+            (next_day,),
+        )],
+    }
+    encoded = json.dumps(state, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def scheduled_decision_from_rows(
+    *,
+    anchor_raw: str | None,
+    as_of: str,
+    config: DeloadConfig,
+    rows: Mapping[str, Any],
+    include_deferred: bool = False,
+) -> DeloadDecision | None:
+    """`scheduled_decision` derived from raw rows instead of the store.
+
+    The flag-off twin of the core derivation over a frozen schedule
+    (queued build): the occurrence, the pending deferral (newest
+    deferred event with no later decision for it, retired once a newer
+    occurrence exists) and the latest stored decision all come from
+    `rows`, so a later ledger edit cannot change the build the owner
+    answered.
+    """
+    latest = scheduled_occurrence_from_rows(
+        anchor_raw=anchor_raw,
+        as_of=as_of,
+        config=config,
+        breaks=list(rows.get("breaks") or []),
+        postponements=list(rows.get("postponements") or []),
+    )
+    event = latest if latest is not None and latest["due"] else None
+    decisions = [dict(row) for row in rows.get("decisions") or []]
+    pending_deferral = None
+    if include_deferred and latest is not None:
+        not_before = latest["window_starts_on"].isoformat()
+        candidates = [
+            row for row in decisions
+            if row.get("decision") == "deferred"
+            and str(row.get("window_starts_on"))[:10] >= not_before
+            and not any(
+                later.get("event_id") == row.get("event_id")
+                and int(later["decision_id"]) > int(row["decision_id"])
+                for later in decisions
+            )
+        ]
+        if candidates:
+            pending_deferral = max(candidates, key=lambda row: int(row["decision_id"]))
+    if pending_deferral is not None and event is None:
+        event = {
+            "reason": (
+                "scheduled deload (deferred; window "
+                f"{pending_deferral['window_starts_on']} to "
+                f"{pending_deferral['window_ends_on']})"
+            ),
+            "block_week": None,
+            "schedule_anchor": dt.date.fromisoformat(
+                str(pending_deferral["schedule_anchor"])[:10]
+            ),
+            "window_starts_on": dt.date.fromisoformat(
+                str(pending_deferral["window_starts_on"])[:10]
+            ),
+            "window_ends_on": dt.date.fromisoformat(
+                str(pending_deferral["window_ends_on"])[:10]
+            ),
+            "event_id": pending_deferral["event_id"],
+        }
+        stored: dict[str, Any] | None = pending_deferral
+    elif event is None:
+        return None
+    else:
+        stored_rows = [
+            row for row in decisions if row.get("event_id") == event["event_id"]
+        ]
+        stored = (
+            max(stored_rows, key=lambda row: int(row["decision_id"]))
+            if stored_rows else None
+        )
+    return DeloadDecision(
+        reason=event["reason"],
+        trigger="scheduled",
+        block_week=event["block_week"],
+        event_id=event["event_id"],
+        schedule_anchor=event["schedule_anchor"].isoformat(),
+        window_starts_on=event["window_starts_on"].isoformat(),
+        window_ends_on=event["window_ends_on"].isoformat(),
+        owner_decision=stored["decision"] if stored else None,
+        owner_decision_id=int(stored["decision_id"]) if stored else None,
+        owner_decided_on=str(stored["decided_at"])[:10] if stored else None,
+        owner_reconsider_after=(
+            stored["reconsider_after_issuance_id"] if stored else None
+        ),
+    )
+
+
+def compose_build_decision(
+    conn,
+    as_of: str,
+    context: DeloadContext,
+    *,
+    config: DeloadConfig,
+    injury_config: injury_signal.InjuryConfig | None = None,
+    history: History | None = None,
+) -> tuple[DeloadDecision | None, DeloadDecision | None, dict[str, Any]]:
+    """Flag-off composition: (applied, suggestion, evaluation note).
+
+    The Python restatement of the core derivation for one presentation
+    (issue #125): both paths read the same resolved policy and must agree.
+    `suggestion` is the scheduled event to present, not yet copy; the caller
+    composes `suggestion_copy` against the applied decision.
+    """
+    if context.presentation == "none" or not config.enabled:
+        return None, None, {"status": "disabled" if not config.enabled else "not_evaluated"}
+    include_deferred = context.presentation in ("issuance", "preview")
+    if context.frozen_schedule is not None:
+        profile = queries.athlete_profile(conn, as_of=as_of) or {}
+        scheduled = scheduled_decision_from_rows(
+            anchor_raw=profile.get("block_start_date"),
+            as_of=as_of,
+            config=config,
+            rows=context.frozen_schedule,
+            include_deferred=include_deferred,
+        )
+    else:
+        scheduled = scheduled_decision(
+            conn, as_of, config=config, include_deferred=include_deferred,
+        )
+    if (
+        scheduled is not None
+        and context.pending_owner_decision is not None
+        and context.pending_event_id == scheduled.event_id
+    ):
+        scheduled = replace(
+            scheduled,
+            owner_decision=context.pending_owner_decision,
+            # The ledger write lands after the build: no earlier
+            # row's identity describes this pending answer.
+            owner_decision_id=None,
+            owner_decided_on=None,
+            owner_reconsider_after=None,
+        )
+    diagnostics: dict[str, Any] = {}
+    reactive = reactive_decision(
+        conn, as_of, history=history, config=config,
+        injury_config=injury_config, diagnostics=diagnostics,
+    )
+    applied: DeloadDecision | None = None
+    suggestion: DeloadDecision | None = None
+    presentation = context.presentation
+    if presentation in ("issuance", "preview"):
+        if scheduled is not None and scheduled.owner_decision == "accepted":
+            applied = scheduled
+        elif reactive is not None:
+            applied = reactive
+        if (
+            scheduled is not None
+            and applied is not scheduled
+            and context.pending_owner_decision is None
+            and (
+                scheduled.owner_decision is None
+                or (
+                    presentation == "preview"
+                    and scheduled.owner_decision == "deferred"
+                )
+                or deferral_reconsiderable(
+                    scheduled, issuance_id=context.issuance_id,
+                )
+            )
+        ):
+            suggestion = scheduled
+    elif presentation == "forecast":
+        applied = reactive
+        if scheduled is not None and scheduled.owner_decision is None:
+            suggestion = scheduled
+    elif presentation in ("cli_confirmed", "cli_unconfirmed"):
+        if reactive is not None:
+            applied = reactive
+        elif scheduled is not None and presentation == "cli_confirmed":
+            applied = scheduled
+        elif scheduled is not None:
+            suggestion = scheduled
+    return applied, suggestion, diagnostics

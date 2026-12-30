@@ -715,8 +715,8 @@ fn constraint_start(row: &crate::input::ConstraintRow) -> String {
 }
 
 /// Derive every core-owned fact from the raw document
-/// (schema v22: PR 1 selection, PR 2 safety, PR 3 history and
-/// PR 4 volume-history facts).
+/// (schema v23: PR 1 selection, PR 2 safety, PR 3 history,
+/// PR 4 volume-history and PR 5 deload facts).
 ///
 /// # Errors
 /// [`ResolveError::InvalidInput`] when a required raw fact or configured
@@ -728,6 +728,10 @@ pub fn prepare(input: &ResolverInput) -> Result<ResolverInput, ResolveError> {
     // Volume history after safety: blocked under-MEV groups read
     // the derived active injury regions (schema v22, PR 4).
     crate::volume_history::prepare_volume(&mut out)?;
+    // Deload after safety/history/volume: the triggers read
+    // symptom rows, continuity sets and the taxonomy projection
+    // (schema v23, PR 5).
+    crate::deload::prepare_deload(&mut out)?;
     out.session.hinge_day = *out
         .session
         .hinge_day_by_type
@@ -943,6 +947,9 @@ mod tests {
             recorded_on: recorded.to_string(),
             timing: "morning".to_string(),
             level,
+            attributed_session_id: None,
+            attributed_exercise_id: None,
+            attribution_confidence: None,
         }
     }
 
@@ -962,7 +969,11 @@ mod tests {
         }
         crate::input::InjuryRegionPolicy {
             region: name.to_string(),
+            label: name.to_string(),
             signal_enabled: true,
+            deload_enabled: true,
+            attribution_scope_enabled: true,
+            min_session_load: 2,
             max_entry_age_days: 14,
             direct: link(direct),
             indirect: link(indirect),

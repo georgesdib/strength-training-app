@@ -51,7 +51,7 @@ def config_file(tmp_path, regions=("knee",)):
     blocks = [
         f'  {region}:\n'
         f'    label: "{labels[region]}"\n'
-        f'    policy: {{signal: false, deload: true, back_flare: {str(region == ("low_back" if "low_back" in regions else regions[0])).lower()}}}\n'
+        f'    policy: {{signal: false, deload: true, back_flare: {str(region == ("low_back" if "low_back" in regions else regions[0])).lower()}, attribution_scope: {str(region != "low_back").lower()}}}\n'
         f'    links:\n'
         f'      direct: {{patterns: {patterns[region]}}}\n'
         for region in regions
@@ -59,6 +59,7 @@ def config_file(tmp_path, regions=("knee",)):
     path = tmp_path / "injuries.v1.yaml"
     path.write_text(
         "load_ceiling: {direct: 0.5, indirect: 0.6}\n"
+        "load_weights: {direct: 2, indirect: 1}\n"
         "flare_severity: {mild_max_level: 1, full_min_level: 2}\n"
         "regions:\n" + "".join(blocks),
         encoding="utf-8",
@@ -468,7 +469,7 @@ def test_possible_confidence_keeps_the_map(tmp_path):
     notes = found.evidence[0]["attribution_notes"]
     assert {note["reason"] for note in notes} == {"low_confidence"}
     assert {note["confidence"] for note in notes} == {"possible"}
-    assert "confidence below likely" in found.reason
+    assert "confidence below the scope set" in found.reason
 
 
 def test_session_only_attribution_keeps_the_map(tmp_path):
@@ -540,8 +541,8 @@ def test_low_back_keeps_the_map_scope(tmp_path):
 
     assert found.scope_source == "mapped"
     notes = found.evidence[0]["attribution_notes"]
-    assert {note["reason"] for note in notes} == {"low_back_excluded"}
-    assert "low back keeps the map" in found.reason
+    assert {note["reason"] for note in notes} == {"attribution_scope_disabled"}
+    assert "region keeps the map" in found.reason
 
 
 def test_scope_mapped_restores_the_region_map(tmp_path):

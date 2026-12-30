@@ -37,7 +37,13 @@ likewise re-derived from ``history.continuity_sets`` plus the raw
 ``volume`` rows/policy: the weekly ledger constraint, under-MEV
 judgements with injury-blocked regions, the exposure signal/
 groups/abstentions, MRV prior sets and the spinal week/prior
-cost/mix/spent.
+cost/mix/spent. Schema v23 (issue #98 PR 5) deload trigger/scope
+is likewise re-derived from the raw schedule/ledger rows, symptom
+rows and resolved policy: the due scheduled occurrence, acceptance
+overlay, deferral presentability, spinal/local reactive triggers,
+presentation composition and the structured evaluation; the core
+returns no deload copy, so any deload warning in the output is a
+violation.
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -68,7 +74,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 22
+SUPPORTED_SCHEMA_VERSION = 23
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -2705,6 +2711,991 @@ def _prepare_volume(prepared: dict[str, Any]) -> None:
     spinal_constraint["spent"] = prior_cost
 
 
+def _prepare_deload(prepared: dict[str, Any]) -> None:
+    """Re-derive the v23 deload decision/suggestion/evaluation.
+
+    Independent restatement of the core deload derivation (issue
+    #98 PR 5): the due scheduled occurrence from the raw
+    break/postponement rows and the block anchor, the acceptance
+    overlay and deferral presentability from the decision ledger
+    rows, the spinal consecutive-week trigger and the local
+    regional trigger from continuity sets and symptom rows, and
+    the presentation composition. Supplied derived fields are
+    malformed (they are not on the wire); malformed policy or raw
+    rows raise, exactly as a document the core would reject.
+    Policy values are read from the document, never from a
+    compiled copy. The derived facts land in
+    ``deload.derived`` (and ``deload.applied`` for the reduction
+    restatement); the diagnostics gate judges the core's
+    structured outcomes against them.
+    """
+    deload = prepared.get("deload")
+    if not isinstance(deload, dict):
+        raise ValueError("input deload must be an object")
+    for field in ("applied", "suggestion", "derived"):
+        if field in deload:
+            raise ValueError(
+                f"deload.{field} is core-derived and must not be supplied"
+            )
+    config = deload.get("config")
+    policy = deload.get("policy")
+    schedule = deload.get("schedule")
+    if not isinstance(config, Mapping) or not isinstance(policy, Mapping) \
+            or not isinstance(schedule, Mapping):
+        raise ValueError("deload config/policy/schedule must be objects")
+    session_raw = (prepared.get("session") or {}).get("date")
+    session = _parse_iso_date(session_raw)
+    if session is None or len(str(session_raw)) != 10:
+        raise ValueError("session.date is not an ISO date")
+
+    def positive_int(value: Any, where: str) -> int:
+        if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+            raise ValueError(f"{where} must be a positive integer")
+        return value
+
+    def boolean(value: Any, where: str) -> bool:
+        if not isinstance(value, bool):
+            raise ValueError(f"{where} must be a boolean")
+        return value
+
+    def exact_date(value: Any, where: str) -> dt.date:
+        parsed = _parse_iso_date(value)
+        if parsed is None or len(str(value)) != 10:
+            raise ValueError(f"deload {where} date {value!r} is not YYYY-MM-DD")
+        return parsed
+
+    scheduled_policy = policy.get("scheduled")
+    reactive_policy = policy.get("reactive")
+    if not isinstance(scheduled_policy, Mapping) \
+            or not isinstance(reactive_policy, Mapping):
+        raise ValueError("deload policy scheduled/reactive must be objects")
+    local_policy = reactive_policy.get("local")
+    if not isinstance(local_policy, Mapping):
+        raise ValueError("deload policy reactive.local must be an object")
+    enabled = boolean(policy.get("enabled"), "deload policy enabled")
+    scheduled_enabled = boolean(
+        scheduled_policy.get("enabled"), "deload policy scheduled.enabled"
+    )
+    every_weeks = positive_int(
+        scheduled_policy.get("every_weeks"),
+        "deload policy scheduled.every_weeks",
+    )
+    reactive_enabled = boolean(
+        reactive_policy.get("enabled"), "deload policy reactive.enabled"
+    )
+    consecutive_weeks = positive_int(
+        reactive_policy.get("consecutive_weeks"),
+        "deload policy reactive.consecutive_weeks",
+    )
+    consecutive_flares = positive_int(
+        reactive_policy.get("consecutive_flares"),
+        "deload policy reactive.consecutive_flares",
+    )
+    local_enabled = boolean(
+        local_policy.get("enabled"), "deload policy reactive.local.enabled"
+    )
+    local_scope = local_policy.get("scope")
+    if local_scope not in ("attributed", "mapped"):
+        raise ValueError("deload policy reactive.local.scope is malformed")
+    lookback_days = positive_int(
+        local_policy.get("lookback_days"),
+        "deload policy reactive.local.lookback_days",
+    )
+    scope_confidences = local_policy.get("scope_confidences")
+    if not isinstance(scope_confidences, list) or not scope_confidences \
+            or any(
+                value not in ("possible", "likely", "strong")
+                for value in scope_confidences
+            ) \
+            or len(set(scope_confidences)) != len(scope_confidences):
+        raise ValueError(
+            "deload policy reactive.local.scope_confidences must be a "
+            "non-empty distinct list from the stored vocabulary"
+        )
+    positive_int(config.get("minimum_sets"), "deload config minimum_sets")
+    multiplier = _num(config.get("load_multiplier"))
+    if multiplier is None or not math.isfinite(multiplier) \
+            or multiplier <= 0.0 or multiplier > 1.0:
+        raise ValueError("deload config load_multiplier must be in (0, 1]")
+
+    safety = prepared.get("safety") or {}
+    weights = safety.get("load_weights")
+    if not isinstance(weights, Mapping):
+        raise ValueError("safety load_weights must be an object")
+    weight_direct = positive_int(weights.get("direct"), "safety load_weights direct")
+    weight_indirect = positive_int(
+        weights.get("indirect"), "safety load_weights indirect"
+    )
+    regions = safety.get("injury_regions") or []
+    if not isinstance(regions, list) or any(
+        not isinstance(region, Mapping) for region in regions
+    ):
+        raise ValueError("safety injury_regions must be a list of objects")
+    for region in regions:
+        positive_int(
+            region.get("min_session_load"),
+            f"safety injury region {region.get('region')!r} min_session_load",
+        )
+    symptom_rows = safety.get("symptom_rows") or []
+    for row in symptom_rows:
+        confidence = row.get("attribution_confidence")
+        if confidence is not None and confidence not in (
+            "possible", "likely", "strong"
+        ):
+            raise ValueError(
+                f"safety symptom row {row.get('log_id')} "
+                f"attribution_confidence {confidence!r} is outside the "
+                "stored vocabulary"
+            )
+
+    presentation = schedule.get("presentation")
+    if presentation not in (
+        "none", "issuance", "preview", "forecast",
+        "cli_confirmed", "cli_unconfirmed",
+    ):
+        raise ValueError("deload schedule presentation is malformed")
+    breaks = schedule.get("breaks") or []
+    postponements = schedule.get("postponements") or []
+    decisions = schedule.get("decisions") or []
+    for name, rows in (
+        ("breaks", breaks), ("postponements", postponements),
+        ("decisions", decisions),
+    ):
+        if not isinstance(rows, list) or any(
+            not isinstance(row, Mapping) for row in rows
+        ):
+            raise ValueError(f"deload schedule {name} must be a list of objects")
+    seen: set[Any] = set()
+    for row in breaks:
+        if row.get("break_id") in seen:
+            raise ValueError(
+                f"deload schedule duplicate break_id {row.get('break_id')}"
+            )
+        seen.add(row.get("break_id"))
+        starts = exact_date(row.get("starts_on"), "break starts_on")
+        ends = exact_date(row.get("ends_on"), "break ends_on")
+        if ends < starts:
+            raise ValueError(
+                f"deload schedule break {row.get('break_id')} ends before "
+                "it starts"
+            )
+    seen = set()
+    for row in postponements:
+        if row.get("postponement_id") in seen:
+            raise ValueError(
+                "deload schedule duplicate postponement_id "
+                f"{row.get('postponement_id')}"
+            )
+        seen.add(row.get("postponement_id"))
+        exact_date(row.get("recorded_on"), "postponement recorded_on")
+        exact_date(row.get("postponed_until"), "postponement postponed_until")
+    seen = set()
+    for row in decisions:
+        if row.get("decision_id") in seen:
+            raise ValueError(
+                f"deload schedule duplicate decision_id {row.get('decision_id')}"
+            )
+        seen.add(row.get("decision_id"))
+        if not row.get("event_id"):
+            raise ValueError("deload schedule decision event_id is empty")
+        if row.get("decision") not in ("accepted", "deferred", "dismissed"):
+            raise ValueError("deload schedule decision is malformed")
+        exact_date(row.get("schedule_anchor"), "decision schedule_anchor")
+        exact_date(row.get("window_starts_on"), "decision window_starts_on")
+        exact_date(row.get("window_ends_on"), "decision window_ends_on")
+        exact_date(str(row.get("decided_at"))[:10], "decision decided_at")
+
+    if presentation == "none" or not enabled:
+        deload["derived"] = {
+            "applied": None,
+            "suggestion": None,
+            "evaluation": {
+                "status": "not_evaluated" if enabled else "disabled",
+                "trigger": None,
+                "failures": [],
+                "spinal": None,
+                "local": None,
+                "scheduled": None,
+            },
+        }
+        deload["applied"] = None
+        return
+
+    # --- scheduled occurrence ---
+    calendar = prepared.get("calendar") or {}
+    anchor_raw = calendar.get("block_start_date")
+    occurrence: dict[str, Any] | None = None
+    schedule_status = "not_due"
+    if not scheduled_enabled:
+        schedule_status = "disabled"
+    elif not anchor_raw or _parse_iso_date(anchor_raw) is None:
+        schedule_status = "no_anchor"
+    else:
+        anchor = _parse_iso_date(anchor_raw)
+        assert anchor is not None
+        if session >= anchor:
+            cancelled = {
+                row.get("cancels_break_id")
+                for row in breaks
+                if row.get("cancels_break_id") is not None
+            }
+            active = [
+                row for row in breaks
+                if row.get("cancels_break_id") is None
+                and row.get("break_id") not in cancelled
+            ]
+            covering = any(
+                exact_date(row.get("starts_on"), "break starts_on")
+                <= session
+                <= exact_date(row.get("ends_on"), "break ends_on")
+                for row in active
+            )
+            if covering:
+                schedule_status = "suppressed_break"
+            else:
+                latest_end: dt.date | None = None
+                for row in active:
+                    end = exact_date(row.get("ends_on"), "break ends_on")
+                    if anchor <= end <= session and (
+                        latest_end is None or end > latest_end
+                    ):
+                        latest_end = end
+                if latest_end is not None:
+                    anchor = latest_end + dt.timedelta(days=1)
+                eligible = [
+                    row for row in postponements
+                    if exact_date(row.get("recorded_on"), "postponement")
+                    <= session
+                ]
+                postponed_until: dt.date | None = None
+                if eligible:
+                    latest_postponement = max(
+                        eligible,
+                        key=lambda row: (
+                            str(row.get("recorded_on")),
+                            int(row.get("postponement_id") or 0),
+                        ),
+                    )
+                    recorded = exact_date(
+                        latest_postponement.get("recorded_on"), "postponement"
+                    )
+                    if latest_end is None or recorded > latest_end:
+                        postponed_until = exact_date(
+                            latest_postponement.get("postponed_until"),
+                            "postponement",
+                        )
+                        anchor = postponed_until - dt.timedelta(
+                            weeks=every_weeks - 1
+                        )
+                week = (session - anchor).days // 7 + 1
+                if week >= 1:
+                    count = week // every_weeks
+                    if count >= 1:
+                        window_start = anchor + dt.timedelta(
+                            weeks=count * every_weeks - 1
+                        )
+                        window_end = window_start + dt.timedelta(days=6)
+                        occurrence = {
+                            "event_id": (
+                                f"scheduled:{anchor.isoformat()}:"
+                                f"{window_start.isoformat()}"
+                            ),
+                            "anchor": anchor,
+                            "window_start": window_start,
+                            "window_end": window_end,
+                            "block_week": count * every_weeks,
+                            "due": window_start <= session <= window_end,
+                            "postponed_until": postponed_until,
+                        }
+                        schedule_status = "due" if occurrence["due"] else "not_due"
+
+    include_deferred = presentation in ("issuance", "preview")
+    pending_deferral = None
+    if include_deferred and occurrence is not None:
+        not_before = occurrence["window_start"].isoformat()
+        candidates = [
+            row for row in decisions
+            if row.get("decision") == "deferred"
+            and str(row.get("window_starts_on")) >= not_before
+            and not any(
+                later.get("event_id") == row.get("event_id")
+                and int(later.get("decision_id") or 0)
+                > int(row.get("decision_id") or 0)
+                for later in decisions
+            )
+        ]
+        if candidates:
+            pending_deferral = max(
+                candidates, key=lambda row: int(row.get("decision_id") or 0)
+            )
+    due = occurrence if occurrence is not None and occurrence["due"] else None
+    scheduled_event: dict[str, Any] | None = None
+    if pending_deferral is not None and due is None:
+        evidence = {
+            "kind": "scheduled",
+            "event_id": pending_deferral.get("event_id"),
+            "schedule_anchor": pending_deferral.get("schedule_anchor"),
+            "window_starts_on": pending_deferral.get("window_starts_on"),
+            "window_ends_on": pending_deferral.get("window_ends_on"),
+            "block_week": None,
+            "every_weeks": every_weeks,
+            "postponed_until": None,
+            "postponed_window_reached": False,
+            "deferred_pending": True,
+            "owner_decision": pending_deferral.get("decision"),
+            "owner_decision_id": pending_deferral.get("decision_id"),
+            "owner_decided_on": str(pending_deferral.get("decided_at"))[:10],
+            "owner_reconsider_after": pending_deferral.get(
+                "reconsider_after_issuance_id"
+            ),
+        }
+        scheduled_event = {"evidence": evidence, "block_week": None}
+        schedule_status = "deferred_pending"
+    elif due is not None:
+        stored_rows = [
+            row for row in decisions if row.get("event_id") == due["event_id"]
+        ]
+        stored = (
+            max(stored_rows, key=lambda row: int(row.get("decision_id") or 0))
+            if stored_rows else None
+        )
+        evidence = {
+            "kind": "scheduled",
+            "event_id": due["event_id"],
+            "schedule_anchor": due["anchor"].isoformat(),
+            "window_starts_on": due["window_start"].isoformat(),
+            "window_ends_on": due["window_end"].isoformat(),
+            "block_week": due["block_week"],
+            "every_weeks": every_weeks,
+            "postponed_until": (
+                due["postponed_until"].isoformat()
+                if due["postponed_until"] is not None else None
+            ),
+            "postponed_window_reached": bool(
+                due["postponed_until"] is not None
+                and session >= due["postponed_until"]
+            ),
+            "deferred_pending": False,
+            "owner_decision": stored.get("decision") if stored else None,
+            "owner_decision_id": stored.get("decision_id") if stored else None,
+            "owner_decided_on": (
+                str(stored.get("decided_at"))[:10] if stored else None
+            ),
+            "owner_reconsider_after": (
+                stored.get("reconsider_after_issuance_id") if stored else None
+            ),
+        }
+        scheduled_event = {"evidence": evidence, "block_week": due["block_week"]}
+    if scheduled_event is not None:
+        pending_decision = schedule.get("pending_owner_decision")
+        pending_event = schedule.get("pending_event_id")
+        if pending_decision is not None and pending_event is not None \
+                and pending_event == scheduled_event["evidence"]["event_id"]:
+            if pending_decision not in ("accepted", "deferred", "dismissed"):
+                raise ValueError("deload pending owner decision is malformed")
+            scheduled_event["evidence"]["owner_decision"] = pending_decision
+        scheduled_eval: dict[str, Any] = {
+            "status": schedule_status,
+            "event_id": scheduled_event["evidence"]["event_id"],
+            "schedule_anchor": scheduled_event["evidence"]["schedule_anchor"],
+            "window_starts_on": scheduled_event["evidence"]["window_starts_on"],
+            "window_ends_on": scheduled_event["evidence"]["window_ends_on"],
+            "block_week": scheduled_event["block_week"],
+            "owner_decision": scheduled_event["evidence"]["owner_decision"],
+        }
+    elif occurrence is not None:
+        scheduled_eval = {
+            "status": schedule_status,
+            "event_id": occurrence["event_id"],
+            "schedule_anchor": occurrence["anchor"].isoformat(),
+            "window_starts_on": occurrence["window_start"].isoformat(),
+            "window_ends_on": occurrence["window_end"].isoformat(),
+            "block_week": occurrence["block_week"],
+            "owner_decision": None,
+        }
+    else:
+        scheduled_eval = {
+            "status": schedule_status,
+            "event_id": None,
+            "schedule_anchor": None,
+            "window_starts_on": None,
+            "window_ends_on": None,
+            "block_week": None,
+            "owner_decision": None,
+        }
+
+    def deferral_reconsiderable() -> bool:
+        if scheduled_event is None:
+            return False
+        evidence = scheduled_event["evidence"]
+        if evidence["owner_decision"] != "deferred":
+            return False
+        issuance = schedule.get("issuance_id")
+        if issuance is None:
+            return False
+        covered = evidence["owner_reconsider_after"]
+        if covered == "unissued":
+            return False
+        return issuance != covered
+
+    def simple_block_week() -> int | None:
+        anchor = _parse_iso_date(anchor_raw) if anchor_raw else None
+        if anchor is None or session < anchor:
+            return None
+        return (session - anchor).days // 7 + 1
+
+    # --- reactive spinal ---
+    history = prepared.get("history") or {}
+    continuity_sets = history.get("continuity_sets") or []
+    volume = prepared.get("volume") or {}
+    projection = volume.get("exercise_projection") or {}
+    spinal_policy = ((volume.get("policy") or {}).get("spinal")) or {}
+    spinal_costs = spinal_policy.get("costs") or {}
+    excluded_patterns = set(spinal_policy.get("excluded_patterns") or [])
+    spinal_constraint = (prepared.get("constraints") or {}).get("spinal") or {}
+
+    def band_factor(value: float | None, bands: Any) -> float:
+        if value is None:
+            return 1.0
+        for band in bands or []:
+            if value <= float(band["max"]):
+                return float(band["factor"])
+        return 1.0
+
+    def spinal_evaluation() -> dict[str, Any]:
+        e1rm_policy = history.get("e1rm_policy") or {}
+        max_reliable = _num(e1rm_policy.get("max_reliable_reps")) or 0.0
+        max_usable = _num(e1rm_policy.get("max_usable_reps")) or 0.0
+        applicable = history.get("e1rm_applicable") or {}
+        groups: dict[tuple[str, dt.date, str, str], dict[str, Any]] = {}
+        for row in continuity_sets:
+            if row.get("is_working_set") is not True:
+                continue
+            day = _parse_iso_date(row.get("date"))
+            if day is None or day > session:
+                continue
+            iso_year, iso_week, _iso_day = day.isocalendar()
+            label = f"{iso_year:04d}-W{iso_week:02d}"
+            monday = day - dt.timedelta(days=day.weekday())
+            key = (
+                label, monday,
+                str(row.get("session_id") or ""),
+                str(row.get("exercise_id") or ""),
+            )
+            group = groups.setdefault(
+                key, {"sets": 0, "sum": 0.0, "count": 0, "poisoned": False}
+            )
+            group["sets"] += 1
+            load = _num(row.get("load_kg"))
+            if load is not None and load == 0.0:
+                continue
+            estimate = _set_e1rm(
+                row, bool(applicable.get(key[3])), max_reliable, max_usable
+            )
+            if load is not None and estimate is not None and estimate[0] != 0.0:
+                group["sum"] += load / estimate[0]
+                group["count"] += 1
+            else:
+                group["poisoned"] = True
+        per_week: dict[str, tuple[dt.date, float]] = {}
+        uncostable: dict[str, tuple[dt.date, set[str]]] = {}
+        for (label, monday, _session_id, exercise_id), group in groups.items():
+            entry = projection.get(exercise_id)
+            if entry is None:
+                uncostable.setdefault(label, (monday, set()))[1].add(exercise_id)
+                continue
+            if not entry.get("high_fatigue_spinal"):
+                continue
+            if entry.get("pattern") in excluded_patterns:
+                continue
+            base = spinal_costs.get(exercise_id, entry.get("spinal_cost"))
+            if base is None:
+                uncostable.setdefault(label, (monday, set()))[1].add(exercise_id)
+                continue
+            intensity = (
+                None
+                if group["poisoned"] or group["count"] == 0
+                else group["sum"] / group["count"]
+            )
+            factor = band_factor(
+                float(group["sets"]), spinal_constraint.get("set_factors")
+            ) * band_factor(
+                intensity, spinal_constraint.get("intensity_factors")
+            )
+            prior_monday, prior_cost = per_week.get(label, (monday, 0.0))
+            per_week[label] = (prior_monday, prior_cost + float(base) * factor)
+        weeks = sorted(per_week)
+        selected = weeks[-consecutive_weeks:] if weeks else []
+        earliest = per_week[selected[0]][0] if selected else None
+        failure_exercises = sorted({
+            exercise_id
+            for monday, ids in uncostable.values()
+            if earliest is None or monday >= earliest
+            for exercise_id in ids
+        })
+        gaps = (
+            [
+                (per_week[selected[index + 1]][0] - per_week[selected[index]][0]).days
+                for index in range(len(selected) - 1)
+            ]
+            if len(selected) == consecutive_weeks else []
+        )
+        costs = {
+            label: math.floor(per_week[label][1] * 100.0 + 0.5) / 100.0
+            for label in selected
+        }
+        cap = float(spinal_constraint.get("cap") or 0.0)
+        exercise_ids = sorted(
+            exercise_id
+            for exercise_id, entry in projection.items()
+            if entry.get("high_fatigue_spinal")
+        )
+        activated = (
+            len(selected) == consecutive_weeks
+            and all(gap == 7 for gap in gaps)
+            and all(cost > cap for cost in costs.values())
+        )
+        if failure_exercises and not activated:
+            status, error_code = "failed", "spinal_cost_unavailable"
+        elif activated:
+            status, error_code = "activated", None
+        else:
+            status, error_code = "not_activated", None
+        return {
+            "status": status,
+            "trigger": "spinal_overload",
+            "required_weeks": consecutive_weeks,
+            "available_weeks": len(weeks),
+            "weeks": selected,
+            "gaps_days": gaps,
+            "cap": cap,
+            "costs": costs,
+            "exercise_ids": exercise_ids,
+            "error_code": error_code,
+            "failure_exercise_ids": failure_exercises,
+        }
+
+    # --- reactive local ---
+    def link_matches(link: Mapping[str, Any], exercise_id: str) -> bool:
+        if exercise_id in (link.get("exercises") or []):
+            return True
+        entry = projection.get(exercise_id) or {}
+        pattern = entry.get("pattern")
+        if pattern is None and exercise_id.startswith("pattern:"):
+            pattern = exercise_id.removeprefix("pattern:")
+        if pattern is not None and pattern in (link.get("patterns") or []):
+            return True
+        if set(link.get("muscles") or []) & set(entry.get("primary_muscles") or []):
+            return True
+        return bool(
+            set(link.get("flags") or []) & set(entry.get("taxonomy_flags") or [])
+        )
+
+    def region_weight(region: Mapping[str, Any], exercise_id: str) -> int:
+        if link_matches(region.get("direct") or {}, exercise_id):
+            return weight_direct
+        if link_matches(region.get("indirect") or {}, exercise_id):
+            return weight_indirect
+        return 0
+
+    def linked_exercises(region: Mapping[str, Any]) -> list[str]:
+        ids = {
+            exercise_id
+            for exercise_id in projection
+            if region_weight(region, exercise_id) > 0
+        }
+        covered = {
+            (projection.get(exercise_id) or {}).get("pattern")
+            for exercise_id in ids
+        }
+        for link_name in ("direct", "indirect"):
+            for pattern in (region.get(link_name) or {}).get("patterns") or []:
+                if pattern not in covered:
+                    ids.add(f"pattern:{pattern}")
+        return sorted(ids)
+
+    def local_evaluation() -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        if not reactive_enabled or not local_enabled:
+            return [], {
+                "status": "disabled",
+                "regions": [],
+                "scope": local_scope,
+                "attribution_notes": [],
+                "failures": [],
+            }
+        start = session - dt.timedelta(days=lookback_days)
+        found: list[dict[str, Any]] = []
+        for region in regions:
+            if not region.get("deload_enabled"):
+                continue
+            region_name = region.get("region")
+            region_rows = [
+                row for row in symptom_rows
+                if row.get("region") == region_name
+                and (_parse_iso_date(row.get("logged_on")) or session) <= session
+                and _parse_iso_date(row.get("logged_on")) is not None
+            ]
+            if not region_rows:
+                continue
+            latest = max(
+                region_rows,
+                key=lambda row: (str(row.get("logged_on")), int(row.get("log_id") or 0)),
+            )
+            if int(latest.get("level") or 0) == 0:
+                continue
+            load_by_date: dict[dt.date, int] = {}
+            for row in continuity_sets:
+                if row.get("is_working_set") is not True:
+                    continue
+                day = _parse_iso_date(row.get("date"))
+                if day is None or day < start or day > session:
+                    continue
+                weight = region_weight(region, str(row.get("exercise_id") or ""))
+                if weight > 0:
+                    load_by_date[day] = load_by_date.get(day, 0) + weight
+            loaded = sorted(
+                day for day, load in load_by_date.items()
+                if load >= int(region.get("min_session_load") or 0)
+            )
+            run: list[dict[str, Any]] = []
+            for day in reversed(loaded):
+                same_day = [
+                    row for row in symptom_rows
+                    if row.get("region") == region_name
+                    and _parse_iso_date(row.get("logged_on")) == day
+                ]
+                if same_day:
+                    entry = max(
+                        same_day, key=lambda row: int(row.get("log_id") or 0)
+                    )
+                else:
+                    next_day = [
+                        row for row in symptom_rows
+                        if row.get("region") == region_name
+                        and row.get("timing") == "next_morning"
+                        and _parse_iso_date(row.get("logged_on"))
+                        == day + dt.timedelta(days=1)
+                    ]
+                    if not next_day:
+                        continue
+                    entry = max(
+                        next_day, key=lambda row: int(row.get("log_id") or 0)
+                    )
+                if int(entry.get("level") or 0) == 0:
+                    break
+                run.append({
+                    "exposure_on": day.isoformat(),
+                    "level": int(entry.get("level") or 0),
+                    "observed_on": entry.get("logged_on"),
+                    "timing": entry.get("timing"),
+                    "attributed_session_id": entry.get("attributed_session_id"),
+                    "attributed_exercise_id": entry.get("attributed_exercise_id"),
+                    "attribution_confidence": entry.get("attribution_confidence"),
+                })
+                if len(run) >= consecutive_flares:
+                    break
+            if len(run) < consecutive_flares:
+                continue
+            latest_day = _parse_iso_date(latest.get("logged_on"))
+            assert latest_day is not None
+            age = (session - latest_day).days
+            stale = age > int(region.get("max_entry_age_days") or 0)
+            linked = linked_exercises(region)
+            # Attribution narrowing.
+            scope_source = "mapped"
+            attribution: list[dict[str, Any]] = []
+            notes: list[dict[str, Any]] = []
+            supplied = [
+                item for item in run
+                if item["attributed_session_id"] is not None
+            ]
+            if local_scope == "attributed" and supplied:
+                def note(item: dict[str, Any], reason: str) -> dict[str, Any]:
+                    return {"exposure_on": item["exposure_on"], "reason": reason}
+
+                if not region.get("attribution_scope_enabled"):
+                    notes = [
+                        note(item, "attribution_scope_disabled")
+                        for item in supplied
+                    ]
+                elif stale:
+                    notes = [note(item, "stale_evidence") for item in supplied]
+                else:
+                    usable: list[dict[str, Any]] = []
+                    for item in supplied:
+                        exercise_id = item["attributed_exercise_id"]
+                        if exercise_id is None:
+                            notes.append(note(item, "session_only"))
+                            continue
+                        confidence = item["attribution_confidence"]
+                        if confidence not in scope_confidences:
+                            row = note(item, "low_confidence")
+                            if confidence is not None:
+                                row["confidence"] = confidence
+                            notes.append(row)
+                            continue
+                        if exercise_id not in linked:
+                            row = note(item, "not_in_region_map")
+                            row["exercise_id"] = exercise_id
+                            notes.append(row)
+                            continue
+                        usable.append({
+                            "exercise_id": exercise_id,
+                            "label": (
+                                (projection.get(exercise_id) or {}).get("label")
+                                or exercise_id
+                            ),
+                            "confidence": confidence,
+                            "exposure_on": item["exposure_on"],
+                            "region": region_name,
+                        })
+                    if usable:
+                        unique: dict[str, dict[str, Any]] = {}
+                        for row in usable:
+                            unique.setdefault(row["exercise_id"], row)
+                        attribution = [unique[key] for key in sorted(unique)]
+                        scope_source = "attributed"
+            exercise_ids = (
+                sorted({row["exercise_id"] for row in attribution})
+                if scope_source == "attributed" else linked
+            )
+            patterns = sorted({
+                pattern
+                for link_name in ("direct", "indirect")
+                for pattern in (region.get(link_name) or {}).get("patterns") or []
+            })
+            found.append({
+                "region": region_name,
+                "label": region.get("label"),
+                "exposures": [
+                    {
+                        "exposure_on": item["exposure_on"],
+                        "level": item["level"],
+                        "observed_on": item["observed_on"],
+                        "timing": item["timing"],
+                    }
+                    for item in run
+                ],
+                "latest": {
+                    "level": int(latest.get("level") or 0),
+                    "on": latest.get("logged_on"),
+                    "timing": latest.get("timing"),
+                    "age_days": age,
+                },
+                "exercise_ids": exercise_ids,
+                "patterns": patterns,
+                "scope_source": scope_source,
+                "attribution": attribution,
+                "attribution_notes": notes,
+                "stale": stale,
+            })
+        evaluation = {
+            "status": "activated" if found else "not_activated",
+            "regions": [item["region"] for item in found],
+            "scope": local_scope,
+            "attribution_notes": [
+                note for item in found for note in item["attribution_notes"]
+            ],
+            "failures": [],
+        }
+        return found, evaluation
+
+    spinal_eval: dict[str, Any] | None = None
+    reactive: dict[str, Any] | None = None
+    failures: list[dict[str, Any]] = []
+    if reactive_enabled:
+        spinal_eval = spinal_evaluation()
+        if spinal_eval["status"] == "activated":
+            reactive = {
+                "trigger": "reactive",
+                "block_week": simple_block_week(),
+                "scope": "spinal_cost",
+                "scope_source": "spinal",
+                "attribution": [],
+                "regions": [],
+                "patterns": [],
+                "exercise_ids": spinal_eval["exercise_ids"],
+                "evidence": {
+                    "kind": "spinal",
+                    "required_weeks": spinal_eval["required_weeks"],
+                    "available_weeks": spinal_eval["available_weeks"],
+                    "weeks": spinal_eval["weeks"],
+                    "gaps_days": spinal_eval["gaps_days"],
+                    "cap": spinal_eval["cap"],
+                    "costs": spinal_eval["costs"],
+                    "exercise_ids": spinal_eval["exercise_ids"],
+                },
+                "policy": "reactive.spinal.v1",
+                "event_id": None,
+                "schedule_anchor": None,
+                "window_starts_on": None,
+                "window_ends_on": None,
+                "owner_decision": None,
+                "owner_decision_id": None,
+                "owner_decided_on": None,
+                "owner_reconsider_after": None,
+            }
+            local_eval: dict[str, Any] = {
+                "status": "not_evaluated",
+                "regions": [],
+                "scope": local_scope,
+                "attribution_notes": [],
+                "failures": [],
+            }
+        else:
+            if spinal_eval["status"] == "failed":
+                failures = [{
+                    "trigger": "spinal_overload",
+                    "error_code": spinal_eval["error_code"]
+                    or "spinal_cost_unavailable",
+                    "exercise_ids": spinal_eval["failure_exercise_ids"],
+                    "detail": None,
+                }]
+            found, local_eval = local_evaluation()
+            if found:
+                sources = {item["scope_source"] for item in found}
+                if sources == {"attributed"}:
+                    scope_source = "attributed"
+                elif "attributed" in sources:
+                    scope_source = "mixed"
+                else:
+                    scope_source = "mapped"
+                attribution = sorted(
+                    (
+                        row
+                        for item in found
+                        for row in item["attribution"]
+                    ),
+                    key=lambda row: (row["region"], row["exercise_id"]),
+                )
+                reactive = {
+                    "trigger": "reactive_local",
+                    "block_week": simple_block_week(),
+                    "scope": "local",
+                    "scope_source": scope_source,
+                    "attribution": attribution,
+                    "regions": [item["region"] for item in found],
+                    "patterns": sorted({
+                        pattern
+                        for item in found
+                        for pattern in item["patterns"]
+                    }),
+                    "exercise_ids": sorted({
+                        exercise_id
+                        for item in found
+                        for exercise_id in item["exercise_ids"]
+                    }),
+                    "evidence": {"kind": "local", "regions": found},
+                    "policy": "reactive.local.v1",
+                    "event_id": None,
+                    "schedule_anchor": None,
+                    "window_starts_on": None,
+                    "window_ends_on": None,
+                    "owner_decision": None,
+                    "owner_decision_id": None,
+                    "owner_decided_on": None,
+                    "owner_reconsider_after": None,
+                }
+    else:
+        _found, local_eval = local_evaluation()
+
+    if not reactive_enabled:
+        status = "disabled"
+    elif spinal_eval is not None and spinal_eval["status"] == "activated":
+        status = "activated"
+    elif spinal_eval is not None and spinal_eval["status"] == "failed":
+        status = "failed"
+    else:
+        status = "not_activated"
+
+    def scheduled_decision() -> dict[str, Any]:
+        assert scheduled_event is not None
+        evidence = scheduled_event["evidence"]
+        return {
+            "trigger": "scheduled",
+            "block_week": scheduled_event["block_week"],
+            "scope": "full",
+            "scope_source": "mapped",
+            "attribution": [],
+            "regions": [],
+            "patterns": [],
+            "exercise_ids": [],
+            "evidence": evidence,
+            "policy": "",
+            "event_id": evidence["event_id"],
+            "schedule_anchor": evidence["schedule_anchor"],
+            "window_starts_on": evidence["window_starts_on"],
+            "window_ends_on": evidence["window_ends_on"],
+            "owner_decision": evidence["owner_decision"],
+            "owner_decision_id": evidence["owner_decision_id"],
+            "owner_decided_on": evidence["owner_decided_on"],
+            "owner_reconsider_after": evidence["owner_reconsider_after"],
+        }
+
+    def suggestion() -> dict[str, Any]:
+        assert scheduled_event is not None
+        evidence = scheduled_event["evidence"]
+        return {
+            "trigger": "scheduled",
+            "block_week": scheduled_event["block_week"],
+            "applied": False,
+            "evidence": evidence,
+            "event_id": evidence["event_id"],
+            "schedule_anchor": evidence["schedule_anchor"],
+            "window_starts_on": evidence["window_starts_on"],
+            "window_ends_on": evidence["window_ends_on"],
+            "owner_decision": evidence["owner_decision"],
+            "owner_decision_id": evidence["owner_decision_id"],
+            "owner_decided_on": evidence["owner_decided_on"],
+            "owner_reconsider_after": evidence["owner_reconsider_after"],
+        }
+
+    applied: dict[str, Any] | None = None
+    suggested: dict[str, Any] | None = None
+    if presentation in ("issuance", "preview"):
+        accepted = bool(
+            scheduled_event is not None
+            and scheduled_event["evidence"]["owner_decision"] == "accepted"
+        )
+        applied = scheduled_decision() if accepted else reactive
+        if scheduled_event is not None and not accepted:
+            owner = scheduled_event["evidence"]["owner_decision"]
+            presentable = schedule.get("pending_owner_decision") is None and (
+                owner is None
+                or (presentation == "preview" and owner == "deferred")
+                or deferral_reconsiderable()
+            )
+            if presentable:
+                suggested = suggestion()
+    elif presentation == "forecast":
+        applied = reactive
+        if scheduled_event is not None \
+                and scheduled_event["evidence"]["owner_decision"] is None:
+            suggested = suggestion()
+    elif presentation in ("cli_confirmed", "cli_unconfirmed"):
+        if reactive is not None:
+            applied = reactive
+        elif scheduled_event is not None:
+            if presentation == "cli_confirmed":
+                applied = scheduled_decision()
+            else:
+                suggested = suggestion()
+
+    deload["derived"] = {
+        "applied": applied,
+        "suggestion": suggested,
+        "evaluation": {
+            "status": status,
+            "trigger": "spinal_overload" if status == "activated" else None,
+            "failures": failures,
+            "spinal": spinal_eval,
+            "local": local_eval,
+            "scheduled": scheduled_eval,
+        },
+    }
+    deload["applied"] = applied
+
+
 def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
     """Re-derive the core-owned facts the rest of the checker consumes.
 
@@ -2767,6 +3758,7 @@ def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
     _prepare_history(prepared)
     _prepare_safety(prepared)
     _prepare_volume(prepared)
+    _prepare_deload(prepared)
     for slot in prepared.get("slots") or []:
         if not isinstance(slot, dict):
             continue
@@ -3767,47 +4759,6 @@ def _reduction(
         "continuity": continuity,
         "bodyweight_set_loss": bodyweight_set_loss,
     }
-
-
-def _deload_warning(document: dict[str, Any]) -> str | None:
-    """Expected deload warning copy, restated per scope (note parity)."""
-    deload = document.get("deload") or {}
-    decision = deload.get("applied")
-    if not decision:
-        return None
-    cfg = deload.get("config") or {}
-    label = "reactive deload: " if "reactive" in str(decision.get("trigger")) else ""
-    arithmetic = (
-        f"sets -{cfg.get('set_reduction')} (floor {cfg.get('minimum_sets')}), "
-        f"load factor {float(cfg.get('load_multiplier') or 0):.0%} "
-        f"(most restrictive), RIR +{cfg.get('rir_add')}"
-    )
-    if decision.get("scope") == "local":
-        count = len(decision.get("exercise_ids") or [])
-        if decision.get("scope_source") == "attributed":
-            scope_label = f"{count} attributed exercise(s)"
-            unchanged = "items outside the scope unchanged"
-        elif decision.get("scope_source") == "mixed":
-            scope_label = f"{count} exercises"
-            unchanged = (
-                "attribution used where recorded; items outside the scope unchanged"
-            )
-        else:
-            scope_label = f"{count} mapped exercises"
-            unchanged = "unrelated patterns unchanged"
-        return (
-            f"MOD-DELOAD-001: {decision.get('reason')}; in scope: {scope_label} "
-            f"({', '.join(decision.get('regions') or [])}); {arithmetic}; "
-            f"{unchanged}. Clears with a level 0 reading."
-        )
-    if decision.get("scope") == "spinal_cost":
-        return (
-            f"MOD-DELOAD-001: {label}{decision.get('reason')}; {arithmetic}; "
-            f"in scope: {len(decision.get('exercise_ids') or [])} high-fatigue "
-            "spinal exercise(s); unrelated work unchanged. Clears when the "
-            "weekly spinal cost returns under the cap."
-        )
-    return f"MOD-DELOAD-001: {label}{decision.get('reason')}; {arithmetic}"
 
 
 def _expected_load(
@@ -5519,7 +6470,7 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
                     fail(
                         f"diagnostics.under_mev.{field} is not a list of JSON objects"
                     )
-        for field in ("deload", "deload_suggestion"):
+        for field in ("deload", "deload_suggestion", "deload_evaluation"):
             if not is_dict_or_none(diagnostics.get(field)):
                 fail(f"diagnostics.{field} is not a JSON object or null")
         if diagnostics.get("load_adjustment") is not None and not isinstance(
@@ -5861,6 +6812,19 @@ def validate_output(
             fail(
                 "malformed_infeasible",
                 "infeasible output carries a deload suggestion outcome",
+            )
+        # The structured evaluation survives infeasibility: a failed
+        # reactive trigger is a diagnostic, never a silent negative.
+        derived_evaluation = (
+            ((document.get("deload") or {}).get("derived") or {})
+            .get("evaluation")
+        )
+        if diagnostics.get("deload_evaluation") != derived_evaluation:
+            fail(
+                "malformed_infeasible",
+                "infeasible deload_evaluation "
+                f"{diagnostics.get('deload_evaluation')!r} != recomputed "
+                f"{derived_evaluation!r}",
             )
         load_adjustment = diagnostics.get("load_adjustment")
         if load_adjustment is not None and load_adjustment != {
@@ -6727,20 +7691,12 @@ def validate_output(
             "load-adjustment warning present although nothing was reduced",
         )
     deload_doc = document.get("deload") or {}
-    decision = deload_doc.get("applied")
+    derived_deload = deload_doc.get("derived") or {}
+    decision = derived_deload.get("applied")
     if decision:
         cfg = deload_doc.get("config") or {}
         expected_deload = {
-            "trigger": decision.get("trigger"),
-            "reason": decision.get("reason"),
-            "block_week": decision.get("block_week"),
-            "scope": decision.get("scope"),
-            "scope_source": decision.get("scope_source"),
-            "attribution": decision.get("attribution"),
-            "regions": decision.get("regions"),
-            "patterns": decision.get("patterns"),
-            "evidence": decision.get("evidence"),
-            "policy": decision.get("policy"),
+            **decision,
             "set_reduction": cfg.get("set_reduction"),
             "minimum_sets": cfg.get("minimum_sets"),
             "load_multiplier": cfg.get("load_multiplier"),
@@ -6759,47 +7715,30 @@ def validate_output(
                 f"diagnostics.deload {diagnostics.get('deload')!r} != "
                 f"recomputed {expected_deload!r}",
             )
-        want_pair = ("deload_applied", _deload_warning(document))
-        if want_pair not in warning_pairs:
-            fail("deload_mismatch", f"deload warning missing: {want_pair}")
-    else:
-        if diagnostics.get("deload") is not None:
-            fail("deload_mismatch", "deload outcome present without a decision")
-        if any(code == "deload_applied" for code, _msg in warning_pairs):
-            fail("deload_mismatch", "deload warning present without a decision")
-    suggestion = deload_doc.get("suggestion")
-    if suggestion:
-        expected_suggestion = {
-            "trigger": suggestion.get("trigger"),
-            "reason": suggestion.get("reason"),
-            "block_week": suggestion.get("block_week"),
-            "applied": False,
-        }
-        if diagnostics.get("deload_suggestion") != expected_suggestion:
-            fail(
-                "deload_mismatch",
-                f"diagnostics.deload_suggestion "
-                f"{diagnostics.get('deload_suggestion')!r} != recomputed "
-                f"{expected_suggestion!r}",
-            )
-        want_pair = (
-            "deload_suggestion",
-            f"deload suggested: {suggestion.get('reason')}; "
-            "train as planned unless confirmed",
+    elif diagnostics.get("deload") is not None:
+        fail("deload_mismatch", "deload outcome present without a decision")
+    suggestion = derived_deload.get("suggestion")
+    if diagnostics.get("deload_suggestion") != suggestion:
+        fail(
+            "deload_mismatch",
+            f"diagnostics.deload_suggestion "
+            f"{diagnostics.get('deload_suggestion')!r} != recomputed "
+            f"{suggestion!r}",
         )
-        if want_pair not in warning_pairs:
-            fail("deload_mismatch", f"deload suggestion warning missing: {want_pair}")
-    else:
-        if diagnostics.get("deload_suggestion") is not None:
-            fail(
-                "deload_mismatch",
-                "deload suggestion outcome present without a suggestion",
-            )
-        if any(code == "deload_suggestion" for code, _msg in warning_pairs):
-            fail(
-                "deload_mismatch",
-                "deload suggestion warning present without a suggestion",
-            )
+    if diagnostics.get("deload_evaluation") != derived_deload.get("evaluation"):
+        fail(
+            "deload_mismatch",
+            f"diagnostics.deload_evaluation "
+            f"{diagnostics.get('deload_evaluation')!r} != recomputed "
+            f"{derived_deload.get('evaluation')!r}",
+        )
+    # The core returns structured facts only; deload copy is
+    # adapter-composed, so a core deload warning is a violation.
+    if any(
+        code in ("deload_applied", "deload_suggestion")
+        for code, _msg in warning_pairs
+    ):
+        fail("deload_mismatch", "core output carries deload copy")
 
     # Back-flare / load-stack / trim diagnostics (schema v8):
     # outcomes and warnings must match recomputation exactly.

@@ -55,8 +55,13 @@ groups, exposure signal/groups/abstentions, MRV prior sets and spinal
 week/prior/mix/spent — into the core from raw volume rows/policy plus
 the continuity set rows (schema v22); profile landmark/MRV overrides,
 profile set accounting and profile spinal factors now reach those
-derivations flag-on. Still adapter-side: the deload decision (PR 5 of
-[#98](https://github.com/georgesdib/strength-training-app/issues/98)).
+derivations flag-on. Issue #98 PR 5 moved the deload decision —
+scheduled/reactive/local trigger, scope, precedence and
+presentation composition — into the core from raw schedule/ledger
+rows, symptom attribution and resolved policy (schema v23);
+acceptance/deferral/issuance ledger writes and all deload copy
+stay adapter-side, and read-only decision surfaces stay on the
+Python helpers until the read-only core call (#126).
 The field-by-field ownership ledger is
 [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
 cross-repository host-adapter contract is
@@ -150,9 +155,15 @@ let search evade the programme.
   (issue #98 PR 1), then solves loads at final DUP reps. Python applied
   undulation as a post-selection reducer rescaling loads. Same schemes,
   jointly consistent loads in Rust.
-- **Deload:** arithmetic in core (scoped sets/load/RIR); the
-  scheduled/reactive *decision* is a supplied fact (derivation is
-  #98). Suggestion-only until confirmed, as in Python.
+- **Deload:** trigger, scope, precedence and arithmetic are
+  core-owned (issue #98 PR 5, schema v23); the scheduled/reactive/local
+  triggers and scope derive from raw schedule/ledger rows, symptom
+  attribution and resolved policy, and the core applies the scoped
+  sets/load/RIR arithmetic. Acceptance/deferral/issuance ledger writes
+  and all copy stay adapter-side; suggestion-only until confirmed, as
+  in Python. The Rust trigger uses the profile-resolved spinal cap;
+  flag-off Python's reactive deload evaluation still reads the
+  rule-document cap, so that trigger use of the override is Rust-only.
 - **Competition/taper:** blocker-only plus peak RIR in core; there is
   no taper load multiplier in either resolver.
 - **Accessory-only rescue and broader forced shapes:** ported

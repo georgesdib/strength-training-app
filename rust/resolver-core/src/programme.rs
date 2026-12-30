@@ -37,9 +37,8 @@
 
 use crate::evaluator::EPSILON;
 use crate::input::{
-    BackFlarePolicy, Candidate, ContinuityBand, ContinuityBandStatus, DeloadScope,
-    DeloadScopeSource, DoseCeiling, ExposureSignal, FlareSeverity, LandmarkStatus, LoadFactKind,
-    ResolverInput, SlotInput,
+    BackFlarePolicy, Candidate, ContinuityBand, ContinuityBandStatus, DoseCeiling, ExposureSignal,
+    FlareSeverity, LandmarkStatus, LoadFactKind, ResolverInput, SlotInput,
 };
 use crate::loads::{epley_denominator, epley_fraction};
 use crate::output::{
@@ -809,7 +808,11 @@ pub fn reduce_slot(
     // Deload: scope + essential gate first; a local decision leaves
     // every item it does not name byte-identical.
     let deload_cfg = &input.deload.config;
-    let decision = input.deload.applied.as_ref();
+    let decision = input
+        .deload
+        .derived
+        .as_ref()
+        .and_then(|derived| derived.applied.as_ref());
     let in_scope = decision.is_some_and(|d| {
         d.applies_to(&candidate.exercise_id) && (deload_cfg.include_essential || !slot.essential)
     });
@@ -1109,85 +1112,23 @@ pub fn load_adjustment_warning(outcome: &crate::output::LoadAdjustmentOutcome) -
     })
 }
 
-/// Deload outcome + warning for the winning assignment, or
-/// `(None, None)` when no decision was applied. Warning copy is the
-/// documented wording per scope: the warning is the
-/// whole safety story for an automatic scoped change.
+/// Deload outcome for the winning assignment, or `None` when
+/// no decision was applied. Structured facts only (schema
+/// v23): the adapter composes the note/warning copy, so no
+/// deload warning is emitted here.
 #[must_use]
 pub fn deload_outcome(
     input: &ResolverInput,
     reduced: &[ReducedSlot],
-) -> (Option<crate::output::DeloadOutcome>, Option<Warning>) {
-    let Some(decision) = &input.deload.applied else {
-        return (None, None);
-    };
+) -> Option<crate::output::DeloadOutcome> {
+    let decision = input
+        .deload
+        .derived
+        .as_ref()
+        .and_then(|derived| derived.applied.as_ref())?;
     let cfg = &input.deload.config;
-    let label = if decision.trigger.contains("reactive") {
-        "reactive deload: "
-    } else {
-        ""
-    };
-    let message = match decision.scope {
-        DeloadScope::Local => {
-            let (scope_label, unchanged) = match decision.scope_source {
-                DeloadScopeSource::Attributed => (
-                    format!("{} attributed exercise(s)", decision.exercise_ids.len()),
-                    "items outside the scope unchanged",
-                ),
-                DeloadScopeSource::Mixed => (
-                    format!("{} exercises", decision.exercise_ids.len()),
-                    "attribution used where recorded; items outside the scope unchanged",
-                ),
-                DeloadScopeSource::Mapped => (
-                    format!("{} mapped exercises", decision.exercise_ids.len()),
-                    "unrelated patterns unchanged",
-                ),
-            };
-            format!(
-                "MOD-DELOAD-001: {}; in scope: {scope_label} ({}); \
-                 sets -{} (floor {}), load factor {:.0}% (most restrictive), \
-                 RIR +{}; {unchanged}. Clears with a level 0 reading.",
-                decision.reason,
-                decision.regions.join(", "),
-                cfg.set_reduction,
-                cfg.minimum_sets,
-                cfg.load_multiplier * 100.0,
-                cfg.rir_add,
-            )
-        }
-        DeloadScope::SpinalCost => format!(
-            "MOD-DELOAD-001: {label}{}; sets -{} (floor {}), \
-             load factor {:.0}% (most restrictive), RIR +{}; in scope: {} \
-             high-fatigue spinal exercise(s); unrelated work unchanged. \
-             Clears when the weekly spinal cost returns under the cap.",
-            decision.reason,
-            cfg.set_reduction,
-            cfg.minimum_sets,
-            cfg.load_multiplier * 100.0,
-            cfg.rir_add,
-            decision.exercise_ids.len(),
-        ),
-        DeloadScope::Full => format!(
-            "MOD-DELOAD-001: {label}{}; sets -{} (floor {}), \
-             load factor {:.0}% (most restrictive), RIR +{}",
-            decision.reason,
-            cfg.set_reduction,
-            cfg.minimum_sets,
-            cfg.load_multiplier * 100.0,
-            cfg.rir_add,
-        ),
-    };
-    let outcome = crate::output::DeloadOutcome {
-        trigger: decision.trigger.clone(),
-        reason: decision.reason.clone(),
-        block_week: decision.block_week,
-        scope: decision.scope,
-        scope_source: decision.scope_source,
-        attribution: decision.attribution.clone(),
-        regions: decision.regions.clone(),
-        patterns: decision.patterns.clone(),
-        evidence: decision.evidence.clone(),
-        policy: decision.policy.clone(),
+    Some(crate::output::DeloadOutcome {
+        decision: decision.clone(),
         set_reduction: cfg.set_reduction,
         minimum_sets: cfg.minimum_sets,
         load_multiplier: cfg.load_multiplier,
@@ -1200,45 +1141,23 @@ pub fn deload_outcome(
         .unwrap_or(u32::MAX),
         rir_capped: u32::try_from(reduced.iter().filter(|r| r.deload_rir_capped).count())
             .unwrap_or(u32::MAX),
-    };
-    (
-        Some(outcome),
-        Some(Warning {
-            code: "deload_applied".to_string(),
-            message,
-            slot_id: None,
-        }),
-    )
+    })
 }
 
-/// Suggestion-only outcome + warning. No arithmetic: train as
-/// planned unless confirmed.
+/// Suggestion-only outcome. No arithmetic and no warning copy:
+/// train as planned unless confirmed, worded adapter-side.
 #[must_use]
 pub fn deload_suggestion_outcome(
     input: &ResolverInput,
-) -> (
-    Option<crate::output::DeloadSuggestionOutcome>,
-    Option<Warning>,
-) {
-    let Some(suggestion) = &input.deload.suggestion else {
-        return (None, None);
-    };
-    (
-        Some(crate::output::DeloadSuggestionOutcome {
-            trigger: suggestion.trigger.clone(),
-            reason: suggestion.reason.clone(),
-            block_week: suggestion.block_week,
-            applied: false,
-        }),
-        Some(Warning {
-            code: "deload_suggestion".to_string(),
-            message: format!(
-                "deload suggested: {}; train as planned unless confirmed",
-                suggestion.reason
-            ),
-            slot_id: None,
-        }),
-    )
+) -> Option<crate::output::DeloadSuggestionOutcome> {
+    input
+        .deload
+        .derived
+        .as_ref()
+        .and_then(|derived| derived.suggestion.as_ref())
+        .map(|suggestion| crate::output::DeloadSuggestionOutcome {
+            suggestion: suggestion.clone(),
+        })
 }
 
 /// Back-flare outcome + warning for the winning assignment, or
@@ -1866,23 +1785,63 @@ pub(crate) fn trim_num(value: f64) -> String {
 #[allow(clippy::pedantic)]
 mod reduction_tests {
     use super::*;
-    use crate::input::{DeloadDecisionFact, DeloadSuggestionFact, E1rmBasis, Role};
+    use crate::deload::{
+        DeloadDecisionFacts, DeloadEvaluation, DeloadEvidence, DeloadSuggestionFacts,
+        DeloadTrigger, DerivedDeload, ScheduledEvidence,
+    };
+    use crate::input::{E1rmBasis, Role};
     use crate::test_support::{candidate, input, rir, slot};
     use std::collections::BTreeMap;
 
-    fn decision(scope: crate::input::DeloadScope, ids: Vec<&str>) -> DeloadDecisionFact {
-        DeloadDecisionFact {
-            trigger: "scheduled".to_string(),
-            reason: "scheduled deload".to_string(),
-            block_week: Some(5),
-            scope,
-            scope_source: crate::input::DeloadScopeSource::Mapped,
-            attribution: Vec::new(),
-            regions: vec!["shoulder".to_string()],
-            patterns: Vec::new(),
-            evidence: Vec::new(),
-            policy: "MOD-DELOAD-001".to_string(),
-            exercise_ids: ids.iter().map(|id| (*id).to_string()).collect(),
+    fn evidence() -> DeloadEvidence {
+        DeloadEvidence::Scheduled(ScheduledEvidence {
+            event_id: "scheduled:2026-12-01:2027-01-05".to_string(),
+            schedule_anchor: "2026-12-01".to_string(),
+            window_starts_on: "2027-01-05".to_string(),
+            window_ends_on: "2027-01-11".to_string(),
+            block_week: Some(6),
+            every_weeks: 6,
+            postponed_until: None,
+            postponed_window_reached: false,
+            deferred_pending: false,
+            owner_decision: None,
+            owner_decision_id: None,
+            owner_decided_on: None,
+            owner_reconsider_after: None,
+        })
+    }
+
+    fn decision(scope: crate::input::DeloadScope, ids: Vec<&str>) -> DerivedDeload {
+        DerivedDeload {
+            applied: Some(DeloadDecisionFacts {
+                trigger: DeloadTrigger::Scheduled,
+                block_week: Some(6),
+                scope,
+                scope_source: crate::input::DeloadScopeSource::Mapped,
+                attribution: Vec::new(),
+                regions: vec!["shoulder".to_string()],
+                patterns: Vec::new(),
+                evidence: evidence(),
+                policy: String::new(),
+                exercise_ids: ids.iter().map(|id| (*id).to_string()).collect(),
+                event_id: Some("scheduled:2026-12-01:2027-01-05".to_string()),
+                schedule_anchor: Some("2026-12-01".to_string()),
+                window_starts_on: Some("2027-01-05".to_string()),
+                window_ends_on: Some("2027-01-11".to_string()),
+                owner_decision: None,
+                owner_decision_id: None,
+                owner_decided_on: None,
+                owner_reconsider_after: None,
+            }),
+            suggestion: None,
+            evaluation: DeloadEvaluation {
+                status: "not_activated".to_string(),
+                trigger: None,
+                failures: Vec::new(),
+                spinal: None,
+                local: None,
+                scheduled: None,
+            },
         }
     }
 
@@ -1947,7 +1906,7 @@ mod reduction_tests {
     #[test]
     fn deload_full_scope_most_restrictive_and_floor() {
         let mut doc = input();
-        doc.deload.applied = Some(decision(crate::input::DeloadScope::Full, vec![]));
+        doc.deload.derived = Some(decision(crate::input::DeloadScope::Full, vec![]));
         let main = slot("main", Role::Main, true, vec![]);
         let mut cand = candidate("squat", "squat");
         cand.primary_compound = true;
@@ -1985,7 +1944,7 @@ mod reduction_tests {
     #[test]
     fn deload_local_scope_and_essential_gate_leave_others_identical() {
         let mut doc = input();
-        doc.deload.applied = Some(decision(crate::input::DeloadScope::Local, vec!["bench"]));
+        doc.deload.derived = Some(decision(crate::input::DeloadScope::Local, vec!["bench"]));
         let acc = slot("acc", Role::Accessory, false, vec![]);
         let cand = candidate("row", "horizontal_pull");
         let reduced = reduce_slot(&doc, &acc, &cand, None);
@@ -2006,30 +1965,39 @@ mod reduction_tests {
     #[test]
     fn suggestion_is_recorded_without_arithmetic() {
         let mut doc = input();
-        doc.deload.suggestion = Some(DeloadSuggestionFact {
-            trigger: "scheduled".to_string(),
-            reason: "scheduled deload week 5".to_string(),
-            block_week: Some(5),
+        let mut derived = decision(crate::input::DeloadScope::Full, vec![]);
+        derived.applied = None;
+        derived.suggestion = Some(DeloadSuggestionFacts {
+            trigger: DeloadTrigger::Scheduled,
+            block_week: Some(6),
+            applied: false,
+            evidence: evidence(),
+            event_id: Some("scheduled:2026-12-01:2027-01-05".to_string()),
+            schedule_anchor: Some("2026-12-01".to_string()),
+            window_starts_on: Some("2027-01-05".to_string()),
+            window_ends_on: Some("2027-01-11".to_string()),
+            owner_decision: None,
+            owner_decision_id: None,
+            owner_decided_on: None,
+            owner_reconsider_after: None,
         });
+        doc.deload.derived = Some(derived);
         let main = slot("main", Role::Main, true, vec![]);
         let cand = candidate("squat", "squat");
         let reduced = reduce_slot(&doc, &main, &cand, None);
         assert_eq!(reduced.sets, 3);
         assert_eq!(reduced.effective_rir, Some(rir(2)));
-        let (outcome, warning) = deload_suggestion_outcome(&doc);
-        assert!(!outcome.unwrap().applied);
-        assert_eq!(
-            warning.unwrap().message,
-            "deload suggested: scheduled deload week 5; train as planned unless confirmed"
-        );
-        let (outcome, warning) = deload_outcome(&doc, &[reduced]);
-        assert!(outcome.is_none() && warning.is_none());
+        // Structured outcome only: suggestion copy is adapter-side.
+        let outcome = deload_suggestion_outcome(&doc).unwrap();
+        assert!(!outcome.suggestion.applied);
+        assert_eq!(outcome.suggestion.block_week, Some(6));
+        assert!(deload_outcome(&doc, &[reduced]).is_none());
     }
 
     #[test]
     fn supplied_load_ratio_carries_factor_resolve_and_deload() {
         let mut doc = input();
-        doc.deload.applied = Some(decision(crate::input::DeloadScope::Full, vec![]));
+        doc.deload.derived = Some(decision(crate::input::DeloadScope::Full, vec![]));
         let acc = slot("acc", Role::Accessory, false, vec![]);
         let mut cand = candidate("curl", "elbow_flexion");
         cand.load_adjustment.injury_ceiling = 0.60; // factor 0.95, bump 1

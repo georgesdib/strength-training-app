@@ -285,11 +285,14 @@ The regional deload's scope can use the athlete's own attribution (`DEC-PROGRAMM
 qualifying flare readings when all of these hold:
 
 - the reading names a lift, not only a session;
-- its confidence is `likely` or `strong` (`possible` stays display-only);
+- its confidence is in `reactive.local.scope_confidences` (`[likely, strong]` as shipped;
+  `possible` stays display-only unless configured in);
 - the lift is in the region's linked set (the exposure map);
 - the region's evidence is fresh (a stale reading keeps the map, as it keeps the deload);
-- the region is not the low back, which always keeps the map because the whole-session back
-  response owns that flare and the low back has no injury ceiling.
+- the region's `policy.attribution_scope` is true (`low_back` ships false, because the
+  whole-session back response owns that flare and the low back has no injury ceiling;
+  the per-region switch is editable in Settings and read by both prescription paths,
+  and it controls only this narrowing — never whether the deload fires).
 
 The union across the qualifying run is the scope. If no attribution is usable, or the setting is
 `mapped`, the region map applies. An unusable attribution is listed in `attribution_notes` under
