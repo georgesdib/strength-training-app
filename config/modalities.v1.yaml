@@ -36,9 +36,9 @@ modules:
     factors:
       - deload.scheduled.every_weeks
       - deload.reactive.local.enabled
-    - deload.reactive.local.scope
-    - deload.reactive.local.lookback_days
-    - deload.reactive.local.scope_confidences
+      - deload.reactive.local.scope
+      - deload.reactive.local.lookback_days
+      - deload.reactive.local.scope_confidences
       - deload.reactive.enabled
       - deload.reactive.consecutive_weeks
       - deload.reactive.consecutive_flares
