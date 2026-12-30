@@ -331,6 +331,13 @@ leaves; median of three); the output documents were byte-identical in
 both. The leaf-parallel stage alone took the already-optimized binary
 from 3.94 s to 2.91 s and from 4.88 s to 3.02 s.
 
+Those are Rust search timings only: the full web/iOS prescription also
+pays Python export, rule evaluation, the independent validity derivation
+and VBT calibration. The adapter reuses the build's already-loaded
+history for the rule context and shares one prepared document between
+the validity gate and conversion, but the Python work can still dominate
+end-to-end latency.
+
 Empty pools: a non-main slot/group with no eligible candidate is
 omitted with a warning (`slot_skipped_no_eligible_candidate` /
 `choose_one_group_skipped_no_eligible_candidate`) — essential flag
@@ -1031,7 +1038,10 @@ Deployment on odroid-1: `cargo build --release` in `rust/` (or
 `cargo build --manifest-path rust/Cargo.toml --release -p resolver-cli`
 from the repo root), confirm the CLI path setting points at the built
 binary, then enable the flag. Nothing else to install; the server
-spawns the CLI per prescribe.
+spawns the CLI per prescribe. The web service does not build the CLI:
+after any Rust change, rebuild it in the service checkout and restart
+the unit; restarting the service alone leaves the previous binary in
+use.
 
 **Failure behaviour: fail, never fall back.** A missing or
 non-executable binary, a timeout, a non-zero exit, unparseable output,

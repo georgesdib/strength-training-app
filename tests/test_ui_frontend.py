@@ -360,6 +360,13 @@ def test_workflow_requires_and_displays_the_session_time():
     assert "notes?.time_fit" in app
 
 
+def test_workflow_result_shows_and_strips_the_view_only_build_time() -> None:
+    app = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "data-prescription-build-ms" in app
+    assert "Built in " in app
+    assert "resolverBuildLabel(options.buildMs)" in app
+
+
 def test_workflow_apply_selection_is_disabled_when_resolver_owns_it() -> None:
     app = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "syncPrescribeSelectionControl" in app

@@ -1145,11 +1145,15 @@ def _web_scheduled_decision(
 
 def _run_prescribe_job(job_id: str, db_path, body: dict) -> None:
     try:
+        started = time.perf_counter()
         with db.Store(db_path) as store:
             result = Handler._prescribe(store.connection, body)
+        elapsed_ms = _elapsed_ms(started)
         with _PRESCRIBE_JOBS_LOCK:
             if job_id in _PRESCRIBE_JOBS:
-                _PRESCRIBE_JOBS[job_id].update(status="done", result=result)
+                _PRESCRIBE_JOBS[job_id].update(
+                    status="done", result=result, build_ms=elapsed_ms
+                )
     except Exception as exc:
         extra = (
             {"code": "no_session_available", "reasons": exc.reasons}
@@ -1182,6 +1186,7 @@ def start_prescribe_job(db_path, body: dict) -> dict:
             "created_at": datetime.datetime.now().timestamp(),
             "result": None,
             "error": None,
+            "build_ms": None,
         }
         _PRESCRIBE_JOBS[job_id] = job
     try:

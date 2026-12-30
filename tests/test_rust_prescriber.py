@@ -2048,6 +2048,29 @@ def test_checker_rederives_load_fact_and_accessory_fill():
     assert "accessory_only_mismatch" in codes
 
 
+def test_validity_reuses_a_prepared_document(monkeypatch):
+    """The guard can reuse a supplied prepared input without re-deriving it."""
+    from strength_coach.prescribe import rust_validity
+
+    document = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-input.json").read_text()
+    )
+    output = json.loads(
+        (ROOT / "rust" / "fixtures" / "session-output-resolved.json").read_text()
+    )
+    prepared = rust_validity.prepare_document(document)
+    before = copy.deepcopy(prepared)
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError(
+            "validate_output re-derived a supplied prepared document"
+        )
+
+    monkeypatch.setattr(rust_validity, "_prepare_document", unexpected)
+    assert rust_validity.validate_output(document, output, prepared=prepared) == []
+    assert prepared == before
+
+
 @requires_cli
 def test_invalid_load_fact_amendment_fails_409(synthetic, monkeypatch):
     """An inconsistent load fact refuses as 409, never hybrid."""
