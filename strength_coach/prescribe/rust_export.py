@@ -223,6 +223,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import SUITABILITY_DEFAULTS
 from strength_coach.domain.rir import require_working_rir
 from strength_coach.domain.rir import target_for as rir_target_for
@@ -262,6 +263,7 @@ from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
+from strength_coach.utils import exercises as exercises_mod
 
 #: Input-document schema version this exporter writes. Mechanism, not
 #: policy: it names the wire format the Rust core and the validity
@@ -616,6 +618,143 @@ _HISTORY_SET_SQL = (
 )
 
 
+def _e1rm_policy_document(thresholds: Thresholds, decay: Any) -> dict[str, Any]:
+    """The resolved e1RM/decay policy the core's history derivations read."""
+    return {
+        "window_days": int(thresholds.e1rm_window_days),
+        "robust_window_days": int(thresholds.e1rm_robust_window_days),
+        "source": str(thresholds.e1rm_source),
+        "max_reliable_reps": int(thresholds.e1rm_max_reliable_reps),
+        "max_usable_reps": int(thresholds.e1rm_max_usable_reps),
+        "decay": {
+            "apply": bool(decay.apply),
+            "grace_days": float(decay.grace_days),
+            "weekly_decay": float(decay.weekly_decay),
+            "max_decay": float(decay.max_decay),
+        },
+    }
+
+
+def _vbt_policy_document(
+    vbt: Any, taxonomy: Mapping[str, Any], exercise_ids: set[str],
+) -> dict[str, Any]:
+    """The resolved VBT policy, with family/target-RIR facts for `exercise_ids`."""
+    ids = sorted(exercise_ids)
+    return {
+        "window_days": int(vbt.window_days),
+        "min_sets_lift": int(vbt.min_sets_lift),
+        "min_sessions_lift": int(vbt.min_sessions_lift),
+        "min_sets_family": int(vbt.min_sets_family),
+        "min_distinct_loads": int(vbt.min_distinct_loads),
+        "min_load_span": float(vbt.min_load_span),
+        "min_load_fraction": float(vbt.min_load_fraction),
+        "reps_min": int(vbt.reps_min),
+        "reps_max": int(vbt.reps_max),
+        "fit_rir_low": int(vbt.fit_rir_low),
+        "fit_rir_high": int(vbt.fit_rir_high),
+        "outlier_k": float(vbt.outlier_k),
+        "outlier_min_group": int(vbt.outlier_min_group),
+        "outlier_passes": int(vbt.outlier_passes),
+        "pooled_min_sets_per_rep": int(vbt.pooled_min_sets_per_rep),
+        "min_distinct_reps": int(vbt.min_distinct_reps),
+        "family_by_exercise": {
+            exercise_id: (
+                taxonomy.get(exercise_id, {}).get("vbt_family") or None
+            )
+            for exercise_id in ids
+        },
+        "target_rir_by_exercise": {
+            exercise_id: {
+                "min": _working_rir(
+                    rir_target_for(exercise_id)[0], "vbt target_rir min"
+                ),
+                "max": _working_rir(
+                    rir_target_for(exercise_id)[1], "vbt target_rir max"
+                ),
+            }
+            for exercise_id in ids
+        },
+    }
+
+
+def _fetch_vbt_sets(
+    conn: sqlite3.Connection, *, for_date: str, family_members: list[str],
+) -> list[dict[str, Any]]:
+    """Every velocity-bearing working set of the VBT families, through `for_date`."""
+    if not family_members:
+        return []
+    placeholders = ", ".join("?" for _ in family_members)
+    rows = conn.execute(
+        _HISTORY_SET_SQL
+        + f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})"
+        + " ORDER BY s.occurred_on, s.set_id",
+        (for_date, *family_members),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = _history_row(dict(row))
+        if (
+            item["is_working_set"]
+            and item["velocity_mps"] is not None
+            and item["velocity_mps"] > 0
+        ):
+            out.append(item)
+    return out
+
+
+def build_vbt_document(
+    conn: sqlite3.Connection,
+    *,
+    for_date: str,
+    features: Any | None = None,
+    taxonomy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Export the narrow VBT calibration input for one date (schema v25).
+
+    Read-only status surfaces need only the VBT target ladder. This document
+    carries the velocity-bearing VBT family rows and the two policies the
+    calibration reads; it omits slots, safety, volume, deload and session-fit
+    data, so the core can calibrate without preparing a full resolver request.
+    `features` and `taxonomy` may be supplied by a caller that already resolved
+    them; otherwise they are resolved here.
+    """
+    if features is None:
+        features = settings_profile.feature_settings(conn, for_date)
+    entities = (
+        taxonomy if taxonomy is not None else exercises_mod.taxonomy().entities
+    )
+    family_members = sorted(
+        exercise_id
+        for exercise_id, props in entities.items()
+        if props.get("vbt_family")
+    )
+    vbt_sets = _fetch_vbt_sets(
+        conn, for_date=for_date, family_members=family_members,
+    )
+    row_exercises = {row["exercise_id"] for row in vbt_sets} | set(family_members)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "session": {"date": for_date},
+        "history": {
+            "e1rm_applicable": {
+                exercise_id: bool(
+                    derived_feature.e1rm_applicable(
+                        dict(entities.get(exercise_id, {}))
+                    )
+                )
+                for exercise_id in sorted(row_exercises)
+            },
+            "e1rm_policy": _e1rm_policy_document(
+                features.thresholds, features.decay,
+            ),
+            "vbt_policy": _vbt_policy_document(
+                features.vbt, entities, row_exercises,
+            ),
+            "vbt_sets": vbt_sets,
+        },
+    }
+
+
 def _history_document(
     conn: sqlite3.Connection,
     view: StoreView,
@@ -867,19 +1006,7 @@ def _history_document(
         "continuity_sets": continuity_sets,
         "overrides": overrides,
         "withdrawals": withdrawals,
-        "e1rm_policy": {
-            "window_days": int(thresholds.e1rm_window_days),
-            "robust_window_days": int(thresholds.e1rm_robust_window_days),
-            "source": str(thresholds.e1rm_source),
-            "max_reliable_reps": int(thresholds.e1rm_max_reliable_reps),
-            "max_usable_reps": int(thresholds.e1rm_max_usable_reps),
-            "decay": {
-                "apply": bool(decay.apply),
-                "grace_days": float(decay.grace_days),
-                "weekly_decay": float(decay.weekly_decay),
-                "max_decay": float(decay.max_decay),
-            },
-        },
+        "e1rm_policy": _e1rm_policy_document(thresholds, decay),
         "progression_policy": {
             "min_rir_at_top": int(rule.params["min_rir_at_top"]),
             "window_sessions": window_sessions,
@@ -894,45 +1021,11 @@ def _history_document(
             },
         },
         "lift_policy": {"enabled": True},
-        "vbt_policy": {
-            "window_days": int(vbt.window_days),
-            "min_sets_lift": int(vbt.min_sets_lift),
-            "min_sessions_lift": int(vbt.min_sessions_lift),
-            "min_sets_family": int(vbt.min_sets_family),
-            "min_distinct_loads": int(vbt.min_distinct_loads),
-            "min_load_span": float(vbt.min_load_span),
-            "min_load_fraction": float(vbt.min_load_fraction),
-            "reps_min": int(vbt.reps_min),
-            "reps_max": int(vbt.reps_max),
-            "fit_rir_low": int(vbt.fit_rir_low),
-            "fit_rir_high": int(vbt.fit_rir_high),
-            "outlier_k": float(vbt.outlier_k),
-            "outlier_min_group": int(vbt.outlier_min_group),
-            "outlier_passes": int(vbt.outlier_passes),
-            "pooled_min_sets_per_rep": int(vbt.pooled_min_sets_per_rep),
-            "min_distinct_reps": int(vbt.min_distinct_reps),
-            "family_by_exercise": {
-                exercise_id: (
-                    taxonomy.get(exercise_id, {}).get("vbt_family") or None
-                )
-                for exercise_id in sorted(
-                    {row["exercise_id"] for row in vbt_sets} | set(exercise_ids)
-                )
-            },
-            "target_rir_by_exercise": {
-                exercise_id: {
-                    "min": _working_rir(
-                        rir_target_for(exercise_id)[0], "vbt target_rir min"
-                    ),
-                    "max": _working_rir(
-                        rir_target_for(exercise_id)[1], "vbt target_rir max"
-                    ),
-                }
-                for exercise_id in sorted(
-                    {row["exercise_id"] for row in vbt_sets} | set(exercise_ids)
-                )
-            },
-        },
+        "vbt_policy": _vbt_policy_document(
+            vbt,
+            taxonomy,
+            {row["exercise_id"] for row in vbt_sets} | set(exercise_ids),
+        ),
         "continuity_policy": {
             "enabled": bool(continuity.enabled),
             "apply": bool(continuity.apply),

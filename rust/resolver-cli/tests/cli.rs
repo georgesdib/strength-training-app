@@ -30,7 +30,7 @@ fn run_cli_args(stdin: &str, args: &[&str]) -> (i32, serde_json::Value) {
 
 #[test]
 fn vbt_only_returns_the_calibration_document() {
-    let fixture = include_str!("../../fixtures/session-input.json");
+    let fixture = include_str!("../../fixtures/vbt-input.json");
     let (code, document) = run_cli_args(fixture, &["--vbt-only"]);
     assert_eq!(code, 0);
     assert_eq!(document["schema_version"], 25);

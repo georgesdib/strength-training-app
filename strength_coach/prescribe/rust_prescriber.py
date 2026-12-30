@@ -284,7 +284,7 @@ def run_rust_cli(cli_path: str, timeout_seconds: int, document: Mapping[str, Any
 def run_rust_vbt_cli(
     cli_path: str, timeout_seconds: int, document: Mapping[str, Any]
 ) -> dict:
-    """Run the resolver CLI in calibration-only mode for status surfaces."""
+    """Run the resolver CLI in calibration-only mode over the narrow VBT input."""
     return _run_rust_process(cli_path, timeout_seconds, document, "--vbt-only")
 
 

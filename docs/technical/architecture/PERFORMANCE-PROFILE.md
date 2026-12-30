@@ -111,6 +111,9 @@ The scheduler was being asked for the same next session type repeatedly because 
 7. **Per-generation clean-set snapshot** (`store/queries.py`, `prescribe/resolver.py`)
    - `resolver.build_resolved` opens one scoped snapshot; nested `clean_sets` calls with
      identical filters share one query/frame across the four complete evaluator builds.
+     `build_prescription` also opens it for the flagged Rust build, so the full-history
+     read, context, exposure and minimum-shape windows share one query; a cached superset
+     answers narrower date/exercise filters by slicing.
    - The snapshot is build-scoped, invalidated by SQLite `data_version`/write count, and
      returns defensive deep copies so a caller cannot mutate the cached frame.
    - No cross-request cache and no change to exercise choice, load arithmetic, readiness,

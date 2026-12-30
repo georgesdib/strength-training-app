@@ -10,9 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dates::Date;
 use crate::history::{
-    mad, median, pooled_fit, rir_within, round4, solve_linear, vbt_frame, PooledFit, VbtRow,
+    mad, median, pooled_fit, rir_within, round4, solve_linear, vbt_frame, PooledFit, VbtHistory,
+    VbtRow,
 };
-use crate::input::{HistoryInput, HistorySet, ResolverInput, VbtPolicy};
+use crate::input::{HistorySet, VbtPolicy};
 use crate::vbt::{
     VbtCalibrationOut, VbtFrameOut, VbtNoteOut, VbtParamsOut, VbtTargetOut, VBT_METHOD_VERSION,
 };
@@ -90,8 +91,8 @@ fn vbt_robust_band(centre: f64, spread: f64) -> (f64, f64) {
     (centre - VBT_BAND_K * spread, centre + VBT_BAND_K * spread)
 }
 
-fn vbt_line_fit(history: &HistoryInput, group: &[&VbtRow<'_>]) -> Option<VbtLineFit> {
-    let policy = &history.vbt_policy;
+fn vbt_line_fit<H: VbtHistory + ?Sized>(history: &H, group: &[&VbtRow<'_>]) -> Option<VbtLineFit> {
+    let policy = history.vbt_policy();
     if group.len() < usize::try_from(policy.min_sets_lift).ok()? {
         return None;
     }
@@ -192,15 +193,18 @@ fn group_counts(group: &[&VbtRow<'_>]) -> (u32, u32, u32) {
     )
 }
 
-fn target_from_group(
-    history: &HistoryInput,
+fn target_from_group<H: VbtHistory + ?Sized>(
+    history: &H,
     group: &[&VbtRow<'_>],
     exercise_id: &str,
     reps: i64,
     scope: &str,
     family: Option<&str>,
 ) -> Option<VbtTargetOut> {
-    let band = history.vbt_policy.target_rir_by_exercise.get(exercise_id)?;
+    let band = history
+        .vbt_policy()
+        .target_rir_by_exercise
+        .get(exercise_id)?;
     let in_band: Vec<&VbtRow<'_>> = group
         .iter()
         .copied()
@@ -273,14 +277,17 @@ fn target_from_group(
     })
 }
 
-fn pooled_target(
-    history: &HistoryInput,
+fn pooled_target<H: VbtHistory + ?Sized>(
+    history: &H,
     exercise_id: &str,
     rep: i64,
     pooled: &PooledFit,
     family: Option<&str>,
 ) -> Option<VbtTargetOut> {
-    let band = history.vbt_policy.target_rir_by_exercise.get(exercise_id)?;
+    let band = history
+        .vbt_policy()
+        .target_rir_by_exercise
+        .get(exercise_id)?;
     let rir_mid = f64::midpoint(f64::from(band.min.get()), f64::from(band.max.get()));
     let value = pooled.intercept
         + pooled.slope * pooled.reference_load
@@ -351,8 +358,8 @@ fn note(
     }
 }
 
-fn calibrate_targets(history: &HistoryInput, frame: &[VbtRow<'_>]) -> VbtFrameOut {
-    let policy = &history.vbt_policy;
+fn calibrate_targets<H: VbtHistory + ?Sized>(history: &H, frame: &[VbtRow<'_>]) -> VbtFrameOut {
+    let policy = history.vbt_policy();
     let mut targets: Vec<VbtTargetOut> = Vec::new();
     let mut notes: Vec<VbtNoteOut> = Vec::new();
     let mut lift_groups: BTreeMap<(String, i64), Vec<&VbtRow<'_>>> = BTreeMap::new();
@@ -479,14 +486,13 @@ fn lookup_map(frame: &VbtFrameOut) -> BTreeMap<(String, i64), f64> {
         .collect()
 }
 
-pub(crate) fn derive_vbt(out: &ResolverInput, session_date: Date) -> VbtDerived {
-    let history = &out.history;
+pub(crate) fn derive_vbt<H: VbtHistory + ?Sized>(history: &H, session_date: Date) -> VbtDerived {
     let rows: Vec<&HistorySet> = history
-        .vbt_sets
+        .vbt_sets()
         .iter()
         .filter(|set| Date::parse_prefix(&set.date).is_some_and(|date| date <= session_date))
         .collect();
-    let cutoff = session_date.add_days(-i64::from(history.vbt_policy.window_days));
+    let cutoff = session_date.add_days(-i64::from(history.vbt_policy().window_days));
     let recent_rows: Vec<&HistorySet> = rows
         .iter()
         .filter(|set| Date::parse_prefix(&set.date).is_some_and(|date| date >= cutoff))
@@ -503,7 +509,7 @@ pub(crate) fn derive_vbt(out: &ResolverInput, session_date: Date) -> VbtDerived 
     };
     let out = VbtCalibrationOut {
         recent,
-        window_days: history.vbt_policy.window_days,
+        window_days: history.vbt_policy().window_days,
         full,
     };
     let lookup = VbtCalibration {

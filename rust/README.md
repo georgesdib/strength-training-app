@@ -185,12 +185,14 @@ Three layers, one dependency direction:
 Supporting pieces:
 
 - `schema/resolver-input.schema.json`,
-  `schema/resolver-output.schema.json` — hand-written JSON Schemas
+  `schema/resolver-output.schema.json`,
+  `schema/vbt-input.schema.json` — hand-written JSON Schemas
   describing the Rust types. A core test checks required top-level fields,
   candidate facts and output statuses stay in sync; schemas document the
   contract for non-Rust consumers, Rust types are the authority.
-- `fixtures/` — synthetic session input (seed pinned) + the recorded
-  resolved output for it. Invented data only; real history is never
+- `fixtures/` — synthetic session input (seed pinned), the recorded
+  resolved output for it, and the narrow VBT calibration input derived
+  from that fixture's history. Invented data only; real history is never
   committed.
 - `../strength_coach/prescribe/rust_export.py` — Python exporter that
   resolves a real input document from database and config (read-only);
@@ -336,11 +338,14 @@ from 3.94 s to 2.91 s and from 4.88 s to 3.02 s.
 Those are Rust search timings only. The full web/iOS prescription still
 pays Python export, rule evaluation and finalisation; the independent
 validity derivation and VBT target calibration are no longer per-request
-Python work. On the owner's live data (2026-12-30, cold previews, median
-of three fresh processes), the accessory preview fell from 16.7s to
-10.2s and the hinge from 22.5s to 14.1s with this build. A single VBT
-status measurement was 7.3s before and 5.0s after; its remaining cost is
-the full-document export and RuleContext, not the VBT fit.
+Python work, and one build shares a single clean-set read across its
+history, context, exposure and minimum-shape consumers. On the owner's
+live data (2026-12-30, cold previews, median of three fresh processes),
+the accessory preview fell from 16.7s to 8.8s and the hinge from 22.5s
+to 12.8s with this build. The VBT status page fell from 7.3s to 1.1s
+(median of three fresh-process runs): it now sends the narrow VBT input
+and uses a lightweight set count instead of building the full document
+and loading a RuleContext.
 
 Empty pools: a non-main slot/group with no eligible candidate is
 omitted with a warning (`slot_skipped_no_eligible_candidate` /
@@ -935,10 +940,11 @@ cargo run --manifest-path rust/Cargo.toml -p resolver-cli \
 
 One JSON document stdin → one JSON document stdout: real selection
 plus P2 loads/structure and programme shaping. Human diagnostics to stderr; stdout always
-machine-readable. The one option, `--vbt-only`, runs the input's
-`prepare` pass and prints `{"schema_version": 25, "vbt": ...}` (the
-calibration-only document); without it the CLI resolves the session as
-before.
+machine-readable. The one option, `--vbt-only`, takes the narrow VBT
+input (`schema/vbt-input.schema.json`: session date plus VBT rows and
+the e1RM/VBT policies) and prints `{"schema_version": 25, "vbt": ...}`
+(the calibration-only document). Without it the CLI resolves the full
+session input as before.
 
 | Exit | Meaning | Stdout |
 |---|---|---|

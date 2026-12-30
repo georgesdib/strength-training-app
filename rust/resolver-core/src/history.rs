@@ -36,7 +36,7 @@ use crate::input::{
     Candidate, ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands,
     ContinuityCalibration, E1rmBasis, E1rmPolicy, E1rmQuality, E1rmSelector, HistoryInput,
     HistorySet, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, ProgressionDecision,
-    ResolverInput, SetFlag, SlotInput,
+    ResolverInput, SetFlag, SlotInput, VbtHistoryInput, VbtInput, VbtPolicy,
 };
 use crate::loads::round_down;
 use crate::rir::WorkingRir;
@@ -147,9 +147,54 @@ pub(crate) fn set_e1rm(
     Some((kg, quality))
 }
 
-pub(crate) fn applicable(history: &HistoryInput, exercise_id: &str) -> bool {
+/// The VBT calibration's view of a history document. The full and narrow
+/// inputs implement one trait so the target ladder has a single owner.
+pub(crate) trait VbtHistory {
+    fn e1rm_applicable(&self) -> &BTreeMap<String, bool>;
+    fn e1rm_policy(&self) -> &E1rmPolicy;
+    fn vbt_policy(&self) -> &VbtPolicy;
+    fn vbt_sets(&self) -> &[HistorySet];
+}
+
+impl VbtHistory for HistoryInput {
+    fn e1rm_applicable(&self) -> &BTreeMap<String, bool> {
+        &self.e1rm_applicable
+    }
+
+    fn e1rm_policy(&self) -> &E1rmPolicy {
+        &self.e1rm_policy
+    }
+
+    fn vbt_policy(&self) -> &VbtPolicy {
+        &self.vbt_policy
+    }
+
+    fn vbt_sets(&self) -> &[HistorySet] {
+        &self.vbt_sets
+    }
+}
+
+impl VbtHistory for VbtHistoryInput {
+    fn e1rm_applicable(&self) -> &BTreeMap<String, bool> {
+        &self.e1rm_applicable
+    }
+
+    fn e1rm_policy(&self) -> &E1rmPolicy {
+        &self.e1rm_policy
+    }
+
+    fn vbt_policy(&self) -> &VbtPolicy {
+        &self.vbt_policy
+    }
+
+    fn vbt_sets(&self) -> &[HistorySet] {
+        &self.vbt_sets
+    }
+}
+
+pub(crate) fn applicable<H: VbtHistory + ?Sized>(history: &H, exercise_id: &str) -> bool {
     history
-        .e1rm_applicable
+        .e1rm_applicable()
         .get(exercise_id)
         .copied()
         .unwrap_or(false)
@@ -198,11 +243,7 @@ fn validate_rows(rows: &[HistorySet], list: &str) -> Result<(), ResolveError> {
     Ok(())
 }
 
-#[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
-    let history = &out.history;
-    let session_date = parse_date(&out.session.date, "session")?;
-    let e1rm = &history.e1rm_policy;
+fn validate_e1rm_policy(e1rm: &E1rmPolicy) -> Result<(), ResolveError> {
     if e1rm.source == E1rmSelector::Override {
         return Err(invalid(
             "history.e1rm_policy.source must name a set selector, not override".to_string(),
@@ -230,12 +271,10 @@ fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
             "history.e1rm_policy.decay is out of range".to_string(),
         ));
     }
-    if history.progression_policy.window_sessions == 0 {
-        return Err(invalid(
-            "history.progression_policy.window_sessions must be positive".to_string(),
-        ));
-    }
-    let vbt = &history.vbt_policy;
+    Ok(())
+}
+
+fn validate_vbt_policy(vbt: &VbtPolicy) -> Result<(), ResolveError> {
     if vbt.reps_min == 0
         || vbt.reps_min > vbt.reps_max
         || vbt.fit_rir_low > vbt.fit_rir_high
@@ -255,6 +294,32 @@ fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
     {
         return Err(invalid("history.vbt_policy is out of range".to_string()));
     }
+    Ok(())
+}
+
+/// Validate the narrow VBT calibration document and return its session date.
+///
+/// # Errors
+/// [`ResolveError::InvalidInput`] when the date, policy or any row is malformed.
+pub(crate) fn validate_vbt_input(input: &VbtInput) -> Result<Date, ResolveError> {
+    let session_date = parse_date(&input.session.date, "session")?;
+    validate_e1rm_policy(&input.history.e1rm_policy)?;
+    validate_vbt_policy(&input.history.vbt_policy)?;
+    validate_rows(&input.history.vbt_sets, "vbt_sets")?;
+    Ok(session_date)
+}
+
+#[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
+fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
+    let history = &out.history;
+    let session_date = parse_date(&out.session.date, "session")?;
+    validate_e1rm_policy(&history.e1rm_policy)?;
+    if history.progression_policy.window_sessions == 0 {
+        return Err(invalid(
+            "history.progression_policy.window_sessions must be positive".to_string(),
+        ));
+    }
+    validate_vbt_policy(&history.vbt_policy)?;
     let continuity = &history.continuity_policy;
     if !continuity.confidence.is_finite()
         || continuity.confidence <= 0.0
@@ -787,11 +852,18 @@ pub(crate) struct VbtRow<'a> {
     pub(crate) reps: i64,
 }
 
-pub(crate) fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) -> Vec<VbtRow<'a>> {
-    let policy = &history.vbt_policy;
+pub(crate) fn vbt_frame<'a, H: VbtHistory + ?Sized>(
+    history: &'a H,
+    rows: &[&'a HistorySet],
+) -> Vec<VbtRow<'a>> {
+    let policy = history.vbt_policy();
     let mut frame: Vec<VbtRow<'a>> = Vec::new();
     for set in rows {
-        let Some(Some(family)) = history.vbt_policy.family_by_exercise.get(&set.exercise_id) else {
+        let Some(Some(family)) = history
+            .vbt_policy()
+            .family_by_exercise
+            .get(&set.exercise_id)
+        else {
             continue;
         };
         if !set.is_working_set
@@ -823,7 +895,7 @@ pub(crate) fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) 
         if let Some((e1rm, _)) = set_e1rm(
             row.set,
             applicable(history, &row.set.exercise_id),
-            &history.e1rm_policy,
+            history.e1rm_policy(),
         ) {
             let entry = best.entry(row.set.exercise_id.as_str()).or_insert(e1rm);
             if e1rm > *entry {
@@ -836,7 +908,7 @@ pub(crate) fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) 
             set_e1rm(
                 row.set,
                 applicable(history, &row.set.exercise_id),
-                &history.e1rm_policy,
+                history.e1rm_policy(),
             ),
             best.get(row.set.exercise_id.as_str()),
         ) {
@@ -948,8 +1020,11 @@ pub(crate) struct PooledFit {
 /// counts. Refused rather than issued when a trend is
 /// non-negative or a gate fails.
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-pub(crate) fn pooled_fit(history: &HistoryInput, rows: &[&VbtRow<'_>]) -> Option<PooledFit> {
-    let policy = &history.vbt_policy;
+pub(crate) fn pooled_fit<H: VbtHistory + ?Sized>(
+    history: &H,
+    rows: &[&VbtRow<'_>],
+) -> Option<PooledFit> {
+    let policy = history.vbt_policy();
     let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
     for row in rows {
         *counts.entry(row.reps).or_insert(0) += 1;
@@ -1467,7 +1542,7 @@ pub fn prepare_history(out: &mut ResolverInput) -> Result<(), ResolveError> {
     let VbtDerived {
         out: vbt_out,
         lookup: vbt,
-    } = derive_vbt(out, session_date);
+    } = derive_vbt(&out.history, session_date);
     out.modifiers.continuity_calibration = derive_continuity(out, session_date);
     // Per-exercise derivations are slot-independent; the load
     // fact additionally reads the slot shape.

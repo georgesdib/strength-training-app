@@ -381,3 +381,45 @@ def test_clean_sets_snapshot_keeps_distinct_filters_separate(conn):
     assert len(all_sets) == 2
     assert len(day_one) == 1
     assert str(day_one.iloc[0]["date"].date()) == "2024-01-01"
+
+
+def test_clean_sets_snapshot_slices_a_cached_superset(conn):
+    training = build_frames(
+        [
+            {"Date": "2024-01-01", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"},
+            {"Date": "2024-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "90", "RIR": "2"},
+            {"Date": "2024-01-02", "Exercise": "Competition Squat", "Weight_Used": "105", "RIR": "2"},
+        ]
+    )
+    do_import(conn, training)
+
+    trace: list[str] = []
+    conn.set_trace_callback(trace.append)
+    try:
+        with queries.clean_sets_snapshot(conn):
+            all_sets = queries.clean_sets(conn)
+            day_one = queries.clean_sets(conn, end="2024-01-01")
+            squats = queries.clean_sets(conn, exercise_ids=("competition_squat",))
+    finally:
+        conn.set_trace_callback(None)
+
+    assert len(all_sets) == 3
+    assert len(day_one) == 2
+    assert len(squats) == 2
+    clean_queries = [sql for sql in trace if "FROM clean_set s JOIN raw_row" in sql]
+    assert len(clean_queries) == 1
+
+
+def test_clean_set_counts_match_the_frame(conn):
+    training = build_frames(
+        [
+            {"Date": "2024-01-01", "Exercise": "Competition Squat", "Weight_Used": "100", "RIR": "2"},
+            {"Date": "2024-01-02", "Exercise": "Competition Squat", "Weight_Used": "105", "RIR": "2"},
+        ]
+    )
+    do_import(conn, training)
+
+    frame = queries.clean_sets(conn, end="2024-01-02")
+    total, recent = queries.clean_set_counts(conn, end="2024-01-02", since="2024-01-02")
+    assert total == len(frame)
+    assert recent == sum(str(day)[:10] >= "2024-01-02" for day in frame["date"])

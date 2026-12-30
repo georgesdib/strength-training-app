@@ -19,11 +19,17 @@ preparation/check; the core returns the candidate facts conversion
 needs. The core also computes the complete VBT target ladder once for
 its per-lift velocity component and for the output, and flag-on plan
 target stamping and the Web VBT status page use that result instead of
-Python calibration. The Python resolver (flag off) still uses the old
-calibration. On the ODROID host, cold standalone previews of live data
-(2026-12-30, median of three fresh processes) fell from 16.7 s to
-10.2 s (accessory) and 22.5 s to 14.1 s (hinge); the VBT status page
-was 7.3 s before and 5.0 s after in a single run. See
+Python calibration. The Web VBT status page now sends a narrow VBT-only
+input (session date, VBT rows and e1RM/VBT policies) and uses a
+lightweight clean-set count, so it no longer builds a full resolver
+document or loads a RuleContext. One resolver build now shares a single
+clean-set read across its history, context, exposure and minimum-shape
+consumers, and cached supersets answer narrower date/exercise filters by
+slicing. The Python resolver (flag off) still uses the old calibration.
+On the ODROID host, cold standalone previews of live data (2026-12-30,
+median of three fresh processes) fell from 16.7 s to 8.8 s (accessory)
+and 22.5 s to 12.8 s (hinge); the VBT status page fell from 7.3 s to
+1.1 s (median of three fresh-process runs). See
 `rust/README.md` and `docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`.
 
 - **Prescription build latency and timing.** The flagged Rust build now

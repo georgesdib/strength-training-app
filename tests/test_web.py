@@ -1499,11 +1499,16 @@ def test_vbt_status_reports_a_seeded_calibration(vbt_server):
 )
 def test_vbt_status_uses_rust_calibration(rust_vbt_server, monkeypatch):
     from strength_coach.features import vbt_calibration
+    from strength_coach.rules import RuleContext
 
     def unexpected(*_args, **_kwargs):
         raise AssertionError("Python calibration must not run in Rust mode")
 
+    def unexpected_context(*_args, **_kwargs):
+        raise AssertionError("Rust VBT status must not load a full RuleContext")
+
     monkeypatch.setattr(vbt_calibration, "calibrate_recent", unexpected)
+    monkeypatch.setattr(RuleContext, "from_store", unexpected_context)
     status, body = get(rust_vbt_server, "/api/vbt/status?date=2024-01-15")
     assert status == 200
     data = json.loads(body)

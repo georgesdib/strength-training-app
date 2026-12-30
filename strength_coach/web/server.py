@@ -8632,17 +8632,23 @@ class Handler(BaseHTTPRequestHandler):
         from strength_coach.utils import exercises
 
         day = on_date or datetime.date.today().isoformat()
-        context = RuleContext.from_store(conn, end=day)
-        resolved = settings_profile.feature_settings(conn, day)
-        settings = resolved.vbt
         from strength_coach.prescribe.resolver_settings import ResolverSettings
 
+        resolved = settings_profile.feature_settings(conn, day)
+        settings = resolved.vbt
         resolver = ResolverSettings.load(conn, day)
+        taxonomy = exercises.taxonomy().entities
+        cutoff = (
+            datetime.date.fromisoformat(day)
+            - datetime.timedelta(days=settings.window_days)
+        ).isoformat()
         if resolver.rust_enabled:
             from strength_coach.prescribe import rust_export, rust_prescriber
 
-            vbt_document = rust_export.build_document(
-                conn, for_date=day, session_type=templates.SESSION_TYPES[0],
+            # Status needs only the target ladder: export the narrow VBT rows
+            # and policies instead of building a full resolver document.
+            vbt_document = rust_export.build_vbt_document(
+                conn, for_date=day, features=resolved, taxonomy=taxonomy,
             )
             payload = rust_prescriber.run_rust_vbt_cli(
                 resolver.rust_cli_path,
@@ -8655,22 +8661,22 @@ class Handler(BaseHTTPRequestHandler):
             )
             if result is None:
                 raise RuntimeError("rust resolver VBT calibration output is missing")
+            total_sets, recent_sets = queries.clean_set_counts(
+                conn, end=day, since=cutoff,
+            )
         else:
+            context = RuleContext.from_store(conn, end=day)
             result = vbt_calibration.calibrate_recent(
                 context.sets,
                 day,
                 window_days=settings.window_days,
                 params=settings.calibration_params(),
             )
-        cutoff = (
-            datetime.date.fromisoformat(day)
-            - datetime.timedelta(days=settings.window_days)
-        ).isoformat()
-        recent_sets = (
-            int((context.sets["date"] >= pd.Timestamp(cutoff)).sum())
-            if not context.sets.empty else 0
-        )
-        taxonomy = exercises.taxonomy()
+            total_sets = int(len(context.sets))
+            recent_sets = (
+                int((context.sets["date"] >= pd.Timestamp(cutoff)).sum())
+                if not context.sets.empty else 0
+            )
         rows = []
         for exercise_id, rep in sorted(
             {(str(t.exercise_id), int(t.rep_count)) for t in result.targets}
@@ -8681,7 +8687,7 @@ class Handler(BaseHTTPRequestHandler):
             start = target.window_start
             rows.append({
                 "exercise_id": exercise_id,
-                "display": taxonomy.entities.get(exercise_id, {}).get("display", exercise_id),
+                "display": taxonomy.get(exercise_id, {}).get("display", exercise_id),
                 "rep_count": rep,
                 "scope": target.scope,
                 "fit_method": target.fit_method,
@@ -8705,7 +8711,7 @@ class Handler(BaseHTTPRequestHandler):
             "effective_from": row["effective_from"] if row else None,
             "profile_id": row["profile_id"] if row else None,
             "recent_sets": recent_sets,
-            "total_sets": int(len(context.sets)),
+            "total_sets": total_sets,
             "policy": settings.policy(),
             "targets": rows,
             "method": {

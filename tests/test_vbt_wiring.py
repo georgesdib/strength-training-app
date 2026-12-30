@@ -589,8 +589,8 @@ def test_rust_vbt_calibration_matches_python_and_drives_the_plan() -> None:
         repositories.append_athlete_profile(
             conn, effective_from="2024-01-01", max_session_minutes=180,
         )
-        document = rust_export.build_document(
-            conn, for_date="2024-01-22", session_type="squat",
+        document = rust_export.build_vbt_document(
+            conn, for_date="2024-01-22",
         )
         payload = rust_prescriber.run_rust_vbt_cli(str(RUST_CLI), 30, document)
         rust_result = rust_prescriber.vbt_result_from_calibration(

@@ -8,8 +8,12 @@ This is a deterministic, versioned code function. It is never an LLM decision.
 Implementation ownership (schema v25, 2026-12-30): the shared Rust core computes
 this target ladder and returns it in the resolver output's `adapter.vbt`; the
 same calculation supplies the core's per-lift velocity component. Flag-on plan
-target stamping and the Web VBT status endpoint use that result. The Python
-`vbt_calibration` module remains for the flag-off resolver and offline tooling.
+target stamping and the Web VBT status endpoint use that result. The status
+endpoint sends a narrow VBT-only input (session date, VBT rows and the
+e1RM/VBT policies) to the core, so it does not build a full resolver document
+or load a `RuleContext`; its set counts come from a lightweight query. The
+Python `vbt_calibration` module remains for the flag-off resolver and offline
+tooling.
 Target values, bands, fits and notes are parity-tested; the Rust output currently
 carries an empty exclusion-count map because the input row list is already
 filtered to VBT families.

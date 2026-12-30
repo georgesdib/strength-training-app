@@ -34,6 +34,52 @@ pub const SUPPORTED_SCHEMA_VERSION: u32 = 25;
 /// supplied policy (`safety.flare_policy`), never compiled in.
 pub const MAX_FLARE_LEVEL: u8 = 3;
 
+/// Narrow VBT calibration input (schema v25).
+///
+/// Read-only status surfaces need the VBT target ladder, not slots,
+/// safety, volume, deload or session-fit facts. This document carries
+/// only the raw VBT rows and the policies the calibration reads, so
+/// the core can calibrate without preparing a full resolver request.
+/// It is a schema-v25 wire document like [`ResolverInput`], with its
+/// own type and validation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VbtInput {
+    /// Schema version of this document. Unknown versions are rejected, not guessed.
+    pub schema_version: u32,
+    /// Session date the calibration is evaluated for.
+    pub session: VbtSession,
+    /// VBT rows and the policy the calibration reads.
+    pub history: VbtHistoryInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Session date for a narrow VBT calibration request.
+pub struct VbtSession {
+    /// ISO date the calibration is evaluated for.
+    pub date: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// The bounded VBT history and policy the target ladder reads.
+///
+/// `vbt_sets` is the same velocity-bearing family-set frame the full
+/// `history.vbt_sets` carries (full relevant history, not a date-bounded
+/// context frame). `e1rm_applicable` and `e1rm_policy` are the load-filter
+/// inputs; no other history derivation is needed.
+pub struct VbtHistoryInput {
+    /// Whether an e1RM is meaningful per exercise appearing in `vbt_sets`.
+    pub e1rm_applicable: BTreeMap<String, bool>,
+    /// e1RM policy the warm-up-range load filter judges from.
+    pub e1rm_policy: E1rmPolicy,
+    /// VBT calibration policy (profile/YAML `vbt.*`, resolved).
+    pub vbt_policy: VbtPolicy,
+    /// Velocity-bearing working sets of every VBT-family exercise.
+    pub vbt_sets: Vec<HistorySet>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// One session to resolve: raw facts and resolved policy.

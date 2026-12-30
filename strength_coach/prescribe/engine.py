@@ -2179,49 +2179,50 @@ def build_prescription(
     )
     owns_pending = pending is None
     pending = [] if pending is None else pending
-    inputs = PrescriptionInputs(
-        schema_version=SCHEMA_VERSION,
-        for_date=for_date,
-        session_type=session_type,
-        history=_history_inputs(history, store),
-        profile=gather.profile_inputs(store.conn, for_date),
-        dated=gather.dated_state_inputs(store.conn, for_date),
-        config=store.config,
-        catalogue=gather.catalogue_inputs(),
-        derived=gather.derived_inputs(
-            store,
-            window_days=(
-                thresholds.e1rm_window_days
-                if thresholds is not None
-                else store.features.thresholds.e1rm_window_days
+    with queries.clean_sets_snapshot(conn):
+        inputs = PrescriptionInputs(
+            schema_version=SCHEMA_VERSION,
+            for_date=for_date,
+            session_type=session_type,
+            history=_history_inputs(history, store),
+            profile=gather.profile_inputs(store.conn, for_date),
+            dated=gather.dated_state_inputs(store.conn, for_date),
+            config=store.config,
+            catalogue=gather.catalogue_inputs(),
+            derived=gather.derived_inputs(
+                store,
+                window_days=(
+                    thresholds.e1rm_window_days
+                    if thresholds is not None
+                    else store.features.thresholds.e1rm_window_days
+                ),
             ),
-        ),
-        document=document,
-        thresholds=thresholds,
-        undulation=undulation,
-        vbt=vbt,
-        template=template,
-        apply_selection=apply_selection,
-        selection_confirmed=selection_confirmed,
-        minimum_session=minimum_session,
-        minimum_target_minutes=minimum_target_minutes,
-        minimum_include_main=minimum_include_main,
-        minimum_accessories_only=minimum_accessories_only,
-        technique_throttle=technique_throttle,
-        technique_throttle_pattern=technique_throttle_pattern,
-        deload_context=deload_context or deload_feature.NO_DELOAD,
-        drop_confirmed=drop_confirmed,
-        top_set_intent=top_set_intent,
-        use_resolver=use_resolver,
-        apply_drop=apply_drop,
-        projected_items=projected_items,
-        projected_sessions=projected_sessions,
-        rust_seed=rust_seed,
-    )
-    prescription = build_from_inputs(
-        inputs, store=store, pending=pending, policy_result=policy_result,
-        _deload_derived=_deload_derived,
-    )
+            document=document,
+            thresholds=thresholds,
+            undulation=undulation,
+            vbt=vbt,
+            template=template,
+            apply_selection=apply_selection,
+            selection_confirmed=selection_confirmed,
+            minimum_session=minimum_session,
+            minimum_target_minutes=minimum_target_minutes,
+            minimum_include_main=minimum_include_main,
+            minimum_accessories_only=minimum_accessories_only,
+            technique_throttle=technique_throttle,
+            technique_throttle_pattern=technique_throttle_pattern,
+            deload_context=deload_context or deload_feature.NO_DELOAD,
+            drop_confirmed=drop_confirmed,
+            top_set_intent=top_set_intent,
+            use_resolver=use_resolver,
+            apply_drop=apply_drop,
+            projected_items=projected_items,
+            projected_sessions=projected_sessions,
+            rust_seed=rust_seed,
+        )
+        prescription = build_from_inputs(
+            inputs, store=store, pending=pending, policy_result=policy_result,
+            _deload_derived=_deload_derived,
+        )
     if owns_pending:
         # The build computed the calibration rows; writing them is the adapter's job, and it
         # happens only after the build succeeded.
