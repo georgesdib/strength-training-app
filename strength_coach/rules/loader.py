@@ -20,9 +20,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-import yaml
-
-from strength_coach.utils import paths
+from strength_coach.utils import paths, yaml_files
 
 SEVERITIES = ("veto", "downgrade", "warn", "advisory")
 RULE_ID_RE = re.compile(r"^[A-Z]{2,6}-[A-Z]{2,6}-\d{3}$")
@@ -171,7 +169,7 @@ def load_document_text(body: str, *, source_name: str = "<document>") -> RuleDoc
 @lru_cache(maxsize=64)
 def _parse_document(source_name: str, digest: str, body: str) -> RuleDocument:
     source = Path(source_name)
-    raw = yaml.safe_load(body)
+    raw = yaml_files.load_yaml_text(body)
     if not isinstance(raw, dict):
         raise RuleDocumentError(f"{source.name}: top level must be a mapping")
 

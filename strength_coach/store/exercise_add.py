@@ -19,7 +19,14 @@ from typing import Any
 import yaml
 
 from strength_coach.store import exercise_admin
-from strength_coach.utils import config_io, config_write, exercise_collections, exercises, paths
+from strength_coach.utils import (
+    config_io,
+    config_write,
+    exercise_collections,
+    exercises,
+    paths,
+    yaml_files,
+)
 
 TAX_AXES = ("axial", "systemic", "skill", "rom")
 _UNSET = object()
@@ -43,7 +50,7 @@ def _read_document() -> dict[str, Any]:
     path = _catalogue_path()
     if not path.exists():
         return {}
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return yaml_files.load_yaml_file(path) or {}
 
 
 def _template_usage() -> dict[str, list[str]]:
@@ -52,7 +59,7 @@ def _template_usage() -> dict[str, list[str]]:
     usage: dict[str, list[str]] = {}
     if not path.exists():
         return usage
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw = yaml_files.load_yaml_file(path) or {}
     for session_type, body in (raw.get("session_types") or {}).items():
         for slot in ((body or {}).get("prescription") or {}).get("slots") or []:
             collection = slot.get("collection")
@@ -401,7 +408,7 @@ def _validate_catalogue_text(
     (prospective) taxonomy.
     """
     try:
-        document = yaml.safe_load(text)
+        document = yaml_files.load_yaml_text(text)
     except yaml.YAMLError as exc:
         raise ValueError(f"the catalogue edit would not be valid YAML: {exc}") from exc
     if isinstance(document, Mapping):

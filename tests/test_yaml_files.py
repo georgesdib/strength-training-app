@@ -19,13 +19,13 @@ def _clear_cache():
 
 def _count_parses(monkeypatch):
     parses: list[str] = []
-    real = yaml.safe_load
+    real = yaml_files.load_yaml_text
 
     def counting(text):
         parses.append(text)
         return real(text)
 
-    monkeypatch.setattr(yaml_files.yaml, "safe_load", counting)
+    monkeypatch.setattr(yaml_files, "load_yaml_text", counting)
     return parses
 
 
@@ -71,3 +71,15 @@ def test_two_files_with_the_same_content_are_cached_separately(tmp_path):
 def test_a_missing_file_still_raises(tmp_path):
     with pytest.raises(FileNotFoundError):
         yaml_files.load_yaml_file(tmp_path / "absent.yaml")
+
+
+def test_prefers_libyaml_safe_loader_when_available():
+    c_loader = getattr(yaml, "CSafeLoader", None)
+    if c_loader is None:
+        pytest.skip("PyYAML was built without libyaml")
+    assert yaml_files._SAFE_LOADER is c_loader
+
+
+def test_safe_loader_fallback_still_parses(monkeypatch):
+    monkeypatch.setattr(yaml_files, "_SAFE_LOADER", yaml.SafeLoader)
+    assert yaml_files.load_yaml_text("window_weeks: 4\n") == {"window_weeks": 4}

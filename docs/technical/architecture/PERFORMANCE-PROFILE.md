@@ -119,6 +119,11 @@ The scheduler was being asked for the same next session type repeatedly because 
      (CPU 45.69 s) vs public build **35.41 s** (CPU 35.06 s), both returning the same seven
      items in the same order.
 
+8. **YAML parser and session-types parse cache** (`utils/yaml_files.py`,
+   `prescribe/templates.py`) — shared config parsing uses LibYAML's safe loader when
+   available, and the session-types document is cached by its exact body so finalist
+   validation does not reparse it. See §15.
+
 Together the settings, policy, E1RM, VBT and spinal caches took the cProfile result from
 113.89 s to 78.57 s (the first schedule cache took the baseline 251.98 s to 113.89 s).
 
@@ -132,6 +137,8 @@ selection, persistence or append-only writes.
 | schedule result | DB data version, connection write count, template/policy file changes |
 | settings snapshot | any config YAML mtime/size/content set change |
 | resolver policy parse | different YAML body/digest |
+| parsed config documents | file mtime_ns/size; content-keyed helpers use the exact body/digest |
+| session-types entries | exact session-types body (an edit is a new body) |
 | e1RM factors | DB data version/write count, date/window or calibration/decay config change |
 | VBT calibration | different frame content, params or method version |
 | spinal defaults | programme rule file mtime/size |
@@ -609,3 +616,40 @@ The cache miss is now lower than the pre-cache build (31.45 s in §12), so the r
 longer carries a miss penalty. The string-column path uses pandas' vectorised hash; a pandas
 upgrade that changes that value must bump `CONTENT_DIGEST_VERSION` and update the pinned digest
 test.
+
+## 15. YAML loader and session-types parse cache (2026-12-30)
+
+**Status:** implemented; measured on the ODROID host, not a deployment guarantee.
+
+### 15.1 Change
+
+`utils/yaml_files.py` now uses PyYAML's LibYAML-backed `CSafeLoader` when the installed
+PyYAML provides it, falling back to the pure-Python `SafeLoader`; both reject arbitrary
+object tags. The existing `(path, mtime_ns, size)` document cache is unchanged. The direct
+config parsers in the rules loader, resolver policy, settings registry, feature loaders,
+template validation and exercise-admin reads use the shared safe parser. Read-only loaders
+that previously parsed on every call (modalities, measurements, strength relationships,
+config inventory and symptom attribution) now use the stamp-keyed file cache.
+
+`prescribe/templates._session_type_document` now caches the validated parsed document by
+its exact body. `hinge_day_by_session_type` used to reparse the full session-types YAML on
+every call; finalist validation and the Rust exporter call it repeatedly within one build.
+An edited body is a new cache key, so an edit is never served from the previous parse.
+
+No YAML files are pre-generated. The shipped YAML remains the single source, and the
+existing generated catalogue files are unchanged.
+
+### 15.2 Measurement
+
+ODROID host (aarch64, 4 CPUs, Python 3.13.5, PyYAML 6.0.3). The parse figures are for the
+47 shipped config files read up front, so they measure PyYAML parsing rather than file I/O;
+the two loaders produced identical parsed values for every file.
+
+| Measurement | Before | After |
+|---|---:|---:|
+| Parse all 47 config files | 3.93 s (`SafeLoader`) | **0.53 s** (`CSafeLoader`) |
+| `hinge_day_by_session_type`, first call | 365–374 ms per call | **52 ms** |
+| `hinge_day_by_session_type`, repeated call | 365–374 ms per call | **0.02 ms** (cache hit) |
+
+These are config-loading measurements, not a full resolver benchmark; no selection or safety
+behaviour changed.

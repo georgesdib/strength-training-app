@@ -22,7 +22,7 @@ import yaml
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from strength_coach.prescribe import templates
-from strength_coach.utils import config_io, exercise_collections, exercises
+from strength_coach.utils import config_io, exercise_collections, exercises, yaml_files
 
 SUPPORTED_SCHEMA_VERSIONS = ("2.0.0",)
 SESSION_TYPES = templates.SESSION_TYPES
@@ -207,10 +207,10 @@ def _read_text(path: Path, where: str) -> str:
 def _load_yaml(body: str, where: str) -> Any:
     """Parse YAML with strict key rules and duplicate-key detection."""
     try:
-        node = yaml.compose(body, Loader=yaml.SafeLoader)
+        node = yaml_files.compose_yaml_text(body)
         if node is not None:
             _check_duplicate_keys(node, where, "")
-        return yaml.safe_load(body) or {}
+        return yaml_files.load_yaml_text(body) or {}
     except ResolverPolicyError:
         raise
     except yaml.YAMLError as exc:

@@ -14,8 +14,6 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-import yaml
-
 from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import continuity_calibration as continuity_feature
 from strength_coach.features import fatigue_fitness as fatigue_feature
@@ -28,7 +26,7 @@ from strength_coach.prescribe import schemes as schemes_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import warmup as warmup_feature
 from strength_coach.prescribe.config import Thresholds
-from strength_coach.utils import config_io, paths
+from strength_coach.utils import config_io, paths, yaml_files
 
 # Derived from the canonical landmark table so a new managed group (for example
 # hip_extension) appears in the Settings/API without a second hard-coded list.
@@ -902,7 +900,7 @@ def _spinal_defaults_for_stamp(
     stamp: tuple[str, int, int],
 ) -> dict[str, Any]:
     del stamp
-    raw = yaml.safe_load(
+    raw = yaml_files.load_yaml_text(
         paths.config_dir("rules/programme.v1.yaml").read_text(encoding="utf-8")
     ) or {}
     return spinal_defaults_from_document(raw)
@@ -915,7 +913,7 @@ def _snapshot_values() -> dict[str, Any]:
     ``resolved_registry``; loading all files here keeps that merge free of per-key I/O.
     """
     undulation = undulation_mod.Undulation.load()
-    raw_undulation = yaml.safe_load(
+    raw_undulation = yaml_files.load_yaml_text(
         paths.undulation_yaml().read_text(encoding="utf-8")
     ) or {}
     deload = DeloadConfig.load()

@@ -12,8 +12,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from strength_coach import __version__
 from strength_coach.features import (
     exposure,
@@ -24,7 +22,7 @@ from strength_coach.features import (
 )
 from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.volume_budget import BudgetConfig
-from strength_coach.utils import paths
+from strength_coach.utils import paths, yaml_files
 
 PHASE_5A_START = "2026-10-30"
 PHASE_5A_REVIEW = "2026-12-18"
@@ -79,7 +77,7 @@ def _parameter(
 def _load(path: Path) -> dict:
     if not path.is_file():
         return {}
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return yaml_files.load_yaml_file(path) or {}
 
 
 def revision(groups: list[dict[str, Any]]) -> str:

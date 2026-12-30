@@ -111,6 +111,30 @@ def test_validate_text_accepts_the_shipped_document_and_rejects_bad_schema():
         raise AssertionError("bad schema was accepted")
 
 
+def test_hinge_lookup_parses_the_session_document_once(monkeypatch):
+    from strength_coach.utils import config_io
+
+    body, _source = config_io.read_text("session_types")
+    templates._session_type_entries.cache_clear()
+    parses: list[str] = []
+    real = templates.yaml_files.load_yaml_text
+
+    def counting(text: str):
+        parses.append(text)
+        return real(text)
+
+    monkeypatch.setattr(templates.yaml_files, "load_yaml_text", counting)
+    try:
+        first = templates.hinge_day_by_session_type(body)
+        second = templates.hinge_day_by_session_type(body)
+    finally:
+        templates._session_type_entries.cache_clear()
+
+    assert first == second
+    assert first["hinge"] is True
+    assert parses == [body]
+
+
 def test_validate_text_rejects_retired_slots_and_missing_essential_work():
     from strength_coach.utils import paths
 
