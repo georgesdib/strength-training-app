@@ -452,13 +452,13 @@ def _resolver_setup(
     policy,
     settings: ResolverSettings | None,
     beam_config: beam_mod.BeamConfig | None,
-) -> tuple[EvaluationInputs, Any, ResolverSettings, beam_mod.BeamConfig]:
+) -> tuple[str, EvaluationInputs, Any, ResolverSettings, beam_mod.BeamConfig]:
     """Resolve the effective settings, policy and beam configuration for one build.
 
     The beam width stays fixed; only how many finalists get a full evaluation is a setting,
     and its effective value is frozen into ``generated_session.beam_config``. An accessory-only
     request from a direct caller (preview/CLI) also supplies the minimum-session guards that
-    the web form normally sends.
+    the web form normally sends. Returns the normalised session type first.
     """
     settings = settings or store.resolver_settings
     effective_beam_config = beam_config or beam_mod.BeamConfig(
@@ -482,18 +482,22 @@ def _resolver_setup(
             "dispatch", "resolver is disabled; enable it or use the fixed path",
             details={"for_date": for_date, "session_type": session_type},
         )
-    if session_type == minimum_session.ACCESSORY_SESSION_TYPE and not inputs.minimum_session:
-        # Direct callers (resolver preview/CLI) do not pass the web form's default target.
-        inputs = replace(
-            inputs,
-            minimum_session=True,
-            minimum_accessories_only=True,
-            minimum_target_minutes=(
-                inputs.minimum_target_minutes
-                if inputs.minimum_target_minutes is not None
-                else _minimum_session_config(inputs).default_target_minutes
-            ),
-        )
+    request = minimum_session.normalise_accessory_request(
+        session_type=session_type,
+        minimum_session=inputs.minimum_session,
+        minimum_accessories_only=inputs.minimum_accessories_only,
+        minimum_include_main=inputs.minimum_include_main,
+        minimum_target_minutes=inputs.minimum_target_minutes,
+        default_target_minutes=_minimum_session_config(inputs).default_target_minutes,
+    )
+    session_type = request.session_type
+    inputs = replace(
+        inputs,
+        minimum_session=request.minimum_session,
+        minimum_accessories_only=request.minimum_accessories_only,
+        minimum_include_main=request.minimum_include_main,
+        minimum_target_minutes=request.minimum_target_minutes,
+    )
     try:
         inputs.validate_for_resolver()
     except ValueError as exc:
@@ -501,7 +505,7 @@ def _resolver_setup(
             "prescription_evaluation", str(exc), cause=exc,
             details={"for_date": for_date, "session_type": session_type},
         ) from exc
-    return inputs, policy, settings, effective_beam_config
+    return session_type, inputs, policy, settings, effective_beam_config
 
 
 def _apply_minimum_session_shape(
@@ -541,8 +545,6 @@ def _apply_minimum_session_shape(
         # Accessory-only has no main-lift coverage contract. Its candidate pools still go
         # through the normal eligibility and redundancy checks below.
         required[session_type] = ()
-        shape.note["retained_patterns"] = sorted(shape.retained_patterns)
-        shape.note["omitted_required_patterns"] = []
     else:
         empty_required = dict(policy.required_patterns)
         empty_required[session_type] = ()
@@ -1099,17 +1101,10 @@ def _apply_resolver_notes(
         )
         notes[key] = dict(modification)
     if shape is not None:
-        note = dict(shape.note)
-        after = minimum_session.estimate_minutes(prescription.items)
-        note["after_minutes"] = after
-        note["status"] = "applied" if after <= note["target_minutes"] else "partial"
-        note["reason"] = (
-            f"estimated {note['before_minutes']:.1f} -> {after:.1f} min; "
-            f"target {note['target_minutes']} min"
-            if note["status"] == "applied"
-            else f"floors reached at {after:.1f} min; target {note['target_minutes']} min"
+        notes["minimum_session"] = minimum_session.resolver_shape_note(
+            shape,
+            after_minutes=minimum_session.estimate_minutes(prescription.items),
         )
-        notes["minimum_session"] = note
     notes["resolver"] = metadata
     warnings = tuple(prescription.warnings)
     # Pattern-enablement/disablement diagnostics are produced while building the
@@ -1134,9 +1129,7 @@ def _apply_resolver_notes(
         and shape.note.get("accessories_only")
         and requested_inputs.top_set_intent in ("preferred", "required")
     ):
-        warnings += (
-            "Top set not applied: accessory-only minimum session has no main lift",
-        )
+        warnings += (minimum_session.ACCESSORY_TOP_SET_WARNING,)
     return replace(prescription, notes=notes, warnings=warnings)
 
 
@@ -1160,7 +1153,7 @@ def _build_resolved(
     is the final prescription; it is never rebuilt here.
     """
     store.required_target()
-    inputs, policy, settings, effective_beam_config = _resolver_setup(
+    session_type, inputs, policy, settings, effective_beam_config = _resolver_setup(
         store,
         for_date=for_date,
         session_type=session_type,

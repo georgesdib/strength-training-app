@@ -305,6 +305,7 @@ def _resolve_build_mode(
     use_resolver: bool | None,
     minimum_session: bool,
     minimum_accessories_only: bool,
+    minimum_include_main: bool,
     minimum_target_minutes: int | None,
     required_minutes: int,
     drop_confirmed: bool,
@@ -312,11 +313,12 @@ def _resolve_build_mode(
     projected_sessions: int,
     features,
     budget,
-) -> tuple[bool, str, bool, bool, int | None]:
+) -> tuple[bool, str, bool, bool, bool, int | None]:
     """Choose the build path and normalise an accessory-only request.
 
     Returns ``(resolver_enabled, session_type, minimum_session,
-    minimum_accessories_only, minimum_target_minutes)``. The resolver is disabled for a
+    minimum_accessories_only, minimum_include_main, minimum_target_minutes)``.
+    The resolver is disabled for a
     week-level volume-drop build: that decision renames the session and rewrites its slots,
     which the resolver's evaluator correctly rejects as a replaced session, so the derived
     shape takes the fixed path instead.
@@ -374,11 +376,19 @@ def _resolve_build_mode(
             raise ResolverBuildError(
                 "dispatch", "accessory-only sessions cannot accept an explicit template",
             )
-        session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
-        minimum_session = True
-        minimum_accessories_only = True
-        if minimum_target_minutes is None:
-            minimum_target_minutes = required_minutes
+        request = minimum_session_mod.normalise_accessory_request(
+            session_type=session_type,
+            minimum_session=minimum_session,
+            minimum_accessories_only=minimum_accessories_only,
+            minimum_include_main=minimum_include_main,
+            minimum_target_minutes=minimum_target_minutes,
+            default_target_minutes=required_minutes,
+        )
+        session_type = request.session_type
+        minimum_session = request.minimum_session
+        minimum_accessories_only = request.minimum_accessories_only
+        minimum_include_main = request.minimum_include_main
+        minimum_target_minutes = request.minimum_target_minutes
     if (
         resolver_enabled
         and not minimum_accessories_only
@@ -401,7 +411,7 @@ def _resolve_build_mode(
         resolver_enabled = False
     return (
         resolver_enabled, session_type, minimum_session, minimum_accessories_only,
-        minimum_target_minutes,
+        minimum_include_main, minimum_target_minutes,
     )
 
 
@@ -585,28 +595,36 @@ def _build_with_rust(
 
     if getattr(store, "conn", None) is None:
         raise unsupported("a document build with no database connection")
-    # Explicit accessory-only/minimum (schema v24): normalise
-    # exactly as the flag-off dispatch does — selecting the
-    # accessory type, or accessories-only on a normal type, is
-    # the same effective accessory session, shaped to the
-    # explicit minimum target or the profile maximum.
+    # Explicit accessory-only/minimum (schema v24): the same shared
+    # normaliser the flag-off dispatch and direct resolver callers use —
+    # selecting the accessory type, or accessories-only on a normal type,
+    # is the same request.
+    request = minimum_session_mod.normalise_accessory_request(
+        session_type=session_type,
+        minimum_session=minimum_session,
+        minimum_accessories_only=minimum_accessories_only,
+        minimum_include_main=minimum_include_main,
+        minimum_target_minutes=minimum_target_minutes,
+        default_target_minutes=required_minutes,
+    )
+    session_type = request.session_type
+    minimum_session = request.minimum_session
+    minimum_accessories_only = request.minimum_accessories_only
+    minimum_include_main = request.minimum_include_main
+    minimum_target_minutes = request.minimum_target_minutes
     accessory_shape = None
-    if (
-        session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE
-        or minimum_accessories_only
-    ):
-        session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
-        minimum_session = True
-        minimum_accessories_only = True
-        minimum_include_main = False
-        if minimum_target_minutes is None:
-            minimum_target_minutes = required_minutes
+    if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE:
+        target_minutes = (
+            int(minimum_target_minutes)
+            if minimum_target_minutes is not None
+            else int(required_minutes)
+        )
         try:
             accessory_shape = minimum_session_mod.build_resolver_shape(
                 store,
                 for_date=for_date,
                 session_type=session_type,
-                target_minutes=int(minimum_target_minutes),
+                target_minutes=target_minutes,
                 include_main=False,
                 accessories_only=True,
             )
@@ -847,45 +865,20 @@ def _build_with_rust(
         # and the core trim outcome over the winner. The core
         # `already_short` (shape already fits) is the requested
         # shape applied, not a failed minimum stage.
-        shape_note = dict(accessory_shape.note)
         core_note = dict(minimum_note or {})
         after_raw = core_note.get("after_minutes")
-        if after_raw is None:
-            after_raw = shape_note.get("after_minutes")
         after_minutes = float(after_raw) if after_raw is not None else None
-        target = int(shape_note["target_minutes"])
-        before_minutes = float(shape_note["before_minutes"])
-        if core_note.get("status") == "unavailable":
-            status = "unavailable"
-            reason = str(core_note.get("reason") or "")
-            applied = False
-        elif after_minutes is not None and after_minutes > target:
-            status = "partial"
-            reason = (
-                f"floors reached at an estimated {after_minutes:g} min; "
-                f"target {target} min"
-            )
-            applied = True
-        else:
-            status = "applied"
-            reason = (
-                f"estimated {before_minutes:.1f} -> {after_minutes or 0.0:.1f} min; "
-                f"target {target} min"
-            )
-            applied = True
+        unavailable_reason = (
+            str(core_note.get("reason") or "")
+            if core_note.get("status") == "unavailable"
+            else None
+        )
         minimum_note = {
-            **shape_note,
-            "requested": True,
-            "applied": applied,
-            "status": status,
-            "reason": reason,
-            "target_minutes": target,
-            "include_main": False,
-            "accessories_only": True,
-            "before_minutes": before_minutes,
-            "after_minutes": after_minutes,
-            "retained_patterns": sorted(accessory_shape.retained_patterns),
-            "omitted_required_patterns": [],
+            **minimum_session_mod.resolver_shape_note(
+                accessory_shape,
+                after_minutes=after_minutes,
+                unavailable_reason=unavailable_reason,
+            ),
             "trimmed_sets": core_note.get("removed_sets") or 0,
             "trimmed_exercises": list(core_note.get("removed_exercises") or []),
             "emptied_slots": [
@@ -893,10 +886,7 @@ def _build_with_rust(
             ],
         }
         if top_set_intent in ("preferred", "required"):
-            warnings.append(
-                "Top set not applied: accessory-only minimum session "
-                "has no main lift"
-            )
+            warnings.append(minimum_session_mod.ACCESSORY_TOP_SET_WARNING)
     if converted.minimum_warning:
         warnings.append(converted.minimum_warning)
     # Deload outcome from the core (schema v7): the warning is
@@ -2623,7 +2613,7 @@ def _build_on_store(
         )
     (
         resolver_enabled, session_type, minimum_session, minimum_accessories_only,
-        minimum_target_minutes,
+        minimum_include_main, minimum_target_minutes,
     ) = _resolve_build_mode(
         store,
         for_date=for_date,
@@ -2632,6 +2622,7 @@ def _build_on_store(
         use_resolver=use_resolver,
         minimum_session=minimum_session,
         minimum_accessories_only=minimum_accessories_only,
+        minimum_include_main=minimum_include_main,
         minimum_target_minutes=minimum_target_minutes,
         required_minutes=required_minutes,
         drop_confirmed=drop_confirmed,
@@ -4847,7 +4838,18 @@ def resolve_replacement(
     solver below is byte-identical to before.
     """
     resolved = settings_profile.feature_settings(conn, for_date)
-    template = templates.SessionTemplate.load(session_type)
+    if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE:
+        # The synthetic accessory session has no catalogue template; its
+        # cross-template pool supplies the rep ranges and fixed-path facts.
+        view = StoreView.from_connection(conn, for_date)
+        template = minimum_session_mod.build_accessory_template(
+            body=view.config.session_types,
+            entities=(view.taxonomy.entities if view.taxonomy is not None else None),
+            collections_document=view.config.collections,
+            patterns_document=view.config.patterns,
+        )
+    else:
+        template = templates.SessionTemplate.load(session_type)
     context = RuleContext.from_store(
         conn,
         end=for_date,

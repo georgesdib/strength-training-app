@@ -2258,3 +2258,35 @@ def test_flag_on_accessory_injury_emptied_slot_omitted():
         }
     finally:
         store.close()
+
+
+def test_flag_off_accessory_session_amendment_uses_the_synthetic_template(synthetic):
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _disable(conn)
+    item, _warnings, _vbt = engine.resolve_replacement(
+        conn, for_date=FOR_DATE, session_type="accessory",
+        exercise_id="bent_over_row", sets=2, reps_low=8, reps_high=12,
+        rir_target=2, rest_s=120, essential=False, order_index=0,
+    )
+    assert item.exercise_id == "bent_over_row"
+    assert item.essential is False
+    assert item.load_kg is not None
+
+
+@requires_cli
+def test_flag_on_accessory_session_amendment_reaches_the_forced_slot_path(synthetic):
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    item, _warnings, _vbt = engine.resolve_replacement(
+        conn, for_date=FOR_DATE, session_type="accessory",
+        exercise_id="bent_over_row", sets=2, reps_low=8, reps_high=12,
+        rir_target=2, rest_s=120, essential=False, order_index=0,
+    )
+    assert item.exercise_id == "bent_over_row"
+    assert item.essential is False
+    assert item.load_kg is not None
+    assert "rust_forced_substitution" in item.rationale_refs

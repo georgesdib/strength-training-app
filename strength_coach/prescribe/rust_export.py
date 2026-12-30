@@ -1933,7 +1933,8 @@ def build_document(
         # raw candidate facts. The caller may pass its already
         # built shape so conversion and export share one shape;
         # standalone export builds it here, defaulting the fill
-        # target to the YAML minimum-session default.
+        # target to the profile maximum (the same target rule as
+        # the engine paths).
         if accessory_shape is None and forced_slot is not None:
             # Amendment load-solve against an accessory session:
             # the document is pruned to the forced slot, so no
@@ -1945,11 +1946,10 @@ def build_document(
                 patterns_document=view.config.patterns,
             )
         elif accessory_shape is None:
-            target = accessory_target_minutes
-            if target is None:
-                target = minimum_session_mod.MinimumSessionConfig.from_document(
-                    view.config.minimum_session
-                ).default_target_minutes
+            target = minimum_session_mod.explicit_accessory_target(
+                requested=accessory_target_minutes,
+                required_minutes=int(view.required_target()),
+            )
             accessory_shape = minimum_session_mod.build_resolver_shape(
                 view,
                 for_date=for_date,

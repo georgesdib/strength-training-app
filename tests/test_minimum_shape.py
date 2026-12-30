@@ -242,3 +242,35 @@ def test_optional_slots_are_ordered_by_least_recent_pattern():
         "squat_main", "bench_support", "erector", "accessory_row",
         "accessory_knee_flexion", "core_anti_extension", "accessory_arms",
     ]
+
+
+def test_normalise_accessory_request_covers_both_entry_forms():
+    from strength_coach.prescribe.minimum_session import normalise_accessory_request
+
+    request = normalise_accessory_request(
+        session_type="squat",
+        minimum_session=True,
+        minimum_accessories_only=True,
+        minimum_include_main=True,
+        minimum_target_minutes=None,
+        default_target_minutes=180,
+    )
+    assert request.session_type == "accessory"
+    assert request.minimum_session is True
+    assert request.minimum_accessories_only is True
+    assert request.minimum_include_main is False
+    assert request.minimum_target_minutes == 180
+
+    unchanged = normalise_accessory_request(
+        session_type="squat",
+        minimum_session=False,
+        minimum_accessories_only=False,
+        minimum_include_main=True,
+        minimum_target_minutes=None,
+        default_target_minutes=180,
+    )
+    assert unchanged.session_type == "squat"
+    assert unchanged.minimum_session is False
+    assert unchanged.minimum_accessories_only is False
+    assert unchanged.minimum_include_main is True
+    assert unchanged.minimum_target_minutes is None
