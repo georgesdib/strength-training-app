@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Web deployment script.** `tools/deploy_web.sh` requires a clean service
+  checkout, fast-forwards its current branch to its upstream (unless
+  `--no-sync`), rebuilds the locked release `resolver-cli`, restarts
+  `strength-coach-web.service`, and waits for the health endpoint;
+  `--install-deps` also reinstalls the Python requirements and editable
+  package. See `docs/technical/features/WEB-UI.md`.
+
 ### Changed
 
 - **Prescription build latency and timing.** The flagged Rust build now
