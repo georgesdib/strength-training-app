@@ -560,8 +560,12 @@ def _build_with_rust(
     `ResolverBuildError`: there is deliberately no fallback to the other resolver.
     When no eligible main lift exists the core rescues with an
     accessory-only session within the requested template
-    (schema v15, issue #105); an explicit accessory-only/minimum
-    request remains unsupported flag-on. Selection and every load
+    (schema v15, issue #105). An explicitly requested
+    accessory-only/minimum session (schema v24) is shaped
+    adapter-side by the minimum-session shape logic and resolved
+    by the core from the shaped slots, with the typed
+    accessories-only request stated in the document. Selection
+    and every load
     shape are Rust's; the reducers can only trim sets/loads, never
     change an exercise or raise a load.
     """
@@ -581,8 +585,38 @@ def _build_with_rust(
 
     if getattr(store, "conn", None) is None:
         raise unsupported("a document build with no database connection")
-    if session_type not in templates.SESSION_TYPES or minimum_accessories_only:
-        raise unsupported(f"session type {session_type!r} (accessory-only/minimum shape)")
+    # Explicit accessory-only/minimum (schema v24): normalise
+    # exactly as the flag-off dispatch does — selecting the
+    # accessory type, or accessories-only on a normal type, is
+    # the same effective accessory session, shaped to the
+    # explicit minimum target or the profile maximum.
+    accessory_shape = None
+    if (
+        session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE
+        or minimum_accessories_only
+    ):
+        session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
+        minimum_session = True
+        minimum_accessories_only = True
+        minimum_include_main = False
+        if minimum_target_minutes is None:
+            minimum_target_minutes = required_minutes
+        try:
+            accessory_shape = minimum_session_mod.build_resolver_shape(
+                store,
+                for_date=for_date,
+                session_type=session_type,
+                target_minutes=int(minimum_target_minutes),
+                include_main=False,
+                accessories_only=True,
+            )
+        except Exception as exc:
+            raise ResolverBuildError(
+                "dispatch", f"minimum-session shape failed: {exc}", cause=exc,
+                details={"for_date": for_date, "session_type": session_type},
+            ) from exc
+    elif session_type not in templates.SESSION_TYPES:
+        raise unsupported(f"session type {session_type!r}")
     if apply_selection or selection_confirmed:
         raise unsupported("applying a stored selection")
     if projected_items or projected_sessions:
@@ -616,16 +650,25 @@ def _build_with_rust(
         minimum_target_minutes=minimum_target_minutes,
         minimum_include_main=minimum_include_main,
         required_minutes=required_minutes,
+        accessory_shape=accessory_shape,
     )
     output = rust_prescriber.run_rust_cli(
         settings.rust_cli_path, settings.rust_timeout_seconds, document_in
     )
 
-    template = templates.SessionTemplate.from_document(
-        session_type, config.session_types,
-        collections_document=config.collections,
-        entities=(store.taxonomy.entities if store.taxonomy is not None else None),
-        patterns_document=config.patterns,
+    # Conversion reads slot facts from the template the document
+    # was built from: the shaped accessory template for an
+    # explicit accessory-only session (there is no catalogue
+    # template to load for it), the configured template otherwise.
+    template = (
+        accessory_shape.template
+        if accessory_shape is not None
+        else templates.SessionTemplate.from_document(
+            session_type, config.session_types,
+            collections_document=config.collections,
+            entities=(store.taxonomy.entities if store.taxonomy is not None else None),
+            patterns_document=config.patterns,
+        )
     )
     template_slots = {slot.id: slot for slot in template.slots}
     context = _build_rule_context(
@@ -797,6 +840,63 @@ def _build_with_rust(
         derived, [item.exercise_id for item in items], entities=context.entities
     )
     minimum_note = converted.minimum_note
+    if accessory_shape is not None:
+        # Explicit accessory-only (schema v24): the note carries
+        # both halves explicitly — the adapter shape provenance
+        # (retained/omitted pool slots and patterns, fill sets)
+        # and the core trim outcome over the winner. The core
+        # `already_short` (shape already fits) is the requested
+        # shape applied, not a failed minimum stage.
+        shape_note = dict(accessory_shape.note)
+        core_note = dict(minimum_note or {})
+        after_raw = core_note.get("after_minutes")
+        if after_raw is None:
+            after_raw = shape_note.get("after_minutes")
+        after_minutes = float(after_raw) if after_raw is not None else None
+        target = int(shape_note["target_minutes"])
+        before_minutes = float(shape_note["before_minutes"])
+        if core_note.get("status") == "unavailable":
+            status = "unavailable"
+            reason = str(core_note.get("reason") or "")
+            applied = False
+        elif after_minutes is not None and after_minutes > target:
+            status = "partial"
+            reason = (
+                f"floors reached at an estimated {after_minutes:g} min; "
+                f"target {target} min"
+            )
+            applied = True
+        else:
+            status = "applied"
+            reason = (
+                f"estimated {before_minutes:.1f} -> {after_minutes or 0.0:.1f} min; "
+                f"target {target} min"
+            )
+            applied = True
+        minimum_note = {
+            **shape_note,
+            "requested": True,
+            "applied": applied,
+            "status": status,
+            "reason": reason,
+            "target_minutes": target,
+            "include_main": False,
+            "accessories_only": True,
+            "before_minutes": before_minutes,
+            "after_minutes": after_minutes,
+            "retained_patterns": sorted(accessory_shape.retained_patterns),
+            "omitted_required_patterns": [],
+            "trimmed_sets": core_note.get("removed_sets") or 0,
+            "trimmed_exercises": list(core_note.get("removed_exercises") or []),
+            "emptied_slots": [
+                str(row.get("slot")) for row in converted.omitted_slots
+            ],
+        }
+        if top_set_intent in ("preferred", "required"):
+            warnings.append(
+                "Top set not applied: accessory-only minimum session "
+                "has no main lift"
+            )
     if converted.minimum_warning:
         warnings.append(converted.minimum_warning)
     # Deload outcome from the core (schema v7): the warning is
@@ -829,23 +929,30 @@ def _build_with_rust(
         else bool(getattr(budget, "enabled", True))
     )
     compensation_apply = bool(getattr(budget, "compensation_apply", False))
-    budget_note = {
-        "enabled": budget_enabled,
-        "status": "not_applied" if budget_enabled else "disabled",
-        "reason": (
-            "volume budget shaping not run in the rust resolver path; "
-            "the core volume band/ledger owns weekly volume"
-        ),
-    }
-    compensation_note = {
-        "status": "not_applied" if compensation_apply else "disabled",
-        "reason": (
-            "compensation slot not run in the rust resolver path; it adds "
-            "an exercise the core did not select"
-            if compensation_apply
-            else "budget or compensation apply is off"
-        ),
-    }
+    if accessory_shape is not None:
+        # A synthetic accessory session has no catalogue template
+        # for the weekly budget to reshape; its minimum-session
+        # shape owns the volume (the flag-off derived reading).
+        budget_note = {"enabled": False, "status": "derived"}
+        compensation_note = {"status": "disabled", "reason": "derived session"}
+    else:
+        budget_note = {
+            "enabled": budget_enabled,
+            "status": "not_applied" if budget_enabled else "disabled",
+            "reason": (
+                "volume budget shaping not run in the rust resolver path; "
+                "the core volume band/ledger owns weekly volume"
+            ),
+        }
+        compensation_note = {
+            "status": "not_applied" if compensation_apply else "disabled",
+            "reason": (
+                "compensation slot not run in the rust resolver path; it adds "
+                "an exercise the core did not select"
+                if compensation_apply
+                else "budget or compensation apply is off"
+            ),
+        }
     (
         items, issues, final_warnings, session_time, spinal_cap, volume_panel,
         load_stack, stress,

@@ -485,28 +485,37 @@ def apply(items: Iterable[PrescriptionItem], *, target_minutes: int,
     after = list(current)
     removed_sets = 0
     removed_exercises: list[str] = []
-    # Accessory-only tier: reduce optional work to one set, then remove optional exercises.
+    # Exercise by exercise, not round-robin (owner decision,
+    # 2026-12-30): trim sets from the last non-essential exercise
+    # one at a time — to zero, when the exercise is gone — then
+    # repeat with the next, stopping as soon as the target is met
+    # (which may leave the exercise being trimmed with fewer sets).
+    # A minimum session therefore keeps its earlier exercises at
+    # their planned dose instead of thinning every exercise to the
+    # floor. The accessory floor only bounds the last remaining
+    # item: a minimum session is never trimmed to empty.
     for index in range(len(after) - 1, -1, -1):
         item = after[index]
         if item.essential:
             continue
-        floor = cfg.accessory_floor_sets
-        if item.sets > floor:
-            new_sets = floor
-            removed_sets += item.sets - new_sets
-            after[index] = _change(item, new_sets)
-            if estimate_minutes(after, cfg) <= target_minutes:
+        sets = int(item.sets)
+        while sets > 0 and estimate_minutes(after, cfg) > target_minutes:
+            if len(after) <= 1 and sets <= cfg.accessory_floor_sets:
                 break
-    if estimate_minutes(after, cfg) > target_minutes:
-        for index in range(len(after) - 1, -1, -1):
-            item = after[index]
-            if item.essential:
-                continue
-            removed_exercises.append(item.exercise_id)
-            removed_sets += int(item.sets)
-            del after[index]
-            if estimate_minutes(after, cfg) <= target_minutes:
-                break
+            sets -= 1
+            removed_sets += 1
+            if sets == 0:
+                removed_exercises.append(item.exercise_id)
+                del after[index]
+            else:
+                # _change appends the modifier ref; apply it once.
+                after[index] = (
+                    _change(item, sets)
+                    if MODIFIER not in after[index].rationale_refs
+                    else replace(after[index], sets=sets)
+                )
+        if estimate_minutes(after, cfg) <= target_minutes:
+            break
 
     if include_main and estimate_minutes(after, cfg) > target_minutes:
         for index in range(len(after) - 1, -1, -1):

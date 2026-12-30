@@ -4,6 +4,18 @@
 
 ### Changed
 
+- **Explicit accessory-only/minimum sessions resolve with the Rust resolver flag-on
+  (schema v24), and minimum trimming is exercise by exercise.** Selecting the
+  `accessory` session type, or accessories-only on a normal type, no longer fails
+  flag-on: the adapter shapes the synthetic cross-template accessory pool to the
+  requested target (explicit minimum target or profile maximum) and the Rust core
+  searches the shaped slots under the typed `accessories_only` request, omitting
+  injury/veto-emptied slots and failing typed-infeasible if all empty. Minimum
+  trimming on both paths now concentrates set cuts on one exercise at a time in
+  reverse order (to zero/gone, then the next, stopping when the target is met)
+  instead of thinning every accessory to the floor. Decision `DEC-MIN-03`.
+
+
 - **Seeded dwell ordering on both resolver paths (issue #113 stage 3).** Candidate ordering
   is algorithm-owned: structural class (known history first), then a candidate-stable seeded
   weighted draw; collection and catalogue order no longer rank candidates. One session seed

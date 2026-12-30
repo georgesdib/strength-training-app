@@ -43,7 +43,15 @@ rows and resolved policy: the due scheduled occurrence, acceptance
 overlay, deferral presentability, spinal/local reactive triggers,
 presentation composition and the structured evaluation; the core
 returns no deload copy, so any deload warning in the output is a
-violation.
+violation. Schema v24 adds the explicit accessory-only minimum
+shape: the typed `accessories_only` request (positive shaped
+target, no essential/main slot, no required patterns) is checked
+as an input invariant, emptied shaped slots omit, an all-emptied
+shape is typed infeasibility, and the minimum outcome/warning
+are re-derived for that shape (no warning when the shape already
+fits). Minimum trimming is exercise by exercise in reverse
+order — sets concentrated on one exercise to zero/gone, then the
+next — never round-robin thinning.
 
 Production home of the checker: the flagged Rust prescriber
 (`prescribe.rust_prescriber`) runs it as the validity gate before
@@ -74,7 +82,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 23
+SUPPORTED_SCHEMA_VERSION = 24
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -5361,8 +5369,11 @@ def _session_fit(
     Restated from rust/README.md (schema v9): technique compares
     against the cumulative automatic factor and floors RIR (groups
     scale together, summary follows back-offs); minimum refuses a
-    non-executable session, then accessory floor, accessory
-    removal, essential floor; time fit trims accessory sets,
+    non-executable session, then exercise-by-exercise accessory
+    trimming in reverse order (sets concentrated on one exercise
+    to zero/gone, then the next; accessory floor bounds only the
+    last kept item), then the essential floor; time fit trims
+    accessory sets,
     accessory exercises (never the last item), essential sets.
     Returns final per-position state, the three outcomes and the
     warning pairs.
@@ -5658,6 +5669,7 @@ def _session_fit(
     if minimum_facts.get("requested"):
         target = int(minimum_facts["target_minutes"])
         include_main = bool(minimum_facts.get("include_main"))
+        accessories_only = bool(minimum_facts.get("accessories_only"))
         issues: list[str] = []
         for item in items:
             if item["load_class"] == "unknown":
@@ -5733,7 +5745,7 @@ def _session_fit(
                 f"SPINAL_CAP:{spinal.get('week')}:cost {cost:g} exceeds cap "
                 f"{cap:g}" + (f" ({composition})" if composition else "")
             )
-        if issues:
+        if issues and not (accessories_only and estimate() <= target):
             reason = "prescription is not executable: " + "; ".join(issues)
             minimum_outcome = {
                 "requested": True,
@@ -5742,6 +5754,7 @@ def _session_fit(
                 "reason": reason,
                 "target_minutes": target,
                 "include_main": include_main,
+                "accessories_only": accessories_only,
                 "before_minutes": None,
                 "after_minutes": None,
                 "removed_sets": None,
@@ -5762,48 +5775,54 @@ def _session_fit(
                     "reason": reason,
                     "target_minutes": target,
                     "include_main": include_main,
+                    "accessories_only": accessories_only,
                     "before_minutes": before,
                     "after_minutes": before,
                     "removed_sets": 0,
                     "removed_exercises": [],
                     "removed_slots": [],
                 }
-                warnings.append(
-                    (
-                        "minimum_session",
-                        f"MOD-MIN-001 not applied: already_short; {reason}",
+                # Explicit accessory-only shape already fits: the
+                # requested shape applied, no warning (schema v24).
+                if not accessories_only:
+                    warnings.append(
+                        (
+                            "minimum_session",
+                            f"MOD-MIN-001 not applied: already_short; {reason}",
+                        )
                     )
-                )
             else:
                 removed_sets = 0
                 removed_exercises: list[str] = []
                 removed_slots: list[dict[str, Any]] = []
                 accessory_floor = int(cfg["accessory_floor_sets"])
                 main_floor = int(cfg["main_lift_floor_sets"])
+                # Exercise by exercise, reverse order: concentrate
+                # the cut on one exercise at a time to zero/gone,
+                # then the next; never round-robin thinning. The
+                # accessory floor bounds only the last kept item.
                 for item in reversed(items):
                     if not item["kept"] or item["essential"]:
                         continue
-                    if item["sets"] > accessory_floor:
-                        removed_sets += item["sets"] - accessory_floor
-                        item["sets"] = accessory_floor
-                        item["refs"].append("MOD-MIN-001")
-                        if estimate() <= target:
+                    while item["sets"] > 0 and estimate() > target:
+                        remaining = sum(1 for row in items if row["kept"])
+                        if remaining <= 1 and item["sets"] <= accessory_floor:
                             break
-                if estimate() > target:
-                    for item in reversed(items):
-                        if not item["kept"] or item["essential"]:
-                            continue
-                        removed_exercises.append(item["exercise_id"])
-                        removed_slots.append(
-                            {
-                                "slot_id": item["slot_id"],
-                                "exercise_id": item["exercise_id"],
-                            }
-                        )
-                        removed_sets += item["sets"]
-                        item["kept"] = False
-                        if estimate() <= target:
-                            break
+                        item["sets"] -= 1
+                        removed_sets += 1
+                        if item["sets"] == 0:
+                            removed_exercises.append(item["exercise_id"])
+                            removed_slots.append(
+                                {
+                                    "slot_id": item["slot_id"],
+                                    "exercise_id": item["exercise_id"],
+                                }
+                            )
+                            item["kept"] = False
+                        elif "MOD-MIN-001" not in item["refs"]:
+                            item["refs"].append("MOD-MIN-001")
+                    if estimate() <= target:
+                        break
                 if include_main and estimate() > target:
                     for item in reversed(items):
                         if not item["kept"] or not item["essential"]:
@@ -5835,6 +5854,7 @@ def _session_fit(
                     "reason": reason,
                     "target_minutes": target,
                     "include_main": include_main,
+                    "accessories_only": accessories_only,
                     "before_minutes": before,
                     "after_minutes": after,
                     "removed_sets": removed_sets,
@@ -6742,6 +6762,35 @@ def validate_output(
             f"(DEC-RESOLVER-14 policy from YAML)",
         )
         return violations
+
+    # Schema v24 explicit accessory-only shape invariants, from
+    # typed facts only: a document stating the shape while
+    # carrying main/essential work, required patterns, the deeper
+    # main tier or a non-positive target is malformed input, and
+    # a resolved output for it is a violation.
+    minimum_facts = (document.get("session_fit") or {}).get("minimum") or {}
+    if minimum_facts.get("accessories_only"):
+        problems = []
+        if not minimum_facts.get("requested") or minimum_facts.get("include_main"):
+            problems.append("accessories_only without a requested minimum "
+                            "or with include_main")
+        target = minimum_facts.get("target_minutes")
+        if not isinstance(target, int) or isinstance(target, bool) or target <= 0:
+            problems.append(f"accessories_only target {target!r} is not positive")
+        if any(
+            isinstance(slot, dict)
+            and (slot.get("essential") or slot.get("role") == "main")
+            for slot in document.get("slots") or []
+        ):
+            problems.append("accessories_only document carries essential/main slots")
+        if (document.get("constraints") or {}).get("required_patterns"):
+            problems.append("accessories_only document carries required patterns")
+        if not document.get("slots"):
+            problems.append("accessories_only document carries no slots")
+        for problem in problems:
+            fail("accessory_only_shape_invalid", problem)
+        if problems:
+            return violations
 
     for problem in _continuity_fact_violations(document):
         fail("continuity_mismatch", problem)
@@ -7900,9 +7949,12 @@ def validate_output(
             "with patterns",
         )
     minimum_facts = fit_facts.get("minimum") or {}
-    if minimum_facts.get("requested") and minimum_facts.get(
-        "target_minutes"
-    ) not in ((fit_facts.get("config") or {}).get("targets_minutes") or []):
+    if (
+        minimum_facts.get("requested")
+        and not minimum_facts.get("accessories_only")
+        and minimum_facts.get("target_minutes")
+        not in ((fit_facts.get("config") or {}).get("targets_minutes") or [])
+    ):
         fail(
             "session_fit_mismatch",
             "session_fit.minimum target is not a configured target",

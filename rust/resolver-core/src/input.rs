@@ -5,8 +5,9 @@
 //! the core's `prepare` pass derives the policy facts it owns
 //! (calendar/DUP/competition, schema v18; safety, schema v19;
 //! training history, schema v21, with the adapter-supplied dwell counter
-//! and volume history at schema v22, and deload trigger/scope at
-//! schema v23). The
+//! and volume history at schema v22, deload trigger/scope at
+//! schema v23, and the explicit accessory-only minimum shape at
+//! schema v24). The
 //! core never reads YAML, SQLite or the clock. Missing data is
 //! explicit (`None` / `Unknown`), never an optimistic default.
 //!
@@ -24,7 +25,7 @@ use crate::rir::WorkingRir;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 23;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 24;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -1094,14 +1095,27 @@ pub struct TechniqueFacts {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-/// Minimum-session request. The target is resolved
-/// adapter-side (explicit request or the YAML default) and
-/// must be one of `config.targets_minutes`.
+/// Minimum-session request (schema v24 adds `accessories_only`).
+/// The target is resolved adapter-side (explicit request or the
+/// YAML default). A normal minimum target must be one of
+/// `config.targets_minutes`; an explicit accessory-only session
+/// is shaped adapter-side to its requested fill target, which
+/// may instead be the profile maximum, so any positive target
+/// is accepted exactly when `accessories_only` is set.
 pub struct MinimumFacts {
     pub requested: bool,
     pub target_minutes: Option<u32>,
     /// Deeper tier: essential sets may fall to the main floor.
+    /// Never set with `accessories_only`: there is no main work.
     pub include_main: bool,
+    /// Explicit accessory-only/minimum shape (schema v24): the
+    /// adapter supplied only non-essential accessory/power slots
+    /// (no main or essential slot, no required patterns), shaped
+    /// to `target_minutes`. Typed, so the core never parses the
+    /// session-type name to learn the shape. Distinct from the
+    /// accessory-only rescue, which reacts to an empty main pool
+    /// inside a requested normal session.
+    pub accessories_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

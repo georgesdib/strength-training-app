@@ -161,9 +161,15 @@ Known stubs (also in rust/README.md):
   rounding-increment facts are resolved here; request state
   (technique scope, minimum target) is stamped by the prescriber.
   The core owns all three stages, so no Python technique/minimum/
-  time-fit reducer runs flag-on. Accessory-only minimum shaping
-  remains unsupported flag-on (the shaping constants travel in
-  the document, the shape does not).
+  time-fit reducer runs flag-on. An explicitly requested
+  accessory-only/minimum session (schema v24) is shaped
+  adapter-side by the same minimum-session shape logic (synthetic
+  cross-template accessory pool, least-trained ranking, fill to
+  the requested target within the accessory set cap); the shaped
+  slots/candidates travel as raw facts with the typed
+  `session_fit.minimum.accessories_only` request, empty required
+  patterns and a non-hinge-day flag, and the core searches,
+  omits emptied slots and trims exactly as for any session.
 * Typed policy facts (schema v10): judged facts are stamped typed
   (flare severity from `domain.symptoms`, the one mild/full
   boundary; dose ceiling kind; signal/scope/quality enums;
@@ -261,7 +267,7 @@ from strength_coach.rules import registry as rules_registry
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 23
+SCHEMA_VERSION = 24
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -1506,6 +1512,9 @@ def _session_fit_facts(
             "requested": False,
             "target_minutes": None,
             "include_main": False,
+            # Schema v24 typed explicit accessory-only shape;
+            # stamped by the prescriber/exporter request path.
+            "accessories_only": False,
         },
         "time_fit": {
             "enabled": True,
@@ -1886,6 +1895,8 @@ def build_document(
     store: StoreView | None = None,
     forced_slot: ForcedSlot | None = None,
     deload_context: deload_feature.DeloadContext | None = None,
+    accessory_shape: minimum_session_mod.ResolverMinimumShape | None = None,
+    accessory_target_minutes: int | None = None,
 ) -> dict[str, Any]:
     """Resolve one input document from an open connection.
 
@@ -1903,18 +1914,60 @@ def build_document(
     The caller prunes the document to that slot before running the CLI;
     generation exports pass no forced slot and are unchanged.
     """
-    if session_type not in templates.SESSION_TYPES:
+    accessory_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
+    if session_type not in templates.SESSION_TYPES and session_type != accessory_type:
         raise ValueError(
-            f"unknown session type {session_type!r}; expected one of {templates.SESSION_TYPES}"
+            f"unknown session type {session_type!r}; expected one of "
+            f"{templates.SESSION_TYPES + (accessory_type,)}"
         )
+    if accessory_shape is not None and session_type != accessory_type:
+        raise ValueError("accessory_shape requires the accessory session type")
     view = store if store is not None else StoreView.from_connection(conn, for_date)
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
-    template = templates.SessionTemplate.from_document(
-        session_type, view.config.session_types,
-        collections_document=view.config.collections,
-        entities=taxonomy,
-        patterns_document=view.config.patterns,
-    )
+    if session_type == accessory_type:
+        # Explicit accessory-only/minimum shape (schema v24): the
+        # adapter owns shaping (synthetic cross-template pool,
+        # least-trained ranking, fill within the accessory cap —
+        # `minimum_session.build_resolver_shape`, the one shaping
+        # implementation), and supplies the shaped slots and their
+        # raw candidate facts. The caller may pass its already
+        # built shape so conversion and export share one shape;
+        # standalone export builds it here, defaulting the fill
+        # target to the YAML minimum-session default.
+        if accessory_shape is None and forced_slot is not None:
+            # Amendment load-solve against an accessory session:
+            # the document is pruned to the forced slot, so no
+            # minimum shape is built or stamped; the synthetic
+            # pool template only supplies slot/candidate facts.
+            template = minimum_session_mod.build_accessory_template(
+                body=view.config.session_types, entities=taxonomy,
+                collections_document=view.config.collections,
+                patterns_document=view.config.patterns,
+            )
+        elif accessory_shape is None:
+            target = accessory_target_minutes
+            if target is None:
+                target = minimum_session_mod.MinimumSessionConfig.from_document(
+                    view.config.minimum_session
+                ).default_target_minutes
+            accessory_shape = minimum_session_mod.build_resolver_shape(
+                view,
+                for_date=for_date,
+                session_type=accessory_type,
+                target_minutes=int(target),
+                include_main=False,
+                accessories_only=True,
+            )
+            template = accessory_shape.template
+        elif accessory_shape is not None:
+            template = accessory_shape.template
+    else:
+        template = templates.SessionTemplate.from_document(
+            session_type, view.config.session_types,
+            collections_document=view.config.collections,
+            entities=taxonomy,
+            patterns_document=view.config.patterns,
+        )
     policy = generator._policy_for_store(view)
     registry = generator._registry_for(view, taxonomy)
     main_slot = generator._main_slot(template, taxonomy)
@@ -2092,6 +2145,19 @@ def build_document(
         thresholds=thresholds,
         required_minutes=required_minutes,
     )
+    if accessory_shape is not None:
+        # The shaped target is the requested minimum target,
+        # stated typed (schema v24): it may be the profile
+        # maximum rather than a YAML minimum target, which is
+        # exactly what `accessories_only` licenses in the core.
+        session_fit["minimum"].update(
+            {
+                "requested": True,
+                "target_minutes": int(accessory_shape.note["target_minutes"]),
+                "include_main": False,
+                "accessories_only": True,
+            }
+        )
     injury_preference_doc = view.config.injury_preference or {}
     injury_enabled = bool(settings.injury_preference_enabled)
     warmup = view.features.warmup
@@ -2103,9 +2169,19 @@ def build_document(
             "session_type": session_type,
             # YAML-authoritative session-type hinge flags (schema v18,
             # issue #98 PR 1); the core derives session.hinge_day.
-            "hinge_day_by_type": templates.hinge_day_by_session_type(
-                view.config.session_types
-            ),
+            # The synthetic accessory shape is not a configured type
+            # and is not a hinge day (the same reading
+            # `templates.hinge_day_for` documents flag-off), stated
+            # in the typed mapping rather than left for the core to
+            # guess from the session-type name.
+            "hinge_day_by_type": {
+                **templates.hinge_day_by_session_type(view.config.session_types),
+                **(
+                    {minimum_session_mod.ACCESSORY_SESSION_TYPE: False}
+                    if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE
+                    else {}
+                ),
+            },
         },
         "calendar": calendar,
         "slots": slots,
@@ -2114,8 +2190,16 @@ def build_document(
             for group, alternatives in template.choose_one
         ],
         "constraints": {
-            "required_patterns": list(
-                generator._required_pattern_keys(policy, session_type, registry)
+            # An explicit accessory-only session has no main-lift
+            # coverage contract: required patterns are empty, and
+            # the core rejects a document that states otherwise
+            # for the typed shape (schema v24).
+            "required_patterns": (
+                []
+                if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE
+                else list(
+                    generator._required_pattern_keys(policy, session_type, registry)
+                )
             ),
             # Spinal spent and volume target/done/band are core-derived
             # from the volume block (schema v22); only the cap, band
@@ -2306,7 +2390,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", required=True, type=Path, help="SQLite database (read-only)")
     parser.add_argument("--date", required=True, help="session date, YYYY-MM-DD")
     parser.add_argument(
-        "--session-type", required=True, choices=templates.SESSION_TYPES
+        "--session-type", required=True,
+        choices=templates.SESSION_TYPES
+        + (minimum_session_mod.ACCESSORY_SESSION_TYPE,),
+    )
+    parser.add_argument(
+        "--minimum-target-minutes", type=int, default=None,
+        help="accessory-only fill target (default: YAML minimum-session default)",
     )
     parser.add_argument(
         "--seed",
@@ -2329,6 +2419,7 @@ def main(argv: list[str] | None = None) -> int:
             session_type=args.session_type,
             seed=args.seed,
             node_budget=args.node_budget,
+            accessory_target_minutes=args.minimum_target_minutes,
         )
     finally:
         conn.close()

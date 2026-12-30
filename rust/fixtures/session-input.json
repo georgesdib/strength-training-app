@@ -1,5 +1,5 @@
 {
-  "schema_version": 23,
+  "schema_version": 24,
   "session": {
     "date": "2027-01-04",
     "session_type": "squat",
@@ -1073,7 +1073,8 @@
     "minimum": {
       "requested": false,
       "target_minutes": null,
-      "include_main": false
+      "include_main": false,
+      "accessories_only": false
     },
     "time_fit": {
       "enabled": true,

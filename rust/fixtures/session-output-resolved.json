@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 23,
+  "schema_version": 24,
   "assignment": [
     {
       "slot_id": "power",

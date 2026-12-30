@@ -355,7 +355,10 @@ The time estimate is:
 
 Defaults: 30 seconds per execution, 30 seconds per warm-up set. The result is a planning estimate,
 not a measured duration. Accessory-only has no main lift, no required main pattern, and top set
-is not_applicable by design.
+is not_applicable by design. When a minimum trim runs over a built session it cuts exercise by
+exercise in reverse order — sets concentrated on one non-essential exercise at a time, to
+zero/gone, then the next, stopping when the target is met — never round-robin thinning across
+exercises; see [`MINIMUM-SESSION.md`](MINIMUM-SESSION.md) §3.
 
 ## 11. Fingerprint and generated snapshot
 

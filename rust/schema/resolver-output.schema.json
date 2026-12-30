@@ -1925,6 +1925,7 @@
         "reason",
         "target_minutes",
         "include_main",
+        "accessories_only",
         "before_minutes",
         "after_minutes",
         "removed_sets",
@@ -1949,6 +1950,9 @@
           "minimum": 0
         },
         "include_main": {
+          "type": "boolean"
+        },
+        "accessories_only": {
           "type": "boolean"
         },
         "before_minutes": {
@@ -2264,7 +2268,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 23
+          "const": 24
         },
         "status": {
           "const": "resolved"
@@ -2336,7 +2340,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 23
+          "const": 24
         },
         "status": {
           "const": "infeasible"
@@ -2358,5 +2362,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 23)"
+  "title": "Rust resolver output document (issue #80, schema_version 24)"
 }

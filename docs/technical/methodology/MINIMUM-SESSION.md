@@ -47,11 +47,20 @@ It is never automatic and is not selected from the calendar.
 4. final validation
 ```
 
-Default tier:
+Default tier (owner decision, 2026-12-30 — exercises before
+round-robin set thinning, on both resolver paths):
 
-1. reduce non-essential accessory sets, from the end of the template backwards;
-2. stop at one accessory set;
-3. if still over target, remove non-essential accessory exercises from the end;
+1. trim sets exercise by exercise from the end of the template
+   backwards: concentrate the cut on one non-essential exercise
+   at a time, one set at a time, to zero — when the exercise is
+   gone — then repeat with the next exercise;
+2. stop as soon as the target is met, which may leave the
+   exercise being trimmed with fewer sets; earlier exercises
+   keep their planned dose instead of every exercise being
+   thinned to the floor;
+3. the accessory floor (`accessory_floor_sets`) bounds only the
+   last remaining item, so a minimum session is never trimmed
+   to empty;
 4. preserve every essential/main-lift item and all warm-up sets.
 
 Deeper explicit tier (`--minimum-include-main` / UI checkbox):
@@ -154,7 +163,14 @@ still raise; no main lift is restored or substituted.
 With the flagged Rust prescriber the rescue instead happens inside the requested template and
 keeps the requested `session_type`; `rust/README.md` and
 [`RUST-RESOLVER-AS-IMPLEMENTED.md`](RUST-RESOLVER-AS-IMPLEMENTED.md) §6.2 own that shape. The
-effective target rule is the same.
+effective target rule is the same. An explicitly requested
+accessory-only session is likewise supported flag-on (schema
+v24): the adapter shapes it with the same pre-assignment shape
+above and the Rust core resolves the shaped slots under the
+typed `accessories_only` request, omitting slots whose pools
+are emptied and trimming exercise-by-exercise if the winner
+exceeds the target; the note merges shape provenance with the
+core trim outcome.
 
 ## 4. Time estimate
 
