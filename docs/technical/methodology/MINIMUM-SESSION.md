@@ -80,10 +80,12 @@ their planned count up to `accessory_max_sets`);
 The operation is deterministic and cites `MOD-MIN-001`. Optional patterns are ordered by
 last-trained date within `pattern_history_days` (default 84); ties keep template order. Required
 patterns are filtered from the **eligible candidate patterns** of the retained slots, not from a
-slot's template-default exercise. A required pattern with no eligible candidate in any slot is an
-error, not silently dropped; assignment still has to cover each retained required pattern with a
-distinct slot. If floors prevent reaching the target, the result is `partial`; the shape is still
-shown and remains executable.
+slot's template-default exercise. A required pattern no eligible candidate can cover — including
+one the template structurally contains but every covering candidate is ineligible — is dropped
+and recorded in `omitted_required_patterns`; a required pattern the template cannot structurally
+cover still errors. Assignment still has to cover each retained required pattern with a distinct
+slot. If floors prevent reaching the target, the result is `partial`; the shape is still shown
+and remains executable.
 
 **Accessories only** is an explicit separate mode. It omits the main and secondary lifts, keeps
 only accessory slots, and is not a normal main-lift session. A requested top set is reported

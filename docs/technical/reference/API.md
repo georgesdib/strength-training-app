@@ -330,12 +330,14 @@ re-anchor the cycle; existing rows remain part of the effective anchor.
 
 An automatic request keeps the session the athlete can still train: when no identity covers
 every required pattern but a family's **main lift** is eligible, the scheduler selects that
-family and the resolver omits only the slots with no eligible candidate. The omission keeps full
-sets and records each slot's actual `cause` (`injury`, `constraint`, `preference`, `suitability`,
-`pattern`, `no_candidates` or `mixed`), `reason` and counted exclusions. The note is
-`injury_modified` only when an active injury link caused an omission; every other empty-pool
-fallback is the neutral `modified_session` note with the same shape. A requested bench family with
-no eligible main lift still fails.
+family; the resolver omits slots with no eligible candidate and relaxes required patterns the
+surviving eligible slots cannot cover (recorded in `omitted_required_patterns` and a warning).
+The omission keeps full sets and records each slot's actual `cause` (`injury`, `constraint`,
+`preference`, `suitability`, `pattern`, `no_candidates` or `mixed`), `reason` and counted
+exclusions. The modification note is `injury_modified` only when an active injury link caused an
+omitted slot; every other empty-pool fallback is the neutral `modified_session` note with the
+same shape. A pattern-only relaxation is carried in the resolver metadata and warning without a
+slot omission. A requested bench family with no eligible main lift still fails.
 
 Only when **no main lift** is eligible does the scheduler return `409` with
 `{"code": "no_session_available", "reasons": {<session_type>: <reason>}, "suggestions": [...]}`

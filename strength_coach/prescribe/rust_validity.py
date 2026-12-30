@@ -5381,6 +5381,76 @@ def _uncovered_required(
     return uncovered
 
 
+def _uncovered_required_units(
+    required: list[str], units: list[list[dict[str, Any]]]
+) -> list[str]:
+    """Required patterns not matchable to distinct eligible search units (Kuhn)."""
+    adjacency = [
+        [
+            unit_index
+            for unit_index, candidates in enumerate(units)
+            if any(_covers(candidate, pattern) for candidate in candidates)
+        ]
+        for pattern in required
+    ]
+    matched_unit: dict[int, int] = {}
+
+    def augment(pattern_index: int, seen: set[int]) -> bool:
+        for unit_index in adjacency[pattern_index]:
+            if unit_index in seen:
+                continue
+            seen.add(unit_index)
+            if unit_index not in matched_unit or augment(
+                matched_unit[unit_index], seen
+            ):
+                matched_unit[unit_index] = pattern_index
+                return True
+        return False
+
+    uncovered: list[str] = []
+    for index, pattern in enumerate(required):
+        if not augment(index, set()):
+            uncovered.append(pattern)
+    return uncovered
+
+
+def _eligible_units(
+    document: dict[str, Any],
+    eligibility: dict[str, Any],
+    accessory_plan: dict[str, Any] | None,
+) -> list[list[dict[str, Any]]]:
+    """Eligible candidate pools grouped as search units (slots or choose-one groups)."""
+    slots = [slot for slot in document.get("slots") or [] if isinstance(slot, dict)]
+    groups = [
+        group
+        for group in document.get("choose_one_groups") or []
+        if isinstance(group, dict)
+    ]
+    grouped: set[str] = set()
+    units: list[list[dict[str, Any]]] = []
+    for group in groups:
+        group_slots = group.get("slot_ids") or []
+        candidates: list[dict[str, Any]] = []
+        for slot in slots:
+            if slot.get("id") not in group_slots:
+                continue
+            grouped.add(str(slot.get("id")))
+            if accessory_plan is not None and slot.get("essential"):
+                continue
+            candidates.extend(_eligible(slot, eligibility))
+        if candidates:
+            units.append(candidates)
+    for slot in slots:
+        if str(slot.get("id")) in grouped:
+            continue
+        if accessory_plan is not None and slot.get("essential"):
+            continue
+        candidates = _eligible(slot, eligibility)
+        if candidates:
+            units.append(candidates)
+    return units
+
+
 def _structural_violations(output: dict[str, Any]) -> list[Violation]:
     """Shape violations in a malformed output document.
 
@@ -6403,12 +6473,13 @@ def validate_output(
     required = constraints.get("required_patterns") or []
     uncovered = _uncovered_required(required, [c for _s, c, _e in pretrim_chosen])
     # Relaxation is structural (omitted_required_patterns), never
-    # parsed from the warning message. A relaxed pattern is excused
-    # only when no eligible candidate in any slot could cover it;
-    # coverage is `_covers` (volume-target key or raw pattern), the
-    # same semantics as search/relaxation, so a mapped pattern
-    # (hamstring_eccentric -> knee_flexion) coverable by an eligible
-    # candidate is an over-relaxation, not an excuse.
+    # parsed from the warning message. Coverage is `_covers`
+    # (volume-target key or raw pattern), the same semantics as
+    # search/relaxation. A relaxed occurrence is excused only when the
+    # surviving eligible units cannot match every kept requirement to a
+    # distinct unit (an injury can empty a slot, or one choose-one group
+    # can be the only cover for two requirements); a mapped pattern
+    # still coverable by the eligible units is an over-relaxation.
     relaxed = list(output.get("omitted_required_patterns") or [])
     for pattern in sorted(set(relaxed)):
         if pattern not in required:
@@ -6418,22 +6489,34 @@ def validate_output(
                 "not a required pattern",
             )
             continue
-        covering_slots = sum(
-            1
-            for slot in slots
-            if (accessory_plan is None or not slot.get("essential"))
-            and any(
-                _covers(candidate, pattern)
-                for candidate in _eligible(slot, eligibility)
+        if relaxed.count(pattern) > required.count(pattern):
+            fail(
+                "required_pattern_uncovered",
+                f"omitted_required_patterns names {pattern!r} "
+                f"{relaxed.count(pattern)}x but it is required "
+                f"{required.count(pattern)}x",
             )
+    kept_required = list(required)
+    for pattern in relaxed:
+        if pattern in kept_required:
+            kept_required.remove(pattern)
+    units = _eligible_units(document, eligibility, accessory_plan)
+    missing_units = _uncovered_required_units(kept_required, units)
+    if missing_units:
+        fail(
+            "required_pattern_uncovered",
+            "required patterns not coverable by distinct eligible slots: "
+            f"{missing_units}",
         )
-        excusable = max(0, required.count(pattern) - covering_slots)
-        if relaxed.count(pattern) > excusable:
+    for pattern in sorted(set(relaxed)):
+        if pattern in required and not _uncovered_required_units(
+            [*kept_required, pattern], units
+        ):
             fail(
                 "required_pattern_uncovered",
                 f"required pattern {pattern!r} relaxed "
-                f"{relaxed.count(pattern)}x although eligible candidates "
-                f"in {covering_slots} slot(s) cover it",
+                f"{relaxed.count(pattern)}x although the eligible slots "
+                "can still cover it",
             )
     if uncovered and relaxed:
         uncovered = [pattern for pattern in uncovered if pattern not in relaxed]

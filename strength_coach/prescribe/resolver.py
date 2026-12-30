@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any
@@ -194,6 +194,27 @@ def _prune_empty_slots(
     ]
     note = _modification_payload(omitted_slots, sorted(dropped))
     return template.pruned({slot.id for slot in kept}), new_policy, note
+
+
+def _relax_required_patterns(
+    policy: resolver_policy.ResolverPolicy,
+    session_type: str,
+    omitted: Sequence[str],
+) -> resolver_policy.ResolverPolicy:
+    """Remove relaxed required patterns from the policy the beam and validity check use.
+
+    `omitted` is the raw-name tuple from `CandidatePools`; the pool builder already made
+    the decision, so this only keeps the policy passed to the evaluator and final
+    validation on the same effective coverage set.
+    """
+    if not omitted:
+        return policy
+    drop = {str(pattern) for pattern in omitted}
+    required = dict(policy.required_patterns)
+    required[session_type] = tuple(
+        pattern for pattern in required.get(session_type, ()) if pattern not in drop
+    )
+    return replace(policy, required_patterns=MappingProxyType(required))
 
 
 def _stage_evaluator(
@@ -648,6 +669,10 @@ def _candidate_pools_with_fallback(
             templates_body=_templates_body(inputs),
             seed=seed,
         )
+        policy = _relax_required_patterns(
+            policy, session_type, pools.omitted_required_patterns
+        )
+        inputs = replace(inputs, resolver_policy=policy)
         return pools, policy, inputs, None
     except Exception as exc:
         # A blocked support slot must not discard an otherwise trainable session. Keep the
@@ -723,6 +748,10 @@ def _candidate_pools_with_fallback(
                 cause=retry,
                 details={"for_date": for_date, "session_type": session_type},
             ) from retry
+        policy = _relax_required_patterns(
+            policy, session_type, pools.omitted_required_patterns
+        )
+        inputs = replace(inputs, resolver_policy=policy)
         return pools, policy, inputs, modification_note
 
 
@@ -1044,6 +1073,7 @@ def _generated_session_snapshot(
         "pending_ratings": pending_ratings,
         "choose_one": generated_session["choose_one"],
         "pool_warnings": list(pools.warnings),
+        "omitted_required_patterns": list(pools.omitted_required_patterns),
         "generated_session": generated_session,
     }
     return generated_session, metadata

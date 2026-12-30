@@ -313,16 +313,21 @@ omitted with a warning (`slot_skipped_no_eligible_candidate` /
 `choose_one_group_skipped_no_eligible_candidate`) — essential flag
 or not, never a voluntary skip when options exist. This is the
 injury-modified-session principle (DEC-RESOLVER-38): the athlete
-keeps the main lift and every safe slot; required patterns only
-omitted slots could cover are relaxed with a
-`required_patterns_relaxed_omitted_slots` warning. Typed
-infeasibility is reserved for the main lift: main slot empty
-(`no_eligible_candidate`), main choose-one group empty
-(`choose_one_unsatisfiable`), required pattern uncoverable by the
-remaining slots (`required_pattern_uncovered`), spinal cap
-(`spinal_cap`), or budget exhaustion with no assignment. A skipped slot that was the only
-cover for a required pattern therefore still yields
-`required_pattern_uncovered`, not a quiet omission.
+keeps the main lift and every safe slot. Required-pattern coverage is
+eligibility-aware: a required pattern is relaxed when the surviving
+eligible units cannot match every requirement to distinct units —
+because its covering slot was omitted, no eligible candidate in a
+surviving slot covers it, or one choose-one unit is the only cover
+for two requirements. The relaxed patterns are listed in
+`omitted_required_patterns` and warned
+(`required_patterns_relaxed_omitted_slots` when only omitted slots
+could cover them, `required_patterns_relaxed_unavailable` otherwise).
+A pattern no slot's candidates can structurally cover is never
+relaxed; it remains `required_pattern_uncovered`. Typed infeasibility
+is reserved for the main lift: main slot empty (`no_eligible_candidate`),
+main choose-one group empty (`choose_one_unsatisfiable`), structurally
+uncoverable required pattern (`required_pattern_uncovered`), spinal
+cap (`spinal_cap`), or budget exhaustion with no assignment.
 
 ### Evaluator and role quality (`evaluator.rs`, `role_quality.rs`)
 
@@ -599,8 +604,7 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 |---|---|
 | `schema_version` | Output version, currently `22`. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
-| `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them (empty when none). Consumers must read this field, never parse the `required_patterns_relaxed_omitted_slots` warning. The validity checker excuses an uncovered pattern only when it is listed here and no eligible candidate could cover it. |
-| `omitted_required_patterns[]` | Structural list of required patterns relaxed because only omitted slots could cover them. Consumers read this field, never parse the warning. |
+| `omitted_required_patterns[]` | Structural list of required patterns relaxed because the surviving eligible units cannot cover them (empty when none): omitted slots, no eligible covering candidate in a surviving slot, or a distinct-unit conflict. Consumers must read this field, never parse the warnings. The validity checker excuses an uncovered occurrence only when the kept requirements stay matchable to distinct eligible units and the listed occurrence could not be added back. |
 | `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Final prescribed sets (template + under-MEV − deload/dose − trims, spinal removals absent); the quality key's volume remains selection-time, pre-reduction, so a deliberate deload does not fight the band that chose the session. Ledger rows exist only for constrained volume groups. |
 | `time_estimate_minutes` | Final sets/rest + warm-up allowance estimate. |
 | `diagnostics` / `warnings[]` | Below. Warnings: `code`, `message`, optional `slot_id` — structured first, prose second. Codes include `needs_load_basis`, `dwell_all_at_cap`, `slot_skipped_no_eligible_candidate`, `choose_one_group_skipped_no_eligible_candidate`, `search_budget_bound`, `unrated_selected`, `unknown_load_basis`, plus the programme warnings `dup_week`, maximal-hinge, `under_mev_applied` (`MOD-VOL-002: …`), under-MEV injury (`MOD-INJURY-001: …`) and the load-reduction warnings `load_adjustment`, `deload_applied`, `deload_suggestion`, `back_flare` (`MOD-BACK-001: …`), `continuity` (`MOD-GAP-001: …`), `load_stack_cap`, trim warnings `exposure_trim`/`volume_cap_over_mrv`/`volume_cap`/`spinal_trim` and session-fit warnings `technique_throttle`/`minimum_session`/`time_fit`/`top_set_resize` and `accessory_only_fallback`, documented message shapes (exposure take is the configured take). Diagnostics carry the always-present `continuity` outcome (band rows + amended items; infeasible: bands echo, no items), the always-present `accessory_only` outcome (`applied`, `status`, main/omitted essential slots, effective target, before/after minutes, added/capped sets, filled rows; infeasible states whether rescue was attempted), and `technique`/`minimum`/`time_fit` outcomes (null when unrequested/disabled; infeasible always null), including `removed_slots` the checker reconstructs the pre-fit winner from. Programme/load-reduction warnings do not count in the quality-key warning count, so they cannot steer selection. |
@@ -636,8 +640,9 @@ Excluded counts use the documented omission vocabulary
 `dwell_cap` and eligible candidates are never counted. Cause/reason
 follow the documented omission rules: the injury-modified label
 appears only when an injury-excluded candidate would otherwise have
-been eligible. Structural `omitted_required_patterns` is carried
-into the `injury_modified`/`modified_session` note.
+been eligible. Structural `omitted_required_patterns` is carried in
+the resolver metadata, and in the `injury_modified`/`modified_session`
+note when a slot was omitted.
 
 The snapshot `rust` block persists full diagnostics
 (`exclusions`, `dwell_ordering`, `search_order`, `search`,

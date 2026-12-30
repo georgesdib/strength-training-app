@@ -1115,6 +1115,38 @@ fn searchable_units(
     Ok((searchable, omitted, plan))
 }
 
+/// Whether every required pattern matches a distinct searchable unit option.
+///
+/// This is the same maximum-matching rule the search pruning and the
+/// infeasibility classifier use, so relaxation keeps exactly the patterns a
+/// complete assignment could still cover.
+fn required_patterns_matchable(
+    patterns: &[String],
+    searchable: &[search::Unit],
+    input: &ResolverInput,
+) -> bool {
+    let adjacency: Vec<Vec<usize>> = patterns
+        .iter()
+        .map(|pattern| {
+            searchable
+                .iter()
+                .enumerate()
+                .filter(|(_, unit)| {
+                    unit.options.iter().any(|option| {
+                        evaluator::covers(
+                            &input.slots[option.slot_index].candidates[option.candidate_index],
+                            pattern,
+                        )
+                    })
+                })
+                .map(|(index, _)| index)
+                .collect()
+        })
+        .collect();
+    let matched = evaluator::max_matching(&adjacency, searchable.len());
+    matched.iter().all(Option::is_some)
+}
+
 /// Typed infeasibility before search (empty main pool, or an
 /// accessory rescue with nothing left to prescribe).
 #[allow(clippy::too_many_arguments)]
@@ -1538,56 +1570,89 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             Ok(pair) => pair,
             Err(output) => return Ok(*output),
         };
-    // Relax required patterns only omitted slots could cover
+    // Relax required patterns the eligible pools cannot cover
     // (injury-modified session): keep as many occurrences as the
-    // searchable units can cover with distinct slots.
+    // searchable units can cover with distinct slots. A pattern the
+    // template cannot structurally cover at all is not excused, so a
+    // broken policy fails instead of silently dropping a requirement.
     let mut effective_owned: Option<ResolverInput> = None;
     let mut omitted_required_patterns: Vec<String> = Vec::new();
-    if !omitted.is_empty() {
+    if !input.constraints.required_patterns.is_empty() {
         let mut kept: Vec<String> = Vec::new();
-        let mut relaxed: Vec<String> = Vec::new();
+        let mut matchable: Vec<String> = Vec::new();
+        let mut relaxed_omitted: Vec<String> = Vec::new();
+        let mut relaxed_unavailable: Vec<String> = Vec::new();
         for pattern in &input.constraints.required_patterns {
             // Coverage is the evaluator's `covers` everywhere (search,
             // relaxation, checker): required keys are materialised
             // volume-target keys, so a mapped pattern
             // (squat_unilateral -> squat, hamstring_eccentric ->
             // knee_flexion, power_throw -> power_jump) covers its key.
-            // Exact-pattern checks here over-relaxed searchable mapped
-            // coverage and failed to relax omitted mapped coverage.
-            let coverable = searchable
-                .iter()
-                .filter(|unit| {
-                    unit.options.iter().any(|option| {
-                        evaluator::covers(
-                            &input.slots[option.slot_index].candidates[option.candidate_index],
-                            pattern,
-                        )
-                    })
+            let structurally_coverable = input.slots.iter().any(|slot| {
+                slot.candidates
+                    .iter()
+                    .any(|candidate| evaluator::covers(candidate, pattern))
+            });
+            if !structurally_coverable {
+                kept.push(pattern.clone());
+                continue;
+            }
+            // Keep the pattern only when the surviving eligible units can
+            // still match every kept requirement to a distinct unit; a
+            // conflicting later pattern is the one relaxed, in policy order.
+            let mut trial = matchable.clone();
+            trial.push(pattern.clone());
+            if required_patterns_matchable(&trial, &searchable, input) {
+                matchable.push(pattern.clone());
+                kept.push(pattern.clone());
+                continue;
+            }
+            omitted_required_patterns.push(pattern.clone());
+            let searchable_covers = searchable.iter().any(|unit| {
+                unit.options.iter().any(|option| {
+                    evaluator::covers(
+                        &input.slots[option.slot_index].candidates[option.candidate_index],
+                        pattern,
+                    )
                 })
-                .count();
-            let already = kept.iter().filter(|p| *p == pattern).count();
-            let omitted_could_cover = omitted.iter().any(|&index| {
+            });
+            let omitted_covers = omitted.iter().any(|&index| {
                 input.slots[index]
                     .candidates
                     .iter()
                     .any(|candidate| evaluator::covers(candidate, pattern))
             });
-            if already < coverable || !omitted_could_cover {
-                kept.push(pattern.clone());
+            if !searchable_covers && omitted_covers {
+                relaxed_omitted.push(pattern.clone());
             } else {
-                relaxed.push(pattern.clone());
+                relaxed_unavailable.push(pattern.clone());
             }
         }
-        if !relaxed.is_empty() {
-            warnings.push(Warning {
-                code: "required_patterns_relaxed_omitted_slots".to_string(),
-                message: format!(
-                    "required pattern(s) {} relaxed: only omitted slot(s) could cover them",
-                    relaxed.join(", ")
-                ),
-                slot_id: None,
-            });
-            omitted_required_patterns = relaxed;
+        if !omitted_required_patterns.is_empty() {
+            if !relaxed_omitted.is_empty() {
+                relaxed_omitted.sort();
+                relaxed_omitted.dedup();
+                warnings.push(Warning {
+                    code: "required_patterns_relaxed_omitted_slots".to_string(),
+                    message: format!(
+                        "required pattern(s) {} relaxed: only omitted slot(s) could cover them",
+                        relaxed_omitted.join(", ")
+                    ),
+                    slot_id: None,
+                });
+            }
+            if !relaxed_unavailable.is_empty() {
+                relaxed_unavailable.sort();
+                relaxed_unavailable.dedup();
+                warnings.push(Warning {
+                    code: "required_patterns_relaxed_unavailable".to_string(),
+                    message: format!(
+                        "required pattern(s) {} relaxed: the remaining eligible slots cannot cover them",
+                        relaxed_unavailable.join(", ")
+                    ),
+                    slot_id: None,
+                });
+            }
             let mut owned = input.clone();
             owned.constraints.required_patterns = kept;
             effective_owned = Some(owned);
@@ -2483,6 +2548,93 @@ mod tests {
             .iter()
             .any(|w| w.code == "required_patterns_relaxed_omitted_slots"
                 && w.message.contains("knee_flexion")));
+    }
+
+    #[test]
+    fn surviving_slot_uncoverable_required_pattern_relaxes() {
+        // A multi-pattern accessory slot survives on a safe pattern while
+        // every candidate covering the required pattern is injury-excluded.
+        // The slot is not omitted, so the old omitted-slot-only relaxation
+        // missed it and failed the whole session.
+        let mut doc = input();
+        let mut pull = candidate("row_pull", "horizontal_pull");
+        pull.injury_excluded = true;
+        let rear = candidate("rear_ext", "rear_delt_pull");
+        let mut row = slot("accessory_row", Role::Accessory, false, vec![pull, rear]);
+        row.scheme.sets = 2;
+        row.scheme.rest_seconds = Some(60);
+        doc.slots.push(row);
+        doc.constraints.required_patterns = vec!["squat".into(), "horizontal_pull".into()];
+        let output = resolve_document(&doc).unwrap();
+        let (assignment, _, warnings) = resolved(output.clone());
+        assert_eq!(
+            assignment,
+            vec!["main=a".to_string(), "accessory_row=rear_ext".to_string()]
+        );
+        assert!(warnings.iter().any(|w| {
+            w.code == "required_patterns_relaxed_unavailable"
+                && w.message.contains("horizontal_pull")
+        }));
+        if let ResolverOutput::Resolved {
+            omitted_required_patterns,
+            ..
+        } = &output
+        {
+            assert_eq!(
+                omitted_required_patterns,
+                &vec!["horizontal_pull".to_string()]
+            );
+        } else {
+            panic!("expected resolved");
+        }
+    }
+
+    #[test]
+    fn conflicting_required_patterns_relax_the_later_one() {
+        // One choose-one unit is the only cover for two required patterns.
+        // Keeping both makes the search impossible; the later pattern relaxes
+        // while the earlier one keeps its matching slot.
+        let mut doc = input();
+        doc.slots.push(slot(
+            "opt_a",
+            Role::Accessory,
+            false,
+            vec![candidate("row", "horizontal_pull")],
+        ));
+        doc.slots.push(slot(
+            "opt_b",
+            Role::Accessory,
+            false,
+            vec![candidate("swing", "hinge_ballistic")],
+        ));
+        doc.choose_one_groups = vec![ChooseOneGroup {
+            id: "optional".into(),
+            slot_ids: vec!["opt_a".into(), "opt_b".into()],
+        }];
+        doc.constraints.required_patterns = vec![
+            "squat".into(),
+            "horizontal_pull".into(),
+            "hinge_ballistic".into(),
+        ];
+        let output = resolve_document(&doc).unwrap();
+        let (assignment, _, warnings) = resolved(output.clone());
+        assert_eq!(assignment.len(), 2);
+        assert!(warnings.iter().any(|w| {
+            w.code == "required_patterns_relaxed_unavailable"
+                && w.message.contains("hinge_ballistic")
+        }));
+        if let ResolverOutput::Resolved {
+            omitted_required_patterns,
+            ..
+        } = &output
+        {
+            assert_eq!(
+                omitted_required_patterns,
+                &vec!["hinge_ballistic".to_string()]
+            );
+        } else {
+            panic!("expected resolved");
+        }
     }
 
     #[test]

@@ -289,6 +289,43 @@ def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(
     assert "squat" in patterns
 
 
+def test_surviving_multi_pattern_slot_relaxes_an_unavailable_required_pattern():
+    """A level-1 biceps reading excludes pull candidates but leaves the row slot alive.
+
+    The squat template still covers horizontal_push and all other requirements; only
+    horizontal_pull has no eligible candidate left. The session must build with that
+    requirement recorded as relaxed, not fail because the slot survives on rear-delt work.
+    """
+    store = db.Store(":memory:")
+    try:
+        _seed(store.connection, constraint=False)
+        repositories.append_symptom(
+            store.connection, logged_on=DAY, timing="pre_session",
+            region="biceps", level=1,
+        )
+        availability = schedule.availability(store.connection, DAY)
+        assert availability["squat"]["available"] is True
+        prescription = build_prescription(
+            store.connection, for_date=DAY, session_type="squat",
+        )
+    finally:
+        store.close()
+    taxonomy = exercises.taxonomy().entities
+    patterns = {
+        (taxonomy.get(item.exercise_id) or {}).get("pattern")
+        for item in prescription.items
+    }
+    assert "squat" in patterns
+    assert "horizontal_pull" not in patterns
+    assert prescription.notes["resolver"]["omitted_required_patterns"] == [
+        "horizontal_pull"
+    ]
+    assert any(
+        "horizontal_pull" in warning and "relaxed" in warning
+        for warning in prescription.warnings
+    )
+
+
 def test_an_active_injury_keeps_the_injury_modified_label():
     store = db.Store(":memory:")
     try:

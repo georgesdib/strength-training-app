@@ -113,6 +113,9 @@ class CandidatePools:
     policy_digest: str
     catalogue_digest: str
     required_patterns: tuple[str, ...] = ()
+    #: Required patterns relaxed because the surviving eligible units could not cover
+    #: them. Raw policy names, in policy order; recorded so the build stays auditable.
+    omitted_required_patterns: tuple[str, ...] = ()
     candidate_patterns: Mapping[str, Mapping[str, str | None]] = field(
         default_factory=dict
     )
@@ -1004,7 +1007,7 @@ def candidate_pools_from_store(
         for exercise_id, _reason in store.constraints(sorted(all_candidates)).vetoes
     }
 
-    available, reason, auto_by_slot = _structure_check(
+    available, reason, auto_by_slot, required_patterns, relaxed_required = _structure_check(
         template, policy, main_slot, raw_pools, vetoed, active_linked,
         suitability, dwell_counts, settings, taxonomy, registry,
     )
@@ -1037,6 +1040,11 @@ def candidate_pools_from_store(
     # Slots emptied solely by pattern disablement are skipped with a warning,
     # not a build failure: prune them from the template the beam searches.
     pool_warnings = list(_disabled_required_warnings(policy, session_type, registry))
+    if relaxed_required:
+        pool_warnings.append(
+            "required pattern(s) " + ", ".join(relaxed_required)
+            + " relaxed: the remaining eligible slots cannot cover them"
+        )
     kept_slots = []
     for slot in template.slots:
         if not ordered.get(slot.id) and _slot_disabled_only(
@@ -1065,7 +1073,8 @@ def candidate_pools_from_store(
         main_slot=main_slot,
         policy_digest=policy.digest,
         catalogue_digest=catalogue_digest,
-        required_patterns=_required_pattern_keys(policy, session_type, registry),
+        required_patterns=required_patterns,
+        omitted_required_patterns=relaxed_required,
         candidate_patterns={
             slot.id: {
                 exercise_id: _pattern_key(exercise_id, taxonomy, registry)
@@ -1168,8 +1177,15 @@ def _structure_check(
     settings: ResolverSettings,
     taxonomy: Mapping[str, Mapping[str, Any]],
     registry: pattern_registry.PatternRegistry | None = None,
-) -> tuple[bool, str, dict[str, list[str]]]:
-    """One authoritative automatic-candidate and slot-pattern feasibility check."""
+) -> tuple[bool, str, dict[str, list[str]], tuple[str, ...], tuple[str, ...]]:
+    """One authoritative automatic-candidate and slot-pattern feasibility check.
+
+    Required patterns the surviving eligible units cannot cover are relaxable when the
+    template structurally contains them (for example every horizontal-pull candidate is
+    injury-excluded while the row slot survives on rear-delt work, or one choose-one unit
+    is the only cover for two requirements); the relaxed raw names are returned separately.
+    A pattern the template cannot structurally cover is kept and still blocks the session.
+    """
     auto_by_slot: dict[str, list[str]] = {}
     empty_slot: str | None = None
     for slot in template.slots:
@@ -1201,12 +1217,6 @@ def _structure_check(
             )
         auto_by_slot[slot.id] = auto
 
-    if empty_slot is not None:
-        return (
-            False,
-            f"slot {empty_slot!r}: no automatically eligible candidate",
-            auto_by_slot,
-        )
     patterns_by_slot = {}
     for slot_id, auto in auto_by_slot.items():
         group = template.group_of(slot_id)
@@ -1216,6 +1226,17 @@ def _structure_check(
             key = _pattern_key(exercise_id, taxonomy, registry)
             if key is not None:
                 bucket.add(key)
+    required, relaxed = _effective_required_patterns(
+        template, policy, pools, patterns_by_slot, taxonomy, registry,
+    )
+    if empty_slot is not None:
+        return (
+            False,
+            f"slot {empty_slot!r}: no automatically eligible candidate",
+            auto_by_slot,
+            required,
+            relaxed,
+        )
     # A group with no usable alternative at all is an empty slot.
     for group, alternatives in template.choose_one:
         if not any(auto_by_slot.get(alt) for alt in alternatives):
@@ -1223,8 +1244,9 @@ def _structure_check(
                 False,
                 f"choose_one group {group!r}: no automatically eligible candidate",
                 auto_by_slot,
+                required,
+                relaxed,
             )
-    required = _required_pattern_keys(policy, template.session_type, registry)
     if not _patterns_assignable(required, patterns_by_slot):
         missing = [
             key
@@ -1236,8 +1258,57 @@ def _structure_check(
             False,
             f"required patterns cannot be assigned to distinct slots{detail}",
             auto_by_slot,
+            required,
+            relaxed,
         )
-    return True, "", auto_by_slot
+    return True, "", auto_by_slot, required, relaxed
+
+
+def _effective_required_patterns(
+    template: templates.SessionTemplate,
+    policy: resolver_policy.ResolverPolicy,
+    pools: Mapping[str, Sequence[str]],
+    patterns_by_slot: Mapping[str, set[str]],
+    taxonomy: Mapping[str, Mapping[str, Any]],
+    registry: pattern_registry.PatternRegistry | None = None,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Required volume keys still coverable by eligible pools, and relaxed raw names.
+
+    A required pattern is relaxed when its key is structurally present in the template's
+    pools but the surviving eligible units cannot match it to a distinct slot alongside the
+    patterns already kept (for example every horizontal-pull candidate is injury-excluded,
+    or one choose-one group is the only cover for two unrelated requirements). Kept patterns
+    are normalised to their volume-target keys; relaxed names stay as the policy wrote them
+    so the omission note and validity check compare the same vocabulary.
+    """
+    required_raw = [
+        pattern
+        for pattern in policy.required_patterns.get(template.session_type, ())
+        if registry is None
+        or pattern not in registry.entries
+        or registry.is_enabled(pattern)
+    ]
+    structural_keys = {
+        key
+        for slot in template.slots
+        for exercise_id in pools.get(slot.id, ())
+        if (key := _pattern_key(exercise_id, taxonomy, registry)) is not None
+    }
+    kept_keys: list[str] = []
+    matchable_keys: list[str] = []
+    relaxed: list[str] = []
+    for pattern in required_raw:
+        key = volume.volume_target_key(pattern, registry=registry, unregistered="raw")
+        if key not in structural_keys:
+            kept_keys.append(key)
+            continue
+        trial = [*matchable_keys, key]
+        if _patterns_assignable(trial, patterns_by_slot):
+            kept_keys.append(key)
+            matchable_keys.append(key)
+        else:
+            relaxed.append(pattern)
+    return tuple(kept_keys), tuple(relaxed)
 
 
 def required_pattern_violations(
@@ -1318,7 +1389,7 @@ def session_availability(
         all_candidates = sorted({item for ids in pools.values() for item in ids})
         report = store.constraints(all_candidates)
         vetoed = {exercise_id for exercise_id, _reason in report.vetoes}
-        available, reason, _auto = _structure_check(
+        available, reason, _auto, _required, _relaxed = _structure_check(
             template, policy, main_slot, pools, vetoed, active_injury,
             suitability, dwell_counts, settings, taxonomy,
             _registry_for(store, taxonomy),

@@ -201,11 +201,16 @@ only assignable candidates and preview filtering is adapter work.
 An empty non-main slot or choose-one group is **omitted with a
 warning**, essential flag or not — the injury-modified-session
 principle (DEC-RESOLVER-38): keep the main lift and every safe slot.
-Required patterns only omitted slots could cover are relaxed
-structurally (`omitted_required_patterns`, §8). Typed infeasibility is
-reserved for the main lift, uncoverable required patterns, spinal cap,
-or budget exhaustion with no complete assignment. The algorithm never
-quietly improvises a fallback.
+Required-pattern coverage is eligibility-aware: a required pattern is
+relaxed structurally (`omitted_required_patterns`, §8) when the
+surviving eligible units cannot match every requirement to distinct
+units — its covering slot was omitted, no eligible candidate in a
+surviving slot covers it, or one choose-one unit is the only cover for
+two requirements. A pattern no slot's candidates can structurally
+cover is never relaxed; it remains `required_pattern_uncovered`.
+Typed infeasibility is reserved for the main lift, structurally
+uncoverable required patterns, spinal cap, or budget exhaustion with no
+complete assignment. The algorithm never quietly improvises a fallback.
 
 Required-pattern coverage has one semantics everywhere — search,
 relaxation, and the validity checker's excuse logic all use the same
@@ -688,8 +693,9 @@ explicit everywhere it matters:
 - Every essential slot (main and secondary) is omitted; non-essential
   power/accessory/choose-one work remains searchable. Essential
   choose-one alternatives are filtered out in rescue mode. Required
-  patterns relax only when only omitted essential/empty slots could
-  cover them.
+  patterns relax when the surviving eligible accessory units cannot
+  cover them — omitted essential/empty slots, no eligible candidate in
+  a surviving slot, or a distinct-unit conflict.
 - The core emits `accessory_only_fallback` warning prose naming the
   requested session type, omitted essential slots and effective target.
   `diagnostics.accessory_only` is always present with `applied`,
@@ -830,8 +836,9 @@ app/watch/offline/amend consume it unchanged:
   `unrated_pending_confirmation`, `will_do_preference`, …) and the
   documented cause/label rules (injury only when actually causal).
 - `omitted_required_patterns` is carried structurally from core
-  output into the modified/injury-modified session notes; warning prose
-  is never parsed.
+  output into the resolver metadata, and into the
+  modified/injury-modified session notes when a slot was omitted;
+  warning prose is never parsed.
 - The persisted `rust` block carries the audit diagnostics:
   exclusions, dwell ordering, search order, search stats, limitations,
   quality key, undulation, under-MEV, continuity, accessory-only,

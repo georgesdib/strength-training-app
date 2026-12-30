@@ -1081,6 +1081,58 @@ def test_required_patterns_must_fit_distinct_slots() -> None:
     )
 
 
+def test_effective_required_patterns_drop_a_conflicting_later_requirement() -> None:
+    from dataclasses import replace
+    from types import MappingProxyType
+
+    from strength_coach.utils import pattern_registry
+
+    policy = resolver_policy.ResolverPolicy.load()
+    required = dict(policy.required_patterns)
+    required["squat"] = ("squat", "horizontal_pull", "hinge_ballistic")
+    policy = replace(policy, required_patterns=MappingProxyType(required))
+    slot_defaults = {
+        "sets": 3,
+        "reps_low": 5,
+        "reps_high": 8,
+        "rir_low": 2,
+        "rir_high": 3,
+        "rest_s": 120,
+        "essential": False,
+        "load_source": "e1rm",
+    }
+    template = templates.SessionTemplate(
+        session_type="squat",
+        label="test",
+        slots=(
+            templates.Slot(
+                id="main", role="primary",
+                members=("ssb_squat",), **{**slot_defaults, "essential": True},
+            ),
+            templates.Slot(id="opt_a", members=("dumbbell_row",), **slot_defaults),
+            templates.Slot(id="opt_b", members=("kettlebell_swing",), **slot_defaults),
+        ),
+        schema_version="2.0.0",
+        choose_one=(("optional", ("opt_a", "opt_b")),),
+    )
+    taxonomy = exercises.taxonomy().entities
+    registry = pattern_registry.PatternRegistry.load()
+    pools = {
+        "main": ("ssb_squat",),
+        "opt_a": ("dumbbell_row",),
+        "opt_b": ("kettlebell_swing",),
+    }
+    patterns_by_slot = {
+        "main": {"squat"},
+        "choose_one:optional": {"horizontal_pull", "hinge"},
+    }
+    required_keys, relaxed = generator._effective_required_patterns(
+        template, policy, pools, patterns_by_slot, taxonomy, registry,
+    )
+    assert required_keys == ("squat", "horizontal_pull")
+    assert relaxed == ("hinge_ballistic",)
+
+
 def test_scheduler_required_patterns_use_slot_matching() -> None:
     from dataclasses import replace
     from types import MappingProxyType

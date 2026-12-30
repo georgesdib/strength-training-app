@@ -133,7 +133,7 @@ def _required_pattern_issues(
         return []
     notes = prescription.notes if isinstance(prescription.notes, Mapping) else {}
     omitted: set[str] = set()
-    for key in ("minimum_session", "modified_session", "injury_modified"):
+    for key in ("minimum_session", "modified_session", "injury_modified", "resolver"):
         note = notes.get(key)
         if not isinstance(note, Mapping):
             continue
@@ -145,13 +145,20 @@ def _required_pattern_issues(
     registry = _pattern_registry.registry_from_config(
         inputs.config.patterns, entities=taxonomy.entities
     )
-    required = [
+    omitted_keys = {
         volume_feature.volume_target_key(
             str(pattern), registry=registry, unregistered="raw"
         )
-        for pattern in raw_required
-        if str(pattern) not in omitted
-    ]
+        for pattern in omitted
+    }
+    required: list[str] = []
+    for pattern in raw_required:
+        key = volume_feature.volume_target_key(
+            str(pattern), registry=registry, unregistered="raw"
+        )
+        if str(pattern) in omitted or key in omitted_keys:
+            continue
+        required.append(key)
     if not required:
         return []
     patterns_by_slot: dict[str, set[str]] = {}

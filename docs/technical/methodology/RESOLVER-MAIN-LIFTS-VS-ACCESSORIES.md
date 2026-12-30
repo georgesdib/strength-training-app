@@ -264,8 +264,9 @@ deterministic and bounded.
 
 Each slot is reduced to its first six eligible candidates. The beam preserves candidates needed
 to cover required movement patterns even when they appear beyond the first six. It then checks
-that the capped pools can still satisfy all required patterns; if they cannot, the search fails
-loudly rather than dropping a requirement.
+that the capped pools can still satisfy the effective required patterns (patterns the surviving
+eligible pools cannot cover are already relaxed and recorded by the pool builder); if they
+cannot, the search fails loudly rather than dropping a requirement silently.
 
 ### 8.2 Expansion and structural pruning
 
@@ -434,8 +435,9 @@ A minimum session is not a normal session with exercises deleted afterwards. The
 builds a reduced session shape from the requested duration and whether the main lift is retained.
 It then generates candidate pools for that reduced template and runs the same beam and evaluator.
 
-For a normal minimum session, a required pattern is retained when the retained slots can still
-cover it. Patterns that belonged only to removed slots are recorded as omitted. Accessories-only
+For a normal minimum session, a required pattern is retained when the retained eligible pools can
+still cover it with distinct slots. Patterns no eligible candidate can cover — including in a
+retained multi-pattern slot — or that belonged only to removed slots are recorded as omitted. Accessories-only
 mode has no main-lift coverage contract, but its remaining slots still pass through the normal
 eligibility, structural and evaluation rules.
 

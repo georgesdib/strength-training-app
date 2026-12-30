@@ -1094,10 +1094,12 @@ proptest! {
             }
             prop_assert!(spinal_total <= input.constraints.spinal.cap + 1e-9);
             // Required patterns covered by distinct slots, unless
-            // relaxed because only omitted slots could cover them.
-            let relaxed = warnings
-                .iter()
-                .any(|w| w.code == "required_patterns_relaxed_omitted_slots");
+            // relaxed because no eligible candidate in the surviving
+            // slots could cover them (or only omitted slots could).
+            let relaxed = warnings.iter().any(|w| {
+                w.code == "required_patterns_relaxed_omitted_slots"
+                    || w.code == "required_patterns_relaxed_unavailable"
+            });
             prop_assert!(
                 covers_all(&input.constraints.required_patterns, &chosen_patterns) || relaxed
             );
