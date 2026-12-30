@@ -18,6 +18,7 @@ from strength_coach import ios_config, plan_validity, settings_profile
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import illness as illness_feature
+from strength_coach.features import injury_signal
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.store import db, ios_workflow, queries
 
@@ -160,7 +161,8 @@ def queue_plan_request(
 
     resolved = settings_profile.feature_settings(conn, today)
     reactive = deload_feature.reactive_decision(
-        conn, today, config=resolved.deload
+        conn, today, config=resolved.deload,
+        injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
     )
     scheduled = deload_feature.scheduled_decision(
         conn, today, config=resolved.deload, include_deferred=True

@@ -739,7 +739,9 @@ def _cmd_run(args) -> int:
         resolved = settings_profile.feature_settings(conn, args.date)
         deload_diagnostics: dict = {}
         reactive = deload_feature.reactive_decision(
-            conn, args.date, config=resolved.deload, diagnostics=deload_diagnostics,
+            conn, args.date, config=resolved.deload,
+            injury_config=resolved.injury_config(injury_signal_mod.InjuryConfig.load()),
+            diagnostics=deload_diagnostics,
         )
         scheduled = deload_feature.scheduled_decision(conn, args.date, config=resolved.deload)
         confirmed = False
@@ -1819,15 +1821,18 @@ def _cmd_deload(args) -> int:
     try:
         conn = store.connection
         on_date = args.date or datetime.date.today().isoformat()
-        config = deload_feature.DeloadConfig.load()
+        resolved = settings_profile.feature_settings(conn, on_date)
+        config = resolved.deload
         print(f"deload state on {on_date}")
         if not config.enabled:
-            print("  deload policy is disabled (config/deload.v1.yaml)")
+            print("  deload policy is disabled (resolved settings)")
             return 0
 
-        injury = injury_signal_mod.InjuryConfig.load()
+        injury = resolved.injury_config(injury_signal_mod.InjuryConfig.load())
         enabled = [rule.label for rule in injury.regions.values() if rule.deload_enabled]
-        local = deload_feature.local_deloads(conn, on_date, config=config)
+        local = deload_feature.local_deloads(
+            conn, on_date, config=config, injury_config=injury
+        )
         if local:
             print("  local reactive deloads:")
             for item in local:
@@ -1863,7 +1868,9 @@ def _cmd_deload(args) -> int:
         else:
             print(f"  local reactive deloads: none ({len(enabled)} region(s) enabled)")
 
-        reactive = deload_feature.reactive_decision(conn, on_date, config=config)
+        reactive = deload_feature.reactive_decision(
+            conn, on_date, config=config, injury_config=injury
+        )
         if reactive is not None and reactive.scope == "full":
             print(f"  reactive (full session): {reactive.reason}")
         scheduled = deload_feature.scheduled_decision(conn, on_date, config=config)

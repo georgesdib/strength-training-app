@@ -155,9 +155,15 @@ let search evade the programme.
   (issue #98 PR 1), then solves loads at final DUP reps. Python applied
   undulation as a post-selection reducer rescaling loads. Same schemes,
   jointly consistent loads in Rust.
-- **Deload:** arithmetic in core (scoped sets/load/RIR); the
-  scheduled/reactive *decision* is a supplied fact (derivation is
-  #98). Suggestion-only until confirmed, as in Python.
+- **Deload:** trigger, scope, precedence and arithmetic are
+  core-owned (issue #98 PR 5, schema v23); the scheduled/reactive/local
+  triggers and scope derive from raw schedule/ledger rows, symptom
+  attribution and resolved policy, and the core applies the scoped
+  sets/load/RIR arithmetic. Acceptance/deferral/issuance ledger writes
+  and all copy stay adapter-side; suggestion-only until confirmed, as
+  in Python. The Rust trigger uses the profile-resolved spinal cap;
+  flag-off Python's reactive deload evaluation still reads the
+  rule-document cap, so that trigger use of the override is Rust-only.
 - **Competition/taper:** blocker-only plus peak RIR in core; there is
   no taper load multiplier in either resolver.
 - **Accessory-only rescue and broader forced shapes:** ported

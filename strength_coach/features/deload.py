@@ -19,6 +19,8 @@ here; moving them to a read-only core call is issue #126.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -1649,6 +1651,40 @@ def schedule_rows(conn, for_date: str, anchor_raw: str | None) -> dict[str, list
     return {"breaks": breaks, "postponements": postponements, "decisions": decisions}
 
 
+def cache_digest(conn, for_date: str) -> str:
+    """Digest of the raw schedule/symptom state a deload build reads.
+
+    The prescription input document does not carry the schedule decision or
+    postponement ledgers, nor the full symptom rows; the in-process result
+    cache therefore cannot use its document digest alone once a deload
+    presentation is active (issue #125). The ledgers and symptom log are
+    append-only, so one digest of the full schedule ledgers and the symptom
+    rows through the session's next morning captures every fact either deload
+    path can read. The schedule ledgers are deliberately not date-bounded:
+    the flag-off helper can read a later-recorded decision for an old event.
+    """
+    next_day = (
+        dt.date.fromisoformat(str(for_date)[:10]) + dt.timedelta(days=1)
+    ).isoformat()
+    state = {
+        "breaks": [dict(row) for row in conn.execute(
+            "SELECT * FROM declared_break ORDER BY break_id"
+        )],
+        "postponements": [dict(row) for row in conn.execute(
+            "SELECT * FROM scheduled_deload_postponement ORDER BY postponement_id"
+        )],
+        "decisions": [dict(row) for row in conn.execute(
+            "SELECT * FROM scheduled_deload_decision ORDER BY decision_id"
+        )],
+        "symptoms": [dict(row) for row in conn.execute(
+            "SELECT * FROM symptom_log WHERE logged_on <= ? ORDER BY log_id",
+            (next_day,),
+        )],
+    }
+    encoded = json.dumps(state, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def scheduled_decision_from_rows(
     *,
     anchor_raw: str | None,
@@ -1775,7 +1811,13 @@ def compose_build_decision(
         and context.pending_event_id == scheduled.event_id
     ):
         scheduled = replace(
-            scheduled, owner_decision=context.pending_owner_decision,
+            scheduled,
+            owner_decision=context.pending_owner_decision,
+            # The ledger write lands after the build: no earlier
+            # row's identity describes this pending answer.
+            owner_decision_id=None,
+            owner_decided_on=None,
+            owner_reconsider_after=None,
         )
     diagnostics: dict[str, Any] = {}
     reactive = reactive_decision(

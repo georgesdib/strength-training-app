@@ -132,6 +132,8 @@ class RegionRule:
     # (`policy.attribution_scope`, issue #125). The per-region flag is the authority:
     # the low back ships disabled because MOD-BACK-001 owns its response. Changing it
     # only affects local-deload attribution narrowing, nothing else.
+    # Required in the document (issue #125); the default here serves
+    # direct construction in tests only.
     attribution_scope_enabled: bool = True
     # Exposure set weights resolved from YAML `load_weights` (issue #125), carried on
     # the rule so every consumer reads the same resolved policy. Required in the
@@ -282,8 +284,8 @@ class InjuryConfig:
                 signal_enabled=bool(policy.get("signal", True)),
                 deload_enabled=bool(policy.get("deload", True)),
                 back_flare_enabled=bool(policy.get("back_flare", False)),
-                attribution_scope_enabled=bool(
-                    policy.get("attribution_scope", True)
+                attribution_scope_enabled=_required_policy_bool(
+                    policy, region, "attribution_scope"
                 ),
                 load_weight_direct=int(weights["direct"]),
                 load_weight_indirect=int(weights["indirect"]),
@@ -369,6 +371,24 @@ def _value(body: Mapping[str, Any], defaults: Mapping[str, Any], key: str,
     if key in defaults:
         return int(defaults[key])
     return fallback
+
+
+def _required_policy_bool(
+    policy: Mapping[str, Any], region: str, key: str,
+) -> bool:
+    """One required per-region policy flag, fail-fast (issue #125)."""
+    if key not in policy:
+        raise InjuryConfigError(
+            "injuries config missing required key: "
+            f"regions.{region}.policy.{key}"
+        )
+    value = policy[key]
+    if not isinstance(value, bool):
+        raise InjuryConfigError(
+            f"injuries config regions.{region}.policy.{key} must be a "
+            f"boolean, got {value!r}"
+        )
+    return value
 
 
 def _link(raw: Mapping[str, Any], region: str, known_patterns: set[str],

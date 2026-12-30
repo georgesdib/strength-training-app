@@ -21,7 +21,7 @@ This page is the how-to. The behaviour those mappings feed is in
 | `max_entry_age_days` | signal + deload | a reading older than this cannot speak for today |
 | `policy.signal` | signal | `false` removes the region from the signal (no ceiling, no selection penalty, no review certificate) |
 | `policy.deload` | deload | `false` keeps the region out of the local reactive deload |
-| `policy.attribution_scope` | deload | `false` keeps the region map (attribution never narrows its scope); `low_back` ships `false`. Editable per region in Settings; read by both paths; controls only narrowing |
+| `policy.attribution_scope` | deload | **Required** boolean; `false` keeps the region map (attribution never narrows its scope); `low_back` ships `false`. Editable per region in Settings; read by both paths; controls only narrowing |
 | `load_weights.direct` / `.indirect` | signal + deload | exposure weight per working set (YAML-only: changing them redefines what a loaded session is) |
 | `policy.back_flare` | back-flare stage + resolver | marks the one region whose readings drive the back-flare hold/dose; exactly one region must carry it. The generic load ceiling also skips this region, so every path treats it as owned by MOD-BACK-001. The profile override moves the Rust resolver only; flag-off Python keeps its fixed `low_back` behavior |
 | `load_ceiling.direct` / `.indirect` | load ceiling | load cap while a linked region is active (Athlete Profile overridable on both paths) |

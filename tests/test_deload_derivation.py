@@ -144,6 +144,27 @@ def test_pending_owner_overlay_applies_before_the_ledger_write():
         assert applied is None and suggestion is None
 
 
+def test_pending_overlay_drops_the_prior_ledger_identity():
+    with anchored_store() as store:
+        conn = store.connection
+        event = deload.scheduled_decision(
+            conn, DUE, config=deload.DeloadConfig.load(), include_deferred=True,
+        )
+        assert event is not None
+        record(conn, "defer", issuance_id="issue-1")
+        applied, suggestion, _ = compose(
+            conn, "issuance", issuance_id="issue-2",
+            pending_owner_decision="accepted",
+            pending_event_id=event.event_id,
+        )
+    assert applied is not None
+    assert applied.owner_decision == "accepted"
+    assert applied.owner_decision_id is None
+    assert applied.owner_decided_on is None
+    assert applied.owner_reconsider_after is None
+    assert suggestion is None
+
+
 def test_frozen_schedule_derives_from_the_answered_state():
     with anchored_store() as store:
         conn = store.connection

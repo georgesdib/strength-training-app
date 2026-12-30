@@ -745,6 +745,11 @@ fn apply_pending_overlay(input: &ResolverInput, event: &mut ScheduledEvent) {
     ) {
         if event_id == event.evidence.event_id {
             event.evidence.owner_decision = Some(decision);
+            // The ledger write lands after the build. This is a
+            // pending answer, not the identity of an earlier row.
+            event.evidence.owner_decision_id = None;
+            event.evidence.owner_decided_on = None;
+            event.evidence.owner_reconsider_after = None;
         }
     }
 }
@@ -1975,6 +1980,26 @@ mod tests {
         doc.deload.schedule.pending_event_id = Some("scheduled:2026-11-30:2027-01-04".to_string());
         let result = derived(&doc);
         assert_eq!(result.applied.unwrap().scope, DeloadScope::Full);
+        assert!(result.suggestion.is_none());
+    }
+
+    #[test]
+    fn pending_overlay_clears_the_previous_ledger_identity() {
+        let mut doc = due_doc();
+        doc.deload.schedule.decisions = vec![decision_row(
+            1,
+            "scheduled:2026-11-30:2027-01-04",
+            OwnerDecision::Deferred,
+            Some("issue-1"),
+        )];
+        doc.deload.schedule.pending_owner_decision = Some(OwnerDecision::Accepted);
+        doc.deload.schedule.pending_event_id = Some("scheduled:2026-11-30:2027-01-04".to_string());
+        let result = derived(&doc);
+        let applied = result.applied.unwrap();
+        assert_eq!(applied.owner_decision, Some(OwnerDecision::Accepted));
+        assert!(applied.owner_decision_id.is_none());
+        assert!(applied.owner_decided_on.is_none());
+        assert!(applied.owner_reconsider_after.is_none());
         assert!(result.suggestion.is_none());
     }
 

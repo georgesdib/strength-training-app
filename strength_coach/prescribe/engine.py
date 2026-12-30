@@ -53,6 +53,7 @@ from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import top_set as top_set_mod
 from strength_coach.prescribe import undulation as undulation_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
+from strength_coach.prescribe.canonical import canonical_json
 from strength_coach.prescribe.gather import load_config_bundle
 from strength_coach.prescribe.inputs import (
     SCHEMA_VERSION,
@@ -2144,7 +2145,7 @@ def _history_inputs(history: History | None, store: StoreView | DocumentView) ->
 _PRESCRIPTION_CACHE_VERSION = "prescription-result-v2"
 _PRESCRIPTION_CACHE_MAX = 8
 _PRESCRIPTION_CACHE: OrderedDict[
-    tuple[str, str, str], tuple[Prescription, tuple[Any, ...]]
+    tuple[str, str, str, str], tuple[Prescription, tuple[Any, ...]]
 ] = OrderedDict()
 _PRESCRIPTION_CACHE_LOCK = threading.Lock()
 
@@ -2159,17 +2160,25 @@ def clear_prescription_cache() -> None:
         _PRESCRIPTION_CACHE.clear()
 
 
-def _prescription_cache_key(inputs: PrescriptionInputs) -> tuple[str, str, str]:
-    """The content key for one built prescription: scheme, code version and document digest."""
+def _prescription_cache_key(
+    inputs: PrescriptionInputs, deload_digest: str = "",
+) -> tuple[str, str, str, str]:
+    """The content key for one built prescription.
+
+    Scheme and code version plus the document digest; a deload-bearing build
+    also carries the digest of the schedule/symptom state the document does
+    not hold (issue #125).
+    """
     return (
         _PRESCRIPTION_CACHE_VERSION,
         __version__,
         inputs.digest(),
+        deload_digest,
     )
 
 
 def _cached_prescription(
-    key: tuple[str, str, str],
+    key: tuple[str, str, str, str],
 ) -> tuple[Prescription, tuple[Any, ...]] | None:
     """Return a cached build and move it to the most-recently-used end."""
     with _PRESCRIPTION_CACHE_LOCK:
@@ -2180,7 +2189,7 @@ def _cached_prescription(
 
 
 def _cache_prescription(
-    key: tuple[str, str, str], entry: tuple[Prescription, tuple[Any, ...]],
+    key: tuple[str, str, str, str], entry: tuple[Prescription, tuple[Any, ...]],
 ) -> None:
     """Store one build in the bounded in-process cache."""
     with _PRESCRIPTION_CACHE_LOCK:
@@ -2211,7 +2220,9 @@ def build_from_inputs(
     versioned content digest plus the code version. A repeat returns the same frozen
     prescription and replays the calibration targets the miss produced; selection now reads
     only the gathered document, so its options are part of that content digest too. Pass
-    `use_cache=False` for a fresh evaluation or a timing measurement.
+    `use_cache=False` for a fresh evaluation or a timing measurement. A build with a deload
+    presentation also carries a digest of the schedule ledgers and symptom rows, which the
+    document does not hold; a caller-supplied derived deload outcome is folded in as well.
 
     This is an internal seam, not a published contract: see `prescribe/inputs.py`.
     """
@@ -2227,13 +2238,13 @@ def build_from_inputs(
     # fresh prescribe and draws a fresh seed. A stored/override seed is
     # part of the input document, so those builds cache (and reproduce)
     # normally. The fixed-template path draws no seed and caches as before.
-    # A deload presentation derives from ledger/symptom state the input
-    # document does not carry (issue #125), so its result is not a pure
-    # function of the document digest and must not be memoised: an owner
-    # decision recorded between two otherwise identical builds changes
-    # the answer. Presentation "none" derives nothing and caches as before.
+    # A deload presentation also derives from schedule-ledger and symptom
+    # state the input document does not carry (issue #125). That raw state is
+    # folded into the cache key below when a database connection is present;
+    # a caller-supplied derived outcome is itself part of the key.
     deload_presentation = getattr(inputs.deload_context, "presentation", "none")
-    if deload_presentation != "none" or _deload_derived is not None:
+    if deload_presentation != "none" and _deload_derived is None \
+            and getattr(store, "conn", None) is None:
         use_cache = False
     if use_cache and inputs.rust_seed is None and inputs.template is None \
             and inputs.use_resolver is not False:
@@ -2244,7 +2255,20 @@ def build_from_inputs(
     cache_key = None
     if use_cache:
         try:
-            cache_key = _prescription_cache_key(inputs)
+            conn = getattr(store, "conn", None)
+            parts: list[str] = []
+            if _deload_derived is not None:
+                derived = canonical_json(_deload_derived, path="deload_derived")
+                parts.append(
+                    "derived:"
+                    + hashlib.sha256(derived.encode("utf-8")).hexdigest()
+                )
+            if deload_presentation != "none" and conn is not None:
+                parts.append(
+                    "state:" + deload_feature.cache_digest(conn, inputs.for_date)
+                )
+            deload_digest = "|".join(parts)
+            cache_key = _prescription_cache_key(inputs, deload_digest)
         except (TypeError, ValueError):
             # Caching is optional: an input the canonicaliser cannot describe still builds.
             cache_key = None

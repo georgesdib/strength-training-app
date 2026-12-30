@@ -3183,6 +3183,31 @@ def test_state_and_overview_expose_local_deloads(server):
     assert overview["local_deloads"] == []
 
 
+def test_state_and_overview_use_resolved_deload_policy(server, monkeypatch):
+    post(server, "/api/settings/profile", {"set": {
+        "deload.reactive.local.enabled": False,
+        "injuries.regions.low_back.attribution_scope": True,
+    }})
+    from strength_coach.features import deload as deload_feature
+
+    calls: list[dict] = []
+
+    def capture(_conn, _as_of, **kwargs):
+        calls.append(kwargs)
+        return []
+
+    monkeypatch.setattr(deload_feature, "local_deloads", capture)
+    get(server, "/api/state")
+    get(server, "/api/overview")
+    assert len(calls) == 2
+    for kwargs in calls:
+        assert kwargs["config"].local_enabled is False
+        assert (
+            kwargs["injury_config"].regions["low_back"].attribution_scope_enabled
+            is True
+        )
+
+
 def test_symptom_characters_and_side_round_trip(server):
     state = post(server, "/api/state/symptom", {
         "date": "2024-01-02", "timing": "pre_session", "region": "shoulder",

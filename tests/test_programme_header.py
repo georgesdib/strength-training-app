@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from contextlib import contextmanager
+from typing import Any
 
 from conftest import make_training
 from intelligence_support import FixedClock, enabled_config
@@ -86,6 +87,26 @@ def test_header_reports_a_failed_reactive_evaluation(monkeypatch) -> None:
         "trigger": "spinal_overload",
         "error": "RuleDocumentError: missing rule document",
     }]
+
+
+def test_header_passes_resolved_injury_policy_to_reactive_deload(monkeypatch) -> None:
+    seen: dict[str, Any] = {}
+
+    def capture(*_args, **kwargs):
+        seen.update(kwargs)
+        return None
+
+    with store_with() as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"injuries.regions.low_back.attribution_scope": True},
+            effective_from="2000-01-01",
+        )
+        monkeypatch.setattr(deload, "reactive_decision", capture)
+        programme.header(store.connection, "2024-01-15")
+
+    injury = seen["injury_config"]
+    assert injury.regions["low_back"].attribution_scope_enabled is True
 
 
 def test_header_marks_a_live_plan_deload_active() -> None:

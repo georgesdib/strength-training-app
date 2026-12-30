@@ -12,7 +12,7 @@ import json
 import pytest
 from conftest import make_training
 
-from strength_coach import cli
+from strength_coach import cli, settings_profile
 from strength_coach.store import db, importer
 from strength_coach.utils import paths
 
@@ -246,3 +246,19 @@ def test_cli_injury_lists_regions_and_deload_reports_state(database, capsys):
     out = capsys.readouterr().out
     assert "deload state on 2024-01-01" in out
     assert "local reactive deloads: none" in out
+
+
+def test_cli_deload_status_reads_resolved_profile(database, capsys):
+    store = db.Store(database)
+    try:
+        settings_profile.save(
+            store.connection,
+            set_values={"deload.enabled": False},
+            effective_from="2024-01-01",
+        )
+    finally:
+        store.close()
+    assert cli.main([
+        "--db", str(database), "deload", "status", "--date", "2024-01-02",
+    ]) == 0
+    assert "deload policy is disabled (resolved settings)" in capsys.readouterr().out

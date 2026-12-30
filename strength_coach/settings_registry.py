@@ -229,7 +229,7 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Allow the maximal scheme on hinge lifts; default keeps the back-history exclusion."),
         _d("spinal.override", "Spinal", "Spinal cap, costs and band factors", "table", {},
            "rules/programme.v1.yaml", "guarded_safety",
-           "Guarded weekly cap, per-exercise costs and set/intensity band factors for PRG-SPINE-001 (scaled spinal unit)."),
+           "Guarded weekly cap, per-exercise costs and set/intensity band factors for PRG-SPINE-001 (scaled spinal unit). The deload trigger reads this cap on the Rust resolver only; flag-off deload evaluation uses the rule-document cap."),
         _d("cardio.max_hr_bpm", "Cardio", "Maximum heart rate (HRmax)", "int", _profile_default("cardio.max_hr_bpm"),
            "settings-defaults.v1.yaml", "display",
            "Athlete maximum used as the denominator for percent-HRmax classification; 200 is the "

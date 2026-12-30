@@ -7186,6 +7186,7 @@ class Handler(BaseHTTPRequestHandler):
         cardio = cardio_metrics.activity_summary(conn, weeks=4)
         cardio.update(cardio_metrics.dashboard_card(cardio))
         active = workout.active_workout(conn)
+        resolved = settings_profile.feature_settings(conn, today)
         return {
             "today": today,
             "profile": dict(profile) if profile else None,
@@ -7197,7 +7198,10 @@ class Handler(BaseHTTPRequestHandler):
             "cardio": cardio,
             "injury_signal": signal,
             "local_deloads": deload_feature.local_deloads(
-                conn, today, diagnostics=(local_deload_diagnostics := {})
+                conn, today,
+                config=resolved.deload,
+                injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+                diagnostics=(local_deload_diagnostics := {}),
             ),
             "local_deload_evaluation": local_deload_diagnostics,
             "sessions": _session_rows(conn, 12),
@@ -7904,6 +7908,9 @@ class Handler(BaseHTTPRequestHandler):
                 {"top_set_intent": "must be off, preferred or required"},
             )
         resolved_settings = settings_profile.feature_settings(conn, for_date)
+        preview_injury_config = resolved_settings.injury_config(
+            injury_signal.InjuryConfig.load()
+        )
         # Read-only presentation state for the payload; the build itself
         # derives the deload under the preview presentation (issue #125):
         # an accepted scheduled decision applies the full deload and
@@ -7911,6 +7918,7 @@ class Handler(BaseHTTPRequestHandler):
         # undecided or deferred one is suggested.
         reactive = deload_feature.reactive_decision(
             conn, for_date, config=resolved_settings.deload,
+            injury_config=preview_injury_config,
         )
         scheduled = deload_feature.scheduled_decision(
             conn, for_date, config=resolved_settings.deload,
@@ -7932,9 +7940,7 @@ class Handler(BaseHTTPRequestHandler):
             deload_derived=deload_feature.compose_build_decision(
                 conn, for_date, preview_context,
                 config=resolved_settings.deload,
-                injury_config=resolved_settings.injury_config(
-                    injury_signal.InjuryConfig.load()
-                ),
+                injury_config=preview_injury_config,
             ),
             drop_confirmed=_truth(body.get("drop_confirmed")),
             top_set_intent=top_set_intent,
@@ -8717,6 +8723,7 @@ class Handler(BaseHTTPRequestHandler):
         ]
         profile = dict(queries.athlete_profile(conn) or {}) or None
         symptoms = queries.symptom_entries(conn)
+        resolved = settings_profile.feature_settings(conn, today)
         return {
             "profile": profile,
             "constraints": constraints,
@@ -8739,7 +8746,10 @@ class Handler(BaseHTTPRequestHandler):
             # Symptom-driven regional deloads that are active today. Dormant unless a region
             # sets policy.deload in config/injuries.v1.yaml (DEC-SYMPTOM-06).
             "local_deloads": deload_feature.local_deloads(
-                conn, today, diagnostics=(local_deload_diagnostics := {})
+                conn, today,
+                config=resolved.deload,
+                injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+                diagnostics=(local_deload_diagnostics := {}),
             ),
             "local_deload_evaluation": local_deload_diagnostics,
             # Canonical choices for the athlete forms. The browser must not own these lists.

@@ -588,6 +588,11 @@ scheme `prescription-result-v2`), and the resolver input hash is now `prescripti
 composing the same content digests. Selection builds remain uncached, and the interactive
 preview endpoint still has no input document.
 
+The prescription result key also carries a digest of the full declared-break, postponement and
+scheduled-decision ledgers plus the symptom rows through the session's next morning for a
+deload-bearing build (issue #125), because those raw facts are not in the input document. A
+caller-supplied precomputed deload outcome is folded into the key too.
+
 ### 14.2 Measurement
 
 Same ODROID host, database copy, date 2026-11-04, squat, resolver enabled. These are single
