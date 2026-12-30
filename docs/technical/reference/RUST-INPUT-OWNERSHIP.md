@@ -42,7 +42,11 @@ The three buckets of #98 map as follows: `Core` is core derivation from exported
 | PR 3 | Raw training-history facts: e1RM basis/decay; last-used; load facts/progression evidence; per-lift components; continuity/VBT calibration. Dwell count temporarily core-derived, then returned to adapter state at schema v22. **Implemented 2026-12-29, schema v21.** |
 | PR 4 | Raw volume-history facts: volume done/target/band; under-MEV; trim history inputs; scaled spinal spent. **Implemented 2026-12-29, schema v22.** |
 | PR 5 | Deload decision trigger/scope; acceptance/deferral/issuance stays adapter state. **Implemented 2026-12-30, schema v23 (issue #125).** |
-| PR 6 | On-device adapter implementation/conformance, only when adapter work is scheduled. |
+
+On-device adapter implementation and conformance is tracked separately in
+[StrengthApp#71](https://github.com/georgesdib/StrengthApp/issues/71); remaining
+server-side adapter work after PR 5 is tracked in
+[strength-training-app#126](https://github.com/georgesdib/strength-training-app/issues/126).
 
 Each code PR carries a clean-slate schema bump, resolved-YAML fail-fast configuration,
 core-owned derivation, independent checker re-derivation, synthetic tests, documentation
