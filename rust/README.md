@@ -338,14 +338,16 @@ from 3.94 s to 2.91 s and from 4.88 s to 3.02 s.
 Those are Rust search timings only. The full web/iOS prescription still
 pays Python export, rule evaluation and finalisation; the independent
 validity derivation and VBT target calibration are no longer per-request
-Python work, and one build shares a single clean-set read across its
-history, context, exposure and minimum-shape consumers. On the owner's
-live data (2026-12-30, cold previews, median of three fresh processes),
-the accessory preview fell from 16.7s to 8.8s and the hinge from 22.5s
-to 12.8s with this build. The VBT status page fell from 7.3s to 1.1s
-(median of three fresh-process runs): it now sends the narrow VBT input
-and uses a lightweight set count instead of building the full document
-and loading a RuleContext.
+Python work, one build shares a single clean-set read across its history,
+context, exposure and minimum-shape consumers, the exporter derives its
+history rows from that loaded frame, parsed collections are reused for the
+build, and plain canonical JSON is encoded directly with a byte-identical
+result. On the owner's live data (2026-12-30, cold previews, median of
+three fresh processes), the accessory preview fell from 16.7s to 7.0s and
+the hinge from 22.5s to 10.5s with this build. The VBT status page fell
+from 7.3s to 1.1s (median of three fresh-process runs): it now sends the
+narrow VBT input and uses a lightweight set count instead of building the
+full document and loading a RuleContext.
 
 Empty pools: a non-main slot/group with no eligible candidate is
 omitted with a warning (`slot_skipped_no_eligible_candidate` /

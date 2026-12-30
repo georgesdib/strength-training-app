@@ -25,11 +25,14 @@ lightweight clean-set count, so it no longer builds a full resolver
 document or loads a RuleContext. One resolver build now shares a single
 clean-set read across its history, context, exposure and minimum-shape
 consumers, and cached supersets answer narrower date/exercise filters by
-slicing. The Python resolver (flag off) still uses the old calibration.
-On the ODROID host, cold standalone previews of live data (2026-12-30,
-median of three fresh processes) fell from 16.7 s to 8.8 s (accessory)
-and 22.5 s to 12.8 s (hinge); the VBT status page fell from 7.3 s to
-1.1 s (median of three fresh-process runs). See
+slicing. The flagged exporter now derives its history block from that
+loaded clean-set frame instead of querying it again, collection parsing is
+memoised per build, and plain canonical JSON is encoded directly with
+byte-identical output. The Python resolver (flag off) still uses the old
+calibration. On the ODROID host, cold standalone previews of live data
+(2026-12-30, median of three fresh processes) fell from 16.7 s to 7.0 s
+(accessory) and 22.5 s to 10.5 s (hinge); the VBT status page fell from
+7.3 s to 1.1 s (median of three fresh-process runs). See
 `rust/README.md` and `docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`.
 
 - **Prescription build latency and timing.** The flagged Rust build now

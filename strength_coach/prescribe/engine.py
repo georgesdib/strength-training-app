@@ -70,8 +70,8 @@ from strength_coach.rules import History, RuleContext, evaluate, registry
 from strength_coach.rules import policy as policy_mod
 from strength_coach.rules.loader import load_document_text
 from strength_coach.store import queries, repositories
+from strength_coach.utils import exercise_collections, pattern_registry
 from strength_coach.utils import exercises as exercises_mod
-from strength_coach.utils import pattern_registry
 
 RULE_REF_RE = re.compile(r"^(PRG|MOD)(?:-[A-Z0-9]+)+-\d{3}$")
 # The only remaining load cap is the injury ceiling and the per-lift adjustment.
@@ -668,6 +668,7 @@ def _build_with_rust(
         minimum_include_main=minimum_include_main,
         required_minutes=required_minutes,
         accessory_shape=accessory_shape,
+        history_frame=history.sets if history is not None else None,
     )
     output = rust_prescriber.run_rust_cli(
         settings.rust_cli_path, settings.rust_timeout_seconds, document_in
@@ -2391,42 +2392,43 @@ def build_from_inputs(
         else DocumentView.from_inputs(inputs, taxonomy=taxonomy)
     )
     view = replace(base_view, taxonomy=taxonomy)
-    prescription = _build_on_store(
-        view,
-        derived=inputs.derived,
-        for_date=inputs.for_date,
-        session_type=inputs.session_type,
-        document=inputs.document,
-        thresholds=inputs.thresholds,
-        template=inputs.template,
-        undulation=inputs.undulation,
-        history=(
-            None if inputs.history is None else History(
-                sets=inputs.history.sets, sessions=inputs.history.sessions,
-            )
-        ),
-        vbt=inputs.vbt,
-        pending=sink,
-        owns_pending=False,
-        apply_selection=inputs.apply_selection,
-        selection_confirmed=inputs.selection_confirmed,
-        minimum_session=inputs.minimum_session,
-        minimum_target_minutes=inputs.minimum_target_minutes,
-        minimum_include_main=inputs.minimum_include_main,
-        minimum_accessories_only=inputs.minimum_accessories_only,
-        technique_throttle=inputs.technique_throttle,
-        technique_throttle_pattern=inputs.technique_throttle_pattern,
-        deload_context=inputs.deload_context or deload_feature.NO_DELOAD,
-        _deload_derived=_deload_derived,
-        drop_confirmed=inputs.drop_confirmed,
-        top_set_intent=inputs.top_set_intent,
-        use_resolver=inputs.use_resolver,
-        apply_drop=inputs.apply_drop,
-        projected_items=inputs.projected_items,
-        projected_sessions=inputs.projected_sessions,
-        policy_result=policy_result,
-        rust_seed=inputs.rust_seed,
-    )
+    with exercise_collections.parse_cache_scope():
+        prescription = _build_on_store(
+            view,
+            derived=inputs.derived,
+            for_date=inputs.for_date,
+            session_type=inputs.session_type,
+            document=inputs.document,
+            thresholds=inputs.thresholds,
+            template=inputs.template,
+            undulation=inputs.undulation,
+            history=(
+                None if inputs.history is None else History(
+                    sets=inputs.history.sets, sessions=inputs.history.sessions,
+                )
+            ),
+            vbt=inputs.vbt,
+            pending=sink,
+            owns_pending=False,
+            apply_selection=inputs.apply_selection,
+            selection_confirmed=inputs.selection_confirmed,
+            minimum_session=inputs.minimum_session,
+            minimum_target_minutes=inputs.minimum_target_minutes,
+            minimum_include_main=inputs.minimum_include_main,
+            minimum_accessories_only=inputs.minimum_accessories_only,
+            technique_throttle=inputs.technique_throttle,
+            technique_throttle_pattern=inputs.technique_throttle_pattern,
+            deload_context=inputs.deload_context or deload_feature.NO_DELOAD,
+            _deload_derived=_deload_derived,
+            drop_confirmed=inputs.drop_confirmed,
+            top_set_intent=inputs.top_set_intent,
+            use_resolver=inputs.use_resolver,
+            apply_drop=inputs.apply_drop,
+            projected_items=inputs.projected_items,
+            projected_sessions=inputs.projected_sessions,
+            policy_result=policy_result,
+            rust_seed=inputs.rust_seed,
+        )
     if cache_key is not None:
         _cache_prescription(cache_key, (prescription, tuple(sink[before:])))
     return prescription
@@ -2446,15 +2448,16 @@ def build_from_view(
     This is the evaluator's and the replay path's entry point: unlike `build_prescription`, it
     gathers nothing, so a document view can drive it with no connection.
     """
-    return _build_on_store(
-        store,
-        derived=derived,
-        for_date=for_date,
-        session_type=session_type,
-        template=template,
-        owns_pending=False,
-        **options,
-    )
+    with exercise_collections.parse_cache_scope():
+        return _build_on_store(
+            store,
+            derived=derived,
+            for_date=for_date,
+            session_type=session_type,
+            template=template,
+            owns_pending=False,
+            **options,
+        )
 
 
 def _build_rule_context(

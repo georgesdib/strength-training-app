@@ -11,10 +11,12 @@ import json
 from pathlib import Path
 
 import pytest
+from conftest import make_training
 
 from strength_coach.features import dwell as dwell_feature
 from strength_coach.prescribe import rust_validity
-from strength_coach.store import db, repositories
+from strength_coach.rules.context import History
+from strength_coach.store import db, importer, repositories
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
@@ -1339,3 +1341,33 @@ def test_history_flags_parse_stored_list_and_fail_fast() -> None:
     assert rust_export._history_flags(None, 1) == []
     with pytest.raises(ValueError, match="not a stored JSON list"):
         rust_export._history_flags("REPS_TYPO", 1)
+
+
+def test_history_frame_reuses_the_loaded_clean_sets() -> None:
+    """The frame path and the SQL path produce the same history document."""
+    store = _synthetic_store()
+    training = make_training([
+        {"Date": "2026-10-28", "Exercise": "Safety Squat Bar",
+         "Weight_Used": "100", "RIR": "2", "Reps_Done": "5",
+         "Avg_velocity": "0.400000"},
+        {"Date": "2026-10-30", "Exercise": "Safety Squat Bar",
+         "Weight_Used": "105", "RIR": "2", "Reps_Done": "5"},
+        {"Date": "2026-10-30", "Exercise": "Competition Bench Press",
+         "Weight_Used": "80", "RIR": "2", "Reps_Done": "5"},
+    ])
+    importer.import_export(
+        store.connection, training,
+        training_sha256=importer.sha256_frame(training),
+    )
+    try:
+        history = History.load(store.connection, end=FOR_DATE)
+        baseline = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat",
+        )
+        reused = exporter.build_document(
+            store.connection, for_date=FOR_DATE, session_type="squat",
+            history_frame=history.sets,
+        )
+    finally:
+        store.close()
+    assert reused == baseline

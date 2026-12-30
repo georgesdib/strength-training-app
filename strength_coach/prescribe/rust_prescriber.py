@@ -316,6 +316,7 @@ def export_document(
     minimum_include_main: bool = False,
     required_minutes: int | None = None,
     accessory_shape: Any | None = None,
+    history_frame: Any | None = None,
 ) -> dict[str, Any]:
     """The input document for one build, with per-request facts injected.
 
@@ -328,7 +329,8 @@ def export_document(
     (schema v9, issue #96 PR C: the request is supplied as a fact
     and the core owns the arithmetic, so no Python reducer runs
     flag-on and nothing can double-apply). Competition taper/peak
-    are exporter-resolved.
+    are exporter-resolved. `history_frame` is the build's already-loaded
+    clean-set frame; passing it avoids the exporter's repeated history queries.
     """
     from strength_coach.prescribe.time_fit import SessionTargetRequired
 
@@ -339,6 +341,7 @@ def export_document(
             session_type=session_type,
             seed=seed,
             store=store,
+            history_frame=history_frame,
             forced_slot=forced_slot,
             deload_context=deload_context,
             accessory_shape=accessory_shape,

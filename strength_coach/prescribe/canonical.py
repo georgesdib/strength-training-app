@@ -26,6 +26,7 @@ import struct
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from decimal import Decimal
+from json.encoder import encode_basestring_ascii
 from pathlib import PurePath
 from typing import Any, cast
 
@@ -34,6 +35,51 @@ import pandas as pd
 from pandas.util import hash_pandas_object
 
 CONTENT_DIGEST_VERSION = "prescription-content-v1"
+
+
+class _CanonicalFastPathMiss(Exception):
+    """The value needs the general canonicaliser (not a plain JSON-like tree)."""
+
+
+def _plain_canonical_json(value: Any) -> str:
+    """Canonical JSON for the plain JSON-like subset of `canonical`.
+
+    Byte-identical to `canonical_json`'s general `canonical()` + `json.dumps`
+    path for None, exact bool/int/str, finite floats other than negative zero,
+    mappings with exact string keys, and lists/tuples. Anything else raises
+    `_CanonicalFastPathMiss` so the caller runs the general path unchanged.
+    """
+    value_type = type(value)
+    if value is None:
+        return "null"
+    if value_type is bool:
+        return "true" if value else "false"
+    if value_type is str:
+        return encode_basestring_ascii(value)
+    if value_type is int:
+        return str(value)
+    if value_type is float:
+        if not math.isfinite(value) or (
+            value == 0.0 and math.copysign(1.0, value) < 0.0
+        ):
+            raise _CanonicalFastPathMiss
+        return repr(value)
+    if isinstance(value, Mapping):
+        keyed: list[tuple[str, Any]] = []
+        for key, item in value.items():
+            if type(key) is not str:
+                raise _CanonicalFastPathMiss
+            keyed.append((encode_basestring_ascii(key), item))
+        keyed.sort(key=lambda entry: entry[0])
+        body = ",".join(
+            "[" + key_text + "," + _plain_canonical_json(item) + "]"
+            for key_text, item in keyed
+        )
+        return '{"__type__":"mapping","items":[' + body + "]}"
+    if value_type in (list, tuple):
+        body = ",".join(_plain_canonical_json(item) for item in value)
+        return '{"__type__":"sequence","items":[' + body + "]}"
+    raise _CanonicalFastPathMiss
 
 
 class _UnsupportedFrame(NotImplementedError):
@@ -147,14 +193,19 @@ def canonical_json(value: Any, *, path: str = "input") -> str:
     """The canonical JSON body used for fingerprints and input hashes.
 
     `sort_keys` and the compact separators are part of the contract: a fingerprint computed with
-    different separators is a different fingerprint for the same input.
+    different separators is a different fingerprint for the same input. Plain JSON-like trees
+    use a direct encoder that emits the same bytes; any other value runs the general
+    `canonical` path.
     """
-    return json.dumps(
-        canonical(value, path=path),
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
+    try:
+        return _plain_canonical_json(value)
+    except _CanonicalFastPathMiss:
+        return json.dumps(
+            canonical(value, path=path),
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
 
 
 def canonical_digest(value: Any, *, path: str = "input") -> str:

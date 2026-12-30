@@ -216,12 +216,15 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import sqlite3
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+import pandas as pd
 
 from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import SUITABILITY_DEFAULTS
@@ -589,6 +592,78 @@ def _history_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _frame_number(value: Any) -> float | None:
+    """A nullable numeric frame cell, never NaN."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(number) else number
+
+
+def _frame_text(value: Any) -> str | None:
+    """A nullable text frame cell, with NaN/None read as absent."""
+    if value is None:
+        return None
+    try:
+        if math.isnan(float(value)):
+            return None
+    except (TypeError, ValueError):
+        pass
+    return str(value)
+
+
+def _history_rows_from_frame(frame: Any) -> list[dict[str, Any]]:
+    """History rows from the build's already-loaded clean-set frame.
+
+    The frame carries the same effective velocity columns and flags the
+    exporter's SQL path reads; this conversion preserves the override >
+    stored > per-rep precedence and turns the ingest-form flag string back
+    into the typed name list. Iterating tuples avoids the per-row mapping
+    materialisation that made a frame conversion slower than the SQL path.
+    """
+    if frame.empty:
+        return []
+    columns = [
+        "set_id", "session_id", "exercise_id", "date", "load_kg",
+        "load_basis", "reps", "rir", "is_working_set", "flags",
+        "stored_velocity", "override_velocity", "rep_velocity",
+    ]
+    rows: list[dict[str, Any]] = []
+    append = rows.append
+    for values in frame[columns].itertuples(index=False, name=None):
+        (
+            set_id, session_id, exercise_id, date_value, load_kg,
+            load_basis, reps, rir, is_working_set, raw_flags,
+            stored_velocity, override_velocity, rep_velocity,
+        ) = values
+        velocity = _frame_number(override_velocity)
+        if velocity is None:
+            velocity = _frame_number(stored_velocity)
+        if velocity is None:
+            velocity = _frame_number(rep_velocity)
+        flag_text = _frame_text(raw_flags)
+        append({
+            "set_id": int(set_id),
+            "session_id": str(session_id),
+            "exercise_id": str(exercise_id),
+            "date": str(date_value)[:10],
+            "load_kg": _frame_number(load_kg),
+            "load_basis": _frame_text(load_basis),
+            "reps": _frame_number(reps),
+            "rir": _frame_number(rir),
+            "is_working_set": bool(is_working_set),
+            "flags": (
+                [] if flag_text is None
+                else [part for part in flag_text.split(";") if part]
+            ),
+            "velocity_mps": velocity,
+        })
+    return rows
+
+
 _HISTORY_SET_SQL = (
     "SELECT s.set_id, s.session_id, s.occurred_on, s.exercise_id,"
     " s.load_kg, s.load_basis, s.reps, s.rir, s.is_working_set, s.flags,"
@@ -764,6 +839,7 @@ def _history_document(
     exercise_ids: list[str],
     rir_windows: Mapping[str, Mapping[str, Any] | None],
     for_date: str,
+    history_frame: Any | None = None,
 ) -> dict[str, Any]:
     """Bounded raw training history + resolved policy (schema v22).
 
@@ -803,7 +879,9 @@ def _history_document(
 
     The document lives in memory and only its hash/diagnostics
     are snapshotted (issue #98 owner decision 1); no row is
-    persisted by the resolver.
+    persisted by the resolver. When `history_frame` is supplied it is the
+    build's already-loaded clean-set frame, and the group, continuity and
+    candidate-day reads are derived from it instead of querying again.
     """
     state_dwell_counts = view.dwell_counts()
     equivalents_of: dict[str, list[str]] = {}
@@ -852,13 +930,31 @@ def _history_document(
         if props.get("vbt_family")
     )
     query_ids = sorted(set(group_ids) | set(family_members))
-    group_rows: list[dict[str, Any]] = []
-    if query_ids:
-        placeholders = ", ".join("?" for _ in query_ids)
-        group_rows = fetch(
-            f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})",
-            (for_date, *query_ids),
-        )
+    query_id_set = set(query_ids)
+    history_rows: list[dict[str, Any]] | None = None
+    if history_frame is not None:
+        needed = history_frame
+        if not needed.empty:
+            needed = needed[needed["date"] <= pd.Timestamp(for_date)]
+            needed = needed[
+                needed["exercise_id"].isin(query_ids)
+                | needed["is_working_set"].astype(bool)
+            ]
+        history_rows = _history_rows_from_frame(needed)
+        group_rows = [
+            row for row in history_rows if row["exercise_id"] in query_id_set
+        ]
+        continuity_sets = [
+            row for row in history_rows if row["is_working_set"]
+        ]
+    else:
+        group_rows = []
+        if query_ids:
+            placeholders = ", ".join("?" for _ in query_ids)
+            group_rows = fetch(
+                f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})",
+                (for_date, *query_ids),
+            )
     rows_by_exercise: dict[str, list[dict[str, Any]]] = {}
     for row in group_rows:
         rows_by_exercise.setdefault(row["exercise_id"], []).append(row)
@@ -876,7 +972,18 @@ def _history_document(
     # Distinct working days strictly before the session, per
     # candidate: the dwell reconstruction's own clean-row rule.
     candidate_days: dict[str, list[str]] = {eid: [] for eid in exercise_ids}
-    if exercise_ids:
+    if history_frame is not None:
+        candidate_ids = set(exercise_ids)
+        for row in history_rows or []:
+            if (
+                row["is_working_set"]
+                and row["exercise_id"] in candidate_ids
+                and row["date"] < for_date
+            ):
+                candidate_days[row["exercise_id"]].append(row["date"])
+        for exercise_id, days in candidate_days.items():
+            candidate_days[exercise_id] = sorted(set(days))
+    elif exercise_ids:
         placeholders = ", ".join("?" for _ in exercise_ids)
         for row in conn.execute(
             "SELECT DISTINCT exercise_id, occurred_on FROM clean_set"
@@ -940,9 +1047,10 @@ def _history_document(
         and row["velocity_mps"] is not None
         and row["velocity_mps"] > 0
     ]
-    continuity_sets = fetch(
-        " AND s.occurred_on <= ? AND s.is_working_set = 1", (for_date,)
-    )
+    if history_frame is None:
+        continuity_sets = fetch(
+            " AND s.occurred_on <= ? AND s.is_working_set = 1", (for_date,)
+        )
 
     overrides = [
         {
@@ -1977,6 +2085,7 @@ def build_document(
     seed: int | None = None,
     node_budget: int | None = None,
     store: StoreView | None = None,
+    history_frame: Any | None = None,
     forced_slot: ForcedSlot | None = None,
     deload_context: deload_feature.DeloadContext | None = None,
     accessory_shape: minimum_session_mod.ResolverMinimumShape | None = None,
@@ -1987,6 +2096,10 @@ def build_document(
     Read-only: nothing is written. `store` is the caller's already-resolved
     view (the flagged prescriber's build shares its one configuration read);
     without it a view is resolved from the connection for `for_date`.
+    `history_frame` is the build's already-loaded clean-set frame; when
+    supplied, the history block is derived from it (effective velocities and
+    flags included) instead of querying the clean-set table again. It must be
+    the enriched frame complete through `for_date`.
 
     With `forced_slot` (issue #88 part B, amendment substitution/addition)
     the document additionally carries one appended slot whose only
@@ -2089,6 +2202,7 @@ def build_document(
         exercise_ids=all_candidates,
         rir_windows=rir_windows,
         for_date=for_date,
+        history_frame=history_frame,
     )
     # Load-reduction facts (schema v7, issue #96 PR A): injury
     # ceiling per candidate from the resolved signal + YAML link
