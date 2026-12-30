@@ -238,6 +238,10 @@ struct Searcher<'a> {
     /// Best-so-far: choices, quality core, stable-order pairs.
     best: Option<BestSoFar>,
     stats: SearchStats,
+    required_any_cover: Vec<Vec<bool>>,
+    required_adjacency: Vec<Vec<usize>>,
+    required_matched: Vec<Option<usize>>,
+    required_seen: Vec<bool>,
 }
 
 impl Searcher<'_> {
@@ -261,37 +265,33 @@ impl Searcher<'_> {
     }
 
     /// Required patterns still matchable to distinct units?
-    fn required_feasible(&self, assigned: &[Option<Choice>]) -> bool {
+    fn required_feasible(&mut self, assigned: &[Option<Choice>]) -> bool {
         let required = &self.input.constraints.required_patterns;
         if required.is_empty() {
             return true;
         }
-        let adjacency: Vec<Vec<usize>> = required
-            .iter()
-            .map(|pattern| {
-                self.units
-                    .iter()
-                    .enumerate()
-                    .filter(|(unit_index, unit)| match assigned[*unit_index] {
-                        Some(choice) => evaluator::covers(
-                            &self.input.slots[choice.slot_index].candidates[choice.candidate_index],
-                            pattern,
-                        ),
-                        None => unit.options.iter().any(|choice| {
-                            evaluator::covers(
-                                &self.input.slots[choice.slot_index].candidates
-                                    [choice.candidate_index],
-                                pattern,
-                            )
-                        }),
-                    })
-                    .map(|(unit_index, _)| unit_index)
-                    .collect()
-            })
-            .collect();
-        evaluator::max_matching(&adjacency, self.units.len())
-            .iter()
-            .all(Option::is_some)
+        for (pattern_index, pattern) in required.iter().enumerate() {
+            let adjacency = &mut self.required_adjacency[pattern_index];
+            adjacency.clear();
+            for unit_index in 0..self.units.len() {
+                let covered = match assigned[unit_index] {
+                    Some(choice) => evaluator::covers(
+                        &self.input.slots[choice.slot_index].candidates[choice.candidate_index],
+                        pattern,
+                    ),
+                    None => self.required_any_cover[pattern_index][unit_index],
+                };
+                if covered {
+                    adjacency.push(unit_index);
+                }
+            }
+        }
+        evaluator::max_matching_feasible(
+            &self.required_adjacency,
+            self.units.len(),
+            &mut self.required_matched,
+            &mut self.required_seen,
+        )
     }
 
     /// Optimistic band/top-set prefix from this partial assignment.
@@ -403,7 +403,7 @@ impl Searcher<'_> {
         let assigned_only: Vec<Chosen<'_>> =
             assigned_chosen.iter().map(|(_, chosen)| *chosen).collect();
 
-        let mut classes = RoleClasses::empty(self.input);
+        let mut classes = RoleClasses::empty_for_order(self.prepared.role_order());
         for &unit_index in &self.template_units {
             let role = match assigned[unit_index] {
                 Some(choice) => self.input.slots[choice.slot_index].role,
@@ -412,11 +412,10 @@ impl Searcher<'_> {
             if role == Role::Power {
                 continue;
             }
+            let role_index = self.prepared.role_index(role);
             let criteria = self.prepared.criteria(role);
-            let values: Vec<i32> = criteria
-                .iter()
-                .enumerate()
-                .map(|(index, criterion)| match assigned[unit_index] {
+            for (criterion_index, criterion) in criteria.iter().enumerate() {
+                let value = match assigned[unit_index] {
                     Some(choice) if role == Role::Main => role_quality::main_criterion_class(
                         &self.input.settings.role_quality,
                         self.chosen_for(choice),
@@ -437,11 +436,13 @@ impl Searcher<'_> {
                             position,
                         )
                     }
-                    None if role == Role::Main => self.main_class_maxima[unit_index][index],
+                    None if role == Role::Main => {
+                        self.main_class_maxima[unit_index][criterion_index]
+                    }
                     _ => role_quality::criterion_max(&self.input.settings.role_quality, criterion),
-                })
-                .collect();
-            classes.extend(self.input, role, values);
+                };
+                classes.push_at(role_index, value);
+            }
         }
         Some(classes)
     }
@@ -459,7 +460,8 @@ impl Searcher<'_> {
             .collect();
         // Required coverage is already proved by the pruning
         // check at this node, so the leaf key may assume it.
-        if let Some(core) = evaluator::key_core(&self.prepared, self.input, &chosen, true) {
+        let core = evaluator::key_core_unchecked(&self.prepared, self.input, &chosen);
+        if let Some(core) = core {
             let better = match &self.best {
                 None => true,
                 Some((_, best_core, best_stable)) => match core.cmp(best_core) {
@@ -561,7 +563,9 @@ impl Searcher<'_> {
         }
 
         let unit_index = self.order[depth];
-        for option in self.units[unit_index].options.clone() {
+        let option_count = self.units[unit_index].options.len();
+        for option_index in 0..option_count {
+            let option = self.units[unit_index].options[option_index];
             if self.stats.budget_bound {
                 return;
             }
@@ -710,6 +714,7 @@ fn bound_precomputation(
 /// Run the exhaustive search over `units` (all with at least one
 /// option; empty-unit rules are the caller's).
 #[must_use]
+#[allow(clippy::too_many_lines)] // search setup and the DFS hot loop share one explicit state
 pub fn search(input: &ResolverInput, units: &[Unit], seed: u64) -> SearchResult {
     let mut order: Vec<usize> = (0..units.len()).collect();
     order.sort_by_key(|&unit_index| {
@@ -754,6 +759,29 @@ pub fn search(input: &ResolverInput, units: &[Unit], seed: u64) -> SearchResult 
     let prepared = Prepared::new(input, seed);
     let (unit_roles, main_class_maxima, template_units) =
         bound_precomputation(input, units, &prepared);
+    let required_any_cover: Vec<Vec<bool>> = input
+        .constraints
+        .required_patterns
+        .iter()
+        .map(|pattern| {
+            units
+                .iter()
+                .map(|unit| {
+                    unit.options.iter().any(|choice| {
+                        evaluator::covers(
+                            &input.slots[choice.slot_index].candidates[choice.candidate_index],
+                            pattern,
+                        )
+                    })
+                })
+                .collect()
+        })
+        .collect();
+    let required_adjacency: Vec<Vec<usize>> = (0..input.constraints.required_patterns.len())
+        .map(|_| Vec::with_capacity(units.len()))
+        .collect();
+    let required_matched: Vec<Option<usize>> = vec![None; units.len()];
+    let required_seen: Vec<bool> = vec![false; units.len()];
 
     let mut searcher = Searcher {
         input,
@@ -774,6 +802,10 @@ pub fn search(input: &ResolverInput, units: &[Unit], seed: u64) -> SearchResult 
             .sum(),
         first_main_slot: input.slots.iter().position(|slot| slot.role == Role::Main),
         best: None,
+        required_any_cover,
+        required_adjacency,
+        required_matched,
+        required_seen,
         stats: SearchStats {
             nodes_visited: 0,
             assignments_evaluated: 0,

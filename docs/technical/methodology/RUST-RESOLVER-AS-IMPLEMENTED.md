@@ -297,6 +297,15 @@ the safety valve: when it binds, the best-so-far returns with
 reached. On the real-history corpus the budget binds on a minority of
 sessions and raised-budget differences were single accessory swaps.
 
+**Search implementation.** Search is deliberately single-threaded: the
+node budget is defined over DFS visits and pruning uses the running
+best-so-far, so parallel branch evaluation would change which
+best-so-far a budget-bound search returns. Parallelism belongs at the
+independent-prescription or job level. Leaf key work has no wire or
+ranking effect: it skips the spinal and required-pattern checks the DFS
+has already proved, and reuses search-scoped required-coverage,
+role-order and matching state. Measurements are in `rust/README.md`.
+
 **Evaluator** is the typed lexicographic key, greater is better, field
 order is the hierarchy — the same hierarchy shape as
 `RESOLVER-ALGORITHM.md` §6, with every threshold and class value
