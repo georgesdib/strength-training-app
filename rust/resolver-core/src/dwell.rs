@@ -86,22 +86,32 @@ pub fn factor(count: u32, tau: f64) -> f64 {
 /// eight little-endian bytes, then each part NUL-terminated, so no
 /// two distinct (domain, seed, parts) tuples frame alike.
 fn hash64(domain: &str, seed: u64, parts: &[&str]) -> u64 {
-    let mut state = 0xcbf2_9ce4_8422_2325_u64;
-    let mut feed = |bytes: &[u8]| {
-        for &byte in bytes {
-            state ^= u64::from(byte);
-            state = state.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
-    feed(domain.as_bytes());
-    feed(&[0]);
-    feed(&seed.to_le_bytes());
+    let mut state = fnv_start(domain, seed);
     for part in parts {
-        feed(part.as_bytes());
-        feed(&[0]);
+        fnv_feed(&mut state, part.as_bytes());
+        fnv_feed(&mut state, &[0]);
     }
-    // SplitMix64 finaliser: avalanches the FNV state so nearby ids
-    // and seeds draw independently.
+    splitmix_finish(state)
+}
+
+fn fnv_start(domain: &str, seed: u64) -> u64 {
+    let mut state = 0xcbf2_9ce4_8422_2325_u64;
+    fnv_feed(&mut state, domain.as_bytes());
+    fnv_feed(&mut state, &[0]);
+    fnv_feed(&mut state, &seed.to_le_bytes());
+    state
+}
+
+fn fnv_feed(state: &mut u64, bytes: &[u8]) {
+    for &byte in bytes {
+        *state ^= u64::from(byte);
+        *state = state.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+// SplitMix64 finaliser: avalanches the FNV state so nearby ids
+// and seeds draw independently.
+fn splitmix_finish(state: u64) -> u64 {
     let mut z = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -124,14 +134,29 @@ pub fn candidate_unit(seed: u64, unit_id: &str, exercise_id: &str) -> f64 {
 /// only the fallback after an exact hash tie.
 #[must_use]
 pub fn assignment_tie_key(seed: u64, assignment: &[(&str, &str)]) -> u64 {
-    let mut pairs: Vec<(&str, &str)> = assignment.to_vec();
+    assignment_tie_key_iter(seed, assignment.iter().copied())
+}
+
+/// Iterator form of [`assignment_tie_key`], avoiding an intermediate
+/// pair vector at the evaluator's hot leaf callsite.
+#[must_use]
+pub fn assignment_tie_key_iter<'a, I>(seed: u64, assignment: I) -> u64
+where
+    I: IntoIterator<Item = (&'a str, &'a str)>,
+{
+    let mut pairs: Vec<(&str, &str)> = assignment.into_iter().collect();
     pairs.sort_unstable();
-    let signature = pairs
-        .iter()
-        .map(|(slot, exercise)| format!("{slot}={exercise}"))
-        .collect::<Vec<_>>()
-        .join("\u{1f}");
-    hash64("assignment-tie-v1", seed, &[&signature])
+    let mut state = fnv_start("assignment-tie-v1", seed);
+    for (index, (slot, exercise)) in pairs.iter().enumerate() {
+        if index > 0 {
+            fnv_feed(&mut state, &[0x1f]);
+        }
+        fnv_feed(&mut state, slot.as_bytes());
+        fnv_feed(&mut state, b"=");
+        fnv_feed(&mut state, exercise.as_bytes());
+    }
+    fnv_feed(&mut state, &[0]);
+    splitmix_finish(state)
 }
 
 /// A free base seed for unpinned draws. `RandomState` keys are
@@ -527,6 +552,10 @@ mod tests {
         assert_eq!(
             assignment_tie_key(42, &[("a", "x"), ("b", "y")]),
             assignment_tie_key(42, &[("b", "y"), ("a", "x")])
+        );
+        assert_eq!(
+            assignment_tie_key_iter(42, [("b", "y"), ("a", "x")].into_iter()),
+            379_076_026_991_564_259
         );
     }
 }

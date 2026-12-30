@@ -94,10 +94,25 @@ impl RoleClasses {
         }
     }
 
+    /// Empty role vectors using an already-computed role order.
+    #[must_use]
+    pub(crate) fn empty_for_order(order: &[Role]) -> Self {
+        Self {
+            ordered: vec![Vec::new(); order.len()],
+        }
+    }
+
     /// Extend the vector for `role` (power has none).
     pub fn extend(&mut self, input: &ResolverInput, role: Role, values: Vec<i32>) {
         if let Some(index) = role_index(input, role) {
             self.ordered[index].extend(values);
+        }
+    }
+
+    /// Append one class to the role at a precomputed index.
+    pub(crate) fn push_at(&mut self, index: Option<usize>, value: i32) {
+        if let Some(index) = index {
+            self.ordered[index].push(value);
         }
     }
 }
@@ -206,6 +221,7 @@ pub struct Prepared {
     main: Vec<String>,
     secondary: Vec<String>,
     accessory: Vec<String>,
+    role_order: Vec<Role>,
     /// Session seed for the seeded assignment tie-break.
     seed: u64,
 }
@@ -217,6 +233,7 @@ impl Prepared {
             main: role_quality::criteria_for(input, Role::Main).0,
             secondary: role_quality::criteria_for(input, Role::Secondary).0,
             accessory: role_quality::criteria_for(input, Role::Accessory).0,
+            role_order: role_order(input),
             seed,
         }
     }
@@ -230,6 +247,20 @@ impl Prepared {
             Role::Accessory => &self.accessory,
             Role::Power => &[],
         }
+    }
+
+    /// Precomputed supplied role-priority order.
+    #[must_use]
+    pub(crate) fn role_order(&self) -> &[Role] {
+        &self.role_order
+    }
+
+    /// Position of a role in the supplied role-priority order.
+    #[must_use]
+    pub(crate) fn role_index(&self, role: Role) -> Option<usize> {
+        self.role_order
+            .iter()
+            .position(|&candidate| candidate == role)
     }
 }
 
@@ -414,37 +445,10 @@ pub fn spinal_total(input: &ResolverInput, assignment: &[Chosen<'_>]) -> Result<
 /// coverage by distinct slots, here and in search pruning.
 #[must_use]
 pub fn max_matching(adjacency: &[Vec<usize>], right_count: usize) -> Vec<Option<usize>> {
-    fn augment(
-        left: usize,
-        adjacency: &[Vec<usize>],
-        matched_right: &mut [Option<usize>],
-        seen: &mut [bool],
-    ) -> bool {
-        for &right in &adjacency[left] {
-            if seen[right] {
-                continue;
-            }
-            seen[right] = true;
-            match matched_right[right] {
-                None => {
-                    matched_right[right] = Some(left);
-                    return true;
-                }
-                Some(other) => {
-                    if augment(other, adjacency, matched_right, seen) {
-                        matched_right[right] = Some(left);
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
     let mut matched_right: Vec<Option<usize>> = vec![None; right_count];
     for left in 0..adjacency.len() {
         let mut seen = vec![false; right_count];
-        augment(left, adjacency, &mut matched_right, &mut seen);
+        augment_matching(left, adjacency, &mut matched_right, &mut seen);
     }
     let mut matched_left: Vec<Option<usize>> = vec![None; adjacency.len()];
     for (right, left) in matched_right.iter().enumerate() {
@@ -453,6 +457,53 @@ pub fn max_matching(adjacency: &[Vec<usize>], right_count: usize) -> Vec<Option<
         }
     }
     matched_left
+}
+
+/// Whether every left item can be matched to a distinct right item,
+/// reusing caller-owned matching buffers. Search pruning calls this
+/// for every visited node; it needs feasibility, not the mapping.
+#[must_use]
+pub fn max_matching_feasible(
+    adjacency: &[Vec<usize>],
+    right_count: usize,
+    matched_right: &mut [Option<usize>],
+    seen: &mut [bool],
+) -> bool {
+    matched_right[..right_count].fill(None);
+    for left in 0..adjacency.len() {
+        seen[..right_count].fill(false);
+        if !augment_matching(left, adjacency, matched_right, seen) {
+            return false;
+        }
+    }
+    true
+}
+
+fn augment_matching(
+    left: usize,
+    adjacency: &[Vec<usize>],
+    matched_right: &mut [Option<usize>],
+    seen: &mut [bool],
+) -> bool {
+    for &right in &adjacency[left] {
+        if seen[right] {
+            continue;
+        }
+        seen[right] = true;
+        match matched_right[right] {
+            None => {
+                matched_right[right] = Some(left);
+                return true;
+            }
+            Some(other) => {
+                if augment_matching(other, adjacency, matched_right, seen) {
+                    matched_right[right] = Some(left);
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Whether a candidate covers a required-pattern key: required keys
@@ -601,6 +652,10 @@ fn injury_load_inner(
     plan: &UnderMevPlan,
     collect_limitations: bool,
 ) -> (Option<f64>, Vec<String>) {
+    let settings = &input.settings.injury_preference;
+    if !settings.enabled || settings.active_regions.is_empty() {
+        return (None, Vec::new());
+    }
     let items: Vec<(&Candidate, f64)> = assignment
         .iter()
         .enumerate()
@@ -717,7 +772,6 @@ fn role_classes_and_entries(
     after: &BTreeMap<String, f64>,
     plan: &UnderMevPlan,
 ) -> (RoleClasses, Vec<RoleClassEntry>, Vec<String>) {
-    let effective = effective_sets(assignment, plan);
     let mut limitations = Vec::new();
     let mut role_classes = RoleClasses::empty(input);
     let mut role_entries: Vec<RoleClassEntry> = Vec::new();
@@ -725,8 +779,9 @@ fn role_classes_and_entries(
         if chosen.slot.role == Role::Power {
             continue;
         }
+        let effective = plan.effective_sets(assignment, position);
         let (criteria, class_limitations) =
-            role_quality::classes_for(input, assignment, position, after, &effective);
+            role_quality::classes_for(input, assignment, position, after, effective);
         limitations.extend(class_limitations);
         let values: Vec<i32> = criteria.iter().map(|entry| entry.class).collect();
         role_classes.extend(input, chosen.slot.role, values);
@@ -901,21 +956,23 @@ fn role_classes_core(
     after: &[f64],
     plan: &UnderMevPlan,
 ) -> RoleClasses {
-    let effective = effective_sets(assignment, plan);
-    let mut role_classes = RoleClasses::empty(input);
+    let mut role_classes = RoleClasses::empty_for_order(prepared.role_order());
     for (position, chosen) in assignment.iter().enumerate() {
         if chosen.slot.role == Role::Power {
             continue;
         }
-        let values = role_quality::class_values_for(
+        let role = chosen.slot.role;
+        let index = prepared.role_index(role);
+        let effective = plan.effective_sets(assignment, position);
+        role_quality::class_values_for(
             input,
             assignment,
             position,
             after,
-            prepared.criteria(chosen.slot.role),
-            &effective,
+            prepared.criteria(role),
+            effective,
+            |value| role_classes.push_at(index, value),
         );
-        role_classes.extend(input, chosen.slot.role, values);
     }
     role_classes
 }
@@ -930,17 +987,14 @@ fn role_classes_core(
 /// this same core, so search ordering and reported breakdown cannot
 /// disagree.
 fn seeded_tie(seed: u64, assignment: &[Chosen<'_>]) -> u64 {
-    dwell::assignment_tie_key(
+    dwell::assignment_tie_key_iter(
         seed,
-        &assignment
-            .iter()
-            .map(|chosen| {
-                (
-                    chosen.slot.id.as_str(),
-                    chosen.candidate.exercise_id.as_str(),
-                )
-            })
-            .collect::<Vec<_>>(),
+        assignment.iter().map(|chosen| {
+            (
+                chosen.slot.id.as_str(),
+                chosen.candidate.exercise_id.as_str(),
+            )
+        }),
     )
 }
 
@@ -951,13 +1005,42 @@ pub fn key_core(
     assignment: &[Chosen<'_>],
     assume_required_covered: bool,
 ) -> Option<KeyCore> {
+    key_core_impl(prepared, input, assignment, assume_required_covered, true)
+}
+
+/// Search-leaf key evaluation after the search has already proved
+/// spinal and required-pattern feasibility. Skips the duplicate hard
+/// checks; all ranking fields are identical to [`key_core`].
+#[must_use]
+pub(crate) fn key_core_unchecked(
+    prepared: &Prepared,
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+) -> Option<KeyCore> {
+    #[cfg(debug_assertions)]
+    match spinal_total(input, assignment) {
+        Ok(spinal) => debug_assert!(spinal <= input.constraints.spinal.cap + EPSILON),
+        Err(exercise) => panic!("search leaf has unknown spinal cost: {exercise}"),
+    }
+    key_core_impl(prepared, input, assignment, true, false)
+}
+
+#[allow(clippy::too_many_lines)] // the leaf hierarchy is deliberately one linear key computation
+fn key_core_impl(
+    prepared: &Prepared,
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    assume_required_covered: bool,
+    check_spinal: bool,
+) -> Option<KeyCore> {
     // Hard feasibility: scaled spinal cap, unknown never zero.
-    let chosen_refs: Vec<Chosen<'_>> = assignment.to_vec();
-    let Ok(spinal) = spinal_total(input, &chosen_refs) else {
-        return None;
-    };
-    if spinal > input.constraints.spinal.cap + EPSILON {
-        return None;
+    if check_spinal {
+        let Ok(spinal) = spinal_total(input, assignment) else {
+            return None;
+        };
+        if spinal > input.constraints.spinal.cap + EPSILON {
+            return None;
+        }
     }
     if !assume_required_covered && !uncovered_required(input, assignment).is_empty() {
         return None;
@@ -965,11 +1048,21 @@ pub fn key_core(
 
     // Under-MEV obligation (issue #96): planned once per leaf; its
     // sets count in volume, role classes, time and injury load.
-    let plan = programme::under_mev_plan(
-        input,
-        assignment,
-        base_time_estimate_minutes(input, assignment),
-    );
+    let plan = if input.under_mev.enabled
+        && input
+            .under_mev
+            .groups
+            .iter()
+            .any(|group| group.status == crate::input::LandmarkStatus::Under)
+    {
+        programme::under_mev_plan(
+            input,
+            assignment,
+            base_time_estimate_minutes(input, assignment),
+        )
+    } else {
+        programme::UnderMevPlan::no_additions()
+    };
     // Post-session volume per constrained group, aligned with
     // `constraints.volume.groups`.
     let groups = &input.constraints.volume.groups;
@@ -1045,6 +1138,9 @@ pub fn key_core(
         .sum();
     let rank_cost: u64 = assignment.iter().map(|chosen| u64::from(chosen.rank)).sum();
     let seeded_tie = seeded_tie(prepared.seed, assignment);
+    let injury_load_micro = injury_load_inner(input, assignment, &plan, false)
+        .0
+        .map(micro);
 
     Some(KeyCore {
         band,
@@ -1052,11 +1148,7 @@ pub fn key_core(
         role_classes,
         volume_error_micro: Reverse(volume_error.map(micro)),
         time_over_micro: Reverse(micro(time_over)),
-        injury_load_micro: Reverse(
-            injury_load_inner(input, assignment, &plan, false)
-                .0
-                .map(micro),
-        ),
+        injury_load_micro: Reverse(injury_load_micro),
         warning_count: Reverse(warning_count),
         rank_cost: Reverse(rank_cost),
         seeded_tie: Reverse(seeded_tie),
@@ -1414,5 +1506,28 @@ mod tests {
         assert!(limitations
             .iter()
             .any(|l| l == "injury_level_value_missing:unknown"));
+    }
+
+    #[test]
+    fn feasible_matching_agrees_with_the_mapping_result() {
+        let mut matched = vec![None; 2];
+        let mut seen = vec![false; 2];
+        let matchable = vec![vec![0, 1], vec![0]];
+        assert!(max_matching(&matchable, 2).iter().all(Option::is_some));
+        assert!(max_matching_feasible(
+            &matchable,
+            2,
+            &mut matched,
+            &mut seen
+        ));
+
+        let not_matchable = vec![vec![0], vec![0]];
+        assert!(max_matching(&not_matchable, 2).iter().any(Option::is_none));
+        assert!(!max_matching_feasible(
+            &not_matchable,
+            2,
+            &mut matched,
+            &mut seen
+        ));
     }
 }

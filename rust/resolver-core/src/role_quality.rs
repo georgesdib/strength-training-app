@@ -94,7 +94,7 @@ pub fn classes_for(
     assignment: &[Chosen<'_>],
     position: usize,
     volume_after: &BTreeMap<String, f64>,
-    effective_sets: &[u32],
+    effective_sets: u32,
 ) -> (Vec<CriterionClass>, Vec<String>) {
     let chosen = assignment[position];
     let (criteria, mut limitations) = criteria_for(input, chosen.slot.role);
@@ -179,28 +179,25 @@ pub fn complementarity_class(
 /// `input.constraints.volume.groups`. This is the search hot path:
 /// limitations are recomputed once for the winning assignment by
 /// [`classes_for`], so dropping them here loses nothing.
-#[must_use]
 pub fn class_values_for(
     input: &ResolverInput,
     assignment: &[Chosen<'_>],
     position: usize,
     volume_after: &[f64],
     criteria: &[String],
-    effective_sets: &[u32],
-) -> Vec<i32> {
-    criteria
-        .iter()
-        .map(|criterion| {
-            class_value(
-                input,
-                assignment,
-                position,
-                criterion,
-                volume_after,
-                effective_sets,
-            )
-        })
-        .collect()
+    effective_sets: u32,
+    mut sink: impl FnMut(i32),
+) {
+    for criterion in criteria {
+        sink(class_value(
+            input,
+            assignment,
+            position,
+            criterion,
+            volume_after,
+            effective_sets,
+        ));
+    }
 }
 
 fn class_value(
@@ -209,7 +206,7 @@ fn class_value(
     position: usize,
     criterion: &str,
     volume_after: &[f64],
-    effective_sets: &[u32],
+    effective_sets: u32,
 ) -> i32 {
     let settings = &input.settings.role_quality;
     match criterion {
@@ -236,7 +233,7 @@ fn class_value(
                 criterion,
                 assignment[position],
                 after,
-                effective_sets[position],
+                effective_sets,
             )
             .0
         }
@@ -253,7 +250,7 @@ fn class_for(
     position: usize,
     criterion: &str,
     volume_after: &BTreeMap<String, f64>,
-    effective_sets: &[u32],
+    effective_sets: u32,
 ) -> (i32, Option<&'static str>) {
     let settings = &input.settings.role_quality;
     match criterion {
@@ -270,7 +267,7 @@ fn class_for(
                 .volume_target_key
                 .as_ref()
                 .and_then(|key| volume_after.get(key).copied()),
-            effective_sets[position],
+            effective_sets,
         ),
         "redundancy" => redundancy(settings, assignment, position),
         "coverage" => coverage(settings, assignment, position),
@@ -439,18 +436,6 @@ fn volume_contribution(
     }
 }
 
-/// Other selected non-power exercises, excluding the candidate's own
-/// slot, so a candidate is never compared with itself and power work
-/// (fixed by quality stop) never makes work redundant or covered.
-fn others<'a>(assignment: &[Chosen<'a>], position: usize) -> Vec<Chosen<'a>> {
-    assignment
-        .iter()
-        .enumerate()
-        .filter(|(index, chosen)| *index != position && chosen.slot.role != Role::Power)
-        .map(|(_, chosen)| *chosen)
-        .collect()
-}
-
 /// Secondary redundancy, relative to the main lift and the other
 /// selected non-power exercises: duplicate pattern/key 1,
 /// shared primary muscle without a duplicate 2, complementary 3,
@@ -467,7 +452,10 @@ fn redundancy(
     }
     let mut comparable = false;
     let mut partial = false;
-    for other in others(assignment, position) {
+    for (index, other) in assignment.iter().enumerate() {
+        if index == position || other.slot.role == Role::Power {
+            continue;
+        }
         let other = other.candidate;
         if other.exercise_id == candidate.exercise_id {
             return (scale.value("duplicate"), None);
@@ -518,7 +506,10 @@ fn coverage(
         return (scale.missing, Some("coverage_missing_taxonomy"));
     };
     let mut comparable = false;
-    for other in others(assignment, position) {
+    for (index, other) in assignment.iter().enumerate() {
+        if index == position || other.slot.role == Role::Power {
+            continue;
+        }
         let other = other.candidate;
         if other.pattern.is_some() {
             comparable = true;
@@ -575,20 +566,18 @@ fn stimulus_to_fatigue(
         .unwrap_or(0);
     // Rows: stimulus high/moderate/low. Columns: fatigue cost
     // low (tax 1) / moderate (2) / high (3+). Matrix values supplied.
-    let stimulus_name = match stimulus {
-        3 => "high",
-        2 => "moderate",
-        _ => "low",
+    let key = match (stimulus, fatigue) {
+        (3, 0 | 1) => "high_low",
+        (3, 2) => "high_moderate",
+        (3, _) => "high_high",
+        (2, 0 | 1) => "moderate_low",
+        (2, 2) => "moderate_moderate",
+        (2, _) => "moderate_high",
+        (_, 0 | 1) => "low_low",
+        (_, 2) => "low_moderate",
+        _ => "low_high",
     };
-    let fatigue_name = match fatigue {
-        0 | 1 => "low",
-        2 => "moderate",
-        _ => "high",
-    };
-    (
-        scale.value(&format!("{stimulus_name}_{fatigue_name}")),
-        None,
-    )
+    (scale.value(key), None)
 }
 
 #[cfg(test)]

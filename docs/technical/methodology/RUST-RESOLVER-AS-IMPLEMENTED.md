@@ -297,6 +297,19 @@ the safety valve: when it binds, the best-so-far returns with
 reached. On the real-history corpus the budget binds on a minority of
 sessions and raised-budget differences were single accessory swaps.
 
+**Search implementation.** DFS order, node-budget accounting and
+best-so-far pruning are sequential: the node budget is defined over DFS
+visits and pruning uses the running best-so-far, so parallel branch
+evaluation would change which best-so-far a budget-bound search returns.
+The last unit's leaf keys do not affect pruning or the budget, so that
+frontier is evaluated in parallel (Rayon) and folded in option order;
+pruning, node/leaf counts and output are unchanged. Parallelism at the
+independent-prescription or job level remains available. Leaf key work
+has no wire or ranking effect: it skips the spinal and required-pattern
+checks the DFS has already proved, and reuses search-scoped
+required-coverage, role-order and matching state. Measurements are in
+`rust/README.md`.
+
 **Evaluator** is the typed lexicographic key, greater is better, field
 order is the hierarchy — the same hierarchy shape as
 `RESOLVER-ALGORITHM.md` §6, with every threshold and class value

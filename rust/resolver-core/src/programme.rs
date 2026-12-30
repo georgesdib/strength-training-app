@@ -183,6 +183,16 @@ impl UnderMevPlan {
         }
     }
 
+    /// No additions, represented without a full-length zero vector.
+    /// Safe for the search leaf key: `effective_sets` falls back to zero
+    /// when no per-position addition is present.
+    pub(crate) fn no_additions() -> Self {
+        Self {
+            added: Vec::new(),
+            outcome: UnderMevOutcome::default(),
+        }
+    }
+
     /// Effective working sets at a position: template sets plus the
     /// under-MEV addition.
     #[must_use]

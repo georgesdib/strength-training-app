@@ -210,6 +210,8 @@ The decision gate is a decision report built from the following; none of it comm
 5. **iOS toolchain spike**, timeboxed: a trivial Rust library cross-compiled for iOS and called from Swift (UniFFI or the chosen binding), packaged into the app. It proves the toolchain and packaging, not the port.
 6. **Decision report**: price the options — a shared Rust core for server and phone; a Swift phone core with the Python server; or no port (the phone stays server-dependent for fresh prescriptions). Use the closure and corpus. The server retains its own prescription capability, and its records stay server-only. The report gates the port; do not start M1 before the owner decides.
 
+**Preliminary iOS compatibility check (2026-12-30).** The Rust core with its Rayon leaf-parallel dependency compiles for `aarch64-apple-ios` and `aarch64-apple-ios-sim`; the normal dependency graph is pure Rust. This is not the toolchain spike: the staticlib/FFI wrapper, Xcode link and Swift call remain untested, and Rayon's global thread count still needs app-level or API-level control. The phone target remains deferred.
+
 ### 12.2 Decisions and open questions
 
 The data-track decisions (config ownership and delivery, the one-time history seed, and no server-created training data reaching the phone after the seed) and the data-track open questions are owned by the portfolio plan §2 and §7. This plan keeps the two that affect the port itself:
