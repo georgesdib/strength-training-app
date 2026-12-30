@@ -690,7 +690,7 @@ def _build_with_rust(
     )
     template_slots = {slot.id: slot for slot in template.slots}
     context = _build_rule_context(
-        store, for_date=for_date, history=None, config=config, features=features
+        store, for_date=for_date, history=history, config=config, features=features
     )
     rule_document = document or load_document_text(config.rule_document)
     if policy_result is None:

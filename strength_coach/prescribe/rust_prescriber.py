@@ -820,8 +820,17 @@ def convert(
     violation: the validity gate is independent of the Rust core, and a
     tampered or buggy output must fail the prescribe, not be repaired.
     """
+    prepared: dict[str, Any] | None = None
     try:
-        violations = rust_validity.validate_output(dict(document), dict(output))
+        prepared = rust_validity.prepare_document(dict(document))
+    except (KeyError, TypeError, ValueError):
+        # The validity gate repeats this derivation and reports the
+        # malformed input as a violation with the same message as before.
+        prepared = None
+    try:
+        violations = rust_validity.validate_output(
+            dict(document), dict(output), prepared=prepared
+        )
     except Exception as exc:  # the gate must fail the build, never escape raw
         raise ResolverBuildError(
             "final_integrity",
@@ -876,7 +885,10 @@ def convert(
     # not on the wire (schemas v19/v21); the checker's independent
     # re-derivation supplies them for conversion provenance and
     # diagnostics, so the adapter carries no second derivation.
-    prepared = rust_validity.prepare_document(dict(document))
+    if prepared is None:
+        # Unreachable after a clean validation, which reports malformed
+        # input; retained so the conversion has a concrete prepared document.
+        prepared = rust_validity.prepare_document(dict(document))
     prepared_slots = {
         str(slot["id"]): slot for slot in prepared.get("slots") or []
     }
