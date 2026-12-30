@@ -311,21 +311,25 @@ infeasibility when no complete assignment was reached. Prune counts
 (`pruned_spinal`, `pruned_required_pattern`, `pruned_bound`) are in
 diagnostics.
 
-**Hot-path implementation (2026-12-30).** Search stays single-threaded:
-the node-budget cutoff and best-so-far pruning depend on DFS visit
-order, so parallel branch evaluation would change budget-bound results.
-The leaf key skips the spinal and required-pattern feasibility checks
-the DFS has already proved, reuses precomputed required-pattern
-coverage and matching buffers, and reuses the role-priority order;
-role-class values are pushed into their vectors without per-slot
-temporaries and the seeded tie hash never formats intermediate
-`slot=exercise` strings. The under-MEV plan is not built when no group
-is under target. Node counts, leaf counts and output documents are
-unchanged. On the ODROID host, two budget-bound real sessions with the
-same input for baseline and optimized binaries fell from **8.14 s to
-3.90 s** (250,000 nodes, 149,853 leaves; median of three alternating
-runs) and from **9.90 s to 4.95 s** (242,254 leaves; two runs each);
-the output documents were byte-identical in both.
+**Hot-path implementation (2026-12-30).** DFS order, node-budget
+accounting and best-so-far pruning remain sequential: the budget cutoff
+depends on visit order, so parallel branch evaluation would change
+budget-bound results. The leaf keys of the last unit's options are pure,
+so that frontier is evaluated in parallel through Rayon and folded back
+in option order; node counts, leaf counts, budget decisions and output
+documents are unchanged. The leaf key skips the spinal and
+required-pattern feasibility checks the DFS has already proved, reuses
+precomputed required-pattern coverage and matching buffers, and reuses
+the role-priority order; role-class values are pushed into their vectors
+without per-slot temporaries and the seeded tie hash never formats
+intermediate `slot=exercise` strings. The under-MEV plan is not built
+when no group is under target. On the ODROID host (4 cores), two
+budget-bound real sessions with the same input for baseline and final
+binaries fell from **8.14 s to 2.91 s** (250,000 nodes, 149,853 leaves;
+median of three alternating runs) and from **9.84 s to 3.02 s** (242,254
+leaves; median of three); the output documents were byte-identical in
+both. The leaf-parallel stage alone took the already-optimized binary
+from 3.94 s to 2.91 s and from 4.88 s to 3.02 s.
 
 Empty pools: a non-main slot/group with no eligible candidate is
 omitted with a warning (`slot_skipped_no_eligible_candidate` /

@@ -66,11 +66,18 @@ use std::collections::BTreeMap;
 
 use std::cmp::Ordering;
 
+use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+
 use crate::dwell;
 use crate::evaluator::{self, BandGate, KeyCore, Prepared, RoleClasses, TopSetGate, EPSILON};
 use crate::input::{ResolverInput, Role, TopSetIntent};
 use crate::output::SearchStats;
 use crate::role_quality::{self, Chosen};
+
+/// Leaf children of one penultimate node below this count are keyed
+/// serially; larger batches use the Rayon pool. The leaf key is pure,
+/// so this changes only time, never search results or statistics.
+const PARALLEL_LEAF_THRESHOLD: usize = 4;
 
 /// One assignable option: a candidate in a slot, with its dwell rank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,6 +220,22 @@ pub struct SearchResult {
 /// Best-so-far assignment: choices, quality core, stable pairs.
 type BestSoFar = (Vec<Choice>, KeyCore, Vec<(String, String)>);
 
+/// Result of the option-level spinal check shared by the recursive
+/// loop and the leaf frontier.
+#[derive(Debug, Clone, Copy)]
+struct SpinalCheck {
+    /// Scaled marginal contribution beyond the charged ancestors.
+    marginal: f64,
+    /// Candidate cost charged for this exercise.
+    base: f64,
+    /// Exposure intensity after merging with the charged ancestors.
+    merged_intensity: Option<f64>,
+    /// Previous intensity of the charged entry, restored after recursion.
+    prev_intensity: Option<f64>,
+    /// Whether the ancestor must push and pop this exercise.
+    newly_charged: bool,
+}
+
 struct Searcher<'a> {
     input: &'a ResolverInput,
     units: &'a [Unit],
@@ -242,9 +265,11 @@ struct Searcher<'a> {
     required_adjacency: Vec<Vec<usize>>,
     required_matched: Vec<Option<usize>>,
     required_seen: Vec<bool>,
+    /// Leaf-batch size at which keys are evaluated through Rayon.
+    leaf_parallel_threshold: usize,
 }
 
-impl Searcher<'_> {
+impl<'a> Searcher<'a> {
     fn managed_sets(&self, choice: Choice) -> f64 {
         let slot = &self.input.slots[choice.slot_index];
         let candidate = &slot.candidates[choice.candidate_index];
@@ -262,6 +287,69 @@ impl Searcher<'_> {
             }
             _ => 0.0,
         }
+    }
+
+    /// Check one option's spinal feasibility against the charged
+    /// ancestors. `None` means unknown cost or over cap; both callers
+    /// increment `pruned_spinal`.
+    fn spinal_check(
+        &self,
+        option: Choice,
+        spinal_session_total: f64,
+        charged: &[(String, f64, u32, Option<f64>)],
+    ) -> Option<SpinalCheck> {
+        let slot = &self.input.slots[option.slot_index];
+        let candidate = &slot.candidates[option.candidate_index];
+        let base = candidate.spinal_cost?;
+        // Spinal pruning (scaled, issue #105): marginal is the
+        // increase in the exercise's scaled contribution when this
+        // slot's sets/intensity aggregate into its exposure.
+        let prior = charged
+            .iter()
+            .find(|(id, ..)| id == &candidate.exercise_id)
+            .map(|(_, b, sets, intensity)| (*b, *sets, *intensity));
+        let (prev_sets, prev_intensity, prev_contrib) = match prior {
+            Some((b, sets, intensity)) => (
+                sets,
+                intensity,
+                evaluator::spinal_contribution(self.input, b, sets, intensity),
+            ),
+            None => (0, None, 0.0),
+        };
+        let intensity = candidate
+            .exposure
+            .as_ref()
+            .and_then(|e| e.intensity)
+            .or_else(|| {
+                slot.scheme.rir_low.map(|rir| {
+                    crate::loads::epley_fraction(
+                        crate::programme::final_reps(slot, candidate).0,
+                        rir,
+                    )
+                })
+            });
+        let merged_intensity = match (prev_intensity, intensity) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        let marginal = evaluator::spinal_contribution(
+            self.input,
+            base,
+            prev_sets + slot.scheme.sets,
+            merged_intensity,
+        ) - prev_contrib;
+        if self.input.constraints.spinal.spent + spinal_session_total + marginal
+            > self.input.constraints.spinal.cap + EPSILON
+        {
+            return None;
+        }
+        Some(SpinalCheck {
+            marginal,
+            base,
+            merged_intensity,
+            prev_intensity,
+            newly_charged: prior.is_none(),
+        })
     }
 
     /// Required patterns still matchable to distinct units?
@@ -365,10 +453,10 @@ impl Searcher<'_> {
         }
     }
 
-    fn chosen_for(&self, choice: Choice) -> Chosen<'_> {
+    fn chosen_for(input: &'a ResolverInput, choice: Choice) -> Chosen<'a> {
         Chosen {
-            slot: &self.input.slots[choice.slot_index],
-            candidate: &self.input.slots[choice.slot_index].candidates[choice.candidate_index],
+            slot: &input.slots[choice.slot_index],
+            candidate: &input.slots[choice.slot_index].candidates[choice.candidate_index],
             rank: choice.rank,
         }
     }
@@ -384,7 +472,8 @@ impl Searcher<'_> {
             .template_units
             .iter()
             .filter_map(|&unit_index| {
-                assigned[unit_index].map(|choice| (unit_index, self.chosen_for(choice)))
+                assigned[unit_index]
+                    .map(|choice| (unit_index, Self::chosen_for(self.input, choice)))
             })
             .collect();
         assigned_chosen.sort_by_key(|(_, chosen)| {
@@ -418,7 +507,7 @@ impl Searcher<'_> {
                 let value = match assigned[unit_index] {
                     Some(choice) if role == Role::Main => role_quality::main_criterion_class(
                         &self.input.settings.role_quality,
-                        self.chosen_for(choice),
+                        Self::chosen_for(self.input, choice),
                         criterion,
                     ),
                     Some(_)
@@ -452,50 +541,144 @@ impl Searcher<'_> {
     /// canonical order only on an exact core tie).
     fn record_leaf(&mut self, assigned: &[Option<Choice>]) {
         self.stats.assignments_evaluated += 1;
-        let mut choices: Vec<Choice> = assigned.iter().flatten().copied().collect();
-        choices.sort_by_key(|choice| choice.slot_index);
-        let chosen: Vec<Chosen<'_>> = choices
-            .iter()
-            .map(|&choice| self.chosen_for(choice))
-            .collect();
+        let (choices, chosen) = self.leaf_choices(assigned);
         // Required coverage is already proved by the pruning
         // check at this node, so the leaf key may assume it.
         let core = evaluator::key_core_unchecked(&self.prepared, self.input, &chosen);
-        if let Some(core) = core {
-            let better = match &self.best {
-                None => true,
-                Some((_, best_core, best_stable)) => match core.cmp(best_core) {
-                    Ordering::Greater => true,
-                    Ordering::Less => false,
-                    // Exact core tie (seeded hash included): smaller
-                    // canonical assignment wins.
-                    Ordering::Equal => {
-                        let mut pairs: Vec<(&str, &str)> = chosen
+        self.consider_leaf(choices, &chosen, core);
+    }
+
+    /// Canonical assignment and borrowed chosen pairs for one leaf.
+    fn leaf_choices(&self, assigned: &[Option<Choice>]) -> (Vec<Choice>, Vec<Chosen<'a>>) {
+        let mut choices: Vec<Choice> = assigned.iter().flatten().copied().collect();
+        choices.sort_by_key(|choice| choice.slot_index);
+        let chosen = choices
+            .iter()
+            .map(|&choice| Self::chosen_for(self.input, choice))
+            .collect();
+        (choices, chosen)
+    }
+
+    /// Fold one leaf key into best-so-far. The key was computed either
+    /// by `record_leaf` or by a parallel leaf batch; the fold stays in
+    /// assignment order so ties and the returned assignment are
+    /// identical to the sequential search.
+    fn consider_leaf(
+        &mut self,
+        choices: Vec<Choice>,
+        chosen: &[Chosen<'a>],
+        core: Option<KeyCore>,
+    ) {
+        let Some(core) = core else {
+            return;
+        };
+        let better = match &self.best {
+            None => true,
+            Some((_, best_core, best_stable)) => match core.cmp(best_core) {
+                Ordering::Greater => true,
+                Ordering::Less => false,
+                // Exact core tie (seeded hash included): smaller
+                // canonical assignment wins.
+                Ordering::Equal => {
+                    let mut pairs: Vec<(&str, &str)> = chosen
+                        .iter()
+                        .map(|chosen| {
+                            (
+                                chosen.slot.id.as_str(),
+                                chosen.candidate.exercise_id.as_str(),
+                            )
+                        })
+                        .collect();
+                    pairs.sort_unstable();
+                    pairs.iter().copied().cmp(
+                        best_stable
                             .iter()
-                            .map(|chosen| {
-                                (
-                                    chosen.slot.id.as_str(),
-                                    chosen.candidate.exercise_id.as_str(),
-                                )
-                            })
-                            .collect();
-                        pairs.sort_unstable();
-                        pairs.iter().copied().cmp(
-                            best_stable
-                                .iter()
-                                .map(|(slot, exercise)| (slot.as_str(), exercise.as_str())),
-                        ) == Ordering::Less
-                    }
-                },
-            };
-            if better {
-                let mut stable: Vec<(String, String)> = chosen
-                    .iter()
-                    .map(|chosen| (chosen.slot.id.clone(), chosen.candidate.exercise_id.clone()))
-                    .collect();
-                stable.sort();
-                self.best = Some((choices, core, stable));
+                            .map(|(slot, exercise)| (slot.as_str(), exercise.as_str())),
+                    ) == Ordering::Less
+                }
+            },
+        };
+        if better {
+            let mut stable: Vec<(String, String)> = chosen
+                .iter()
+                .map(|chosen| (chosen.slot.id.clone(), chosen.candidate.exercise_id.clone()))
+                .collect();
+            stable.sort();
+            self.best = Some((choices, core, stable));
+        }
+    }
+
+    /// Evaluate the leaf children of a penultimate node. Node and leaf
+    /// accounting, spinal/required pruning and option order match the
+    /// recursive path exactly; only the pure key computation for the
+    /// collected leaves runs in parallel. The frontier is folded into
+    /// best-so-far in option order afterwards.
+    fn dfs_leaves(
+        &mut self,
+        depth: usize,
+        assigned: &mut [Option<Choice>],
+        spinal_session_total: f64,
+        charged: &[(String, f64, u32, Option<f64>)],
+    ) {
+        let unit_index = self.order[depth];
+        let option_count = self.units[unit_index].options.len();
+        let mut leaves: Vec<(Vec<Choice>, Vec<Chosen<'a>>)> = Vec::new();
+        for option_index in 0..option_count {
+            let option = self.units[unit_index].options[option_index];
+            if self.stats.budget_bound {
+                break;
             }
+            // Same spinal check as the recursive loop. The child is a
+            // leaf, so the charged exposure never needs updating.
+            if self
+                .spinal_check(option, spinal_session_total, charged)
+                .is_none()
+            {
+                self.stats.pruned_spinal += 1;
+                continue;
+            }
+            if self.stats.nodes_visited >= self.stats.node_budget {
+                self.stats.budget_bound = true;
+                break;
+            }
+            self.stats.nodes_visited += 1;
+            assigned[unit_index] = Some(option);
+            if !self.required_feasible(assigned) {
+                self.stats.pruned_required_pattern += 1;
+                assigned[unit_index] = None;
+                continue;
+            }
+            self.stats.assignments_evaluated += 1;
+            let (choices, chosen) = self.leaf_choices(assigned);
+            leaves.push((choices, chosen));
+            assigned[unit_index] = None;
+        }
+        self.evaluate_leaf_batch(leaves);
+    }
+
+    /// Evaluate collected leaf keys (in parallel when the batch is worth
+    /// it), then fold them into best-so-far in option order.
+    fn evaluate_leaf_batch(&mut self, leaves: Vec<(Vec<Choice>, Vec<Chosen<'a>>)>) {
+        if leaves.is_empty() {
+            return;
+        }
+        let cores: Vec<Option<KeyCore>> = if leaves.len() >= self.leaf_parallel_threshold {
+            let prepared = &self.prepared;
+            let input = self.input;
+            leaves
+                .par_iter()
+                .map(|(_, chosen)| evaluator::key_core_unchecked(prepared, input, chosen))
+                .collect()
+        } else {
+            leaves
+                .iter()
+                .map(|(_, chosen)| {
+                    evaluator::key_core_unchecked(&self.prepared, self.input, chosen)
+                })
+                .collect()
+        };
+        for ((choices, chosen), core) in leaves.into_iter().zip(cores) {
+            self.consider_leaf(choices, &chosen, core);
         }
     }
 
@@ -562,6 +745,11 @@ impl Searcher<'_> {
             return;
         }
 
+        if depth + 1 == self.order.len() {
+            self.dfs_leaves(depth, assigned, spinal_session_total, charged);
+            return;
+        }
+
         let unit_index = self.order[depth];
         let option_count = self.units[unit_index].options.len();
         for option_index in 0..option_count {
@@ -569,75 +757,32 @@ impl Searcher<'_> {
             if self.stats.budget_bound {
                 return;
             }
+            let Some(spinal) = self.spinal_check(option, spinal_session_total, charged) else {
+                self.stats.pruned_spinal += 1;
+                continue;
+            };
             let candidate = &self.input.slots[option.slot_index].candidates[option.candidate_index];
-            // Spinal pruning (scaled, issue #105): marginal is the
-            // increase in the exercise's scaled contribution when
-            // this slot's sets/intensity aggregate into its exposure.
             let slot = &self.input.slots[option.slot_index];
-            let Some(base) = candidate.spinal_cost else {
-                self.stats.pruned_spinal += 1;
-                continue;
-            };
-            let prior = charged
-                .iter()
-                .find(|(id, ..)| id == &candidate.exercise_id)
-                .map(|(_, b, sets, intensity)| (*b, *sets, *intensity));
-            let (prev_sets, prev_intensity, prev_contrib) = match prior {
-                Some((b, sets, intensity)) => (
-                    sets,
-                    intensity,
-                    evaluator::spinal_contribution(self.input, b, sets, intensity),
-                ),
-                None => (0, None, 0.0),
-            };
-            let intensity = candidate
-                .exposure
-                .as_ref()
-                .and_then(|e| e.intensity)
-                .or_else(|| {
-                    slot.scheme.rir_low.map(|rir| {
-                        crate::loads::epley_fraction(
-                            crate::programme::final_reps(slot, candidate).0,
-                            rir,
-                        )
-                    })
-                });
-            let merged_intensity = match (prev_intensity, intensity) {
-                (Some(a), Some(b)) => Some(a.max(b)),
-                (a, b) => a.or(b),
-            };
-            let marginal = evaluator::spinal_contribution(
-                self.input,
-                base,
-                prev_sets + slot.scheme.sets,
-                merged_intensity,
-            ) - prev_contrib;
-            if self.input.constraints.spinal.spent + spinal_session_total + marginal
-                > self.input.constraints.spinal.cap + EPSILON
-            {
-                self.stats.pruned_spinal += 1;
-                continue;
-            }
-            let newly_charged = prior.is_none();
+            let newly_charged = spinal.newly_charged;
             if newly_charged {
                 charged.push((
                     candidate.exercise_id.clone(),
-                    base,
+                    spinal.base,
                     slot.scheme.sets,
-                    merged_intensity,
+                    spinal.merged_intensity,
                 ));
             } else if let Some(entry) = charged
                 .iter_mut()
                 .find(|(id, ..)| id == &candidate.exercise_id)
             {
                 entry.2 += slot.scheme.sets;
-                entry.3 = merged_intensity;
+                entry.3 = spinal.merged_intensity;
             }
             assigned[unit_index] = Some(option);
             self.dfs(
                 depth + 1,
                 assigned,
-                spinal_session_total + marginal,
+                spinal_session_total + spinal.marginal,
                 charged,
                 managed_sets_so_far + self.managed_sets(option),
             );
@@ -649,7 +794,7 @@ impl Searcher<'_> {
                 .find(|(id, ..)| id == &candidate.exercise_id)
             {
                 entry.2 -= slot.scheme.sets;
-                entry.3 = prev_intensity;
+                entry.3 = spinal.prev_intensity;
             }
         }
     }
@@ -716,6 +861,20 @@ fn bound_precomputation(
 #[must_use]
 #[allow(clippy::too_many_lines)] // search setup and the DFS hot loop share one explicit state
 pub fn search(input: &ResolverInput, units: &[Unit], seed: u64) -> SearchResult {
+    search_with_leaf_threshold(input, units, seed, PARALLEL_LEAF_THRESHOLD)
+}
+
+/// `search` with an explicit parallel-leaf threshold. Production uses
+/// [`PARALLEL_LEAF_THRESHOLD`]; tests compare a fully parallel and a
+/// fully serial fold to prove they return the same result.
+#[must_use]
+#[allow(clippy::too_many_lines)] // search setup and the DFS hot loop share one explicit state
+fn search_with_leaf_threshold(
+    input: &ResolverInput,
+    units: &[Unit],
+    seed: u64,
+    leaf_parallel_threshold: usize,
+) -> SearchResult {
     let mut order: Vec<usize> = (0..units.len()).collect();
     order.sort_by_key(|&unit_index| {
         (
@@ -806,6 +965,7 @@ pub fn search(input: &ResolverInput, units: &[Unit], seed: u64) -> SearchResult 
         required_adjacency,
         required_matched,
         required_seen,
+        leaf_parallel_threshold,
         stats: SearchStats {
             nodes_visited: 0,
             assignments_evaluated: 0,
@@ -993,5 +1153,51 @@ mod tests {
             .collect();
         assert_eq!(ids, vec!["row", "a"]);
         assert!(result.stats.pruned_required_pattern >= 1);
+    }
+
+    #[test]
+    fn parallel_leaf_batch_matches_serial_fold() {
+        let mut doc = input();
+        doc.slots = vec![
+            slot(
+                "main",
+                Role::Main,
+                true,
+                vec![
+                    candidate("a", "squat"),
+                    candidate("b", "squat"),
+                    candidate("c", "squat"),
+                ],
+            ),
+            slot(
+                "core_a",
+                Role::Accessory,
+                false,
+                vec![candidate("x", "core")],
+            ),
+            slot(
+                "core_b",
+                Role::Accessory,
+                false,
+                vec![candidate("y", "core"), candidate("z", "core")],
+            ),
+        ];
+        doc.choose_one_groups = vec![ChooseOneGroup {
+            id: "core".into(),
+            slot_ids: vec!["core_a".into(), "core_b".into()],
+        }];
+        doc.constraints.required_patterns = vec![];
+        let ordered = vec![vec![0, 1, 2], vec![0], vec![0, 1]];
+        let units = build_units(&doc, &ordered, 42);
+        let serial = search_with_leaf_threshold(&doc, &units, 42, usize::MAX);
+        let parallel = search_with_leaf_threshold(&doc, &units, 42, 1);
+        assert_eq!(serial.best, parallel.best);
+        assert_eq!(serial.stats, parallel.stats);
+        assert_eq!(serial.order, parallel.order);
+        assert!(
+            parallel.stats.assignments_evaluated > 0,
+            "{:?}",
+            parallel.stats
+        );
     }
 }

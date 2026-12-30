@@ -9,6 +9,7 @@ description = "Pure Rust resolver experiment (issue #80): input document in, out
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true

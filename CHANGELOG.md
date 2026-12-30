@@ -8,13 +8,15 @@
   spinal and required-pattern checks the DFS has already proved, reuses
   precomputed required-pattern coverage and matching buffers, and avoids
   per-slot role-class vectors and per-pair string formatting in the
-  seeded tie hash. Node counts, leaf counts and output documents are
+  seeded tie hash. The last unit's pure leaf keys are also evaluated in
+  parallel with Rayon and folded in option order; DFS order, node-budget
+  accounting, pruning, node/leaf counts and output documents are
   unchanged. On the ODROID host, a 250,000-node/149,853-leaf budget-bound
-  real session fell from 8.14 s to 3.90 s (median of three alternating
-  runs, byte-identical output), and a 242,254-leaf session fell from
-  9.90 s to 4.95 s. Search remains sequential because node-budget
-  semantics depend on DFS visit order; parallelise independent
-  prescriptions or jobs instead. See `rust/README.md`.
+  real session fell from 8.14 s to 2.91 s (median of three alternating
+  runs, byte-identical output), and a 242,254-leaf session from 9.84 s to
+  3.02 s. Whole-branch parallelism would change budget-bound results and
+  is not used; parallelise independent prescriptions or jobs for that.
+  See `rust/README.md`.
 
 - **Explicit accessory-only/minimum sessions resolve with the Rust resolver flag-on
   (schema v24), and minimum trimming is exercise by exercise.** Selecting the
