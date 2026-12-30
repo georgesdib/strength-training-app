@@ -1043,6 +1043,11 @@ after any Rust change, rebuild it in the service checkout and restart
 the unit; restarting the service alone leaves the previous binary in
 use.
 
+`tools/deploy_web.sh` automates that routine deployment: it fast-forwards
+the service checkout's current branch to its upstream (unless `--no-sync`),
+rebuilds the locked release CLI, restarts the unit, and checks health.
+Use `--install-deps` when the Python requirements or editable package changed.
+
 **Failure behaviour: fail, never fall back.** A missing or
 non-executable binary, a timeout, a non-zero exit, unparseable output,
 a validity-check violation, or a typed infeasibility fails the
