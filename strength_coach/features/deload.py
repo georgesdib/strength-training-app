@@ -12,8 +12,9 @@ the resolved policy below and the Rust core derives the due event, the acceptanc
 overlay, the reactive/local triggers, precedence and scope; the adapter composes the
 note/warning/suggestion copy from the core's structured outcome
 (:func:`decision_from_outcome`, :func:`suggestion_decision_from_outcome`). Flag-on, the
-programme header derives read-only deload state through the native shell
-(``prescribe.rust_native``, issue #126 item 1) and fails clear without it; flag-off
+programme header derives read-only deload state through the warm daemon over
+the narrow deload document (``prescribe.rust_daemon``, issue #126 item 1) and
+fails clear without a current binary; flag-off
 display and the remaining read-only surfaces (CLI status, web decision/preview and
 local cards, forecast, the confirmation gates) keep using the helpers here until
 they move to the same adapter.

@@ -98,14 +98,21 @@ export (adapter) → input document (JSON, schema v24)
 - Loads are computed once, for the winning assignment only, never
   inside search. Search compares assignments; it does not price loads.
 - Read-only deload state flag-on comes from the core through the
-  PyO3 native shell (`rust/resolver-py`, issue #126 item 1): the
-  programme header builds the exporter document and calls the
-  deload-only entry (`prepare` derivation, no search); a
-  missing/stale extension fails clear, flag-off display is
-  unchanged. Other read-only surfaces (CLI status, web
-  decision/preview and local cards, forecast, plan gates) remain
-  on the Python helpers until they move to the same adapter.
-  Build/deploy: `rust/README.md` ("Native shell (PyO3)").
+  warm `resolver-cli daemon` over a narrow deload-only document
+  (issue #126 item 1): the programme header exports only the raw
+  rows and resolved policy the deload derivation reads
+  (relevance-bounded sets/symptoms/projection, no candidate pools
+  or prescription prerequisites) and the core runs the identical
+  derivation `prepare` runs in a session document, corpus-checked
+  for exact equality; results are cached by input hash, the
+  daemon restarts once on crash/timeout, and a missing/stale
+  binary fails clear. Flag-off display is unchanged, and
+  prescription stays on the separate one-shot CLI path so a long
+  search never blocks the header. Other read-only surfaces (CLI
+  status, web decision/preview and local cards, forecast, plan
+  gates) remain on the Python helpers until they move to the same
+  adapter. Build/deploy: `rust/README.md` ("Read-only deload
+  daemon") — the same binary, nothing extra to install.
 
 ## 2. YAML config authority
 

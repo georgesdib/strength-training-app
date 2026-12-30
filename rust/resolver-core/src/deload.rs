@@ -21,6 +21,17 @@
 //! taxonomy projection) and the full resolved policy; this module
 //! derives the due event, the acceptance overlay, deferral
 //! presentability, both reactive triggers, precedence and scope.
+//!
+//! Two documents reach the one derivation. A prescription document
+//! carries the deload facts inside the full session document and
+//! `prepare` derives them in place. A read-only surface that will
+//! not issue a session supplies [`DeloadDocument`] instead: only
+//! the raw rows and resolved policy this derivation reads, bounded
+//! by the adapter to the rows that can move the outcome (issue
+//! #126 item 1). The narrow document is not a second derivation —
+//! both paths assemble the same internal facts and run the same
+//! code, so a standing-state answer cannot drift from the answer
+//! a prescription build would derive from the same rows.
 //! It returns structured facts only — trigger, scope, evidence,
 //! arithmetic inputs — and no human copy. Ledger writes, issuance
 //! storage and all wording stay adapter-side. A reactive evaluation
@@ -39,8 +50,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::dates::Date;
 use crate::input::{
-    DeloadPresentation, DeloadScope, DeloadScopeSource, ExerciseLink, ExerciseProjection,
-    InjuryRegionPolicy, LocalDeloadScope, OwnerDecision, ResolverInput, SymptomRow,
+    BandFactor, DeloadInput, DeloadPresentation, DeloadScope, DeloadScopeSource, ExerciseLink,
+    LoadWeights, LocalDeloadScope, OwnerDecision, ResolverInput, MAX_FLARE_LEVEL,
+    SUPPORTED_SCHEMA_VERSION,
 };
 use crate::ResolveError;
 
@@ -347,6 +359,279 @@ pub struct DerivedDeload {
     pub evaluation: DeloadEvaluation,
 }
 
+/// One raw symptom row as the deload derivation reads it: the
+/// declared date, timing, level and attribution. The recorded-on
+/// date a prescription document carries for known-as-of safety
+/// state is not read here and does not travel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeloadSymptomRow {
+    pub log_id: u64,
+    pub region: String,
+    pub logged_on: String,
+    pub timing: String,
+    pub level: u8,
+    pub attributed_session_id: Option<String>,
+    pub attributed_exercise_id: Option<String>,
+    pub attribution_confidence: Option<String>,
+}
+
+/// One injury region's deload policy: enablement, attribution
+/// narrowing, exposure threshold, staleness bound and the direct/
+/// indirect link clauses. Signal enablement and irritant clauses
+/// judge other stages and do not travel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeloadRegionPolicy {
+    pub region: String,
+    pub label: String,
+    pub deload_enabled: bool,
+    pub attribution_scope_enabled: bool,
+    pub min_session_load: u32,
+    pub max_entry_age_days: u32,
+    pub direct: ExerciseLink,
+    pub indirect: ExerciseLink,
+}
+
+/// One working set as the reactive triggers read it. Only working
+/// sets travel, so there is no working flag to misread; load
+/// basis, data-quality flags and velocity judge other stages and
+/// do not travel. `load_kg`/`reps`/`rir` absent is unknown, never
+/// zero.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeloadSet {
+    pub session_id: String,
+    pub exercise_id: String,
+    pub date: String,
+    pub load_kg: Option<f64>,
+    pub reps: Option<f64>,
+    pub rir: Option<f64>,
+}
+
+/// One taxonomy exercise as the deload derivation reads it: label
+/// for attribution evidence, pattern/muscles/flags for region link
+/// matching, and the spinal classification. The volume-target key
+/// judges volume derivations and does not travel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeloadProjection {
+    pub label: String,
+    pub pattern: Option<String>,
+    pub primary_muscles: Vec<String>,
+    pub taxonomy_flags: Vec<String>,
+    pub high_fatigue_spinal: bool,
+    pub spinal_cost: Option<f64>,
+}
+
+/// Spinal policy the reactive spinal trigger judges from: the cap
+/// and band factors, per-exercise base-cost overrides and the
+/// patterns whose work never counts. All supplied, none defaulted.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeloadSpinalFacts {
+    pub cap: f64,
+    pub set_factors: Vec<BandFactor>,
+    pub intensity_factors: Vec<BandFactor>,
+    pub costs: BTreeMap<String, f64>,
+    pub excluded_patterns: Vec<String>,
+}
+
+/// The narrow deload-only input document (issue #126 item 1).
+///
+/// A read-only surface supplies exactly the raw rows and resolved
+/// policy the derivation reads — no candidate pools, no session
+/// template, no other derivation's history lists. Bounds the
+/// adapter states and this module relies on:
+///
+/// * `symptom_rows`: deload-enabled regions only; every row in the
+///   local lookback window through the day after `date` (the
+///   next-morning exposure reading), plus the latest row at or
+///   before `date` per region (the standing latest reading,
+///   however old);
+/// * `working_sets`: working sets at or before `date` that can
+///   move a trigger — every set of a high-fatigue-spinal or
+///   unprojected exercise (the spinal trigger's costed weeks and
+///   uncostable evidence span the whole history, so this bound is
+///   by exercise relevance, not by date), plus region-linked sets
+///   inside the local lookback window;
+/// * `exercise_projection`: every high-fatigue or region-linked
+///   taxonomy exercise (the spinal/local scopes name them whether
+///   or not they were performed) and every exercise appearing in
+///   `working_sets` (an unprojected performed exercise is
+///   uncostable evidence, so absence must mean exactly that);
+/// * `deload`: the same config/policy/schedule block a
+///   prescription document carries, with the same row bounds.
+///
+/// `schema_version` is the one document schema version: the narrow
+/// document changes shape only when that version moves, so a shell
+/// built for another version is rejected, never guessed at.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeloadDocument {
+    pub schema_version: u32,
+    /// ISO date the standing state is judged at, `YYYY-MM-DD`.
+    pub date: String,
+    /// Declared block anchor, if any; the scheduled occurrence
+    /// anchors on it and there is no anchor-free schedule.
+    pub block_start_date: Option<String>,
+    pub deload: DeloadInput,
+    pub symptom_rows: Vec<DeloadSymptomRow>,
+    /// Every configured region in configured order, deload-enabled
+    /// or not: policy is stated whole and validated whole.
+    pub injury_regions: Vec<DeloadRegionPolicy>,
+    pub load_weights: LoadWeights,
+    pub working_sets: Vec<DeloadSet>,
+    /// Whether an e1RM is meaningful per exercise in
+    /// `working_sets`; absent is not applicable, fail closed.
+    pub e1rm_applicable: BTreeMap<String, bool>,
+    /// Highest reps a set e1RM estimate accepts at all; beyond it
+    /// the set's intensity is unknown and poisons its exposure
+    /// group rather than reading as light.
+    pub e1rm_max_usable_reps: u32,
+    pub exercise_projection: BTreeMap<String, DeloadProjection>,
+    pub spinal: DeloadSpinalFacts,
+}
+
+/// The facts the one derivation reads, borrowed from whichever
+/// document supplied them.
+struct Facts<'a> {
+    date: &'a str,
+    block_start_date: Option<&'a str>,
+    deload: &'a DeloadInput,
+    symptom_rows: &'a [DeloadSymptomRow],
+    injury_regions: &'a [DeloadRegionPolicy],
+    load_weights: LoadWeights,
+    working_sets: &'a [DeloadSet],
+    e1rm_applicable: &'a BTreeMap<String, bool>,
+    e1rm_max_usable_reps: u32,
+    exercise_projection: &'a BTreeMap<String, DeloadProjection>,
+    spinal: &'a DeloadSpinalFacts,
+}
+
+impl DeloadDocument {
+    fn facts(&self) -> Facts<'_> {
+        Facts {
+            date: &self.date,
+            block_start_date: self.block_start_date.as_deref(),
+            deload: &self.deload,
+            symptom_rows: &self.symptom_rows,
+            injury_regions: &self.injury_regions,
+            load_weights: self.load_weights,
+            working_sets: &self.working_sets,
+            e1rm_applicable: &self.e1rm_applicable,
+            e1rm_max_usable_reps: self.e1rm_max_usable_reps,
+            exercise_projection: &self.exercise_projection,
+            spinal: &self.spinal,
+        }
+    }
+}
+
+/// The deload facts of a full session document, converted to the
+/// narrow shapes. The prescription path derives through this so
+/// both documents run identical code over identical facts; the
+/// conversion only drops fields the derivation never reads and
+/// non-working sets it always skipped.
+struct OwnedFacts {
+    symptom_rows: Vec<DeloadSymptomRow>,
+    injury_regions: Vec<DeloadRegionPolicy>,
+    working_sets: Vec<DeloadSet>,
+    exercise_projection: BTreeMap<String, DeloadProjection>,
+    spinal: DeloadSpinalFacts,
+}
+
+impl OwnedFacts {
+    fn from_full(input: &ResolverInput) -> Self {
+        Self {
+            symptom_rows: input
+                .safety
+                .symptom_rows
+                .iter()
+                .map(|row| DeloadSymptomRow {
+                    log_id: row.log_id,
+                    region: row.region.clone(),
+                    logged_on: row.logged_on.clone(),
+                    timing: row.timing.clone(),
+                    level: row.level,
+                    attributed_session_id: row.attributed_session_id.clone(),
+                    attributed_exercise_id: row.attributed_exercise_id.clone(),
+                    attribution_confidence: row.attribution_confidence.clone(),
+                })
+                .collect(),
+            injury_regions: input
+                .safety
+                .injury_regions
+                .iter()
+                .map(|region| DeloadRegionPolicy {
+                    region: region.region.clone(),
+                    label: region.label.clone(),
+                    deload_enabled: region.deload_enabled,
+                    attribution_scope_enabled: region.attribution_scope_enabled,
+                    min_session_load: region.min_session_load,
+                    max_entry_age_days: region.max_entry_age_days,
+                    direct: region.direct.clone(),
+                    indirect: region.indirect.clone(),
+                })
+                .collect(),
+            working_sets: input
+                .history
+                .continuity_sets
+                .iter()
+                .filter(|set| set.is_working_set)
+                .map(|set| DeloadSet {
+                    session_id: set.session_id.clone(),
+                    exercise_id: set.exercise_id.clone(),
+                    date: set.date.clone(),
+                    load_kg: set.load_kg,
+                    reps: set.reps,
+                    rir: set.rir,
+                })
+                .collect(),
+            exercise_projection: input
+                .volume
+                .exercise_projection
+                .iter()
+                .map(|(id, item)| {
+                    (
+                        id.clone(),
+                        DeloadProjection {
+                            label: item.label.clone(),
+                            pattern: item.pattern.clone(),
+                            primary_muscles: item.primary_muscles.clone(),
+                            taxonomy_flags: item.taxonomy_flags.clone(),
+                            high_fatigue_spinal: item.high_fatigue_spinal,
+                            spinal_cost: item.spinal_cost,
+                        },
+                    )
+                })
+                .collect(),
+            spinal: DeloadSpinalFacts {
+                cap: input.constraints.spinal.cap,
+                set_factors: input.constraints.spinal.set_factors.clone(),
+                intensity_factors: input.constraints.spinal.intensity_factors.clone(),
+                costs: input.volume.policy.spinal.costs.clone(),
+                excluded_patterns: input.volume.policy.spinal.excluded_patterns.clone(),
+            },
+        }
+    }
+
+    fn facts<'a>(&'a self, input: &'a ResolverInput) -> Facts<'a> {
+        Facts {
+            date: &input.session.date,
+            block_start_date: input.calendar.block_start_date.as_deref(),
+            deload: &input.deload,
+            symptom_rows: &self.symptom_rows,
+            injury_regions: &self.injury_regions,
+            load_weights: input.safety.load_weights,
+            working_sets: &self.working_sets,
+            e1rm_applicable: &input.history.e1rm_applicable,
+            e1rm_max_usable_reps: input.history.e1rm_policy.max_usable_reps,
+            exercise_projection: &self.exercise_projection,
+            spinal: &self.spinal,
+        }
+    }
+}
+
 fn parse_date(value: &str, where_: &str) -> Result<Date, ResolveError> {
     Date::parse_prefix(value)
         .filter(|_| value.len() == 10)
@@ -354,7 +639,7 @@ fn parse_date(value: &str, where_: &str) -> Result<Date, ResolveError> {
 }
 
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-fn validate_policy(input: &ResolverInput) -> Result<(), ResolveError> {
+fn validate_policy(input: &Facts) -> Result<(), ResolveError> {
     let policy = &input.deload.policy;
     let config = &input.deload.config;
     if policy.scheduled.every_weeks == 0 {
@@ -400,13 +685,26 @@ fn validate_policy(input: &ResolverInput) -> Result<(), ResolveError> {
     {
         return Err(invalid("deload config load_multiplier must be in (0, 1]"));
     }
-    let weights = &input.safety.load_weights;
+    let weights = &input.load_weights;
     if weights.direct == 0 || weights.indirect == 0 {
         return Err(invalid(
             "safety load_weights direct/indirect must be positive",
         ));
     }
-    for region in &input.safety.injury_regions {
+    let mut region_names = BTreeSet::new();
+    for region in input.injury_regions {
+        if region.region.is_empty() || !region_names.insert(region.region.as_str()) {
+            return Err(invalid(format!(
+                "injury region {:?} is empty or duplicated",
+                region.region
+            )));
+        }
+        if region.max_entry_age_days == 0 {
+            return Err(invalid(format!(
+                "safety injury region {:?} max_entry_age_days must be positive",
+                region.region
+            )));
+        }
         if region.min_session_load == 0 {
             return Err(invalid(format!(
                 "safety injury region {:?} min_session_load must be positive",
@@ -465,7 +763,52 @@ fn validate_policy(input: &ResolverInput) -> Result<(), ResolveError> {
             "decision decided_at",
         )?;
     }
-    for row in &input.safety.symptom_rows {
+    if input.e1rm_max_usable_reps == 0 {
+        return Err(invalid("e1rm_max_usable_reps must be positive"));
+    }
+    if !input.spinal.cap.is_finite() {
+        return Err(invalid("spinal cap must be finite"));
+    }
+    for band in input
+        .spinal
+        .set_factors
+        .iter()
+        .chain(&input.spinal.intensity_factors)
+    {
+        if !band.max.is_finite() || !band.factor.is_finite() {
+            return Err(invalid("spinal band factors must be finite"));
+        }
+    }
+    for set in input.working_sets {
+        parse_date(&set.date, "working set")?;
+        for (name, value) in [
+            ("load_kg", set.load_kg),
+            ("reps", set.reps),
+            ("rir", set.rir),
+        ] {
+            if value.is_some_and(|value| !value.is_finite()) {
+                return Err(invalid(format!(
+                    "working set {} {} {name} is not finite",
+                    set.session_id, set.exercise_id
+                )));
+            }
+        }
+    }
+    let mut symptom_ids = BTreeSet::new();
+    for row in input.symptom_rows {
+        if !symptom_ids.insert(row.log_id) {
+            return Err(invalid(format!(
+                "symptom row log_id {} is duplicated",
+                row.log_id
+            )));
+        }
+        if row.level > MAX_FLARE_LEVEL {
+            return Err(invalid(format!(
+                "symptom row {} level {} is off the symptom scale",
+                row.log_id, row.level
+            )));
+        }
+        parse_date(&row.logged_on, "symptom logged_on")?;
         if let Some(confidence) = &row.attribution_confidence {
             if !matches!(confidence.as_str(), "possible" | "likely" | "strong") {
                 return Err(invalid(format!(
@@ -499,12 +842,12 @@ enum ScheduleOutcome {
     NotDue,
 }
 
-fn scheduled_occurrence(input: &ResolverInput, session: Date) -> ScheduleOutcome {
+fn scheduled_occurrence(input: &Facts, session: Date) -> ScheduleOutcome {
     let policy = &input.deload.policy;
     if !policy.enabled || !policy.scheduled.enabled {
         return ScheduleOutcome::Disabled;
     }
-    let Some(anchor_raw) = input.calendar.block_start_date.as_deref() else {
+    let Some(anchor_raw) = input.block_start_date else {
         return ScheduleOutcome::NoAnchor;
     };
     let Some(mut anchor) = Date::parse_prefix(anchor_raw) else {
@@ -603,7 +946,7 @@ struct ScheduledEvent {
 
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
 fn scheduled_event(
-    input: &ResolverInput,
+    input: &Facts,
     session: Date,
     include_deferred: bool,
 ) -> (Option<ScheduledEvent>, ScheduledEvaluation) {
@@ -743,7 +1086,7 @@ fn scheduled_event(
     (Some(event), eval)
 }
 
-fn apply_pending_overlay(input: &ResolverInput, event: &mut ScheduledEvent) {
+fn apply_pending_overlay(input: &Facts, event: &mut ScheduledEvent) {
     let schedule = &input.deload.schedule;
     if let (Some(decision), Some(event_id)) = (
         schedule.pending_owner_decision,
@@ -779,8 +1122,8 @@ fn deferral_reconsiderable(event: &ScheduledEvent, issuance_id: Option<&str>) ->
     }
 }
 
-fn block_week(input: &ResolverInput, session: Date) -> Option<u32> {
-    let anchor = Date::parse_prefix(input.calendar.block_start_date.as_deref()?)?;
+fn block_week(input: &Facts, session: Date) -> Option<u32> {
+    let anchor = Date::parse_prefix(input.block_start_date?)?;
     if session < anchor {
         return None;
     }
@@ -816,15 +1159,12 @@ fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]) -> f64 {
 /// no base cost — make the evaluation fail rather than read
 /// as zero cost.
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-fn spinal_evaluation(input: &ResolverInput, session: Date) -> SpinalEvaluation {
+fn spinal_evaluation(input: &Facts, session: Date) -> SpinalEvaluation {
     let required = input.deload.policy.reactive.consecutive_weeks;
-    let spinal = &input.volume.policy.spinal;
+    let spinal = input.spinal;
     // (week label, monday, session, exercise) -> group state.
     let mut groups: BTreeMap<(String, Date, &str, &str), SpinalGroupState> = BTreeMap::new();
-    for set in &input.history.continuity_sets {
-        if !set.is_working_set {
-            continue;
-        }
+    for set in input.working_sets {
         let Some(day) = Date::parse_prefix(&set.date) else {
             continue;
         };
@@ -843,10 +1183,20 @@ fn spinal_evaluation(input: &ResolverInput, session: Date) -> SpinalEvaluation {
         if set.load_kg == Some(0.0) {
             continue;
         }
-        let applicable = crate::history::applicable(&input.history, &set.exercise_id);
-        let e1rm = crate::history::set_e1rm(set, applicable, &input.history.e1rm_policy);
+        let applicable = input
+            .e1rm_applicable
+            .get(&set.exercise_id)
+            .copied()
+            .unwrap_or(false);
+        let e1rm = crate::history::set_e1rm_kg(
+            set.load_kg,
+            set.reps,
+            set.rir,
+            applicable,
+            input.e1rm_max_usable_reps,
+        );
         match (set.load_kg, e1rm) {
-            (Some(load), Some((kg, _))) if kg != 0.0 => {
+            (Some(load), Some(kg)) if kg != 0.0 => {
                 entry.1 += load / kg;
                 entry.2 += 1;
             }
@@ -858,7 +1208,7 @@ fn spinal_evaluation(input: &ResolverInput, session: Date) -> SpinalEvaluation {
     let mut per_week: BTreeMap<String, (Date, f64)> = BTreeMap::new();
     let mut uncostable: BTreeMap<String, (Date, BTreeSet<String>)> = BTreeMap::new();
     for ((week, monday, _session, exercise_id), (sets, sum, count, poisoned)) in &groups {
-        let Some(projection) = input.volume.exercise_projection.get(*exercise_id) else {
+        let Some(projection) = input.exercise_projection.get(*exercise_id) else {
             uncostable
                 .entry(week.clone())
                 .or_insert((*monday, BTreeSet::new()))
@@ -894,10 +1244,8 @@ fn spinal_evaluation(input: &ResolverInput, session: Date) -> SpinalEvaluation {
         } else {
             Some(sum / f64::from(*count))
         };
-        let factor = band_factor(
-            Some(f64::from(*sets)),
-            &input.constraints.spinal.set_factors,
-        ) * band_factor(intensity, &input.constraints.spinal.intensity_factors);
+        let factor = band_factor(Some(f64::from(*sets)), &input.spinal.set_factors)
+            * band_factor(intensity, &input.spinal.intensity_factors);
         let entry = per_week.entry(week.clone()).or_insert((*monday, 0.0));
         entry.1 += base * factor;
     }
@@ -933,9 +1281,8 @@ fn spinal_evaluation(input: &ResolverInput, session: Date) -> SpinalEvaluation {
         .iter()
         .map(|week| (week.clone(), (per_week[week].1 * 100.0).round() / 100.0))
         .collect();
-    let cap = input.constraints.spinal.cap;
+    let cap = input.spinal.cap;
     let exercise_ids: Vec<String> = input
-        .volume
         .exercise_projection
         .iter()
         .filter(|(_, projection)| projection.high_fatigue_spinal)
@@ -969,7 +1316,7 @@ fn spinal_evaluation(input: &ResolverInput, session: Date) -> SpinalEvaluation {
 fn link_matches(
     link: &ExerciseLink,
     exercise_id: &str,
-    projection: Option<&ExerciseProjection>,
+    projection: Option<&DeloadProjection>,
 ) -> bool {
     if link.exercises.iter().any(|id| id == exercise_id) {
         return true;
@@ -1004,20 +1351,20 @@ fn link_matches(
     false
 }
 
-fn region_weight(input: &ResolverInput, region: &InjuryRegionPolicy, exercise_id: &str) -> u32 {
-    let projection = input.volume.exercise_projection.get(exercise_id);
+fn region_weight(input: &Facts, region: &DeloadRegionPolicy, exercise_id: &str) -> u32 {
+    let projection = input.exercise_projection.get(exercise_id);
     if link_matches(&region.direct, exercise_id, projection) {
-        input.safety.load_weights.direct
+        input.load_weights.direct
     } else if link_matches(&region.indirect, exercise_id, projection) {
-        input.safety.load_weights.indirect
+        input.load_weights.indirect
     } else {
         0
     }
 }
 
-fn linked_exercises(input: &ResolverInput, region: &InjuryRegionPolicy) -> Vec<String> {
+fn linked_exercises(input: &Facts, region: &DeloadRegionPolicy) -> Vec<String> {
     let mut ids: BTreeSet<String> = BTreeSet::new();
-    for exercise_id in input.volume.exercise_projection.keys() {
+    for exercise_id in input.exercise_projection.keys() {
         if region_weight(input, region, exercise_id) > 0 {
             ids.insert(exercise_id.clone());
         }
@@ -1026,7 +1373,6 @@ fn linked_exercises(input: &ResolverInput, region: &InjuryRegionPolicy) -> Vec<S
         .iter()
         .map(|id| {
             input
-                .volume
                 .exercise_projection
                 .get(id)
                 .and_then(|item| item.pattern.clone())
@@ -1046,12 +1392,11 @@ fn linked_exercises(input: &ResolverInput, region: &InjuryRegionPolicy) -> Vec<S
 }
 
 fn latest_symptom<'a>(
-    input: &'a ResolverInput,
+    input: &'a Facts,
     region: &str,
     session: Date,
-) -> Option<&'a SymptomRow> {
+) -> Option<&'a DeloadSymptomRow> {
     input
-        .safety
         .symptom_rows
         .iter()
         .filter(|row| {
@@ -1061,13 +1406,8 @@ fn latest_symptom<'a>(
         .max_by(|a, b| a.logged_on.cmp(&b.logged_on).then(a.log_id.cmp(&b.log_id)))
 }
 
-fn exposure_reading<'a>(
-    input: &'a ResolverInput,
-    region: &str,
-    day: Date,
-) -> Option<&'a SymptomRow> {
+fn exposure_reading<'a>(input: &'a Facts, region: &str, day: Date) -> Option<&'a DeloadSymptomRow> {
     let same_day = input
-        .safety
         .symptom_rows
         .iter()
         .filter(|row| row.region == region && Date::parse_prefix(&row.logged_on) == Some(day))
@@ -1077,7 +1417,6 @@ fn exposure_reading<'a>(
     }
     let next = day.add_days(1);
     input
-        .safety
         .symptom_rows
         .iter()
         .filter(|row| {
@@ -1099,8 +1438,8 @@ struct RunItem {
 }
 
 fn attribution_scope(
-    input: &ResolverInput,
-    region: &InjuryRegionPolicy,
+    input: &Facts,
+    region: &DeloadRegionPolicy,
     run: &[RunItem],
     linked: &[String],
     stale: bool,
@@ -1169,7 +1508,6 @@ fn attribution_scope(
             continue;
         }
         let label = input
-            .volume
             .exercise_projection
             .get(exercise_id)
             .map_or_else(|| exercise_id.to_string(), |item| item.label.clone());
@@ -1200,10 +1538,7 @@ fn attribution_scope(
 /// Qualifying regions, in configured order, with the local
 /// evaluation diagnostic.
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-fn local_evaluation(
-    input: &ResolverInput,
-    session: Date,
-) -> (Vec<LocalRegionEvidence>, LocalEvaluation) {
+fn local_evaluation(input: &Facts, session: Date) -> (Vec<LocalRegionEvidence>, LocalEvaluation) {
     let policy = &input.deload.policy;
     let scope_name = match policy.reactive.local.scope {
         LocalDeloadScope::Attributed => "attributed",
@@ -1223,7 +1558,7 @@ fn local_evaluation(
     }
     let start = session.add_days(-i64::from(policy.reactive.local.lookback_days));
     let mut found: Vec<LocalRegionEvidence> = Vec::new();
-    for region in &input.safety.injury_regions {
+    for region in input.injury_regions {
         if !region.deload_enabled {
             continue;
         }
@@ -1236,10 +1571,7 @@ fn local_evaluation(
         // Loaded dates: weighted working sets per date reaching
         // the region's minimum session load, inside the lookback.
         let mut load_by_date: BTreeMap<Date, u32> = BTreeMap::new();
-        for set in &input.history.continuity_sets {
-            if !set.is_working_set {
-                continue;
-            }
+        for set in input.working_sets {
             let Some(day) = Date::parse_prefix(&set.date) else {
                 continue;
             };
@@ -1400,14 +1732,40 @@ fn suggestion(event: &ScheduledEvent) -> DeloadSuggestionFacts {
 /// # Errors
 /// [`ResolveError::InvalidInput`] when policy or a raw schedule
 /// row is malformed.
-#[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
 pub fn prepare_deload(out: &mut ResolverInput) -> Result<(), ResolveError> {
+    let owned = OwnedFacts::from_full(out);
+    let derived = derive(&owned.facts(out))?;
+    out.deload.derived = Some(derived);
+    Ok(())
+}
+
+/// Derive the deload facts from a narrow [`DeloadDocument`]: the
+/// same derivation a prescription document runs in `prepare`,
+/// over only the rows and policy the derivation reads. No
+/// selection search runs and nothing is written.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown
+/// document version, [`ResolveError::InvalidInput`] when policy
+/// or a raw row is malformed.
+pub fn derive_deload_document(document: &DeloadDocument) -> Result<DerivedDeload, ResolveError> {
+    if document.schema_version != SUPPORTED_SCHEMA_VERSION {
+        return Err(ResolveError::UnsupportedSchemaVersion {
+            found: serde_json::json!(document.schema_version),
+            supported: vec![SUPPORTED_SCHEMA_VERSION],
+        });
+    }
+    derive(&document.facts())
+}
+
+#[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
+fn derive(out: &Facts) -> Result<DerivedDeload, ResolveError> {
     validate_policy(out)?;
-    let session = parse_date(&out.session.date, "session")?;
+    let session = parse_date(out.date, "session")?;
     let presentation = out.deload.schedule.presentation;
     let policy_enabled = out.deload.policy.enabled;
     if presentation == DeloadPresentation::None || !policy_enabled {
-        out.deload.derived = Some(DerivedDeload {
+        return Ok(DerivedDeload {
             applied: None,
             suggestion: None,
             scheduled: None,
@@ -1425,7 +1783,6 @@ pub fn prepare_deload(out: &mut ResolverInput) -> Result<(), ResolveError> {
                 scheduled: None,
             },
         });
-        return Ok(());
     }
     let include_deferred = matches!(
         presentation,
@@ -1629,7 +1986,7 @@ pub fn prepare_deload(out: &mut ResolverInput) -> Result<(), ResolveError> {
     }
 
     let scheduled_facts = scheduled.as_ref().map(suggestion);
-    out.deload.derived = Some(DerivedDeload {
+    Ok(DerivedDeload {
         applied,
         suggestion: suggested,
         scheduled: scheduled_facts,
@@ -1641,8 +1998,7 @@ pub fn prepare_deload(out: &mut ResolverInput) -> Result<(), ResolveError> {
             local: local_eval,
             scheduled: Some(scheduled_eval),
         },
-    });
-    Ok(())
+    })
 }
 
 #[cfg(test)]
@@ -1651,6 +2007,7 @@ mod tests {
     use super::*;
     use crate::input::{
         BreakRow, ExerciseLink, HistorySet, OwnerDecision, PostponementRow, ScheduledDecisionRow,
+        SymptomRow,
     };
     use crate::test_support::input;
 
@@ -2118,5 +2475,106 @@ mod tests {
         let result = derived(&doc);
         assert!(result.applied.is_none() && result.suggestion.is_none());
         assert_eq!(result.evaluation.status, "not_evaluated");
+    }
+    /// The narrow document carrying exactly the facts a full
+    /// document carries, assembled through the same conversion
+    /// the prescription path derives through.
+    fn narrow_from_full(doc: &ResolverInput) -> DeloadDocument {
+        let owned = OwnedFacts::from_full(doc);
+        DeloadDocument {
+            schema_version: doc.schema_version,
+            date: doc.session.date.clone(),
+            block_start_date: doc.calendar.block_start_date.clone(),
+            deload: doc.deload.clone(),
+            symptom_rows: owned.symptom_rows,
+            injury_regions: owned.injury_regions,
+            load_weights: doc.safety.load_weights,
+            working_sets: owned.working_sets,
+            e1rm_applicable: doc.history.e1rm_applicable.clone(),
+            e1rm_max_usable_reps: doc.history.e1rm_policy.max_usable_reps,
+            exercise_projection: owned.exercise_projection,
+            spinal: owned.spinal,
+        }
+    }
+
+    #[test]
+    fn narrow_document_matches_full_document_derivation_exactly() {
+        // Corpus: every composition the derivation can produce —
+        // suggested/accepted/dismissed/deferred scheduled events,
+        // spinal and local reactive scopes, an uncostable spinal
+        // failure, and the disabled/none presentations. The
+        // narrow document must reproduce the full document's
+        // facts bit for bit, floats included.
+        let mut scenarios: Vec<ResolverInput> = Vec::new();
+        scenarios.push(due_doc());
+        for decision in [
+            OwnerDecision::Accepted,
+            OwnerDecision::Dismissed,
+            OwnerDecision::Deferred,
+        ] {
+            let mut doc = due_doc();
+            doc.deload.schedule.decisions = vec![decision_row(
+                1,
+                "scheduled:2026-11-30:2027-01-04",
+                decision,
+                Some("issue-0"),
+            )];
+            scenarios.push(doc);
+        }
+        let mut doc = due_doc();
+        doc.deload.schedule.presentation = DeloadPresentation::Forecast;
+        scenarios.push(doc);
+        let mut doc = due_doc();
+        doc.deload.schedule.presentation = DeloadPresentation::None;
+        scenarios.push(doc);
+        let mut doc = due_doc();
+        doc.deload.policy.enabled = false;
+        scenarios.push(doc);
+        scenarios.push(local_doc());
+        let mut doc = local_doc();
+        for row in &mut doc.safety.symptom_rows {
+            row.attributed_session_id = Some("s1".to_string());
+            row.attributed_exercise_id = Some("a".to_string());
+            row.attribution_confidence = Some("strong".to_string());
+        }
+        scenarios.push(doc);
+        let mut doc = due_doc();
+        doc.calendar.block_start_date = None;
+        doc.history.continuity_sets = vec![set(1, "s1", "unknown_lift", "2027-01-04")];
+        scenarios.push(doc);
+        // Spinal reactive scope over the cap.
+        let mut doc = due_doc();
+        doc.calendar.block_start_date = None;
+        for projection in doc.volume.exercise_projection.values_mut() {
+            projection.high_fatigue_spinal = true;
+            projection.spinal_cost = Some(4.0);
+        }
+        doc.history.continuity_sets = vec![
+            set(1, "s1", "a", "2026-12-28"),
+            set(2, "s1", "a", "2026-12-28"),
+            set(3, "s2", "a", "2027-01-04"),
+            set(4, "s2", "a", "2027-01-04"),
+        ];
+        doc.constraints.spinal.cap = 3.0;
+        scenarios.push(doc);
+
+        for doc in &scenarios {
+            let full = derived(doc);
+            let narrow = derive_deload_document(&narrow_from_full(doc)).unwrap();
+            assert_eq!(full, narrow);
+            // And through JSON, the wire a shell actually carries.
+            let json = serde_json::to_string(&narrow_from_full(doc)).unwrap();
+            let parsed: DeloadDocument = serde_json::from_str(&json).unwrap();
+            assert_eq!(derive_deload_document(&parsed).unwrap(), full);
+        }
+
+        // An unknown narrow-document version is rejected, never
+        // guessed at.
+        let mut narrow = narrow_from_full(&due_doc());
+        narrow.schema_version = SUPPORTED_SCHEMA_VERSION + 1;
+        assert_eq!(
+            derive_deload_document(&narrow).unwrap_err().code(),
+            "unsupported_schema_version"
+        );
     }
 }

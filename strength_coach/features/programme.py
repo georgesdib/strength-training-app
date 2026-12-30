@@ -223,14 +223,15 @@ def header(
 
     # Ask for the diagnostics: a failed spinal evaluation is a safety input that could not
     # run, and the header must not report it as an unremarkable "none" (DEC-PROGRAMME-14).
-    # Flag-on (issue #126) the core derives the decision/preview through the native
-    # shell and a missing/stale extension fails clear; flag-off the Python helpers
-    # below remain the display authority, unchanged.
+    # Flag-on (issue #126) the core derives the decision/preview through the
+    # warm daemon over the narrow deload document, and a missing/stale binary
+    # fails clear; flag-off the Python helpers below remain the display
+    # authority, unchanged.
     reactive_diagnostics: dict[str, Any] = {}
     if ResolverSettings.load(conn, on_date).rust_enabled:
-        from strength_coach.prescribe import rust_native
+        from strength_coach.prescribe import rust_daemon
 
-        preview = rust_native.deload_preview(conn, on_date)
+        preview = rust_daemon.deload_preview(conn, on_date)
         reactive = (
             preview.applied
             if preview.applied is not None

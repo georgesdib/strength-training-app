@@ -4,6 +4,15 @@
 
 ### Added
 
+- **Read-only deload daemon (Rust resolver flag-on).** The programme
+  header now derives its deload state in the Rust core through a warm
+  `resolver-cli daemon` process over a narrow deload-only document
+  (only the raw rows and resolved policy the derivation reads), with
+  results cached by input hash and one restart on daemon
+  crash/timeout. A missing or stale binary fails clear; flag-off
+  display is unchanged and prescription stays on the one-shot CLI
+  path. See `rust/README.md` ("Read-only deload daemon").
+
 - **Web deployment script.** `tools/deploy_web.sh` requires a clean service
   checkout, fast-forwards its current branch to its upstream (unless
   `--no-sync`), rebuilds the locked release `resolver-cli`, restarts
