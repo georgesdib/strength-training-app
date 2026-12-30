@@ -102,4 +102,11 @@ extraPaths = ["tests", "tools"]
 useLibraryCodeForTypes = false
 pythonVersion = "3.13"
 include = ["strength_coach", "tools", "tests"]
-exclude = ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]
+exclude = [
+    "**/__pycache__",
+    "**/.pytest_cache",
+    "**/.ruff_cache",
+    "**/.venv",
+    # Docs-only PDF utility; WeasyPrint ships no stubs and this file is not type-checked.
+    "tools/rustdocs_pdf.py",
+]

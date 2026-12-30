@@ -10,5 +10,11 @@
   "pythonVersion": "3.13",
   "include": ["strength_coach", "tools", "tests"],
   "extraPaths": ["tests", "tools"],
-  "exclude": ["**/__pycache__", "**/.pytest_cache", "**/.ruff_cache", "**/.venv"]
+  "exclude": [
+    "**/__pycache__",
+    "**/.pytest_cache",
+    "**/.ruff_cache",
+    "**/.venv",
+    "tools/rustdocs_pdf.py"
+  ]
 }
