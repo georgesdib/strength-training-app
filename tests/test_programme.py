@@ -142,6 +142,10 @@ def test_a_forecast_entry_equals_a_freshly_built_prescription():
         entry = entries[1]
         direct = build_prescription(
             conn, for_date=entry.on_date, session_type=entry.session_type,
+            # Same presentation as the forecast build: a bare build defaults to
+            # presentation "none" and carries no deload_evaluation note.
+            deload_context=deload_feature.DeloadContext(presentation="forecast"),
+            use_resolver=False,
         )
 
     assert entry.prescription.items == direct.items
