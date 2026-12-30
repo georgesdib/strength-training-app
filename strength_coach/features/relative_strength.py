@@ -18,7 +18,7 @@ import pandas as pd
 import yaml
 
 from strength_coach.features import derived, strength_trend
-from strength_coach.utils import config_io
+from strength_coach.utils import config_io, yaml_files
 
 RELATIONSHIP_TYPES = {
     "variant_to_main", "accessory_to_main", "equipment_variant", "range_variant",
@@ -114,7 +114,7 @@ def _local_path(path: str | Path | None = None) -> Path:
 def _load_yaml(path: Path) -> dict:
     if not path.is_file():
         return {}
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw = yaml_files.load_yaml_file(path) or {}
     if not isinstance(raw, dict):
         raise ValueError(f"{path.name} must contain a mapping")
     return raw

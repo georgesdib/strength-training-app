@@ -21,9 +21,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
-from strength_coach.utils import paths
+from strength_coach.utils import paths, yaml_files
 
 
 class SymptomVocabularyError(ValueError):
@@ -120,7 +118,7 @@ class SymptomVocabulary:
 
 @lru_cache(maxsize=4)
 def _parse(source_name: str, digest: str, body: str) -> SymptomVocabulary:
-    raw = yaml.safe_load(body) or {}
+    raw = yaml_files.load_yaml_text(body) or {}
     if not isinstance(raw, Mapping):
         raise SymptomVocabularyError("symptom vocabulary must be a mapping")
     characters = _items(raw.get("characters"), "characters", required=True)

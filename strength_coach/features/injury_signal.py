@@ -35,11 +35,9 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-import yaml
-
 from strength_coach.domain.symptoms import flare_from
 from strength_coach.store import queries
-from strength_coach.utils import config_io, exercises
+from strength_coach.utils import config_io, exercises, yaml_files
 
 DISCLAIMER = (
     "Not medical clearance. A symptom-free streak is weak evidence; the athlete decides, and "
@@ -360,7 +358,7 @@ class InjuryConfig:
 
 @lru_cache(maxsize=8)
 def _parse_config(source_name: str, digest: str, body: str) -> InjuryConfig:
-    raw = yaml.safe_load(body) or {}
+    raw = yaml_files.load_yaml_text(body) or {}
     return InjuryConfig._from_raw(Path(source_name), raw)
 
 

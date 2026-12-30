@@ -12,9 +12,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
-from strength_coach.utils import config_io
+from strength_coach.utils import config_io, yaml_files
 
 
 @dataclass(frozen=True)
@@ -75,7 +73,7 @@ def _load_stamped(source: str, _mtime_ns: int, _size: int) -> DecayConfig:
     re-parses; a profile write does not touch the file set and cannot make the values stale.
     """
     path = Path(source)
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw = yaml_files.load_yaml_text(path.read_text(encoding="utf-8")) or {}
     return DecayConfig.from_document(raw, source=path)
 
 

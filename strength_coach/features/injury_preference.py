@@ -20,11 +20,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from strength_coach.features import demands, injury_signal
 from strength_coach.prescribe.models import Prescription
-from strength_coach.utils import config_io
+from strength_coach.utils import config_io, yaml_files
 
 SCHEMA_VERSION = "1.0.0"
 
@@ -101,7 +99,7 @@ def _default_levels() -> dict[str, float]:
 
 @lru_cache(maxsize=8)
 def _parse(source_name: str, digest: str, body: str) -> InjuryPreferenceConfig:
-    return _from_raw(source_name, yaml.safe_load(body) or {}, digest, None)
+    return _from_raw(source_name, yaml_files.load_yaml_text(body) or {}, digest, None)
 
 
 def _from_raw(
