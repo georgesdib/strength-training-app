@@ -926,6 +926,65 @@ machine-readable. No arguments defined.
 | 2 | Input rejected. | Error document |
 | 1 | I/O failure (stdin/stdout/serialisation). | Nothing guaranteed; stderr message |
 
+## Native shell (PyO3, issue #126 item 1)
+
+`rust/resolver-py` is a PyO3 shell over `resolver-core`, built with
+maturin as the Python extension `strength_resolver_native`. It is a
+boundary only — JSON text in, JSON text out, the same documents the
+CLI shell exchanges — and exposes three functions:
+
+| Function | Returns |
+|---|---|
+| `schema_version()` | The input-document schema version this build understands. |
+| `run_json(str)` | Output document JSON, or the typed error document JSON. |
+| `deload_json(str)` | Derived deload facts JSON (`applied`/`suggestion`/`scheduled`/`evaluation`, no selection search), or the typed error document JSON. |
+
+`scheduled` carries the due/deferred scheduled event whether or not
+the presentation applies or suggests it, so standing-state surfaces
+can report a dismissed/deferred event and its owner decision.
+
+The Python loader/adapter is `strength_coach/prescribe/rust_native.py`.
+With `rust_resolver.enabled` on, the programme header (and therefore
+the nudge, intelligence and weekly-review readers of the header)
+derives its deload state through `deload_json`; a missing extension
+or a schema-version mismatch **fails clear** with the rebuild step
+named — no CLI or Python-helper fallback. Flag off, display paths
+keep using the Python helpers unchanged. Remaining read-only
+surfaces still on the Python helpers flag-on: CLI `deload status`,
+the web decision/preview endpoints and local-deload cards, the
+programme forecast, and the plan-request/plan-worker decision
+gates (issue #126 item 1 stays open for them; the adapter above is
+the shared entry they move to).
+
+### Build and deploy (odroid)
+
+Build on the host that runs the server (the wheel is
+platform-specific; the extension is abi3, so one build serves
+CPython >= 3.9, but rebuild anyway on a Rust or Python upgrade and
+whenever the document schema version moves):
+
+```sh
+# in the server venv, from the repository root
+pip install maturin
+maturin develop --release -m rust/resolver-py/Cargo.toml
+python -c "import strength_resolver_native as n; print(n.schema_version())"
+```
+
+Or build a wheel and install it into the server venv:
+
+```sh
+maturin build --release -m rust/resolver-py/Cargo.toml
+pip install rust/target/wheels/strength_resolver_native-*.whl
+```
+
+`resolver-py` is a workspace member but not a default member, so
+`./check.sh rust` (fmt/clippy/test/doc over the default members)
+needs no Python interpreter; check the shell explicitly with
+`cargo clippy -p resolver-py` / the maturin build above. The
+loader compares `schema_version()` against the exporter's document
+version before every derivation, so a stale extension left behind
+by an upgrade fails clear instead of misreading documents.
+
 ## Fixtures
 
 `fixtures/session-input.json`: synthetic full session (invented data,

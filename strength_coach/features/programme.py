@@ -223,15 +223,31 @@ def header(
 
     # Ask for the diagnostics: a failed spinal evaluation is a safety input that could not
     # run, and the header must not report it as an unremarkable "none" (DEC-PROGRAMME-14).
+    # Flag-on (issue #126) the core derives the decision/preview through the native
+    # shell and a missing/stale extension fails clear; flag-off the Python helpers
+    # below remain the display authority, unchanged.
     reactive_diagnostics: dict[str, Any] = {}
-    reactive = deload_feature.reactive_decision(
-        conn, on_date, config=resolved.deload,
-        injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
-        diagnostics=reactive_diagnostics,
-    )
-    scheduled = deload_feature.scheduled_decision(
-        conn, on_date, config=resolved.deload, include_deferred=True
-    )
+    if ResolverSettings.load(conn, on_date).rust_enabled:
+        from strength_coach.prescribe import rust_native
+
+        preview = rust_native.deload_preview(conn, on_date)
+        reactive = (
+            preview.applied
+            if preview.applied is not None
+            and preview.applied.trigger != "scheduled"
+            else None
+        )
+        scheduled = preview.scheduled
+        reactive_diagnostics.update(preview.evaluation)
+    else:
+        reactive = deload_feature.reactive_decision(
+            conn, on_date, config=resolved.deload,
+            injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+            diagnostics=reactive_diagnostics,
+        )
+        scheduled = deload_feature.scheduled_decision(
+            conn, on_date, config=resolved.deload, include_deferred=True
+        )
     live_notes = (live_plan or {}).get("notes") or {}
     live_deload = live_notes.get("deload") if isinstance(live_notes, Mapping) else None
     accepted = scheduled is not None and scheduled.owner_decision == "accepted"

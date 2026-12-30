@@ -338,6 +338,12 @@ pub struct DeloadEvaluation {
 pub struct DerivedDeload {
     pub applied: Option<DeloadDecisionFacts>,
     pub suggestion: Option<DeloadSuggestionFacts>,
+    /// The due (or deferred-pending) scheduled event, whether or
+    /// not this presentation applies or suggests it. Read-only
+    /// surfaces report the standing event and owner decision from
+    /// these facts; `applied`/`suggestion` alone cannot distinguish
+    /// a dismissed or deferred event from no event at all.
+    pub scheduled: Option<DeloadSuggestionFacts>,
     pub evaluation: DeloadEvaluation,
 }
 
@@ -1404,6 +1410,7 @@ pub fn prepare_deload(out: &mut ResolverInput) -> Result<(), ResolveError> {
         out.deload.derived = Some(DerivedDeload {
             applied: None,
             suggestion: None,
+            scheduled: None,
             evaluation: DeloadEvaluation {
                 status: if policy_enabled {
                     "not_evaluated"
@@ -1621,9 +1628,11 @@ pub fn prepare_deload(out: &mut ResolverInput) -> Result<(), ResolveError> {
         DeloadPresentation::None => unreachable!("handled above"),
     }
 
+    let scheduled_facts = scheduled.as_ref().map(suggestion);
     out.deload.derived = Some(DerivedDeload {
         applied,
         suggestion: suggested,
+        scheduled: scheduled_facts,
         evaluation: DeloadEvaluation {
             status: status.to_string(),
             trigger,
@@ -1716,6 +1725,11 @@ mod tests {
         )];
         let result = derived(&doc);
         assert!(result.applied.is_none() && result.suggestion.is_none());
+        // Read-only surfaces still report the standing event and
+        // the owner's dismissal from the scheduled facts.
+        let scheduled = result.scheduled.unwrap();
+        assert_eq!(scheduled.owner_decision, Some(OwnerDecision::Dismissed));
+        assert_eq!(scheduled.owner_decision_id, Some(1));
     }
 
     #[test]

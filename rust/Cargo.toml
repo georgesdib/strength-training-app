@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
-members = ["resolver-core", "resolver-cli"]
+members = ["resolver-core", "resolver-cli", "resolver-py"]
+# The native shell needs a Python interpreter to link against; the
+# default lanes (check.sh rust) stay on the pure crates and the CLI.
+# Build/test resolver-py explicitly with -p resolver-py (maturin).
+default-members = ["resolver-core", "resolver-cli"]
 
 [workspace.package]
 edition = "2021"

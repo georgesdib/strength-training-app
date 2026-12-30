@@ -89,6 +89,7 @@ mod test_support;
 
 use serde::{Deserialize, Serialize};
 
+pub use deload::DerivedDeload;
 pub use input::{ResolverInput, SetFlag, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
 pub use rir::{Rir, WorkingRir};
@@ -202,6 +203,39 @@ pub fn parse_input(json: &str) -> Result<ResolverInput, ResolveError> {
 pub fn resolve(input: &ResolverInput) -> Result<ResolverOutput, ResolveError> {
     let prepared = prepare::prepare(input)?;
     resolve::resolve_document(&prepared)
+}
+
+/// Derive only the deload decision/preview facts for one document:
+/// parse-level facts in, `prepare` derivation, no selection search.
+///
+/// Read-only surfaces that report standing deload state use this
+/// entry instead of resolving a session they will not issue. The
+/// presentation stamped in the document decides how an accepted,
+/// deferred or dismissed scheduled event composes with a reactive
+/// trigger, exactly as in a full resolve.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
+/// [`ResolveError::InvalidInput`] for a structurally malformed
+/// document or malformed raw facts/policy.
+pub fn derive_deload(input: &ResolverInput) -> Result<DerivedDeload, ResolveError> {
+    let prepared = prepare::prepare(input)?;
+    prepared
+        .deload
+        .derived
+        .ok_or_else(|| ResolveError::InvalidInput {
+            message: "deload derivation produced no facts".to_string(),
+        })
+}
+
+/// Convenience for shells: JSON text in, deload facts or the typed
+/// error document out. No selection search runs.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_deload_json(json: &str) -> Result<DerivedDeload, ErrorDocument> {
+    let input = parse_input(json).map_err(ErrorDocument::from)?;
+    derive_deload(&input).map_err(ErrorDocument::from)
 }
 
 /// Convenience for shells: JSON text in, output-or-error document out.

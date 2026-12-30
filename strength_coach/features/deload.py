@@ -11,9 +11,12 @@ all human copy. Flag-on, the exporter supplies bounded raw schedule/ledger facts
 the resolved policy below and the Rust core derives the due event, the acceptance
 overlay, the reactive/local triggers, precedence and scope; the adapter composes the
 note/warning/suggestion copy from the core's structured outcome
-(:func:`decision_from_outcome`, :func:`suggestion_from_outcome`). Read-only decision
-surfaces (programme header, CLI status, the confirmation gates) keep using the helpers
-here; moving them to a read-only core call is issue #126.
+(:func:`decision_from_outcome`, :func:`suggestion_decision_from_outcome`). Flag-on, the
+programme header derives read-only deload state through the native shell
+(``prescribe.rust_native``, issue #126 item 1) and fails clear without it; flag-off
+display and the remaining read-only surfaces (CLI status, web decision/preview and
+local cards, forecast, the confirmation gates) keep using the helpers here until
+they move to the same adapter.
 """
 
 from __future__ import annotations

@@ -97,6 +97,15 @@ export (adapter) → input document (JSON, schema v24)
   fails clearly. Turning the flag off is the way back.
 - Loads are computed once, for the winning assignment only, never
   inside search. Search compares assignments; it does not price loads.
+- Read-only deload state flag-on comes from the core through the
+  PyO3 native shell (`rust/resolver-py`, issue #126 item 1): the
+  programme header builds the exporter document and calls the
+  deload-only entry (`prepare` derivation, no search); a
+  missing/stale extension fails clear, flag-off display is
+  unchanged. Other read-only surfaces (CLI status, web
+  decision/preview and local cards, forecast, plan gates) remain
+  on the Python helpers until they move to the same adapter.
+  Build/deploy: `rust/README.md` ("Native shell (PyO3)").
 
 ## 2. YAML config authority
 
