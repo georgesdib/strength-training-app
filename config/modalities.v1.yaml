@@ -35,7 +35,10 @@ modules:
     citations: [MOD-DELOAD-001]
     factors:
       - deload.scheduled.every_weeks
-      - deload.scheduled.anchor_required
+      - deload.reactive.local.enabled
+      - deload.reactive.local.scope
+      - deload.reactive.local.lookback_days
+      - deload.reactive.local.scope_confidences
       - deload.reactive.enabled
       - deload.reactive.consecutive_weeks
       - deload.reactive.consecutive_flares
@@ -44,6 +47,7 @@ modules:
       - deload.prescription.include_essential
       - deload.prescription.load_multiplier
       - deload.prescription.rir_add
+      - deload.prescription.primary_rir_cap
     doc: docs/archive/NEXT-PHASE-FATIGUE-PLAN.md
 
   - id: mrv_cap
@@ -66,7 +70,7 @@ modules:
     factors:
       - volume.under_mev.weeks
       - volume.under_mev.add_sets
-      - volume.under_mev.max_sets_per_item
+      - volume.top_up.allow_main_top_up
     doc: docs/technical/methodology/VOLUME-MANAGEMENT.md
 
   - id: readiness_set_valve
