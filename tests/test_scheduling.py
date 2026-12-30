@@ -223,6 +223,39 @@ def test_a_trigger_raised_during_a_job_is_not_lost(tmp_path):
     assert row["pending_seq"] == 1
 
 
+def test_disabled_job_is_skipped_until_enabled(tmp_path):
+    path = tmp_path / "coach.db"
+    calls = []
+
+    def handler(conn, now):
+        calls.append(now)
+        return jobs.JobOutcome(detail="ran")
+
+    spec = jobs.JobSpec(
+        job_store.JOB_ANALYTICS, handler, jobs.next_analytics_calendar,
+        uses_cpu_slot=False,
+    )
+    with db.Store(path) as opened:
+        schedule_settings.set_enabled(
+            opened.connection, job_store.JOB_ANALYTICS, False,
+        )
+    assert drain_jobs_once(
+        path, threading.Semaphore(1), specs={spec.key: spec}, now=NOW,
+    ) is False
+    assert calls == []
+    with db.Store(path) as opened:
+        assert schedule_settings.configured_enabled(
+            opened.connection, job_store.JOB_ANALYTICS,
+        ) is False
+        schedule_settings.set_enabled(
+            opened.connection, job_store.JOB_ANALYTICS, True,
+        )
+    assert drain_jobs_once(
+        path, threading.Semaphore(1), specs={spec.key: spec}, now=NOW,
+    ) is True
+    assert calls == [NOW]
+
+
 def test_record_mutation_marks_analytics_and_cardio_pending(store):
     conn = store.connection
     with db.transaction(conn):
@@ -372,6 +405,15 @@ def test_jobs_cli_can_retry_and_report(tmp_path, capsys):
     assert cli.main(["--db", path, "jobs", "status", "--json"]) == 0
     captured = capsys.readouterr().out
     assert "analytics.core" in captured
+    assert '"enabled": true' in captured.lower()
+    assert cli.main(["--db", path, "jobs", "disable", job_store.JOB_ANALYTICS]) == 0
+    assert "disabled" in capsys.readouterr().out
+    assert cli.main(["--db", path, "jobs", "retry", job_store.JOB_ANALYTICS]) == 2
+    assert "disabled" in capsys.readouterr().out
+    assert cli.main(["--db", path, "jobs", "enable", job_store.JOB_ANALYTICS]) == 0
+    assert "enabled" in capsys.readouterr().out
+    assert cli.main(["--db", path, "jobs", "status"]) == 0
+    assert "enabled=True" in capsys.readouterr().out
 
 
 def test_jobs_cli_refuses_retry_while_a_lease_is_active(tmp_path, capsys):

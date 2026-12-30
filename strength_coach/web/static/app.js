@@ -18,6 +18,7 @@ document.addEventListener("click", (event) => {
   else if (action === "clear-paired-device") clearPairedDevice(element.dataset);
   else if (action === "save-scheduler-time") saveSchedulerTime(element);
   else if (action === "run-scheduler-job") runSchedulerJob(element);
+  else if (action === "toggle-scheduler-job") toggleSchedulerJob(element);
   else if (action === "discard-phone-plan") discardPhonePlan(element.dataset);
   else if (action === "accept-phone-plan-proposal") acceptPhonePlanProposal(element.dataset);
   else if (action === "discard-phone-plan-proposal") discardPhonePlanProposal(element.dataset);
@@ -1066,6 +1067,7 @@ function schedulerRunLabel(job) {
 }
 
 function schedulerJobCardHtml(job) {
+  const enabled = job.enabled !== false;
   const custom = job.custom_time
     ? "custom time; default " + job.default_time : "uses default time";
   const pending = job.pending_at
@@ -1079,6 +1081,12 @@ function schedulerJobCardHtml(job) {
       "and queues it.</p>" : "";
   const error = job.last_error
     ? "<p class='warnbox'>Last error: " + esc(job.last_error) + "</p>" : "";
+  const disabledNotice = enabled ? "" :
+    "<p class='warnbox'>Disabled: automatic runs and Run now are off. " +
+    "Queued work is kept and runs after Enable.</p>";
+  const runDisabled = job.lease_active || !enabled;
+  const runTitle = !enabled ? "Enable the job first" :
+    "Wait for the running job to finish";
   return "<div class='card scheduler-job' data-job-key='" + esc(job.job_key) + "'>" +
     "<p><strong>" + esc(job.label) + "</strong> <span class='badge'>" +
     esc(job.status || "scheduled") + "</span> <code>" + esc(job.job_key) + "</code></p>" +
@@ -1087,15 +1095,19 @@ function schedulerJobCardHtml(job) {
     "<p class='muted'>Next run: <strong>" + esc(job.next_run_local || "not scheduled") +
     "</strong> Europe/London · Last success: " +
     esc(job.last_success_local || "never") + " Europe/London</p>" +
-    pending + retry + lease + quarantined + error +
+    pending + retry + lease + quarantined + error + disabledNotice +
     "<div class='form-row'>" +
     "<label>Daily time (Europe/London) <input class='scheduler-time-input' type='time' " +
     "value='" + esc(job.time_of_day) + "'></label>" +
     "<button class='primary' type='button' data-action='save-scheduler-time' " +
     "data-job-key='" + esc(job.job_key) + "'>Save time</button>" +
     "<span class='muted'>" + esc(custom) + "</span>" +
+    "<button class='ghost' type='button' data-action='toggle-scheduler-job' " +
+    "data-job-key='" + esc(job.job_key) + "' data-enabled='" +
+    (enabled ? "true" : "false") + "'>" + (enabled ? "Disable" : "Enable") +
+    "</button>" +
     "<button class='ghost' type='button' data-action='run-scheduler-job' " +
-    (job.lease_active ? "disabled title='Wait for the running job to finish' " : "") +
+    (runDisabled ? "disabled title='" + esc(runTitle) + "' " : "") +
     "data-job-key='" + esc(job.job_key) + "'>" + esc(schedulerRunLabel(job)) + "</button>" +
     "</div></div>";
 }
@@ -1161,6 +1173,39 @@ async function runSchedulerJob(button) {
     renderSchedulerJobs(data.jobs || []);
     if (msg) msg.textContent = "Queued " + jobKey + "; the scheduler will run it shortly.";
     notify("Scheduler run queued.");
+  } catch (error) {
+    if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
+  }
+}
+
+async function toggleSchedulerJob(button) {
+  const jobKey = button.dataset.jobKey;
+  const isEnabled = button.dataset.enabled === "true";
+  const nextEnabled = !isEnabled;
+  const msg = $("#scheduler-msg");
+  if (!jobKey) return;
+  if (!nextEnabled) {
+    const card = button.closest(".scheduler-job");
+    const label = card && card.querySelector("strong")
+      ? card.querySelector("strong").textContent : jobKey;
+    const effect = jobKey === "plan.pregenerate"
+      ? "Today's plans will not be issued to paired phones while it is disabled."
+      : "Its automatic runs stop (daily calendar and event triggers) until you enable it again.";
+    if (!window.confirm("Disable " + label + "?\n\n" + effect +
+      "\n\nQueued work is kept and runs after Enable.")) return;
+  }
+  if (msg) msg.textContent = (nextEnabled ? "Enabling " : "Disabling ") + jobKey + "…";
+  try {
+    const data = await api("/api/scheduler/jobs/" + encodeURIComponent(jobKey) +
+      "/enabled", {
+        method: "POST",
+        body: JSON.stringify({enabled: nextEnabled}),
+      });
+    renderSchedulerJobs(data.jobs || []);
+    if (msg) msg.textContent = nextEnabled
+      ? "Enabled " + jobKey + "; queued work can run now."
+      : "Disabled " + jobKey + "; automatic runs are off until you enable it.";
+    notify(nextEnabled ? "Scheduler job enabled." : "Scheduler job disabled.");
   } catch (error) {
     if (msg) msg.innerHTML = "<span class='warnbox'>" + esc(error.message) + "</span>";
   }

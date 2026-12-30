@@ -81,3 +81,38 @@ def set_time(conn, job_key: str, value: str) -> str:
             (job_key, normalized, when),
         )
     return normalized
+
+
+def configured_enabled(conn, job_key: str) -> bool:
+    """Whether one job's automatic runs are enabled; absent rows mean enabled."""
+    row = conn.execute(
+        "SELECT enabled FROM scheduler_setting WHERE job_key = ?", (job_key,),
+    ).fetchone()
+    if row is None:
+        return True
+    return int(row["enabled"]) == 1
+
+
+def set_enabled(conn, job_key: str, enabled: bool) -> bool:
+    """Turn automatic runs on or off, preserving the saved daily time.
+
+    The scheduler's due/pending state is deliberately left intact: queued work runs after
+    the job is enabled again, and a disabled job is skipped by the worker instead of losing
+    the trigger. Enabling wakes the scheduler so overdue work starts promptly.
+    """
+    if job_key not in DEFAULT_TIMES:
+        raise ValueError(f"unknown background job {job_key!r}")
+    if not isinstance(enabled, bool):
+        raise ValueError("enabled must be true or false")
+    when = due_store.iso(due_store.utc_now())
+    with db.transaction(conn):
+        conn.execute(
+            "INSERT INTO scheduler_setting (job_key, time_of_day, enabled, updated_at) "
+            "VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(job_key) DO UPDATE SET "
+            "  enabled = excluded.enabled, updated_at = excluded.updated_at",
+            (job_key, DEFAULT_TIMES[job_key], 1 if enabled else 0, when),
+        )
+    if enabled:
+        due_store.wake()
+    return enabled

@@ -89,6 +89,16 @@ def test_scheduler_page_and_api_explain_the_three_jobs(server):
     assert "loadSchedulerJobs" in script
     assert "save-scheduler-time" in script
     assert "run-scheduler-job" in script
+    assert "toggle-scheduler-job" in script
+    assert "/enabled" in script
+
+
+def test_scheduler_page_confirms_disabling_with_a_warning(server):
+    status, script = _get(server, "/static/app.js")
+    assert status == 200
+    assert "window.confirm(\"Disable " in script
+    assert "Today's plans will not be issued to paired phones" in script
+    assert "Queued work is kept and runs after Enable." in script
 
 
 def test_saving_a_time_moves_the_next_run(server):
@@ -176,6 +186,45 @@ def test_run_now_refuses_while_a_job_lease_is_active(server, server_path):
         ).fetchone()
     assert row["pending_at"] is None
     assert row["lease_owner"] == "worker"
+
+
+def test_a_job_can_be_disabled_and_enabled_again(server):
+    status, _ = _post(
+        server, "/api/scheduler/jobs/analytics.core/schedule", {"time": "04:45"},
+    )
+    assert status == 200
+    status, body = _post(
+        server, "/api/scheduler/jobs/analytics.core/enabled", {"enabled": False},
+    )
+    assert status == 200
+    job = _job(body, "analytics.core")
+    assert job["enabled"] is False
+    assert job["status"] == "disabled"
+    assert job["time_of_day"] == "04:45"
+    status, body = _post(server, "/api/scheduler/jobs/analytics.core/run", {})
+    assert status == 400
+    assert "disabled" in body["error"]
+    status, body = _post(
+        server, "/api/scheduler/jobs/analytics.core/enabled", {"enabled": True},
+    )
+    assert status == 200
+    job = _job(body, "analytics.core")
+    assert job["enabled"] is True
+    assert job["status"] != "disabled"
+    assert job["time_of_day"] == "04:45"
+
+
+def test_enabled_switch_requires_a_boolean_and_a_known_job(server):
+    status, body = _post(
+        server, "/api/scheduler/jobs/analytics.core/enabled", {"enabled": "false"},
+    )
+    assert status == 400
+    assert "true or false" in body["error"]
+    status, body = _post(
+        server, "/api/scheduler/jobs/unknown.job/enabled", {"enabled": False},
+    )
+    assert status == 400
+    assert "unknown background job" in body["error"]
 
 
 def test_invalid_saved_time_falls_back_to_the_default(server_path):

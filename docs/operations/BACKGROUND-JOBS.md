@@ -11,7 +11,9 @@ point, alongside the knowledge-index refresh). It consumes the `scheduled_job` t
 by migration `0100_background_jobs.sql`. The table is operational state only: it holds no
 training data, is safe to clear, and can be inspected without starting work. Migration
 `0101_scheduler_settings.sql` stores optional per-job daily wall-clock overrides in
-`scheduler_setting`; absent rows use the defaults below.
+`scheduler_setting`; absent rows use the defaults below. Migration
+`0103_scheduler_enabled.sql` adds the per-row `enabled` switch (default 1, so absent
+rows are enabled).
 
 | Job | Primary trigger | Safety pass | Work |
 |---|---|---|---|
@@ -53,6 +55,13 @@ refused while a worker holds the live lease; otherwise it clears the job's retry
 gate (and the matching domain backoff) and marks it pending immediately. It does not move the
 daily calendar. A queued trigger during an active run is preserved through `pending_seq`.
 
+Each job also has an **Enable** / **Disable** switch. Disabling is a confirmed action in the
+UI and stops automatic runs: the worker skips the job's calendar and event triggers while
+the flag is off, and **Run now** is refused until it is enabled again. The saved daily time,
+pending trigger and overdue calendar are deliberately kept, so enabling runs any overdue
+or queued work promptly. The CLI mirrors this with `jobs disable <job_key>`,
+`jobs enable <job_key>`, and an `enabled` field in `jobs status`.
+
 The old systemd timer files are no longer shipped. Analytics and cardio linking are
 incremental, and their domain-specific backoff/quarantine state remains authoritative; the
 job row adds only wake-up, lease and follow-up scheduling.
@@ -66,6 +75,8 @@ the CLI for status or to clear an operator-blocked job:
 strength-coach --db data/coach.db jobs status
 strength-coach --db data/coach.db jobs status --json
 strength-coach --db data/coach.db jobs retry analytics.core
+strength-coach --db data/coach.db jobs disable analytics.core
+strength-coach --db data/coach.db jobs enable analytics.core
 ```
 
 `jobs retry` refuses while the job's lease is active, like the API run action. Otherwise it

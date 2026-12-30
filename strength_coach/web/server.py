@@ -5956,6 +5956,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, self._with_conn(
                     lambda c: scheduler_admin.run_now(c, parts[0])
                 ))
+            elif len(parts) == 2 and parts[0] and parts[1] == "enabled":
+                self._json(200, self._with_conn(
+                    lambda c: scheduler_admin.set_enabled(c, parts[0], body.get("enabled"))
+                ))
             else:
                 self._error(404, "not found")
         elif path == "/api/intelligence/locate":

@@ -79,13 +79,15 @@ def jobs_status(conn) -> dict:
         row = snapshot.get(job_key, {})
         meta = JOB_METADATA[job_key]
         time_of_day = configured[job_key]
+        enabled = schedule_settings.configured_enabled(conn, job_key)
         jobs.append({
             "job_key": job_key,
             **meta,
             "time_of_day": time_of_day,
             "default_time": schedule_settings.DEFAULT_TIMES[job_key],
             "custom_time": time_of_day != schedule_settings.DEFAULT_TIMES[job_key],
-            "status": _status(row, now),
+            "enabled": enabled,
+            "status": _status(row, now) if enabled else "disabled",
             "calendar_at": row.get("calendar_at"),
             "next_run_local": _local_label(row.get("calendar_at")),
             "pending_at": row.get("pending_at"),
@@ -115,10 +117,22 @@ def set_schedule(conn, job_key: str, time_of_day: str) -> dict:
     return jobs_status(conn)
 
 
+def set_enabled(conn, job_key: str, enabled: object) -> dict:
+    """Turn one job's automatic runs on or off and return the refreshed job list."""
+    if not isinstance(enabled, bool):
+        raise ValueError("enabled must be true or false")
+    schedule_settings.set_enabled(conn, job_key, enabled)
+    return jobs_status(conn)
+
+
 def run_now(conn, job_key: str) -> dict:
     """Queue an immediate retry, clearing job/domain backoff and quarantine gates."""
     if job_key not in schedule_settings.DEFAULT_TIMES:
         raise ValueError(f"unknown background job {job_key!r}")
+    if not schedule_settings.configured_enabled(conn, job_key):
+        raise ValueError(
+            f"background job {job_key!r} is disabled; enable it before running"
+        )
     if scheduling_store.job_lease_active(conn, job_key):
         raise ValueError(
             f"background job {job_key!r} is running; retry after it finishes"

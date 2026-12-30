@@ -62,7 +62,11 @@ def drain_jobs_once(
     with db.Store(target) as store_handle:
         conn = store_handle.connection
         store.ensure_jobs(conn, registry.keys(), at=moment)
-        due = store.due_jobs(conn, registry.keys(), at=moment)
+        runnable = [
+            key for key in registry
+            if schedule_settings.configured_enabled(conn, key)
+        ]
+        due = store.due_jobs(conn, runnable, at=moment)
         for row in due:
             spec = registry.get(str(row["job_key"]))
             if spec is None:

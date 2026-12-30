@@ -133,6 +133,14 @@ def _build_parser() -> argparse.ArgumentParser:
         "retry", help="clear job and domain backoff/quarantine and mark one job due now"
     )
     jobs_retry.add_argument("job_key", choices=ALL_JOBS)
+    jobs_disable = jobs_sub.add_parser(
+        "disable", help="stop automatic runs for one background job (state is kept)"
+    )
+    jobs_disable.add_argument("job_key", choices=ALL_JOBS)
+    jobs_enable = jobs_sub.add_parser(
+        "enable", help="resume automatic runs for one background job"
+    )
+    jobs_enable.add_argument("job_key", choices=ALL_JOBS)
 
     run = sub.add_parser("run", help="prescribe a date from the latest session")
     run.add_argument("--date", required=True, help="date to prescribe, YYYY-MM-DD")
@@ -1573,13 +1581,22 @@ def _cmd_analytics(args) -> int:
 
 
 def _cmd_jobs(args) -> int:
-    """Inspect or retry the app-owned background jobs; status starts no work."""
+    """Inspect, retry, or enable/disable background jobs; status starts no work."""
     from strength_coach.scheduling import jobs as scheduling_jobs
+    from strength_coach.scheduling import settings as schedule_settings
     from strength_coach.scheduling import store as scheduling_store
 
     store = db.Store(args.db)
     try:
+        if args.jobs_action in ("disable", "enable"):
+            want = args.jobs_action == "enable"
+            schedule_settings.set_enabled(store.connection, args.job_key, want)
+            print(f"jobs: {args.job_key} {'enabled' if want else 'disabled'}")
+            return 0
         if args.jobs_action == "retry":
+            if not schedule_settings.configured_enabled(store.connection, args.job_key):
+                print(f"jobs: {args.job_key} is disabled; enable it before retrying")
+                return 2
             if scheduling_store.job_lease_active(store.connection, args.job_key):
                 print(f"jobs: {args.job_key} is running; retry after it finishes")
                 return 2
@@ -1589,7 +1606,14 @@ def _cmd_jobs(args) -> int:
             scheduling_jobs.reset_domain_state(store.connection, args.job_key)
             print(f"jobs: {args.job_key} marked due now")
             return 0
-        snapshot = scheduling_store.status_snapshot(store.connection)
+        enabled = {
+            key: schedule_settings.configured_enabled(store.connection, key)
+            for key in scheduling_store.ALL_JOBS
+        }
+        snapshot = [
+            dict(row, enabled=enabled.get(str(row["job_key"]), True))
+            for row in scheduling_store.status_snapshot(store.connection)
+        ]
     finally:
         store.close()
     if args.json:
@@ -1598,6 +1622,7 @@ def _cmd_jobs(args) -> int:
     for job in snapshot:
         print(
             f"{job['job_key']}: "
+            f"enabled={job['enabled']} "
             f"calendar={job['calendar_at']} pending={job['pending_at']} "
             f"retry={job['retry_at']} attempts={job['attempt_count']} "
             f"quarantined={job['quarantined']} "
