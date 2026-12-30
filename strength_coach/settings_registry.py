@@ -721,7 +721,7 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            minimum=1, maximum=4),
         # Rust resolver (issue #80): its own section in the web UI. The
         # flag switches server-side generation to export -> Rust CLI ->
-        # validity check -> conversion; a Rust failure then fails the
+        # conversion; a Rust failure then fails the
         # prescribe with no Python fallback. The node budget caps
         # exhaustive search in the Rust core; the exporter reads it into
         # settings.node_budget.

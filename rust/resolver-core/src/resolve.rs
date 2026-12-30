@@ -32,9 +32,9 @@ use crate::input::{
     Role, MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::output::{
-    AccessoryFillEntry, AccessoryOnlyOutcome, AccessoryOnlyStatus, Diagnostics, DwellOrdering,
-    Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput, SearchStats, SlotAssignment,
-    TopSetStatus, Warning,
+    AccessoryFillEntry, AccessoryOnlyOutcome, AccessoryOnlyStatus, AdapterFacts, CandidateFact,
+    Diagnostics, DwellOrdering, Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput,
+    SearchStats, SlotAssignment, TopSetStatus, Warning,
 };
 use crate::role_quality::Chosen;
 use crate::search;
@@ -43,6 +43,32 @@ use crate::{dwell, loads, modifiers, programme, session_fit, time, top_set, volu
 
 fn invalid(message: String) -> ResolveError {
     ResolveError::InvalidInput { message }
+}
+
+/// The prepared candidate facts the Python adapter no longer re-derives.
+fn adapter_facts(input: &ResolverInput) -> AdapterFacts {
+    AdapterFacts {
+        candidates: input
+            .slots
+            .iter()
+            .flat_map(|slot| {
+                slot.candidates.iter().map(|candidate| CandidateFact {
+                    slot_id: slot.id.clone(),
+                    exercise_id: candidate.exercise_id.clone(),
+                    suitability: candidate.suitability,
+                    vetoed: candidate.vetoed,
+                    pattern_disabled: candidate.pattern_disabled,
+                    injury_excluded: candidate.injury_excluded,
+                    e1rm_basis: candidate.e1rm_basis.clone(),
+                    load_fact: candidate.load_fact.clone(),
+                })
+            })
+            .collect(),
+        vbt: input
+            .derived_vbt
+            .clone()
+            .unwrap_or_else(|| crate::vbt_targets::empty_calibration(&input.history.vbt_policy)),
+    }
 }
 
 fn check_finite(name: &str, value: f64) -> Result<(), ResolveError> {
@@ -2232,6 +2258,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         Ok(ResolverOutput::Resolved {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             assignment,
+            adapter: Box::new(adapter_facts(input)),
             omitted_required_patterns,
             volume_ledger,
             time_estimate_minutes: time_estimate,

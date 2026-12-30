@@ -621,6 +621,7 @@ pub fn input() -> ResolverInput {
             load_adjustment: load_adjustment_settings(),
         },
         resolved_undulation: None,
+        derived_vbt: None,
         safety: safety(),
         history: history(),
         volume: volume(),

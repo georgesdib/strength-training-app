@@ -67,7 +67,7 @@ def test_exports_full_document_for_synthetic_session() -> None:
     finally:
         store.close()
 
-    assert document["schema_version"] == 24
+    assert document["schema_version"] == 25
     # e1RM rep caps travel as supplied policy (thresholds YAML via
     # the profile), never as a core/checker constant.
     assert document["history"]["e1rm_policy"]["max_reliable_reps"] == 10

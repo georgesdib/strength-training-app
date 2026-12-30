@@ -8635,12 +8635,33 @@ class Handler(BaseHTTPRequestHandler):
         context = RuleContext.from_store(conn, end=day)
         resolved = settings_profile.feature_settings(conn, day)
         settings = resolved.vbt
-        result = vbt_calibration.calibrate_recent(
-            context.sets,
-            day,
-            window_days=settings.window_days,
-            params=settings.calibration_params(),
-        )
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+        resolver = ResolverSettings.load(conn, day)
+        if resolver.rust_enabled:
+            from strength_coach.prescribe import rust_export, rust_prescriber
+
+            vbt_document = rust_export.build_document(
+                conn, for_date=day, session_type=templates.SESSION_TYPES[0],
+            )
+            payload = rust_prescriber.run_rust_vbt_cli(
+                resolver.rust_cli_path,
+                resolver.rust_timeout_seconds,
+                vbt_document,
+            )
+            calibration = payload.get("vbt") if isinstance(payload, Mapping) else None
+            result = rust_prescriber.vbt_result_from_calibration(
+                calibration if isinstance(calibration, Mapping) else {}
+            )
+            if result is None:
+                raise RuntimeError("rust resolver VBT calibration output is missing")
+        else:
+            result = vbt_calibration.calibrate_recent(
+                context.sets,
+                day,
+                window_days=settings.window_days,
+                params=settings.calibration_params(),
+            )
         cutoff = (
             datetime.date.fromisoformat(day)
             - datetime.timedelta(days=settings.window_days)

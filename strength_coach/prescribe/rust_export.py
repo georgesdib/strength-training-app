@@ -267,7 +267,7 @@ from strength_coach.rules import registry as rules_registry
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -707,15 +707,10 @@ def _history_document(
     # Candidate-group rows (working or not: progression judges
     # comparable working sets inside whole sessions) and the
     # VBT family rows, in one grouped pass.
-    families = {
-        exercise_id: (taxonomy.get(exercise_id, {}).get("vbt_family") or None)
-        for exercise_id in exercise_ids
-    }
-    candidate_families = {family for family in families.values() if family}
     family_members = sorted(
         exercise_id
         for exercise_id, props in taxonomy.items()
-        if props.get("vbt_family") in candidate_families
+        if props.get("vbt_family")
     )
     query_ids = sorted(set(group_ids) | set(family_members))
     group_rows: list[dict[str, Any]] = []
@@ -927,19 +922,15 @@ def _history_document(
             "target_rir_by_exercise": {
                 exercise_id: {
                     "min": _working_rir(
-                        (
-                            rir_windows.get(exercise_id) or {}
-                        ).get("min", rir_target_for(exercise_id)[0]),
-                        "vbt target_rir min",
+                        rir_target_for(exercise_id)[0], "vbt target_rir min"
                     ),
                     "max": _working_rir(
-                        (
-                            rir_windows.get(exercise_id) or {}
-                        ).get("max", rir_target_for(exercise_id)[1]),
-                        "vbt target_rir max",
+                        rir_target_for(exercise_id)[1], "vbt target_rir max"
                     ),
                 }
-                for exercise_id in exercise_ids
+                for exercise_id in sorted(
+                    {row["exercise_id"] for row in vbt_sets} | set(exercise_ids)
+                )
             },
         },
         "continuity_policy": {

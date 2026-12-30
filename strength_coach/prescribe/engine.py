@@ -528,7 +528,6 @@ def _build_with_rust(
     document,
     thresholds,
     history,
-    vbt,
     apply_selection: bool,
     selection_confirmed: bool,
     minimum_session: bool,
@@ -554,7 +553,7 @@ def _build_with_rust(
 ) -> Prescription:
     """Build through the flagged Rust prescriber (issue #80, next step 2).
 
-    Export -> Rust CLI -> independent validity check -> conversion,
+    Export -> Rust CLI -> conversion,
     then finalisation, so the result is an ordinary prescription.
     Every reducer is core-owned (issue #96): injury/per-lift/deload
     (PR A), back-flare/load-stack/trims (PR B) and technique
@@ -787,7 +786,7 @@ def _build_with_rust(
     # from exported facts, and the core already scaled any
     # supplied-base load fact by the core-decided ratio. What remains
     # Python-side is the injury signal note, the blocked-volume keys
-    # the trims read, the VBT calibration and the warning/fallback
+    # the trims read, the VBT target stamping and the warning/fallback
     # the core outcome carries — no reducer runs here. Loads for
     # every shape were decided in the core (schema v15).
     injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
@@ -795,7 +794,13 @@ def _build_with_rust(
         injury, keys=features.volume.pattern_volume_keys,
         managed_keys=features.volume.managed_keys,
     )
-    vbt_cal = vbt if vbt is not None else _calibration_for(context, for_date, features.vbt)
+    vbt_cal = rust_prescriber.vbt_result_from_output(output)
+    if vbt_cal is None:
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver output has no VBT calibration",
+            details={"rust_failure": "missing_vbt"},
+        )
     lift_adjustment = converted.per_lift_note or {}
     _post_adjustment_rir = _primary_rir(items, _main_exercise(template))
     if converted.load_adjustment_warning:
@@ -2587,7 +2592,6 @@ def _build_on_store(
             document=document,
             thresholds=thresholds,
             history=history,
-            vbt=vbt,
             apply_selection=apply_selection,
             selection_confirmed=selection_confirmed,
             minimum_session=minimum_session,
@@ -4750,12 +4754,13 @@ def _resolve_replacement_rust(
     generation — schema v10, issue #96 PRs B+C, session fit
     neutralised); failure raises
     `ResolverBuildError` with no Python fallback and no Python
-    reducer runs afterwards. VBT attaches to the final load
-    through the same code as the Python path, so a substituted lift
+    reducer runs afterwards. VBT attaches from the core calibration
+    so a substituted lift
     with a trustworthy calibration keeps its target and a stale one
     is never carried across.
     """
     from strength_coach.prescribe import rust_prescriber
+    from strength_coach.prescribe.resolver import ResolverBuildError
 
     store = StoreView.from_connection(conn, for_date)
     entity = props
@@ -4783,7 +4788,7 @@ def _resolve_replacement_rust(
         default_exercise=exercise_id, members=(exercise_id,),
         power=power,
     )
-    item, warnings = rust_prescriber.resolve_forced_exercise(
+    item, warnings, vbt_result = rust_prescriber.resolve_forced_exercise(
         conn,
         store=store,
         settings=settings,
@@ -4801,9 +4806,15 @@ def _resolve_replacement_rust(
         flare_policy=_resolve_flare_policy(slot, entity, power, context),
     )
     pending: list[Any] = []
+    if vbt_result is None:
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver output has no VBT calibration",
+            details={"rust_failure": "missing_vbt"},
+        )
     items, _, vbt_note = _attach_vbt_targets(
         context, (item,), for_date, "full",
-        calibration=_calibration_for(context, for_date, resolved.vbt),
+        calibration=vbt_result,
         vbt_settings=resolved.vbt,
         pending=pending,
     )

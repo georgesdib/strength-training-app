@@ -21,11 +21,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::rir::WorkingRir;
+use crate::vbt::VbtCalibrationOut;
 
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 24;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 25;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -131,6 +132,10 @@ pub struct ResolverInput {
     /// not on the wire.
     #[serde(skip)]
     pub resolved_undulation: Option<UndulationFacts>,
+    /// Core-derived VBT target calibration, filled by history
+    /// preparation and returned to the adapter; not on the wire.
+    #[serde(skip)]
+    pub derived_vbt: Option<VbtCalibrationOut>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

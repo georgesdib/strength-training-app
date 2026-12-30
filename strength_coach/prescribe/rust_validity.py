@@ -53,16 +53,16 @@ fits). Minimum trimming is exercise by exercise in reverse
 order — sets concentrated on one exercise to zero/gone, then the
 next — never round-robin thinning.
 
-Production home of the checker: the flagged Rust prescriber
-(`prescribe.rust_prescriber`) runs it as the validity gate before
-conversion, and `tools/rust_validity.py` re-exports it for the corpus
-harness. It deliberately imports nothing else from ``strength_coach``
+Offline home of the checker: `tools/rust_validity.py` re-exports it for
+the corpus harness and targeted development checks. It is deliberately
+not on the production request path: the Rust core is the decision
+authority and its typed output is converted without a second
+derivation. The checker deliberately imports nothing else from ``strength_coach``
 and no resolver core logic: the rules below are restated from ``rust/README.md``
 (principles, P2 load design, output reference) so a bug shared by the Rust
 core and this checker would have to be written twice, in two languages,
 from the same document. It is the checker the P3 corpus harness
-(``tools/rust_corpus.py``) runs on every Rust result, and the shape a P4
-validity guard would take.
+(``tools/rust_corpus.py``) runs on every Rust result.
 
 A typed ``infeasible`` output is *valid* here when it is well-formed: this
 checker does not re-run search to prove infeasibility (that would be the
@@ -82,7 +82,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 24
+SUPPORTED_SCHEMA_VERSION = 25
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).

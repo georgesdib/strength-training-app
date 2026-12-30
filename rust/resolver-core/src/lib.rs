@@ -80,6 +80,8 @@ pub mod search;
 pub mod session_fit;
 pub mod time;
 pub mod top_set;
+pub mod vbt;
+pub mod vbt_targets;
 pub mod volume;
 pub mod volume_history;
 pub mod warmup;
@@ -92,6 +94,7 @@ use serde::{Deserialize, Serialize};
 pub use input::{ResolverInput, SetFlag, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
 pub use rir::{Rir, WorkingRir};
+pub use vbt::{VbtCalibrationOut, VbtDocument};
 
 /// Typed failure to even attempt resolution. Distinct from infeasibility,
 /// which is a successful output document.
@@ -211,6 +214,32 @@ pub fn resolve(input: &ResolverInput) -> Result<ResolverOutput, ResolveError> {
 pub fn run_json(json: &str) -> Result<ResolverOutput, ErrorDocument> {
     let input = parse_input(json).map_err(ErrorDocument::from)?;
     resolve(&input).map_err(ErrorDocument::from)
+}
+
+/// Calibrate VBT targets for one input document without running the
+/// search. Used by read-only status surfaces.
+///
+/// # Errors
+/// [`ResolveError`] when the document is unsupported or malformed.
+pub fn calibrate_vbt(input: &ResolverInput) -> Result<VbtDocument, ResolveError> {
+    let prepared = prepare::prepare(input)?;
+    let vbt = prepared
+        .derived_vbt
+        .clone()
+        .unwrap_or_else(|| vbt_targets::empty_calibration(&prepared.history.vbt_policy));
+    Ok(VbtDocument {
+        schema_version: SUPPORTED_SCHEMA_VERSION,
+        vbt,
+    })
+}
+
+/// JSON convenience for the calibration-only CLI mode.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_vbt_json(json: &str) -> Result<VbtDocument, ErrorDocument> {
+    let input = parse_input(json).map_err(ErrorDocument::from)?;
+    calibrate_vbt(&input).map_err(ErrorDocument::from)
 }
 
 #[cfg(test)]
@@ -369,6 +398,10 @@ mod tests {
     fn resolved_and_infeasible_outputs_round_trip() {
         let resolved = ResolverOutput::Resolved {
             schema_version: SUPPORTED_SCHEMA_VERSION,
+            adapter: Box::new(AdapterFacts {
+                candidates: Vec::new(),
+                vbt: crate::vbt_targets::empty_calibration(&minimal_input().history.vbt_policy),
+            }),
             omitted_required_patterns: Vec::new(),
             assignment: vec![SlotAssignment {
                 slot_id: "squat_main".to_string(),

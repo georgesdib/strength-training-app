@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import socket
@@ -19,6 +20,7 @@ import pytest
 import yaml
 from conftest import make_training
 
+from strength_coach import settings_profile
 from strength_coach.store import db, importer, repositories
 from strength_coach.utils import exercises, paths
 from strength_coach.web import markdown
@@ -76,6 +78,13 @@ VBT_ROWS = [
     for index in range(4)
 ]
 
+RUST_CLI = (
+    Path(__file__).resolve().parents[1] / "rust" / "target" / "release" / "resolver-cli"
+)
+REQUIRE_RUST_CLI = (
+    os.environ.get("REQUIRE_RUST_CLI") == "1" or os.environ.get("CI") == "true"
+)
+
 
 @pytest.fixture
 def vbt_server(tmp_path):
@@ -85,6 +94,40 @@ def vbt_server(tmp_path):
     importer.import_export(
         store.connection, training,
         training_sha256=importer.sha256_frame(training),
+    )
+    store.close()
+
+    httpd = create_server(path, "127.0.0.1", 0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+
+@pytest.fixture
+def rust_vbt_server(tmp_path):
+    path = tmp_path / "vbt-rust.db"
+    store = db.Store(path)
+    training = make_training(VBT_ROWS)
+    importer.import_export(
+        store.connection, training,
+        training_sha256=importer.sha256_frame(training),
+    )
+    repositories.append_athlete_profile(
+        store.connection, effective_from="2024-01-01", max_session_minutes=180,
+    )
+    settings_profile.save(
+        store.connection,
+        set_values={
+            "rust_resolver.enabled": True,
+            "rust_resolver.cli_path": str(RUST_CLI),
+            "rust_resolver.seed_override": 42,
+        },
+        effective_from="2000-01-01",
     )
     store.close()
 
@@ -1450,6 +1493,27 @@ def test_vbt_status_reports_a_seeded_calibration(vbt_server):
     assert data["recent_sets"] >= 12
 
 
+@pytest.mark.skipif(
+    not RUST_CLI.exists() and not REQUIRE_RUST_CLI,
+    reason="release resolver-cli not built (cargo build --release in rust/)",
+)
+def test_vbt_status_uses_rust_calibration(rust_vbt_server, monkeypatch):
+    from strength_coach.features import vbt_calibration
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("Python calibration must not run in Rust mode")
+
+    monkeypatch.setattr(vbt_calibration, "calibrate_recent", unexpected)
+    status, body = get(rust_vbt_server, "/api/vbt/status?date=2024-01-15")
+    assert status == 200
+    data = json.loads(body)
+    target = next(
+        row for row in data["targets"]
+        if row["exercise_id"] == "ssb_squat" and row["rep_count"] == 3
+    )
+    assert target["median_mps"] is not None
+    assert target["n_sets"] >= 12
+    assert data["recent_sets"] >= 12
 def test_athlete_vbt_page_and_settings_group_are_wired(server):
     _, page = get(server, "/")
     for marker in (

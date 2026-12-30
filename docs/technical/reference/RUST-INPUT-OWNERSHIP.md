@@ -1,10 +1,10 @@
 # Rust resolver input ownership ledger
 
-**Status:** PR 0 reference and PR 1-5 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-30. PR 1 is implemented at input schema v18, PR 2 at schema v19; issue #113 stage 2 removes `lift_group_family` at schema v20, and the ceiling-ownership follow-up derives the exclusion from the back-flare region; PR 3 is implemented at schema v21, the dwell-counter follow-up supplies the adapter's mutable counter at schema v22, PR 4 is implemented at schema v22 and PR 5 at schema v23 (see implementation sections below); the "Current derivation" column records the pre-PR-1 adapter behaviour. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
+**Status:** PR 0 reference and PR 1-5 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-30. PR 1 is implemented at input schema v18, PR 2 at schema v19; issue #113 stage 2 removes `lift_group_family` at schema v20, and the ceiling-ownership follow-up derives the exclusion from the back-flare region; PR 3 is implemented at schema v21, the dwell-counter follow-up supplies the adapter's mutable counter at schema v22, PR 4 is implemented at schema v22 and PR 5 at schema v23 (see implementation sections below); schema v25 (2026-12-30) adds the output adapter facts and full VBT target calibration and removes the runtime independent validity guard (the checker stays offline test tooling); the "Current derivation" column records the pre-PR-1 adapter behaviour. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
 
 This ledger is the field-by-field audit behind #98. It covers every input field that the
 Python adapter derived instead of copying a raw host fact, taxonomy/config projection or
-request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v23, which combines the issue #98 PR 1-5 moves with issue #113 stage 2, the ceiling-ownership follow-up and the dwell-counter follow-up. It exists so a derivation moves once: from the adapter to
+request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v25, which combines the issue #98 PR 1-5 moves with issue #113 stage 2, the ceiling-ownership follow-up and the dwell-counter follow-up. It exists so a derivation moves once: from the adapter to
 the Rust core, or is explicitly kept as an adapter fact or permanent adapter step.
 
 ## Ownership rule
@@ -15,8 +15,10 @@ the Rust core, or is explicitly kept as an adapter fact or permanent adapter ste
 - **Adapter fact:** a raw host row, taxonomy/catalogue projection, resolved YAML/config value
   or request structure the adapter already supplies. An on-device adapter would supply the
   same fact from its record/config bundle. It must not contain a second training decision.
-- **Permanent adapter:** host state, persistence, entropy, output conversion and the
-  independent validity guard. Not policy.
+- **Permanent adapter:** host state, persistence, entropy and output
+  conversion. Not policy. The independent validity checker remains
+  offline test tooling, not a runtime gate (owner direction
+  2026-12-30).
 
 The three buckets of #98 map as follows: `Core` is core derivation from exported raw facts;
 `Adapter fact` is the fact-extraction side of the on-device adapter equivalent (no decisions);
@@ -69,7 +71,7 @@ updates, bounded raw windows and exporter performance measurement.
 
 ## PR 3 implementation (schema v21)
 
-- New raw wire inputs: top-level `history` — bounded row lists per derivation, each complete for the derivation it feeds, plus resolved policy. `candidate_days` (distinct clean working days strictly before the session, per candidate), `equivalents` (history-equivalent ids in taxonomy order), `e1rm_applicable` (taxonomy projection for every row exercise), `e1rm_sets` (working candidate/equivalent sets inside the e1RM window), `load_sets` (every set from the last PRG-DP-001 `window_sessions` sessions containing a candidate/equivalent, plus the latest working-load carry-in), `lift_sets` (working sets on each candidate group's last working day and in the prior-baseline window before it), `vbt_sets` (velocity-bearing working sets of candidates with a VBT family and every family member, full history), `continuity_sets` (every working set at or before the session), candidate `overrides`/`withdrawals` effective at or before the session, and the `e1rm_policy` (window/robust/source/decay), `progression_policy` (PRG-DP-001 params, scope, rep-range tops), `lift_policy`, `vbt_policy` and `continuity_policy` blocks. Extraction resolves record identity only (voided/superseded rows excluded, effective velocity resolved); everything that selects, fits or judges from the rows is core-derived. `settings.load_adjustment` also carries the per-lift component policy (`lift_rir_reference`, `lift_e1rm_tolerance`, `lift_velocity_tolerance`, `lift_prior_window_days`).
+- New raw wire inputs: top-level `history` — bounded row lists per derivation, each complete for the derivation it feeds, plus resolved policy. `candidate_days` (distinct clean working days strictly before the session, per candidate), `equivalents` (history-equivalent ids in taxonomy order), `e1rm_applicable` (taxonomy projection for every row exercise), `e1rm_sets` (working candidate/equivalent sets inside the e1RM window), `load_sets` (every set from the last PRG-DP-001 `window_sessions` sessions containing a candidate/equivalent, plus the latest working-load carry-in), `lift_sets` (working sets on each candidate group's last working day and in the prior-baseline window before it), `vbt_sets` (velocity-bearing working sets of every VBT-family row in history, not only current pool candidates), `continuity_sets` (every working set at or before the session), candidate `overrides`/`withdrawals` effective at or before the session, and the `e1rm_policy` (window/robust/source/decay), `progression_policy` (PRG-DP-001 params, scope, rep-range tops), `lift_policy`, `vbt_policy` and `continuity_policy` blocks. Extraction resolves record identity only (voided/superseded rows excluded, effective velocity resolved); everything that selects, fits or judges from the rows is core-derived. `settings.load_adjustment` also carries the per-lift component policy (`lift_rir_reference`, `lift_e1rm_tolerance`, `lift_velocity_tolerance`, `lift_prior_window_days`).
 - Removed wire fields now derived by `prepare`: candidate `last_choice_date`/`e1rm_basis`/`decay_factor`/`load_fact`/`load_adjustment` (lift components and injury ceiling alike) and `modifiers.continuity_calibration`; `modifiers` is now an empty object. The dwell counter was temporarily core-derived at v21 and returned to adapter state at v22 (see the follow-up below). The forced-amendment prune neutralises per-lift components by stating `history.lift_policy.enabled: false`; a slot with `allow_top_set: false` is the amendment shape whose double progression holds the prior load.
 - Semantics: last-used reads distinct clean working days; voided/superseded/session-void working sets no longer count (the previous last-used read leaked them). At v21 the dwell count was temporarily derived as distinct days modulo the target; schema v22 supplies the host's mutable `exercise_dwell_state` counter raw in `history.dwell_counts` (see the follow-up below). Per-lift components and the VBT calibration fallback read full relevant history, aligning with the flag-off compute; the previous exporter judged them over its bounded frame, so a stale lift could export neutral components — a stale lift's components may now reduce a return load, bounded by the load-stack floor and continuity. Decay suspends when the training gap reaches the YAML continuity medium band (the previous hard-coded 28 days, now `continuity_medium_gap_days` in both paths), and the profile `e1rm.decay.*` overrides reach every prescription context (engine, resolver, generator, forced substitution, validity and exporter; they were previously inert in several of them). The flag-off history loads (engine, resolver, generator, forecast and document gather) carry the profile e1RM rep caps too. A load fact's base rounds to the load increment when stated, else the candidate's rounding increment (a non-loadable base previously validated against a compiled 0.01). The pooled VBT fit refuses a singular design rather than issuing a minimum-norm fit.
 - Calibration policy: nine VBT fit keys moved to the settings profile/YAML with web UI editors (`vbt.reps_min`/`reps_max`, `vbt.fit_rir_low`/`fit_rir_high`, `vbt.outlier_k`/`outlier_min_group`/`outlier_passes`, `vbt.pooled_min_sets_per_rep`, `vbt.min_distinct_reps`; the schema-v20 ceiling-ownership follow-up removes one key, these nine keys raise the count, and the rep caps below bring the merged registry to 178 at that point, 170 after `DEC-RESOLVER-54` retires eight reference-generator settings), used by the Python calibration and supplied to the core; missing keys fail fast in profile resolution. The continuity bootstrap generator is now the stated SplitMix64 (seeded from YAML) in the Python fit, the core and the checker, replacing NumPy PCG64: exact intervals can differ from the previous fit, method and gates unchanged. The e1RM rep caps moved to thresholds YAML (`load.e1rm_max_reliable_reps`/`load.e1rm_max_usable_reps`, web-UI editable as `e1rm.max_reliable_reps`/`e1rm.max_usable_reps`, profile-resolved into `history.e1rm_policy` and the Python estimate/basis frame; missing or reliable-above-usable fails fast; merged registry 178 at that point). The Epley divisor and the MAD scale remain methodology definitions compiled in, named at their definitions. Set flags travel as a typed name list (`SetFlag`; the stored JSON list is parsed at extraction, unknown names preserved and unjudged, `REPS_TYPO` defined once host-side as `ingest.clean.FLAG_REPS_TYPO`), and `vbt_policy.fit_rir_low/high` are `WorkingRir`-typed (above 5 rejected at decode).
@@ -208,8 +210,9 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
 - **Snapshot/seed lookup, stored-seed reuse and entropy:** permanent adapter.
 - **Output conversion (`convert`, `_apply_rust_entry`, snapshot metadata and preview/diagnostic
   mapping):** permanent adapter.
-- **Independent validity checker (`rust_validity.validate_output`):** permanent adapter; it must
-  remain independently restated and must not share the core's derivation code.
+- **Independent validity checker (`rust_validity.validate_output`):** offline
+  test tooling; it remains independently restated, does not share the
+  core's derivation code, and is not on the request path.
 - **Substitution pre-validation (`_validate_forced_candidate`):** delete the duplicated eligibility
   mirror; the core returns the typed reason and the adapter maps it to the athlete-actionable
   error (PR2). Forced-slot construction/pruning and request handling remain permanent adapter.
@@ -217,9 +220,11 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
   facts to the core trigger/scope decision (PR5).
 - **Request handling:** top-set intent override, technique/minimum flags, minimum target, seed
   override, forced-slot construction and document pruning: permanent adapter.
-- **Post-core pipeline steps outside this input ledger:** VBT target stamping, finalisation,
-  persistence and notes not carried from the core remain host-side until a separate on-device
-  audit; they are not part of #98.
+- **Post-core pipeline steps outside this input ledger:** VBT target
+  calculation is core-owned and returned in `adapter.vbt` (schema v25);
+  target stamping, finalisation, persistence and notes not carried from
+  the core remain host-side until a separate on-device audit; they are
+  not part of #98.
 
 ## Audit notes and deliberately out-of-scope boundary
 
@@ -240,10 +245,12 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
   would supply it from its own plan record.
 - **Calibration fits moved in PR3.** The fit-only inputs (bootstrap seed, gates, VBT fit
   policy) travel in `history`; no adapter-side calibration remains for the resolver input.
-  VBT target stamping for the prescribed item stays host-side (below).
-- **VBT targets/finalisation are not in the input ledger.** They remain host-side today. Before
-  an on-device host is built, a separate audit must decide whether any of those steps are
-  decision-bearing.
+  The core now returns the full target ladder in `adapter.vbt` (schema v25);
+  the adapter stamps the prescribed item from that result.
+- **Finalisation is not in the input ledger.** VBT target calibration is
+  core-owned and returned in the output; the adapter stamps targets from it.
+  Before an on-device host is built, a separate audit must decide whether any
+  of the remaining host-side steps are decision-bearing.
 
 ## Conformance and verification
 
@@ -252,11 +259,13 @@ For each code PR:
 - Rust unit/property tests for the moved derivation and schema decode.
 - Python exporter tests, YAML-mutation fail-fast tests and synthetic fixtures; no real history in
   committed fixtures.
-- Independent validity-checker re-derivation from the raw facts, not reuse of core logic.
+- Offline validity-checker re-derivation remains available as test tooling;
+  it is not a request-path gate. No decision parity test may pass by both
+  implementations calling the same decision code.
 - Exporter latency and document-size measurement for bounded history sections.
 - Documentation updates in this ledger, `rust/README.md`, `RUST-RESOLVER-AS-IMPLEMENTED.md`,
   `RUST-VS-PYTHON-RESOLVER.md`, the JSON schemas and fixtures.
 
 When an on-device adapter is scheduled, the same synthetic fixtures must run through the host
-adapter and the independent host guard. No decision parity test may pass by both implementations
-calling the same decision code.
+adapter. No decision parity test may pass by both implementations calling the same decision
+code; an offline independent checker remains optional test tooling.

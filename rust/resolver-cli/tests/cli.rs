@@ -6,7 +6,12 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 fn run_cli(stdin: &str) -> (i32, serde_json::Value) {
+    run_cli_args(stdin, &[])
+}
+
+fn run_cli_args(stdin: &str, args: &[&str]) -> (i32, serde_json::Value) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_resolver-cli"))
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -24,12 +29,23 @@ fn run_cli(stdin: &str) -> (i32, serde_json::Value) {
 }
 
 #[test]
+fn vbt_only_returns_the_calibration_document() {
+    let fixture = include_str!("../../fixtures/session-input.json");
+    let (code, document) = run_cli_args(fixture, &["--vbt-only"]);
+    assert_eq!(code, 0);
+    assert_eq!(document["schema_version"], 25);
+    assert_eq!(document["vbt"]["window_days"], 84);
+    assert!(document["vbt"]["full"]["targets"].is_array());
+    assert!(document["vbt"]["full"]["params"]["k"].is_number());
+}
+
+#[test]
 fn valid_fixture_input_yields_resolved_selection() {
     let fixture = include_str!("../../fixtures/session-input.json");
     let (code, document) = run_cli(fixture);
     assert_eq!(code, 0);
     assert_eq!(document["status"], "resolved");
-    assert_eq!(document["schema_version"], 24);
+    assert_eq!(document["schema_version"], 25);
     let assignment: Vec<&str> = document["assignment"]
         .as_array()
         .unwrap()
@@ -103,7 +119,7 @@ fn unknown_schema_version_yields_typed_error_and_exit_2() {
     assert_eq!(document["status"], "error");
     assert_eq!(document["error"]["code"], "unsupported_schema_version");
     assert_eq!(document["error"]["found"], 99);
-    assert_eq!(document["error"]["supported"], serde_json::json!([24]));
+    assert_eq!(document["error"]["supported"], serde_json::json!([25]));
 }
 
 #[test]

@@ -13,10 +13,11 @@
 use serde::{Deserialize, Serialize};
 
 use crate::input::{
-    ContinuityBand, ContinuityBandStatus, DoseCeiling, ExposureGroupFact, ExposureSignal, Role,
-    UndulationLayer,
+    ContinuityBand, ContinuityBandStatus, DoseCeiling, E1rmBasis, ExposureGroupFact,
+    ExposureSignal, LoadFact, Role, Suitability, UndulationLayer,
 };
 use crate::rir::{Rir, WorkingRir};
+use crate::vbt::VbtCalibrationOut;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
@@ -25,6 +26,9 @@ pub enum ResolverOutput {
     Resolved {
         schema_version: u32,
         assignment: Vec<SlotAssignment>,
+        /// Core-derived candidate facts the host adapter uses for
+        /// conversion and provenance; not training decisions.
+        adapter: Box<AdapterFacts>,
         /// Required patterns relaxed because only omitted slots could
         /// cover them (structural; consumers must not parse the
         /// warning message). Empty when nothing was relaxed.
@@ -43,6 +47,41 @@ pub enum ResolverOutput {
         diagnostics: Diagnostics,
         warnings: Vec<Warning>,
     },
+}
+
+/// Core-derived facts the host adapter needs to convert the resolved
+/// assignment into its own model without re-deriving training facts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdapterFacts {
+    /// Derived facts for every candidate in the input slots.
+    pub candidates: Vec<CandidateFact>,
+    /// The target calibration the core already computed for its
+    /// load-adjustment component; the adapter uses it for plan and
+    /// UI target stamping instead of recalibrating.
+    pub vbt: VbtCalibrationOut,
+}
+
+/// The subset of one candidate's prepared facts conversion consumes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CandidateFact {
+    /// Slot id.
+    pub slot_id: String,
+    /// Candidate exercise id.
+    pub exercise_id: String,
+    /// Core-derived suitability rating, or None when unrated.
+    pub suitability: Option<Suitability>,
+    /// Core-derived hard constraint veto.
+    pub vetoed: bool,
+    /// Pattern-registry disablement.
+    pub pattern_disabled: bool,
+    /// Active-injury hard exclusion.
+    pub injury_excluded: bool,
+    /// e1RM basis used by the core, when one exists.
+    pub e1rm_basis: Option<E1rmBasis>,
+    /// The typed load fact after core preparation.
+    pub load_fact: LoadFact,
 }
 
 impl ResolverOutput {

@@ -13,6 +13,19 @@
 
 ### Changed
 
+**Rust authority and VBT target calibration (schema v25).** The
+flagged Rust path no longer runs the independent Python validity
+preparation/check; the core returns the candidate facts conversion
+needs. The core also computes the complete VBT target ladder once for
+its per-lift velocity component and for the output, and flag-on plan
+target stamping and the Web VBT status page use that result instead of
+Python calibration. The Python resolver (flag off) still uses the old
+calibration. On the ODROID host, cold standalone previews of live data
+(2026-12-30, median of three fresh processes) fell from 16.7 s to
+10.2 s (accessory) and 22.5 s to 14.1 s (hinge); the VBT status page
+was 7.3 s before and 5.0 s after in a single run. See
+`rust/README.md` and `docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`.
+
 - **Prescription build latency and timing.** The flagged Rust build now
   passes its already-loaded training history into the rule context
   instead of loading it again, and the validity gate and conversion share
@@ -22,6 +35,8 @@
   display-only and never part of the prescription payload, cached plan
   or start request. See
   `docs/technical/features/WEB-UI.md`.
+  The runtime validity gate and its preparation were later removed by
+  the schema v25 authority change above.
 
 - **Rust resolver search hot path.** Leaf key evaluation now skips the
   spinal and required-pattern checks the DFS has already proved, reuses
