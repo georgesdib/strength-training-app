@@ -1,4 +1,4 @@
-"""Persistent daily wall-clock settings for the three app-owned background jobs."""
+"""Persistent daily wall-clock settings for the app-owned background jobs."""
 
 from __future__ import annotations
 
@@ -14,6 +14,10 @@ DEFAULT_TIMES: dict[str, str] = {
     due_store.JOB_ANALYTICS: "03:15",
     due_store.JOB_CARDIO_LINK: "03:30",
     due_store.JOB_PLAN_PREGENERATION: "02:00",
+    # Half an hour before plan pre-generation, so the narrow deload
+    # derivation the programme header reads is already derived for
+    # today when the day's plan and first header render happen.
+    due_store.JOB_DELOAD_CACHE_WARM: "01:30",
 }
 
 _TIME_PATTERN = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
@@ -64,7 +68,7 @@ def configured_time(conn, job_key: str) -> str:
 
 
 def configured_times(conn) -> dict[str, str]:
-    """All three daily times, validating each saved row and falling back to defaults."""
+    """All daily times, validating each saved row and falling back to defaults."""
     return {job_key: configured_time(conn, job_key) for job_key in due_store.ALL_JOBS}
 
 

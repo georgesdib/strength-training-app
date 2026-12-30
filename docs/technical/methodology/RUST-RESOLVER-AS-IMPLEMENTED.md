@@ -108,7 +108,15 @@ export (adapter) → input document (JSON, schema v24)
   daemon restarts once on crash/timeout, and a missing/stale
   binary fails clear. Flag-off display is unchanged, and
   prescription stays on the separate one-shot CLI path so a long
-  search never blocks the header. Other read-only surfaces (CLI
+  search never blocks the header. The `deload.cache_warm`
+  scheduler job derives today's narrow document through the
+  same adapter daily at 01:30 Europe/London (configurable),
+  before the 02:00 plan pre-generation; it populates the
+  input-hash cache only for the exact current document, so any
+  later input change misses and re-derives, flag-off it is a
+  no-op, and flag-on a warm failure is recorded on the job row
+  with bounded backoff while the header still fails clear on
+  demand. Other read-only surfaces (CLI
   status, web decision/preview and local cards, forecast, plan
   gates) remain on the Python helpers until they move to the same
   adapter. Build/deploy: `rust/README.md` ("Read-only deload

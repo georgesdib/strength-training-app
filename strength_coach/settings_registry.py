@@ -730,7 +730,9 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "settings-defaults.v1.yaml", "prescription_policy",
            "Generate prescriptions with the Rust resolver instead of the "
            "Python resolver, and derive the programme header's read-only "
-           "deload state in the Rust core through a warm daemon process. "
+           "deload state in the Rust core through a warm daemon process "
+           "(warmed daily at 01:30 Europe/London by the deload cache-warm "
+           "scheduler job, before plan pre-generation). "
            "If the Rust CLI is missing or stale, times out, returns "
            "invalid output or reports infeasible, the prescribe (or "
            "header) fails — there is no Python fallback."),

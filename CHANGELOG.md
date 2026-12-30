@@ -11,7 +11,15 @@
   results cached by input hash and one restart on daemon
   crash/timeout. A missing or stale binary fails clear; flag-off
   display is unchanged and prescription stays on the one-shot CLI
-  path. See `rust/README.md` ("Read-only deload daemon").
+  path. A `deload.cache_warm` scheduler job now derives today's
+  narrow document daily at 01:30 Europe/London (configurable in
+  Administration → Scheduler), before the 02:00 plan
+  pre-generation, so the first header render is a cache hit; any
+  input change afterwards misses the input-hash cache and
+  re-derives, flag-off the job is a no-op, and a flag-on warm
+  failure is recorded on the job row without breaking the
+  scheduler. See `rust/README.md` ("Read-only deload daemon")
+  and `docs/operations/BACKGROUND-JOBS.md`.
 
 - **Web deployment script.** `tools/deploy_web.sh` requires a clean service
   checkout, fast-forwards its current branch to its upstream (unless

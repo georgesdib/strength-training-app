@@ -11,14 +11,20 @@ Pins the contracts the programme header relies on flag-on:
   binary, same skip/require rule as the other Rust lanes): if
   the exporter's relevance bound dropped a row the derivation
   reads, the two derivations would disagree;
-* the header wiring flag-on vs flag-off.
+* the header wiring flag-on vs flag-off;
+* the 01:30 ``deload.cache_warm`` scheduler job: it populates the
+  input-hash cache for today's narrow document flag-on, is a no-op
+  flag-off, misses after an input change, and a warm failure is
+  recorded by the scheduler without breaking its loop.
 """
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import stat
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -31,6 +37,9 @@ from strength_coach import settings_profile
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import programme
 from strength_coach.prescribe import rust_daemon, rust_export
+from strength_coach.scheduling import jobs as scheduling_jobs
+from strength_coach.scheduling import store as job_store
+from strength_coach.scheduling.worker import drain_jobs_once
 from strength_coach.store import db, importer, repositories
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -389,6 +398,119 @@ def test_header_flag_off_never_touches_daemon(monkeypatch) -> None:
     with store_with() as store:
         header = programme.header(store.connection, "2024-01-15")
     assert header["deload"]["status"] == "none"
+
+
+# ---------------------------------------------------------------------------
+# 01:30 deload cache warm (scheduler job)
+# ---------------------------------------------------------------------------
+
+# 01:30 Europe/London on 2024-02-05 (GMT, so 01:30 UTC).
+WARM_NOW = dt.datetime(2024, 2, 5, 1, 30, tzinfo=dt.UTC)
+
+
+def test_cache_warm_flag_off_is_a_noop(monkeypatch) -> None:
+    def forbidden(conn, date):
+        raise AssertionError("daemon preview must not run flag-off")
+
+    monkeypatch.setattr(rust_daemon, "deload_preview", forbidden)
+    with store_with() as store:
+        outcome = scheduling_jobs.run_deload_cache_warm(store.connection, WARM_NOW)
+    assert outcome.detail == "date=2024-02-05 skipped: rust resolver disabled"
+    assert outcome.follow_up_at is None
+
+
+def test_cache_warm_populates_cache_and_changed_input_misses(tmp_path) -> None:
+    cli, state = _fake_daemon(tmp_path)
+    rust_daemon.shutdown_daemon()
+    try:
+        with store_with() as store:
+            conn = store.connection
+            settings_profile.save(
+                conn,
+                set_values={
+                    "rust_resolver.enabled": True,
+                    "rust_resolver.cli_path": cli,
+                },
+                effective_from="2000-01-01",
+            )
+            outcome = scheduling_jobs.run_deload_cache_warm(conn, WARM_NOW)
+            assert outcome.detail == "date=2024-02-05 warmed status=not_activated"
+            assert _counts(state) == {"spawns": 1, "requests": 1}
+            # The header's identical document is now a cache hit: the
+            # warm populated the cache for exactly this input hash.
+            preview = rust_daemon.deload_preview(conn, "2024-02-05")
+            assert preview.evaluation["status"] == "not_activated"
+            assert _counts(state)["requests"] == 1
+            # A profile change changes the narrow document (block
+            # anchor), so the warmed entry must not be served: the
+            # next derivation misses and reaches the daemon again.
+            repositories.append_athlete_profile(
+                conn,
+                effective_from="2024-02-01",
+                block_start_date="2024-01-08",
+            )
+            scheduling_jobs.run_deload_cache_warm(conn, WARM_NOW)
+            assert _counts(state)["requests"] == 2
+            # A date change likewise misses.
+            scheduling_jobs.run_deload_cache_warm(
+                conn, WARM_NOW + dt.timedelta(days=1)
+            )
+            assert _counts(state)["requests"] == 3
+    finally:
+        rust_daemon.shutdown_daemon()
+
+
+def test_cache_warm_failure_fails_clear_without_breaking_scheduler(
+    tmp_path,
+) -> None:
+    path = tmp_path / "coach.db"
+    with db.Store(path) as store:
+        settings_profile.save(
+            store.connection,
+            set_values={
+                "rust_resolver.enabled": True,
+                "rust_resolver.cli_path": str(tmp_path / "nope"),
+            },
+            effective_from="2000-01-01",
+        )
+    rust_daemon.shutdown_daemon()
+    try:
+        warm_spec = scheduling_jobs.JOB_SPECS[job_store.JOB_DELOAD_CACHE_WARM]
+        # The seeded row has no calendar, so the first drain catches
+        # the warm up immediately; the missing binary fails clear and
+        # the worker records backoff instead of dying or falling back.
+        assert drain_jobs_once(
+            path, threading.Semaphore(1),
+            specs={warm_spec.key: warm_spec}, now=WARM_NOW,
+        ) is True
+        with db.Store(path) as store:
+            row = dict(store.connection.execute(
+                "SELECT * FROM scheduled_job WHERE job_key = ?",
+                (job_store.JOB_DELOAD_CACHE_WARM,),
+            ).fetchone())
+        assert row["attempt_count"] == 1
+        assert row["quarantine"] == 0
+        assert "not found" in row["last_error"]
+        assert row["retry_at"] is not None
+        assert row["last_success_at"] is None
+        # The loop is unbroken: another due job still runs at the
+        # same instant (the warm's retry gate applies only to itself).
+        ran = []
+        other = scheduling_jobs.JobSpec(
+            job_store.JOB_PLAN_PREGENERATION,
+            lambda conn, now: ran.append(now) or scheduling_jobs.JobOutcome(
+                detail="ok"
+            ),
+            scheduling_jobs.next_pregen_calendar,
+            uses_cpu_slot=False,
+        )
+        assert drain_jobs_once(
+            path, threading.Semaphore(1),
+            specs={warm_spec.key: warm_spec, other.key: other}, now=WARM_NOW,
+        ) is True
+        assert ran == [WARM_NOW]
+    finally:
+        rust_daemon.shutdown_daemon()
 
 
 # ---------------------------------------------------------------------------

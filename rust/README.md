@@ -999,6 +999,24 @@ record and freeze owner decisions, not just display them).
 Issue #126 item 1 stays open for them; the daemon adapter above
 is the shared entry they move to where the shape fits.
 
+The `deload.cache_warm` scheduler job derives today's narrow
+document through the same adapter daily at 01:30 Europe/London
+(configurable in Administration → Scheduler), half an hour
+before the 02:00 plan pre-generation, so the day's first header
+render is a cache hit. It warms only the exact current
+document: the cache key is the hash of the document bytes, so
+any symptom, history, profile, settings, config or date change
+afterwards misses and re-derives — nothing warmed is ever
+served stale, and no full prescription document is built.
+Flag-off the job is a no-op success (no daemon spawned);
+flag-on a warm failure is recorded on the job row with the
+scheduler's bounded backoff/quarantine, the scheduler loop and
+the 02:00 pre-generation carry on, and the header still fails
+clear on demand. On the spring-forward day 01:30 does not
+exist and the warm fires at the shifted instant (02:30 local),
+after that day's pre-generation. See
+`docs/operations/BACKGROUND-JOBS.md`.
+
 ### Build and deploy (odroid)
 
 Nothing extra to build or install: the daemon is the

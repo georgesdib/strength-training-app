@@ -56,6 +56,18 @@ Owner decisions this module encodes:
 The daemon exits when its stdin closes, so it cannot outlive the
 server process. Build/deploy: ``rust/README.md`` ("Read-only
 deload daemon").
+
+The ``deload.cache_warm`` scheduler job (daily 01:30
+Europe/London, half an hour before the 02:00 plan
+pre-generation; ``scheduling/jobs.py``) derives today's narrow
+document through this same adapter flag-on, so the day's first
+header render is a cache hit. It populates the cache only for
+the exact current document: any symptom, history, profile,
+settings, config or date change afterwards is a different hash
+and re-derives, so the warm can never serve a stale result.
+Flag-off the job is a no-op; flag-on a warm failure is recorded
+on the job row with the scheduler's bounded backoff and the
+header still fails clear on demand — no fallback either way.
 """
 
 from __future__ import annotations
