@@ -17,9 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-import yaml
-
-from strength_coach.utils import config_io, exercise_collections
+from strength_coach.utils import config_io, exercise_collections, yaml_files
 
 SUPPORTED_SCHEMA_VERSIONS = ("2.1.0",)
 SLOT_ROLES = exercise_collections.COLLECTION_ROLES
@@ -239,7 +237,7 @@ def resolve_collections(
 def _parse_session_template(session_type: str, source_name: str, digest: str,
                             body: str) -> SessionTemplate:
     """Parse one session type's prescription block into an immutable template."""
-    raw = yaml.safe_load(body) or {}
+    raw = yaml_files.load_yaml_text(body) or {}
     schema_version = str(raw.get("schema_version", "unversioned"))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         raise TemplateError(
@@ -274,11 +272,16 @@ def _parse_session_template(session_type: str, source_name: str, digest: str,
     )
 
 
-def _session_type_document(body: str | None) -> Mapping[str, Any]:
-    """Parse the session-types schema and return the type entries."""
-    if body is None:
-        body, _source = config_io.read_text("session_types")
-    raw = yaml.safe_load(body) or {}
+@lru_cache(maxsize=8)
+def _session_type_entries(body: str) -> Mapping[str, Any]:
+    """Parse one session-types document and return its validated type entries.
+
+    The shipped body is parsed by several validation and exporter paths in one
+    build. Caching by the exact body means an edit (a new body) re-parses
+    immediately, while repeated reads of the same document do not. The cached
+    mapping is read-only; callers must not mutate it.
+    """
+    raw = yaml_files.load_yaml_text(body) or {}
     schema_version = str(raw.get("schema_version", "unversioned"))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         raise TemplateError(
@@ -295,6 +298,13 @@ def _session_type_document(body: str | None) -> Mapping[str, Any]:
             f"session_types must be exactly {SESSION_TYPES}; missing {missing}, extra {extra}"
         )
     return types
+
+
+def _session_type_document(body: str | None) -> Mapping[str, Any]:
+    """Return the validated type entries from the supplied body or the config file."""
+    if body is None:
+        body, _source = config_io.read_text("session_types")
+    return _session_type_entries(body)
 
 
 def hinge_day_by_session_type(body: str | None = None) -> dict[str, bool]:
@@ -373,7 +383,7 @@ def validate_text(
     agreement, default membership and choose_one references are validated
     against it; the web editor always supplies it.
     """
-    raw = yaml.safe_load(body) or {}
+    raw = yaml_files.load_yaml_text(body) or {}
     schema_version = str(raw.get("schema_version", "unversioned"))
     if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
         raise TemplateError(

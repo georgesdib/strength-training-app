@@ -15,6 +15,15 @@
   reverse order (to zero/gone, then the next, stopping when the target is met)
   instead of thinning every accessory to the floor. Decision `DEC-MIN-03`.
 
+- **YAML configuration parsing uses LibYAML when available and caches session-type
+  documents.** The shared YAML loader now uses PyYAML's `CSafeLoader` with a `SafeLoader`
+  fallback, and the session-types document is parsed once per body instead of on every
+  finalist validation. Read-only config loaders for modalities, measurements, relative
+  strength, config inventory, symptom attribution and the exercise editors use the
+  stamp-keyed parse cache. On the ODROID host, parsing all 47 shipped config files drops
+  from 3.93 s to 0.53 s, and repeated hinge-day lookups drop from ~370 ms per call to a
+  cache hit after the first 52 ms parse. No YAML files are pre-generated. See
+  [PERFORMANCE-PROFILE.md](docs/technical/architecture/PERFORMANCE-PROFILE.md) §15.
 
 - **Seeded dwell ordering on both resolver paths (issue #113 stage 3).** Candidate ordering
   is algorithm-owned: structural class (known history first), then a candidate-stable seeded

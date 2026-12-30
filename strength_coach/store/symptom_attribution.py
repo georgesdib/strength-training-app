@@ -11,9 +11,7 @@ import datetime as dt
 import sqlite3
 from typing import Any
 
-import yaml
-
-from strength_coach.utils import exercises, paths
+from strength_coach.utils import exercises, paths, yaml_files
 
 CONFIDENCES = ("possible", "likely", "strong")
 TIMINGS = ("pre_session", "post_session", "next_morning")
@@ -45,7 +43,7 @@ def _date(value: str, field: str) -> dt.date:
 def lookback_days() -> int:
     """Configured capture window; a convenience, not a clinical threshold."""
     try:
-        raw = yaml.safe_load(paths.injuries_yaml().read_text(encoding="utf-8")) or {}
+        raw = yaml_files.load_yaml_file(paths.injuries_yaml()) or {}
         value = int(raw.get("attribution_lookback_days", DEFAULT_LOOKBACK_DAYS))
     except (OSError, TypeError, ValueError):
         return DEFAULT_LOOKBACK_DAYS

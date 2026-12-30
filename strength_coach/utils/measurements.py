@@ -17,9 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import yaml
-
-from strength_coach.utils import paths
+from strength_coach.utils import paths, yaml_files
 
 AGGREGATIONS = ("mean", "max", "best_of_3", "last")
 
@@ -96,7 +94,7 @@ class MeasurementConfig:
         source = Path(path or paths.measurements_yaml())
         if not source.exists():
             return cls(metrics={}, source_path=source)
-        raw = yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+        raw = yaml_files.load_yaml_file(source) or {}
         metrics: dict[str, MetricSpec] = {}
         for key, body in (raw.get("metrics") or {}).items():
             name = str(key).strip()

@@ -12,11 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from strength_coach import settings_profile, settings_registry
 from strength_coach.store import queries, repositories
-from strength_coach.utils import paths
+from strength_coach.utils import paths, yaml_files
 
 CLASSES = ("hard_safety", "guarded_safety", "prescription_policy", "display", "experiment")
 
@@ -39,7 +37,7 @@ class Modality:
 
 def _config(path: str | Path | None = None) -> dict[str, Any]:
     source = Path(path or paths.config_dir("modalities.v1.yaml"))
-    return yaml.safe_load(source.read_text(encoding="utf-8")) or {}
+    return yaml_files.load_yaml_file(source) or {}
 
 
 def modules(path: str | Path | None = None) -> tuple[Modality, ...]:

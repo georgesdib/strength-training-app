@@ -15,7 +15,14 @@ from typing import Any
 
 import yaml
 
-from strength_coach.utils import config_write, exercise_collections, exercises, paths, pattern_registry
+from strength_coach.utils import (
+    config_write,
+    exercise_collections,
+    exercises,
+    paths,
+    pattern_registry,
+    yaml_files,
+)
 
 # Ids are slug keys, not Python identifiers. A leading digit is fine (`1_arm_row` is a real
 # exercise); the only restriction is that the key is lower-case ASCII with digits/underscores.
@@ -52,7 +59,7 @@ _BOOLEAN_FIELDS = (
 def _read(path: Path) -> dict:
     if not path.exists():
         return {}
-    return yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return yaml_files.load_yaml_file(path) or {}
 
 
 def _yaml_field_lines(key: str, value: Any) -> list[str]:
@@ -355,8 +362,8 @@ def _derived_day_roles() -> dict[str, list[str]]:
     catalogue_path = paths.config_dir("catalogue.v1.yaml")
     if not path.exists() or not catalogue_path.exists():
         return {}
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    catalogue = yaml.safe_load(catalogue_path.read_text(encoding="utf-8")) or {}
+    raw = yaml_files.load_yaml_file(path) or {}
+    catalogue = yaml_files.load_yaml_file(catalogue_path) or {}
     try:
         collections = exercise_collections.parse_collections(catalogue)
     except (exercise_collections.CollectionError, pattern_registry.PatternRegistryError):
@@ -449,7 +456,7 @@ def _save_locked(
     else:
         text = _replace_entity(text, entity_id, merged, current)
     try:
-        parsed = yaml.safe_load(text)
+        parsed = yaml_files.load_yaml_text(text)
     except yaml.YAMLError as exc:
         raise ValueError(f"the taxonomy edit would not be valid YAML: {exc}") from exc
     parsed_entity = (parsed.get("entities") or {}).get(entity_id) \

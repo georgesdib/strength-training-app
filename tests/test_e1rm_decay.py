@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 
 import pytest
-import yaml
 from conftest import make_training
 
 from strength_coach.features import e1rm_decay
@@ -53,13 +52,13 @@ def test_decay_config_is_parsed_once_per_file_stamp(tmp_path, monkeypatch):
     )
     e1rm_decay._load_stamped.cache_clear()
     parses: list[str] = []
-    real = yaml.safe_load
+    real = e1rm_decay.yaml_files.load_yaml_text
 
     def counting(text):
         parses.append(text)
         return real(text)
 
-    monkeypatch.setattr(e1rm_decay.yaml, "safe_load", counting)
+    monkeypatch.setattr(e1rm_decay.yaml_files, "load_yaml_text", counting)
     first = e1rm_decay.DecayConfig.load(source)
     second = e1rm_decay.DecayConfig.load(source)
 
