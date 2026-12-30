@@ -1568,6 +1568,8 @@ def test_prescribe_job_returns_a_pollable_result(server):
         time.sleep(0.05)
     assert job["status"] == "done"
     assert job["result"]["items"]
+    assert isinstance(job["build_ms"], int)
+    assert job["build_ms"] >= 0
 
 
 def test_programme_accepts_a_start_session_type(server):

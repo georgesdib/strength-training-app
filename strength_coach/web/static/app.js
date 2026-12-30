@@ -2234,7 +2234,10 @@ async function requestPrescription(payload, message = "Building…") {
   }
   if (job.status === "error") throw new Error(job.error || "prescription build failed");
   if (!job.result) throw new Error("prescription build returned no result");
-  return job.result;
+  return {
+    plan: job.result,
+    buildMs: typeof job.build_ms === "number" ? job.build_ms : null,
+  };
 }
 
 $("#prescribe-form").addEventListener("submit", async (event) => {
@@ -2267,8 +2270,10 @@ $("#prescribe-form").addEventListener("submit", async (event) => {
     drop_confirmed: $("#prescribe-drop-confirm").checked,
   };
   try {
-    const data = await requestPrescription(lastPrescribePayload, "Building…");
-    if (!prescribeQueued) renderPrescription(data);
+    const result = await requestPrescription(lastPrescribePayload, "Building…");
+    if (!prescribeQueued) {
+      renderPrescription(result.plan, { buildMs: result.buildMs });
+    }
   } catch (error) {
     if (!prescribeQueued) {
       $("#prescribe-result").innerHTML = `<div class="panel warnbox">${esc(error.message)}</div>`;
@@ -2396,9 +2401,9 @@ async function applyScheduledDeloadDecision(decision) {
   };
   $("#prescribe-result").innerHTML = "<p class='empty'>Saving deload decision…</p>";
   try {
-    const data = await requestPrescription(payload, "Saving decision…");
+    const result = await requestPrescription(payload, "Saving decision…");
     pendingScheduledDeloadDecision = null;
-    renderPrescription(data);
+    renderPrescription(result.plan, { buildMs: result.buildMs });
   } catch (error) {
     $("#prescribe-result").innerHTML =
       `<div class="panel warnbox">${esc(error.message)}. Retry the same choice to safely resume.</div>`;
@@ -2545,11 +2550,17 @@ function cachedPrescriptionNotice(plan, savedAt) {
 }
 
 function renderPrescription(p, options = {}) {
+  const buildLabel = options.buildMs != null && typeof resolverBuildLabel === "function"
+    ? resolverBuildLabel(options.buildMs)
+    : "";
   window.__lastPrescription = p;
   window.__prescriptionFromCache = Boolean(options.fromCache);
   if (!options.fromCache) cachePrescription(p);
   const cachedBox = options.fromCache
     ? cachedPrescriptionNotice(p, options.savedAt) : "";
+  const buildLine = buildLabel
+    ? '<p class="muted" data-prescription-build-ms>Built in ' + esc(buildLabel) + '</p>'
+    : "";
   const sessionTime = p.notes?.session_time || {};
   const timeLine = sessionTime.estimated_minutes == null ? "" :
     '<p class="muted"><strong>Estimated session time:</strong> ~' +
@@ -2727,7 +2738,7 @@ function renderPrescription(p, options = {}) {
     ${cachedBox}
     <div class="panel-head"><h2>${esc(p.for_date)} · ${esc(p.session_label || sessionLabel(p.session_type || "unknown"))}</h2>
       <span class="badge ${p.executable ? "" : "bad"}">${p.executable ? "executable" : "needs input"}</span></div>
-    ${timeLine}${timeFitBox}${constraintBox}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}
+    ${buildLine}${timeLine}${timeFitBox}${constraintBox}${vbtNoteBox}${volumeBox}${compBox}${topSetBox}${pendingBox}${warnings}${spinalBox}${minimumBox}${deloadBox}${suggestionBox}${selectionBox}${signalBox}
     <div class="table-scroll desktop-table"><table><thead><tr><th>Exercise</th><th>Sets</th><th>Reps</th><th>kg</th><th>RIR</th><th>recent stress</th><th>per-lift adj.</th><th>e1RM n</th><th>refs</th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <div class="mobile-cards prescription-cards">${cards}</div>

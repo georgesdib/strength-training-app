@@ -308,7 +308,9 @@ independent-prescription or job level remains available. Leaf key work
 has no wire or ranking effect: it skips the spinal and required-pattern
 checks the DFS has already proved, and reuses search-scoped
 required-coverage, role-order and matching state. Measurements are in
-`rust/README.md`.
+`rust/README.md`; those numbers are the Rust search, not the complete
+web/iOS build, which also pays Python export, validation and
+calibration.
 
 **Evaluator** is the typed lexicographic key, greater is better, field
 order is the hierarchy — the same hierarchy shape as

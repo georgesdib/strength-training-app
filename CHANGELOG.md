@@ -4,6 +4,16 @@
 
 ### Changed
 
+- **Prescription build latency and timing.** The flagged Rust build now
+  passes its already-loaded training history into the rule context
+  instead of loading it again, and the validity gate and conversion share
+  one prepared input document instead of deriving it twice. The web
+  prescription job reports its wall-clock `build_ms` in the polled job
+  metadata, and the Workout result displays it; the timing is
+  display-only and never part of the prescription payload, cached plan
+  or start request. See
+  `docs/technical/features/WEB-UI.md`.
+
 - **Rust resolver search hot path.** Leaf key evaluation now skips the
   spinal and required-pattern checks the DFS has already proved, reuses
   precomputed required-pattern coverage and matching buffers, and avoids

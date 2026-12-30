@@ -6674,13 +6674,21 @@ def _input_working_rir_fields(
     return fields
 
 def validate_output(
-    document: dict[str, Any], output: dict[str, Any]
+    document: dict[str, Any],
+    output: dict[str, Any],
+    *,
+    prepared: dict[str, Any] | None = None,
 ) -> list[Violation]:
     """Validate a Rust output document against its input document.
 
     Returns every violation found (empty list = valid). Never raises on a
     malformed output: malformed is itself reported as violations, because
     the harness must classify, not crash, on a bad Rust result.
+
+    `prepared` may carry the already-computed `prepare_document(document)`
+    result. Supplying it lets a caller that also uses that prepared document
+    for conversion avoid deriving the same facts twice; the guard still
+    validates the Rust output independently.
     """
     violations: list[Violation] = []
 
@@ -6721,7 +6729,7 @@ def validate_output(
     # (hinge day, block week, DUP, competition/top-set, exposure,
     # continuity) before the checks below consume them.
     try:
-        document = _prepare_document(document)
+        document = _prepare_document(document) if prepared is None else prepared
     except (KeyError, TypeError, ValueError) as exc:
         return violations + [
             Violation("malformed_input", f"input preparation failed: {exc}")
