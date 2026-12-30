@@ -111,6 +111,9 @@ The scheduler was being asked for the same next session type repeatedly because 
 7. **Per-generation clean-set snapshot** (`store/queries.py`, `prescribe/resolver.py`)
    - `resolver.build_resolved` opens one scoped snapshot; nested `clean_sets` calls with
      identical filters share one query/frame across the four complete evaluator builds.
+     `build_prescription` also opens it for the flagged Rust build, so the full-history
+     read, context, exposure and minimum-shape windows share one query; a cached superset
+     answers narrower date/exercise filters by slicing.
    - The snapshot is build-scoped, invalidated by SQLite `data_version`/write count, and
      returns defensive deep copies so a caller cannot mutate the cached frame.
    - No cross-request cache and no change to exercise choice, load arithmetic, readiness,
@@ -123,6 +126,27 @@ The scheduler was being asked for the same next session type repeatedly because 
    `prescribe/templates.py`) — shared config parsing uses LibYAML's safe loader when
    available, and the session-types document is cached by its exact body so finalist
    validation does not reparse it. See §15.
+
+9. **Exporter history-frame reuse** (`prescribe/rust_export.py`, `prescribe/engine.py`)
+   - The flagged exporter derives its group, continuity and candidate-day history rows
+     from the build's already-loaded clean-set frame instead of running its own
+     clean-set queries. The frame carries the same effective-velocity and flag data.
+   - A live-data document build fell from **2.34 s** to **0.99 s** (accessory) and
+     **1.87 s** to **0.94 s** (squat) with the frame supplied; the documents compared
+     equal.
+
+10. **Build-scoped parsed-collections cache** (`utils/exercise_collections.py`,
+    `prescribe/engine.py`) — `parse_collections` is memoised for the identical
+    document/entities/registry/patterns objects across one build. The scope opens in
+    `build_from_inputs` and `build_from_view`; entries hold their source objects, and
+    no cache outlives the build.
+
+11. **Fast canonical JSON** (`prescribe/canonical.py`) — plain JSON-like trees use a
+    direct encoder that emits byte-identical canonical bytes; special floats, non-string
+    mapping keys, decimals, frames and other non-plain values use the general
+    `canonical` path. The preview snapshot/hash stage fell from about **1.52 s** to
+    **0.56 s** (accessory) and **1.88 s** to **0.69 s** (hinge). Previews still return
+    the full `input_hash`; the optimization keeps the hash and changes only its encoder.
 
 Together the settings, policy, E1RM, VBT and spinal caches took the cProfile result from
 113.89 s to 78.57 s (the first schedule cache took the baseline 251.98 s to 113.89 s).

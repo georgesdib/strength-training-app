@@ -146,3 +146,23 @@ def test_default_grants_no_permission_or_order() -> None:
     )
     assert changed_template.main_slot is not None
     assert changed_template.main_slot.id == "squat_main"
+
+
+def test_parse_collections_cache_scope_reuses_the_build_documents() -> None:
+    document = _doc({
+        "row": {"role": "accessory", "patterns": ["horizontal_pull"]},
+    })
+    entities = _entities()
+    patterns = _patterns()
+    with exercise_collections.parse_cache_scope():
+        first = exercise_collections.parse_collections(
+            document, entities=entities, patterns_document=patterns,
+        )
+        second = exercise_collections.parse_collections(
+            document, entities=entities, patterns_document=patterns,
+        )
+    assert first is second
+    after = exercise_collections.parse_collections(
+        document, entities=entities, patterns_document=patterns,
+    )
+    assert after is not first

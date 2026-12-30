@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 24,
+  "schema_version": 25,
   "assignment": [
     {
       "slot_id": "power",
@@ -270,6 +270,343 @@
       "top_set": null
     }
   ],
+  "adapter": {
+    "candidates": [
+      {
+        "slot_id": "power",
+        "exercise_id": "synthetic_box_jump",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "power_quality",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": "power_quality_stop_no_load_target"
+        }
+      },
+      {
+        "slot_id": "squat_main",
+        "exercise_id": "synthetic_ssb_squat",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": {
+          "kg": 140.0,
+          "quality": "ok",
+          "age_days": 7,
+          "selector": "override"
+        },
+        "load_fact": {
+          "kind": "e1rm",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": null
+        }
+      },
+      {
+        "slot_id": "squat_main",
+        "exercise_id": "synthetic_front_squat",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": {
+          "kg": 110.0,
+          "quality": "ok",
+          "age_days": 21,
+          "selector": "override"
+        },
+        "load_fact": {
+          "kind": "e1rm",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": null
+        }
+      },
+      {
+        "slot_id": "squat_main",
+        "exercise_id": "synthetic_belt_squat",
+        "suitability": null,
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "unknown",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": "no_e1rm_basis"
+        }
+      },
+      {
+        "slot_id": "squat_main",
+        "exercise_id": "synthetic_paused_squat",
+        "suitability": {
+          "can_do": false,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "unknown",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": "no_e1rm_basis"
+        }
+      },
+      {
+        "slot_id": "squat_main",
+        "exercise_id": "synthetic_squat_to_box",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": true,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "unknown",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": "no_e1rm_basis"
+        }
+      },
+      {
+        "slot_id": "bench_support",
+        "exercise_id": "synthetic_narrow_bench",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": {
+          "kg": 95.0,
+          "quality": "ok",
+          "age_days": 7,
+          "selector": "override"
+        },
+        "load_fact": {
+          "kind": "e1rm",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": null
+        }
+      },
+      {
+        "slot_id": "bench_support",
+        "exercise_id": "synthetic_paused_bench",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": true
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "unknown",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": "no_e1rm_basis"
+        }
+      },
+      {
+        "slot_id": "bench_support",
+        "exercise_id": "synthetic_floor_press",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": true,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "unknown",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": "no_e1rm_basis"
+        }
+      },
+      {
+        "slot_id": "accessory_row",
+        "exercise_id": "synthetic_dumbbell_row",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "double_progression",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": "hold_load",
+          "evidence_ref": null,
+          "unknown_reason": "no_working_history"
+        }
+      },
+      {
+        "slot_id": "accessory_row",
+        "exercise_id": "synthetic_cable_row",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "double_progression",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": "hold_load",
+          "evidence_ref": null,
+          "unknown_reason": "no_working_history"
+        }
+      },
+      {
+        "slot_id": "accessory_row",
+        "exercise_id": "synthetic_lat_pulldown",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": true,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "double_progression",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": "hold_load",
+          "evidence_ref": null,
+          "unknown_reason": "no_working_history"
+        }
+      },
+      {
+        "slot_id": "core_anti_extension",
+        "exercise_id": "synthetic_ab_wheel",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "unknown",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": "bodyweight_source_mismatch"
+        }
+      },
+      {
+        "slot_id": "core_isometric",
+        "exercise_id": "synthetic_plank",
+        "suitability": {
+          "can_do": true,
+          "will_do": true,
+          "feels_bad": false
+        },
+        "vetoed": false,
+        "pattern_disabled": false,
+        "injury_excluded": false,
+        "e1rm_basis": null,
+        "load_fact": {
+          "kind": "time_based",
+          "base_load_kg": null,
+          "prior_load_kg": null,
+          "decision": null,
+          "evidence_ref": null,
+          "unknown_reason": "no_working_history"
+        }
+      }
+    ],
+    "vbt": {
+      "recent": null,
+      "window_days": 84,
+      "full": {
+        "targets": [],
+        "excluded": {},
+        "params": {
+          "k": 2.0,
+          "min_relative_spread": 0.05,
+          "reps_min": 1,
+          "reps_max": 8,
+          "min_sets_lift": 12,
+          "min_sessions_lift": 3,
+          "min_sets_family": 24,
+          "min_load_fraction": 0.6,
+          "min_distinct_loads": 3,
+          "min_load_span": 0.1,
+          "min_distinct_reps": 2,
+          "fit_rir_low": 0,
+          "fit_rir_high": 4,
+          "outlier_k": 4.0,
+          "outlier_min_group": 5,
+          "outlier_passes": 2,
+          "pooled_min_sets_per_rep": 3
+        },
+        "notes": []
+      }
+    }
+  },
   "omitted_required_patterns": [],
   "volume_ledger": [
     {

@@ -1,7 +1,7 @@
 """Flagged Rust prescriber (issue #80 step 2): synthetic data only.
 
 Flag off must be byte-identical to the Python path; flag on runs
-export -> Rust CLI -> validity gate -> conversion for all four session
+export -> Rust CLI -> conversion for all four session
 types; every Rust failure fails the prescribe with no Python fallback;
 the seed is stored in the snapshot and reused on regeneration.
 """
@@ -367,28 +367,14 @@ def test_stub_failure_modes_fail(synthetic, tmp_path, mode, failure):
 
 
 @requires_cli
-@pytest.mark.parametrize(
-    "mode,failure",
-    [
-        ("infeasible", "infeasible"),
-        ("tamper_load", "validity"),
-        ("tamper_pool", "validity"),
-        ("tamper_time_fit", "validity"),
-        ("tamper_technique", "validity"),
-        ("tamper_minimum_removed", "validity"),
-    ],
-)
-def test_infeasible_and_tampered_output_fail(synthetic, tmp_path, monkeypatch, mode, failure):
+def test_infeasible_output_fails(synthetic, tmp_path, monkeypatch):
     conn = synthetic.connection
     monkeypatch.setenv("RUST_REAL_CLI", str(RUST_CLI))
-    stub = _stub(tmp_path, mode)
+    stub = _stub(tmp_path, "infeasible")
     _enable(conn, stub)
     with pytest.raises(ResolverBuildError) as excinfo:
         build_prescription(conn, for_date=FOR_DATE, session_type="bench_squat")
-    assert excinfo.value.details["rust_failure"] == failure
-    if failure == "validity":
-        assert excinfo.value.stage == "final_integrity"
-        assert excinfo.value.details["violations"]
+    assert excinfo.value.details["rust_failure"] == "infeasible"
 
 
 @requires_cli
@@ -2238,7 +2224,7 @@ def test_flag_on_accessory_injury_emptied_slot_omitted():
         )
         # Exporter facts: typed shape, empty required patterns,
         # non-hinge-day flag, shaped non-essential slots only.
-        assert document["schema_version"] == 24
+        assert document["schema_version"] == 25
         assert document["session"]["session_type"] == "accessory"
         assert document["session"]["hinge_day_by_type"]["accessory"] is False
         assert document["constraints"]["required_patterns"] == []

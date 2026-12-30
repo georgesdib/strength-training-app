@@ -2243,6 +2243,568 @@
         "scheduled"
       ],
       "description": "Structured deload trigger evaluation (schema v23), including a failed reactive evaluation; survives infeasibility."
+    },
+    "suitability": {
+      "additionalProperties": false,
+      "properties": {
+        "can_do": {
+          "type": "boolean"
+        },
+        "will_do": {
+          "type": "boolean"
+        },
+        "feels_bad": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "can_do",
+        "will_do",
+        "feels_bad"
+      ],
+      "type": "object"
+    },
+    "e1rmBasis": {
+      "additionalProperties": false,
+      "properties": {
+        "kg": {
+          "type": "number"
+        },
+        "quality": {
+          "enum": [
+            "ok",
+            "degraded"
+          ]
+        },
+        "age_days": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "selector": {
+          "enum": [
+            "override",
+            "best_usable",
+            "median",
+            "most_recent"
+          ]
+        }
+      },
+      "required": [
+        "kg",
+        "quality",
+        "age_days",
+        "selector"
+      ],
+      "type": "object"
+    },
+    "loadFact": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "e1rm",
+            "bodyweight",
+            "power_quality",
+            "double_progression",
+            "time_based",
+            "not_loadable",
+            "latest_load",
+            "unknown"
+          ]
+        },
+        "base_load_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "prior_load_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "decision": {
+          "enum": [
+            "hold_load",
+            "add_increment",
+            null
+          ]
+        },
+        "evidence_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unknown_reason": {
+          "enum": [
+            "power_quality_stop_no_load_target",
+            "no_e1rm_basis",
+            "no_working_history",
+            "bodyweight_source_mismatch",
+            null
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "base_load_kg",
+        "prior_load_kg",
+        "decision",
+        "evidence_ref",
+        "unknown_reason"
+      ],
+      "type": "object"
+    },
+    "candidateFact": {
+      "additionalProperties": false,
+      "properties": {
+        "slot_id": {
+          "type": "string"
+        },
+        "exercise_id": {
+          "type": "string"
+        },
+        "suitability": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/suitability"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vetoed": {
+          "type": "boolean"
+        },
+        "pattern_disabled": {
+          "type": "boolean"
+        },
+        "injury_excluded": {
+          "type": "boolean"
+        },
+        "e1rm_basis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/e1rmBasis"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "load_fact": {
+          "$ref": "#/$defs/loadFact"
+        }
+      },
+      "required": [
+        "slot_id",
+        "exercise_id",
+        "suitability",
+        "vetoed",
+        "pattern_disabled",
+        "injury_excluded",
+        "e1rm_basis",
+        "load_fact"
+      ],
+      "type": "object"
+    },
+    "adapterFacts": {
+      "additionalProperties": false,
+      "properties": {
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/candidateFact"
+          },
+          "type": "array"
+        },
+        "vbt": {
+          "$ref": "#/$defs/vbtCalibration"
+        }
+      },
+      "required": [
+        "candidates",
+        "vbt"
+      ],
+      "type": "object"
+    },
+    "vbtParams": {
+      "additionalProperties": false,
+      "properties": {
+        "k": {
+          "type": "number"
+        },
+        "min_relative_spread": {
+          "type": "number"
+        },
+        "reps_min": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reps_max": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_sets_lift": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_sessions_lift": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_sets_family": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_load_fraction": {
+          "type": "number"
+        },
+        "min_distinct_loads": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_load_span": {
+          "type": "number"
+        },
+        "min_distinct_reps": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fit_rir_low": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "fit_rir_high": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "outlier_k": {
+          "type": "number"
+        },
+        "outlier_min_group": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outlier_passes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pooled_min_sets_per_rep": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "k",
+        "min_relative_spread",
+        "reps_min",
+        "reps_max",
+        "min_sets_lift",
+        "min_sessions_lift",
+        "min_sets_family",
+        "min_load_fraction",
+        "min_distinct_loads",
+        "min_load_span",
+        "min_distinct_reps",
+        "fit_rir_low",
+        "fit_rir_high",
+        "outlier_k",
+        "outlier_min_group",
+        "outlier_passes",
+        "pooled_min_sets_per_rep"
+      ],
+      "type": "object"
+    },
+    "vbtNote": {
+      "additionalProperties": false,
+      "properties": {
+        "exercise_id": {
+          "type": "string"
+        },
+        "rep_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sessions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "distinct_loads": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "needs_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "needs_sessions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "exercise_id",
+        "rep_count",
+        "sets",
+        "sessions",
+        "distinct_loads",
+        "needs_sets",
+        "needs_sessions",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "vbtTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "exercise_id": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "rep_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rir_band": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "velocity_median": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "velocity_low": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "velocity_high": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "n_sets": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "n_sessions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "velocity_mad": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vbt_family": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "method_version": {
+          "type": "string"
+        },
+        "velocity_slope": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "velocity_intercept": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "velocity_rir_coef": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "velocity_residual_mad": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_min": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "load_max": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fit_method": {
+          "type": "string"
+        },
+        "velocity_rep_coef": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reps_min": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reps_max": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "velocity_r2": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fit_quality": {
+          "enum": [
+            "ok",
+            "weak",
+            null
+          ]
+        },
+        "median_rir_matched": {
+          "type": "boolean"
+        },
+        "window_start": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exercise_id",
+        "scope",
+        "rep_count",
+        "rir_band",
+        "velocity_median",
+        "velocity_low",
+        "velocity_high",
+        "n_sets",
+        "n_sessions",
+        "velocity_mad",
+        "vbt_family",
+        "source",
+        "method_version",
+        "velocity_slope",
+        "velocity_intercept",
+        "velocity_rir_coef",
+        "velocity_residual_mad",
+        "load_min",
+        "load_max",
+        "fit_method",
+        "velocity_rep_coef",
+        "reps_min",
+        "reps_max",
+        "velocity_r2",
+        "fit_quality",
+        "median_rir_matched",
+        "window_start"
+      ],
+      "type": "object"
+    },
+    "vbtFrame": {
+      "additionalProperties": false,
+      "properties": {
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/vbtTarget"
+          },
+          "type": "array"
+        },
+        "excluded": {
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "type": "object"
+        },
+        "params": {
+          "$ref": "#/$defs/vbtParams"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/vbtNote"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "targets",
+        "excluded",
+        "params",
+        "notes"
+      ],
+      "type": "object"
+    },
+    "vbtCalibration": {
+      "additionalProperties": false,
+      "properties": {
+        "recent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/vbtFrame"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "window_days": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "full": {
+          "$ref": "#/$defs/vbtFrame"
+        }
+      },
+      "required": [
+        "recent",
+        "window_days",
+        "full"
+      ],
+      "type": "object"
     }
   },
   "$id": "resolver-output.schema.json",
@@ -2268,7 +2830,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 24
+          "const": 25
         },
         "status": {
           "const": "resolved"
@@ -2287,6 +2849,9 @@
             "$ref": "#/$defs/warning"
           },
           "type": "array"
+        },
+        "adapter": {
+          "$ref": "#/$defs/adapterFacts"
         }
       },
       "required": [
@@ -2297,7 +2862,8 @@
         "volume_ledger",
         "time_estimate_minutes",
         "diagnostics",
-        "warnings"
+        "warnings",
+        "adapter"
       ],
       "type": "object"
     },
@@ -2340,7 +2906,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 24
+          "const": 25
         },
         "status": {
           "const": "infeasible"
@@ -2362,5 +2928,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 24)"
+  "title": "Rust resolver output document (issue #80, schema_version 25)"
 }

@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
@@ -97,6 +99,27 @@ class Collections:
         }
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+#: Parsed collections by object identity, scoped to one generation build.
+#: The scope keeps the cache from outliving the documents it was built from;
+#: entries also hold the source objects so an id cannot be reused while cached.
+_PARSE_CACHE: ContextVar[
+    dict[tuple[int, int, int, int], tuple[tuple[Any, ...], Collections]] | None
+] = ContextVar("collections_parse_cache", default=None)
+
+
+@contextmanager
+def parse_cache_scope() -> Generator[None]:
+    """Memoise collection parsing for one build (nested scopes reuse the outer one)."""
+    if _PARSE_CACHE.get() is not None:
+        yield
+        return
+    token = _PARSE_CACHE.set({})
+    try:
+        yield
+    finally:
+        _PARSE_CACHE.reset(token)
 
 
 def _string_list(value: Any, where: str) -> tuple[str, ...]:
@@ -193,7 +216,9 @@ def parse_collections(
 
     Entities default to the shipped taxonomy so membership is always
     derived, never read from the collection definition. A collection that
-    derives no members is an error: its patterns/role match nothing.
+    derives no members is an error: its patterns/role match nothing. Inside
+    `parse_cache_scope` the result is shared for identical source objects
+    across one build.
     """
     if document is None:
         raise CollectionError("collections: document is missing")
@@ -216,6 +241,26 @@ def parse_collections(
         from strength_coach.utils import exercises
 
         entities = exercises.taxonomy().entities
+    cache = _PARSE_CACHE.get()
+    cache_key: tuple[int, int, int, int] | None = None
+    references = (document, entities, registry, patterns_document)
+    if cache is not None:
+        cache_key = (
+            id(document),
+            id(entities),
+            id(registry),
+            id(patterns_document),
+        )
+        entry = cache.get(cache_key)
+        if entry is not None:
+            cached_references, cached = entry
+            if all(
+                cached is actual
+                for cached, actual in zip(
+                    cached_references, references, strict=True
+                )
+            ):
+                return cached
     for exercise_id, entity in entities.items():
         if isinstance(entity, Mapping) and entity.get("session_roles") is not None:
             try:
@@ -242,7 +287,10 @@ def parse_collections(
             patterns=definition.patterns,
             members=members,
         )
-    return Collections(by_name=MappingProxyType(parsed))
+    result = Collections(by_name=MappingProxyType(parsed))
+    if cache is not None and cache_key is not None:
+        cache[cache_key] = (references, result)
+    return result
 
 
 def load_collections(

@@ -1,5 +1,16 @@
 # Rust resolver port — plan
 
+> **2026-12-30 authority update.** The owner has directed that, with the
+> Rust resolver enabled, the Rust core is the training-decision authority:
+> the per-request independent Python validity guard is retired, the core
+> returns the candidate facts conversion needs, and the full VBT target
+> ladder is computed in the core. Statements below that Python remains
+> authoritative, validates every Rust result or falls back on failure
+> describe the earlier deferred port and are historical. The active
+> cross-repo boundary is
+> [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md);
+> this file's remaining port plan stays deferred.
+
 **Status:** **Deferred 2026-12-18; no work package is active and no Rust work has started.** The standalone Python subset of M0a (validity guard, determinism, error codes, structured decisions) landed 2026-12-18 and remains useful. The on-device engine, the phone-surface decision gate (§12) and the portfolio phone-owned training record data track are deferred too. With no phone-engine requirement left, this server-sidecar port is a performance option only; do not start the remaining plain-data adapter or any later work package unless the owner revives it.
 **Branch:** `development` (server repository; small slices, feature-flagged).
 **Scope:** Server-only (no iOS change, no public API or contract change): the deferred performance option of a Rust sidecar for the ported document build; cutover would require the rule amendment in §11. The 2026-12-18 phone-hosted direction is deferred; §12 and the portfolio [phone-owned training record plan](https://github.com/georgesdib/strength-app/blob/development/docs/plans/PHONE-TRAINING-RECORD.md) and [contract](https://github.com/georgesdib/strength-app/blob/development/docs/contracts/PHONE-TRAINING-RECORD-CONTRACT.md) are retained as the future design, not active work.

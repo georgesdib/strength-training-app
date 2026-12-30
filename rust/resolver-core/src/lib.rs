@@ -80,6 +80,8 @@ pub mod search;
 pub mod session_fit;
 pub mod time;
 pub mod top_set;
+pub mod vbt;
+pub mod vbt_targets;
 pub mod volume;
 pub mod volume_history;
 pub mod warmup;
@@ -87,11 +89,13 @@ pub mod warmup;
 #[cfg(test)]
 mod test_support;
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-pub use input::{ResolverInput, SetFlag, SUPPORTED_SCHEMA_VERSION};
+pub use input::{ResolverInput, SetFlag, VbtInput, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
 pub use rir::{Rir, WorkingRir};
+pub use vbt::{VbtCalibrationOut, VbtDocument};
 
 /// Typed failure to even attempt resolution. Distinct from infeasibility,
 /// which is a successful output document.
@@ -168,6 +172,22 @@ impl From<ResolveError> for ErrorDocument {
 /// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
 /// [`ResolveError::InvalidInput`] for anything else malformed.
 pub fn parse_input(json: &str) -> Result<ResolverInput, ResolveError> {
+    parse_versioned(json)
+}
+
+/// Parse and validate a narrow VBT calibration document from JSON text.
+///
+/// The schema-version check is the same as for the full resolver input: an
+/// unknown version is reported before the rest of the document is decoded.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
+/// [`ResolveError::InvalidInput`] for anything else malformed.
+pub fn parse_vbt_input(json: &str) -> Result<VbtInput, ResolveError> {
+    parse_versioned(json)
+}
+
+fn parse_versioned<T: DeserializeOwned>(json: &str) -> Result<T, ResolveError> {
     let value: serde_json::Value =
         serde_json::from_str(json).map_err(|e| ResolveError::InvalidInput {
             message: e.to_string(),
@@ -213,6 +233,29 @@ pub fn run_json(json: &str) -> Result<ResolverOutput, ErrorDocument> {
     resolve(&input).map_err(ErrorDocument::from)
 }
 
+/// Calibrate VBT targets for one input document without running the
+/// search. Used by read-only status surfaces.
+///
+/// # Errors
+/// [`ResolveError`] when the document is unsupported or malformed.
+pub fn calibrate_vbt(input: &VbtInput) -> Result<VbtDocument, ResolveError> {
+    let session_date = history::validate_vbt_input(input)?;
+    let derived = vbt_targets::derive_vbt(&input.history, session_date);
+    Ok(VbtDocument {
+        schema_version: SUPPORTED_SCHEMA_VERSION,
+        vbt: derived.out,
+    })
+}
+
+/// JSON convenience for the calibration-only CLI mode.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_vbt_json(json: &str) -> Result<VbtDocument, ErrorDocument> {
+    let input = parse_vbt_input(json).map_err(ErrorDocument::from)?;
+    calibrate_vbt(&input).map_err(ErrorDocument::from)
+}
+
 #[cfg(test)]
 #[allow(clippy::pedantic)]
 mod tests {
@@ -223,11 +266,41 @@ mod tests {
 
     const FIXTURE_INPUT: &str = include_str!("../../fixtures/session-input.json");
     const FIXTURE_OUTPUT: &str = include_str!("../../fixtures/session-output-resolved.json");
+    const VBT_FIXTURE_INPUT: &str = include_str!("../../fixtures/vbt-input.json");
     const INPUT_SCHEMA: &str = include_str!("../../schema/resolver-input.schema.json");
     const OUTPUT_SCHEMA: &str = include_str!("../../schema/resolver-output.schema.json");
+    const VBT_INPUT_SCHEMA: &str = include_str!("../../schema/vbt-input.schema.json");
 
     fn minimal_input() -> ResolverInput {
         crate::test_support::input()
+    }
+
+    #[test]
+    fn vbt_input_round_trips_and_calibrates() {
+        let input = parse_vbt_input(VBT_FIXTURE_INPUT).unwrap();
+        let document = calibrate_vbt(&input).unwrap();
+        assert_eq!(document.schema_version, SUPPORTED_SCHEMA_VERSION);
+        assert_eq!(
+            document.vbt.window_days,
+            input.history.vbt_policy.window_days
+        );
+        assert_eq!(
+            document.vbt.full.params.reps_min,
+            input.history.vbt_policy.reps_min
+        );
+        let schema: serde_json::Value = serde_json::from_str(VBT_INPUT_SCHEMA).unwrap();
+        assert_eq!(
+            schema["properties"]["schema_version"]["const"],
+            SUPPORTED_SCHEMA_VERSION
+        );
+        for field in ["e1rm_applicable", "e1rm_policy", "vbt_policy", "vbt_sets"] {
+            assert!(
+                schema["properties"]["history"]["properties"]
+                    .get(field)
+                    .is_some(),
+                "narrow VBT history schema is missing {field}"
+            );
+        }
     }
 
     #[test]
@@ -369,6 +442,10 @@ mod tests {
     fn resolved_and_infeasible_outputs_round_trip() {
         let resolved = ResolverOutput::Resolved {
             schema_version: SUPPORTED_SCHEMA_VERSION,
+            adapter: Box::new(AdapterFacts {
+                candidates: Vec::new(),
+                vbt: crate::vbt_targets::empty_calibration(&minimal_input().history.vbt_policy),
+            }),
             omitted_required_patterns: Vec::new(),
             assignment: vec![SlotAssignment {
                 slot_id: "squat_main".to_string(),

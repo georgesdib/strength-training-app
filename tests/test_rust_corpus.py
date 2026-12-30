@@ -292,7 +292,7 @@ def test_classify_failure_categories() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 24,
+        "schema_version": 25,
         "infeasibility": {"constraint": "spinal_cap", "slot_id": None, "detail": "x"},
         "diagnostics": {"search": {"nodes_visited": 10, "node_budget": 100}},
         "warnings": [],
@@ -426,7 +426,7 @@ def test_validity_infeasible_well_formed_and_error_invalid() -> None:
     document, output = _fixture()
     infeasible = {
         "status": "infeasible",
-        "schema_version": 24,
+        "schema_version": 25,
         "infeasibility": {
             "constraint": "required_pattern_uncovered",
             "slot_id": None,
@@ -913,26 +913,14 @@ def test_validity_malformed_output_never_raises() -> None:
     """#88: assignment [null] raised AttributeError out of the checker
     despite the never-raises contract. Seeded structural fuzz: random
     node replacements in the fixture output always yield violations
-    (or a still-valid document), never an exception; the prescriber
-    converts malformed output to ResolverBuildError."""
+    (or a still-valid document), never an exception."""
     import random
-
-    from strength_coach.prescribe import rust_prescriber
-    from strength_coach.prescribe.resolver import ResolverBuildError
 
     document, output = _fixture()
     malformed = copy.deepcopy(output)
     malformed["assignment"] = [None]
     codes = [v.code for v in validity.validate_output(document, malformed)]
     assert codes == ["malformed_output"]
-    with pytest.raises(ResolverBuildError) as excinfo:
-        rust_prescriber.convert(
-            document,
-            malformed,
-            item_builder=lambda *a: (_ for _ in ()).throw(AssertionError),
-            require_can_do=False,
-        )
-    assert excinfo.value.details["rust_failure"] == "validity"
 
     rng = random.Random(88)
     junk = [None, True, 0, 1.5, "x", [], {}, [None], {"a": None}]
