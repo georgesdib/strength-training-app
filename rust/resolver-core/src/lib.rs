@@ -49,6 +49,11 @@
 //! narrow [`DeloadDocument`] instead — only the raw rows and
 //! resolved policy the deload derivation reads — and
 //! [`derive_deload_document`] runs that one derivation over it.
+//! Read-only volume/under-MEV/exposure surfaces similarly supply a
+//! narrow [`ReadOnlyVolumeDocument`] (clean working sets, bounded
+//! volume rows and policy, and bounded injury facts), and
+//! [`derive_read_only_volume`] runs the shared volume-history
+//! calculations over it without `prepare` or selection search.
 //! Output ([`output::ResolverOutput`]) is a resolved assignment or a typed
 //! infeasibility naming the hard constraint and slot. Diagnostics — exclusions with reasons,
 //! dwell ordering, search statistics, quality-key breakdown — are
@@ -79,6 +84,7 @@ pub mod output;
 pub mod prepare;
 pub mod programme;
 pub mod read_only_context;
+pub mod read_only_volume;
 pub mod resolve;
 pub mod rir;
 pub mod role_quality;
@@ -102,6 +108,10 @@ pub use deload::{DeloadDocument, DerivedDeload};
 pub use input::{ResolverInput, SetFlag, VbtInput, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
 pub use read_only_context::{ReadOnlyContextDocument, ReadOnlyContextOutput};
+pub use read_only_volume::{
+    ReadOnlyExposureFacts, ReadOnlyVolumeDocument, ReadOnlyVolumeGroupFact, ReadOnlyVolumeOutput,
+    ReadOnlyWeeklyVolume,
+};
 pub use rir::{Rir, WorkingRir};
 pub use vbt::{VbtCalibrationOut, VbtDocument};
 
@@ -331,6 +341,38 @@ pub fn run_deload_document_json(json: &str) -> Result<DerivedDeload, ErrorDocume
 pub fn run_read_only_context_json(json: &str) -> Result<ReadOnlyContextOutput, ErrorDocument> {
     let document: ReadOnlyContextDocument = parse_versioned(json).map_err(ErrorDocument::from)?;
     read_only_context::derive(&document).map_err(ErrorDocument::from)
+}
+
+/// Parse a narrow read-only volume-history document from JSON text. The schema
+/// version is checked before the rest of the document is decoded.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
+/// [`ResolveError::InvalidInput`] for anything else malformed.
+pub fn parse_read_only_volume_document(json: &str) -> Result<ReadOnlyVolumeDocument, ResolveError> {
+    parse_versioned(json)
+}
+
+/// Derive read-only volume, under-MEV and exposure facts from a narrow
+/// document without preparing a session or running selection search.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
+/// [`ResolveError::InvalidInput`] for malformed rows or policy.
+pub fn derive_read_only_volume(
+    document: &ReadOnlyVolumeDocument,
+) -> Result<ReadOnlyVolumeOutput, ResolveError> {
+    read_only_volume::derive(document)
+}
+
+/// Convenience for shells: narrow volume-history document JSON text in,
+/// volume facts or the typed error document out. No selection search runs.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_read_only_volume_json(json: &str) -> Result<ReadOnlyVolumeOutput, ErrorDocument> {
+    let document = parse_read_only_volume_document(json).map_err(ErrorDocument::from)?;
+    derive_read_only_volume(&document).map_err(ErrorDocument::from)
 }
 
 /// Convenience for shells: JSON text in, output-or-error document out.

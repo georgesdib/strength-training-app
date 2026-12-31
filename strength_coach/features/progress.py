@@ -15,6 +15,8 @@ from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.domain import symptom_vocabulary
 from strength_coach.features import attendance as attendance_feature
 from strength_coach.features import volume as volume_feature
+from strength_coach.prescribe import rust_volume
+from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.store import queries
 
 SYMPTOM_LIST_LIMIT = 10
@@ -150,7 +152,23 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8,
     points = performance_points(conn, day)
     latest = points[-1] if points else None
     median = statistics.median([p["ratio"] for p in points]) if points else None
-    volume = volume_feature.compute(_sets(conn), on_date=day)
+    rust_enabled = ResolverSettings.load(conn, day).rust_enabled
+    volume = volume_feature.compute(
+        _sets(conn), on_date=day, judge_landmarks=not rust_enabled
+    )
+    if rust_enabled:
+        core = rust_volume.read_only_volume_facts(conn, day)
+        landmarks = {
+            str(row.get("group")): row
+            for row in core.get("under_mev") or []
+            if isinstance(row, dict)
+        }
+        for row in volume.get("patterns") or []:
+            fact = landmarks.get(str(row.get("group") or row.get("pattern")))
+            if fact is not None:
+                row["status"] = fact.get("status", row.get("status"))
+                row["group_average"] = fact.get("average_sets")
+                row["core_average"] = fact.get("average_sets")
     symptom = queries.latest_symptom(conn, day)
     end = dt.date.fromisoformat(day)
     attendance = attendance_feature.summary(
@@ -171,8 +189,17 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8,
             "n": len(points),
         },
         "volume": [
-            {"pattern": row["pattern"], "average": row["average"],
-             "status": row["status"], "mrv": row["mrv"]}
+            {
+                "pattern": row["pattern"],
+                "average": row["average"],
+                "status": row["status"],
+                "mrv": row["mrv"],
+                **(
+                    {"core_average": row["core_average"]}
+                    if "core_average" in row
+                    else {}
+                ),
+            }
             for row in volume["patterns"]
         ],
         "volume_sessions": volume.get("source_sessions") or [],

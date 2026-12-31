@@ -185,15 +185,38 @@ def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[s
         }
     if metric == "volume":
         frame = queries.clean_sets(conn, start=start.isoformat(), end=end.isoformat())
-        report = volume.compute(frame, on_date=end.isoformat())
-        patterns = [
-            {
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+        rust_enabled = ResolverSettings.load(conn, end.isoformat()).rust_enabled
+        report = volume.compute(
+            frame,
+            on_date=end.isoformat(),
+            judge_landmarks=not rust_enabled,
+        )
+        if rust_enabled:
+            from strength_coach.prescribe import rust_volume
+
+            core = rust_volume.read_only_volume_facts(conn, end.isoformat())
+            landmarks = {
+                str(row.get("group")): row
+                for row in core.get("under_mev") or []
+                if isinstance(row, dict)
+            }
+            for row in report.get("patterns") or []:
+                fact = landmarks.get(str(row.get("group") or row.get("pattern")))
+                if fact is not None:
+                    row["status"] = fact.get("status", row.get("status"))
+                    row["core_average"] = fact.get("average_sets")
+        patterns = []
+        for row in report.get("patterns") or []:
+            item = {
                 "pattern": row.get("pattern"),
                 "average": row.get("average"),
                 "status": row.get("status"),
             }
-            for row in (report.get("patterns") or [])
-        ]
+            if "core_average" in row:
+                item["core_average"] = row["core_average"]
+            patterns.append(item)
         total = sum(float(row["average"]) for row in patterns if row.get("average") is not None)
         return {
             "primary": round(total, 2),

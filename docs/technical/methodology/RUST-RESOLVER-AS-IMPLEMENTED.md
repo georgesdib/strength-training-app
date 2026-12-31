@@ -141,6 +141,23 @@ export (adapter) → input document (JSON, schema v26)
   `rust/README.md`
   ("Read-only programme and injury context (issue #145)") — the same
   binary, nothing extra to install.
+- Read-only volume, under-MEV and exposure facts flag-on come from the same
+  binary through `resolver-cli --volume-only` over a narrow volume-only
+  document (issue #145): clean historical working sets, bounded
+  break/deload/exemption rows, volume projection, resolved ledger/budget/
+  exposure policy, weekly tolerance, under-MEV enablement and bounded
+  known-as-of injury facts (configured regions with direct links plus symptom
+  rows). Candidate pools, slots, dwell, DUP, VBT, deload decisions, spinal
+  inputs and other resolver state are absent, and the exporter never calls
+  `build_document`. The core runs the shared `volume_history` calculations
+  directly over the document, never `prepare::prepare()` or selection
+  search, and returns typed weekly-volume, under-MEV and exposure facts.
+  Flag-on `/api/volume`, `/api/exposure`, progress dashboard, CLI volume
+  reporting, period comparison and overview method attribution use those
+  decision facts; descriptive analytics stay Python. A missing binary,
+  timeout, incompatible schema or malformed output fails clear; flag-off is
+  unchanged. Build/deploy: `rust/README.md` ("Read-only volume, under-MEV and
+  exposure facts (issue #145)") — the same binary, nothing extra to install.
 
 ## 2. YAML config authority
 

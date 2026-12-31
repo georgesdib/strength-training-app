@@ -294,3 +294,14 @@ def test_ledger_and_managed_groups_derive_from_required_yaml_maps():
         mutate(broken)
         with pytest.raises(ValueError, match=match):
             volume_budget.BudgetConfig.from_document(broken)
+
+
+def test_descriptive_volume_mode_does_not_judge_landmarks():
+    report = volume.compute(
+        _frame([("2026-10-19", "dumbbell_row")]),
+        on_date="2026-10-20",
+        config=replace(volume.VolumeConfig.load(), window_weeks=3),
+        judge_landmarks=False,
+    )
+    assert report["patterns"]
+    assert {row["status"] for row in report["patterns"]} == {"not_judged"}
