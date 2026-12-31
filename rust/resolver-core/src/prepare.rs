@@ -329,6 +329,39 @@ pub(crate) fn severity(level: u8, policy: &FlarePolicy) -> FlareSeverity {
     }
 }
 
+/// The symptom fields the latest-reading lookup reads. Implemented for the
+/// full safety row and the narrow volume-only symptom row so both derivations
+/// share the deduplication and known-as-of rules exactly.
+pub(crate) trait SymptomLike {
+    fn log_id(&self) -> u64;
+    fn region(&self) -> &str;
+    fn logged_on(&self) -> &str;
+    fn recorded_on(&self) -> &str;
+    fn timing(&self) -> &str;
+}
+
+impl SymptomLike for SymptomRow {
+    fn log_id(&self) -> u64 {
+        self.log_id
+    }
+
+    fn region(&self) -> &str {
+        &self.region
+    }
+
+    fn logged_on(&self) -> &str {
+        &self.logged_on
+    }
+
+    fn recorded_on(&self) -> &str {
+        &self.recorded_on
+    }
+
+    fn timing(&self) -> &str {
+        &self.timing
+    }
+}
+
 /// Latest symptom row for one region as of the session date.
 ///
 /// The log is append-only, so a correction is a later row: the
@@ -344,28 +377,37 @@ pub(crate) fn latest_symptom<'a>(
     session_date: Date,
     known_as_of: bool,
 ) -> Option<&'a SymptomRow> {
-    let mut deduped: BTreeMap<(&str, &str), &SymptomRow> = BTreeMap::new();
+    latest_symptom_like(rows, region, session_date, known_as_of)
+}
+
+pub(crate) fn latest_symptom_like<'a, T: SymptomLike>(
+    rows: &'a [T],
+    region: &str,
+    session_date: Date,
+    known_as_of: bool,
+) -> Option<&'a T> {
+    let mut deduped: BTreeMap<(&str, &str), &T> = BTreeMap::new();
     for row in rows {
-        if row.region.to_lowercase() != region {
+        if row.region().to_lowercase() != region {
             continue;
         }
-        let Some(logged) = Date::parse_prefix(&row.logged_on) else {
+        let Some(logged) = Date::parse_prefix(row.logged_on()) else {
             continue;
         };
         if logged > session_date {
             continue;
         }
         if known_as_of {
-            let Some(recorded) = Date::parse_prefix(&row.recorded_on) else {
+            let Some(recorded) = Date::parse_prefix(row.recorded_on()) else {
                 continue;
             };
             if recorded > session_date {
                 continue;
             }
         }
-        let key = (row.logged_on.as_str(), row.timing.as_str());
+        let key = (row.logged_on(), row.timing());
         match deduped.get(&key) {
-            Some(current) if current.log_id >= row.log_id => {}
+            Some(current) if current.log_id() >= row.log_id() => {}
             _ => {
                 deduped.insert(key, row);
             }
@@ -373,7 +415,7 @@ pub(crate) fn latest_symptom<'a>(
     }
     deduped
         .into_values()
-        .max_by_key(|row| (row.logged_on.as_str(), row.log_id))
+        .max_by_key(|row| (row.logged_on(), row.log_id()))
 }
 
 #[allow(clippy::too_many_lines)] // one exhaustive safety-policy validation table

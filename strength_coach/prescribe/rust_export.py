@@ -35,6 +35,14 @@ would see:
   states, for the one-shot `resolver-cli --deload-only` call
   (`prescribe.rust_deload`). No candidate pool or other
   derivation's history list is built;
+* read-only volume/under-MEV/exposure surfaces build the narrow
+  volume-only document (`build_read_only_volume_document`, issue
+  #145) instead: clean working sets, bounded break/deload/exemption
+  rows, volume projection, resolved ledger/budget/exposure policy,
+  weekly tolerance, under-MEV enablement and bounded known-as-of
+  injury facts for the one-shot `resolver-cli --volume-only` call
+  (`prescribe.rust_volume`). No candidate pool, session template or
+  unrelated resolver state is built;
 * volume/exposure/spinal history travels as raw bounded rows plus
   resolved policy in the `volume` block (schema v22, issue #98 PR 4),
   reusing `history.continuity_sets` as the only working-set source;
@@ -1416,60 +1424,34 @@ def _spinal_policy(view: StoreView) -> tuple[dict[str, float], frozenset[str]]:
     return costs, excluded
 
 
-def _volume_document(
-    conn: sqlite3.Connection,
-    view: StoreView,
-    *,
-    for_date: str,
-    taxonomy: Mapping[str, Any],
-    spinal_costs: Mapping[str, float],
-    spinal_excluded_patterns: Any,
-) -> dict[str, Any]:
-    """Raw volume-history rows + resolved policy (schema v22, #98 PR 4).
+def _volume_row_bounds(view: StoreView, for_date: str, exposure_cfg: Any) -> dict[str, Any]:
+    """Date bounds the volume-history row queries read.
 
-    The core derives the weekly volume target/done/band, the under-MEV
-    landmark facts (including injury-blocked groups, from the safety
-    block's active regions), the exposure/MRV/spinal trim facts and the
-    scaled spinal spent from `history.continuity_sets` plus this block.
-    No set rows are repeated here: continuity sets already carry every
-    clean working set at or before the session. This block adds only
-    what continuity sets cannot state — declared-break rows (with
-    cancellations), applied-deload dates, current-week volume
-    exemptions, the taxonomy projection for every exercise, and the
-    resolved volume/budget/exposure/spinal policy. Extraction bounds
-    rows to the windows the derivations read and resolves record
-    identity only; every judgement is the core's.
-
-    Policy resolution: volume policy is the profile-resolved
-    `view.features.volume` (landmarks, accounting, coverage, indirect
-    credit, under-MEV window, ledger key lists); budget targets are
-    the profile-merged `view.budget` maps in ledger-key order, with
-    the profile-resolved set accounting the weekly panel judged by;
-    exposure thresholds are the resolved `ExposureConfig`; spinal
-    costs merge the PRG-SPINE-001 rule costs with profile overrides.
-    The projection's `spinal_cost` is the taxonomy base cost only —
-    the core applies the high-fatigue gate, excluded patterns and
-    the policy cost overrides, so no resolved cost is duplicated.
-    A projection `volume_target_key` of null with a non-null pattern
-    states an unregistered pattern: derivations that need the key
-    reject it, exactly as the flag-off grouping raises.
+    One definition shared by the full session volume block and the narrow
+    read-only volume document, so both bound breaks, deload dates and
+    exemptions to the same union window.
     """
     cfg = view.features.volume
-    exposure_cfg = exposure_feature.ExposureConfig.from_document(
-        view.config.exposure_ratio
-    )
     day = dt.date.fromisoformat(for_date)
     monday = day - dt.timedelta(days=day.weekday())
-    under_start = monday - dt.timedelta(
-        weeks=max(1, int(cfg.under_mev_weeks)) - 1
-    )
+    under_start = monday - dt.timedelta(weeks=max(1, int(cfg.under_mev_weeks)) - 1)
     acute_start = day - dt.timedelta(days=int(exposure_cfg.acute_days) - 1)
     chronic_end = acute_start - dt.timedelta(days=1)
-    chronic_start = chronic_end - dt.timedelta(
-        days=int(exposure_cfg.chronic_days) - 1
-    )
-    window_start = min(under_start, chronic_start).isoformat()
+    chronic_start = chronic_end - dt.timedelta(days=int(exposure_cfg.chronic_days) - 1)
+    return {
+        "day": day,
+        "monday": monday,
+        "sunday": monday + dt.timedelta(days=6),
+        "window_start": min(under_start, chronic_start).isoformat(),
+        "chronic_start": chronic_start,
+    }
 
+
+def _volume_history_rows(
+    conn: sqlite3.Connection, view: StoreView, *, for_date: str, bounds: Mapping[str, Any]
+) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
+    """Bounded raw volume-history rows: breaks, deload dates and exemptions."""
+    window_start = str(bounds["window_start"])
     # Declared breaks intersecting the union window, plus the
     # cancellation closure in both directions: a cancellation row
     # outside the window still cancels a break inside it, and a
@@ -1516,7 +1498,7 @@ def _volume_document(
             " WHERE modifier_key = 'MOD-DELOAD-001'"
             " AND applied_on BETWEEN ? AND ?"
             " ORDER BY applied_on, modifier_id",
-            (chronic_start.isoformat(), for_date),
+            (bounds["chronic_start"].isoformat(), for_date),
         ).fetchall()
     ]
 
@@ -1527,107 +1509,171 @@ def _volume_document(
             "sets": int(row["sets"]),
         }
         for row in view.volume_exemptions(
-            start=monday.isoformat(),
-            end=(monday + dt.timedelta(days=6)).isoformat(),
+            start=bounds["monday"].isoformat(), end=bounds["sunday"].isoformat()
         )
     ]
+    return breaks, deload_dates, exemptions
 
+
+def _volume_projection_entry(
+    exercise_id: str, entity: Mapping[str, Any], pattern_keys: Mapping[str, str]
+) -> dict[str, Any]:
+    """One taxonomy exercise's full volume projection as derivations read it."""
+    entry = _projection_entry(exercise_id, entity)
+    pattern = entry["pattern"]
+    if pattern is None or pattern == "":
+        volume_key = None
+    elif pattern == "unknown":
+        volume_key = "unknown"
+    else:
+        configured = pattern_keys.get(pattern)
+        volume_key = None if configured is None else str(configured)
+    return {
+        "label": entry["label"],
+        "pattern": pattern,
+        "volume_target_key": volume_key,
+        "primary_muscles": entry["primary_muscles"],
+        "taxonomy_flags": entry["taxonomy_flags"],
+        "high_fatigue_spinal": entry["high_fatigue_spinal"],
+        "spinal_cost": entry["spinal_cost"],
+    }
+
+
+def _volume_policy_document(
+    view: StoreView,
+    exposure_cfg: Any,
+    *,
+    spinal_costs: Mapping[str, float] | None = None,
+    spinal_excluded_patterns: Any = None,
+) -> dict[str, Any]:
+    """Resolved volume/budget/exposure policy, plus spinal policy when asked."""
+    cfg = view.features.volume
     pattern_keys = cfg.pattern_volume_keys
-    projection: dict[str, Any] = {}
-    for exercise_id in sorted(taxonomy):
-        entity = taxonomy.get(exercise_id) or {}
-        entry = _projection_entry(str(exercise_id), entity)
-        pattern = entry["pattern"]
-        if pattern is None or pattern == "":
-            volume_key = None
-        elif pattern == "unknown":
-            volume_key = "unknown"
-        else:
-            volume_key = pattern_keys.get(pattern)
-            volume_key = None if volume_key is None else str(volume_key)
-        # Key order as the document has always carried it: the
-        # slim entry plus the volume key in its original place.
-        projection[str(exercise_id)] = {
-            "label": entry["label"],
-            "pattern": pattern,
-            "volume_target_key": volume_key,
-            "primary_muscles": entry["primary_muscles"],
-            "taxonomy_flags": entry["taxonomy_flags"],
-            "high_fatigue_spinal": entry["high_fatigue_spinal"],
-            "spinal_cost": entry["spinal_cost"],
-        }
-
     budget = view.budget
+    policy: dict[str, Any] = {
+        "volume": {
+            "window_weeks": int(cfg.window_weeks),
+            "ledger_coverage": str(cfg.ledger_coverage),
+            "set_accounting": str(cfg.set_accounting),
+            "indirect_by_group": _indirect_document(cfg.indirect_by_group),
+            "landmarks": [
+                {
+                    "group": str(group),
+                    "mev": float(landmark[0]),
+                    "mav_low": float(landmark[1]),
+                    "mav_high": float(landmark[2]),
+                    "mrv": float(landmark[3]),
+                }
+                for group, landmark in (cfg.landmarks or {}).items()
+            ],
+            "under_mev_weeks": int(cfg.under_mev_weeks),
+            "pattern_volume_keys": {
+                str(pattern): str(key)
+                for pattern, key in sorted(pattern_keys.items())
+            },
+        },
+        "budget": {
+            "weekly_target": [
+                {"group": str(key), "sets": float(budget.weekly_target[key])}
+                for key in cfg.ledger_keys
+            ],
+            "weekly_target_effective": [
+                {"group": str(key), "sets": float(budget.weekly_target_effective[key])}
+                for key in cfg.ledger_keys
+            ],
+            # The accounting the weekly panel judged by: the
+            # profile-resolved ledger accounting, not the budget
+            # document's own (unprofiled) ledger read.
+            "set_accounting": str(cfg.set_accounting),
+            "indirect_by_group": _indirect_document(budget.indirect_by_group),
+        },
+        "exposure": {
+            "acute_days": int(exposure_cfg.acute_days),
+            "chronic_days": int(exposure_cfg.chronic_days),
+            "effort_max_rir": int(exposure_cfg.effort_max_rir),
+            "min_sessions": int(exposure_cfg.min_sessions),
+            "min_coverage": float(exposure_cfg.min_coverage),
+            "high_ratio": float(exposure_cfg.high_ratio),
+            "low_ratio": float(exposure_cfg.low_ratio),
+            "gap_days": int(exposure_cfg.gap_days),
+        },
+    }
+    if spinal_costs is not None:
+        policy["spinal"] = {
+            "costs": {
+                str(key): float(value)
+                for key, value in sorted(spinal_costs.items())
+            },
+            "excluded_patterns": sorted(
+                str(pattern) for pattern in (spinal_excluded_patterns or ())
+            ),
+        }
+    return policy
+
+
+def _volume_document(
+    conn: sqlite3.Connection,
+    view: StoreView,
+    *,
+    for_date: str,
+    taxonomy: Mapping[str, Any],
+    spinal_costs: Mapping[str, float],
+    spinal_excluded_patterns: Any,
+) -> dict[str, Any]:
+    """Raw volume-history rows + resolved policy (schema v22, #98 PR 4).
+
+    The core derives the weekly volume target/done/band, the under-MEV
+    landmark facts (including injury-blocked groups, from the safety
+    block's active regions), the exposure/MRV/spinal trim facts and the
+    scaled spinal spent from `history.continuity_sets` plus this block.
+    No set rows are repeated here: continuity sets already carry every
+    clean working set at or before the session. This block adds only
+    what continuity sets cannot state — declared-break rows (with
+    cancellations), applied-deload dates, current-week volume
+    exemptions, the taxonomy projection for every exercise, and the
+    resolved volume/budget/exposure/spinal policy. Extraction bounds
+    rows to the windows the derivations read and resolves record
+    identity only; every judgement is the core's.
+
+    Policy resolution: volume policy is the profile-resolved
+    `view.features.volume` (landmarks, accounting, coverage, indirect
+    credit, under-MEV window, ledger key lists); budget targets are
+    the profile-merged `view.budget` maps in ledger-key order, with
+    the profile-resolved set accounting the weekly panel judged by;
+    exposure thresholds are the resolved `ExposureConfig`; spinal
+    costs merge the PRG-SPINE-001 rule costs with profile overrides.
+    The projection's `spinal_cost` is the taxonomy base cost only —
+    the core applies the high-fatigue gate, excluded patterns and
+    the policy cost overrides, so no resolved cost is duplicated.
+    A projection `volume_target_key` of null with a non-null pattern
+    states an unregistered pattern: derivations that need the key
+    reject it, exactly as the flag-off grouping raises.
+    """
+    exposure_cfg = exposure_feature.ExposureConfig.from_document(
+        view.config.exposure_ratio
+    )
+    bounds = _volume_row_bounds(view, for_date, exposure_cfg)
+    breaks, deload_dates, exemptions = _volume_history_rows(
+        conn, view, for_date=for_date, bounds=bounds
+    )
+    pattern_keys = view.features.volume.pattern_volume_keys
+    projection = {
+        str(exercise_id): _volume_projection_entry(
+            str(exercise_id), taxonomy.get(exercise_id) or {}, pattern_keys
+        )
+        for exercise_id in sorted(taxonomy)
+    }
     return {
         "breaks": breaks,
         "deload_applied_dates": deload_dates,
         "exemptions": exemptions,
         "exercise_projection": projection,
-        "policy": {
-            "volume": {
-                "window_weeks": int(cfg.window_weeks),
-                "ledger_coverage": str(cfg.ledger_coverage),
-                "set_accounting": str(cfg.set_accounting),
-                "indirect_by_group": _indirect_document(cfg.indirect_by_group),
-                "landmarks": [
-                    {
-                        "group": str(group),
-                        "mev": float(landmark[0]),
-                        "mav_low": float(landmark[1]),
-                        "mav_high": float(landmark[2]),
-                        "mrv": float(landmark[3]),
-                    }
-                    for group, landmark in (cfg.landmarks or {}).items()
-                ],
-                "under_mev_weeks": int(cfg.under_mev_weeks),
-                "pattern_volume_keys": {
-                    str(pattern): str(key)
-                    for pattern, key in sorted(pattern_keys.items())
-                },
-            },
-            "budget": {
-                "weekly_target": [
-                    {
-                        "group": str(key),
-                        "sets": float(budget.weekly_target[key]),
-                    }
-                    for key in cfg.ledger_keys
-                ],
-                "weekly_target_effective": [
-                    {
-                        "group": str(key),
-                        "sets": float(budget.weekly_target_effective[key]),
-                    }
-                    for key in cfg.ledger_keys
-                ],
-                # The accounting the weekly panel judged by: the
-                # profile-resolved ledger accounting, not the budget
-                # document's own (unprofiled) ledger read.
-                "set_accounting": str(cfg.set_accounting),
-                "indirect_by_group": _indirect_document(
-                    budget.indirect_by_group
-                ),
-            },
-            "exposure": {
-                "acute_days": int(exposure_cfg.acute_days),
-                "chronic_days": int(exposure_cfg.chronic_days),
-                "effort_max_rir": int(exposure_cfg.effort_max_rir),
-                "min_sessions": int(exposure_cfg.min_sessions),
-                "min_coverage": float(exposure_cfg.min_coverage),
-                "high_ratio": float(exposure_cfg.high_ratio),
-                "low_ratio": float(exposure_cfg.low_ratio),
-                "gap_days": int(exposure_cfg.gap_days),
-            },
-            "spinal": {
-                "costs": {
-                    str(key): float(value)
-                    for key, value in sorted(spinal_costs.items())
-                },
-                "excluded_patterns": sorted(
-                    str(pattern) for pattern in spinal_excluded_patterns
-                ),
-            },
-        },
+        "policy": _volume_policy_document(
+            view,
+            exposure_cfg,
+            spinal_costs=spinal_costs,
+            spinal_excluded_patterns=spinal_excluded_patterns,
+        ),
     }
 
 
@@ -1836,6 +1882,144 @@ def build_read_only_context_document(
             "taper_days": int(settings.competition_taper_days),
         },
         "safety": safety,
+    }
+
+
+def _exercise_link_document(clause: Any) -> dict[str, Any]:
+    """One injury-region link clause as the core reads it."""
+    return {
+        "patterns": list(clause.patterns),
+        "muscles": list(clause.muscles),
+        "flags": list(clause.flags),
+        "exercises": list(clause.exercises),
+    }
+
+
+def _volume_continuity_sets(
+    conn: sqlite3.Connection, for_date: str
+) -> list[dict[str, Any]]:
+    """Clean working sets at or before the session for volume derivations.
+
+    Only the columns those derivations read travel: set identity, session,
+    exercise, date, recorded RIR and the working-set flag. Warm-up rows are
+    never selected; voided, superseded and voided-session rows are excluded
+    exactly as the full history export excludes them.
+    """
+    rows = []
+    for row in conn.execute(
+        "SELECT s.set_id, s.session_id, s.occurred_on, s.exercise_id, s.rir, "
+        "s.is_working_set FROM clean_set s "
+        "JOIN raw_row r ON r.raw_id = s.raw_id "
+        "JOIN session sess ON sess.session_id = s.session_id "
+        "WHERE s.voided = 0 AND sess.voided = 0 "
+        "AND NOT EXISTS (SELECT 1 FROM clean_set child "
+        "WHERE child.supersedes_id = s.set_id) "
+        "AND s.occurred_on <= ? AND s.is_working_set = 1 "
+        "ORDER BY s.occurred_on, s.set_id",
+        (for_date,),
+    ):
+        rows.append({
+            "set_id": int(row["set_id"]),
+            "session_id": str(row["session_id"]),
+            "exercise_id": str(row["exercise_id"]),
+            "date": str(row["occurred_on"])[:10],
+            "rir": None if row["rir"] is None else float(row["rir"]),
+            "is_working_set": bool(row["is_working_set"]),
+        })
+    return rows
+
+
+def _volume_injury_facts(
+    conn: sqlite3.Connection, injury_config: Any, for_date: str
+) -> dict[str, Any]:
+    """Bounded injury facts the under-MEV blocked-group derivation reads.
+
+    Configured regions travel in configured order with their direct-link
+    clauses; symptom rows are the known-as-of rows (declared and recorded on
+    or before the session date) the core's active-region rule reads.
+    """
+    regions = list(injury_config.regions.values())
+    if not regions:
+        raise ValueError("injuries config missing configured regions")
+    names = [rule.region for rule in regions]
+    placeholders = ", ".join("?" for _ in names)
+    symptom_rows = [
+        {
+            "log_id": int(row["log_id"]),
+            "region": str(row["region"]).lower(),
+            "logged_on": str(row["logged_on"])[:10],
+            "recorded_on": str(row["created_at"])[:10],
+            "timing": str(row["timing"]),
+            "level": int(row["level"]),
+        }
+        for row in conn.execute(
+            "SELECT log_id, region, logged_on, created_at, timing, level "
+            f"FROM symptom_log WHERE lower(region) IN ({placeholders}) "
+            "AND logged_on <= ? AND substr(created_at, 1, 10) <= ? "
+            "ORDER BY log_id",
+            (*names, for_date, for_date),
+        )
+    ]
+    return {
+        "symptom_rows": symptom_rows,
+        "injury_regions": [
+            {
+                "region": rule.region,
+                "signal_enabled": bool(rule.signal_enabled),
+                "max_entry_age_days": int(rule.max_entry_age_days),
+                "direct": _exercise_link_document(rule.direct),
+            }
+            for rule in regions
+        ],
+    }
+
+
+def build_read_only_volume_document(
+    conn: sqlite3.Connection, *, for_date: str, store: StoreView | None = None
+) -> dict[str, Any]:
+    """Build the narrow read-only volume-history input for Rust (issue #145).
+
+    This deliberately does not call `build_document`, build candidate pools,
+    export a session template or copy a full resolver document: it queries only
+    the clean working sets, volume-policy rows, volume projection and bounded
+    injury facts the weekly-volume, under-MEV and exposure derivations read.
+    Python extracts rows and resolves policy; Rust derives every judgement.
+    """
+    view = store if store is not None else StoreView.from_connection(conn, for_date)
+    taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
+    exposure_cfg = exposure_feature.ExposureConfig.from_document(
+        view.config.exposure_ratio
+    )
+    injury_config = _resolved_injury_config(view)
+    bounds = _volume_row_bounds(view, for_date, exposure_cfg)
+    day = bounds["day"].isoformat()
+    breaks, deload_dates, exemptions = _volume_history_rows(
+        conn, view, for_date=day, bounds=bounds
+    )
+    pattern_keys = view.features.volume.pattern_volume_keys
+    projection: dict[str, Any] = {}
+    for exercise_id in sorted(taxonomy):
+        entry = _volume_projection_entry(
+            str(exercise_id), taxonomy.get(exercise_id) or {}, pattern_keys
+        )
+        projection[str(exercise_id)] = {
+            "pattern": entry["pattern"],
+            "volume_target_key": entry["volume_target_key"],
+            "primary_muscles": entry["primary_muscles"],
+            "taxonomy_flags": entry["taxonomy_flags"],
+        }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "date": day,
+        "continuity_sets": _volume_continuity_sets(conn, day),
+        "breaks": breaks,
+        "deload_applied_dates": deload_dates,
+        "exemptions": exemptions,
+        "exercise_projection": projection,
+        "policy": _volume_policy_document(view, exposure_cfg),
+        "tolerance": float(view.budget.tolerance),
+        "under_mev_enabled": bool(_under_mev_supplied(view)["enabled"]),
+        "injury": _volume_injury_facts(conn, injury_config, day),
     }
 
 

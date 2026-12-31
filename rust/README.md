@@ -174,8 +174,9 @@ Three layers, one dependency direction:
    Dependencies: `serde` / `serde_json` only (`proptest` is dev-only).
 2. **`resolver-cli`** — thin binary, one-shot modes: full session
    document, `--vbt-only` (VBT calibration), `--deload-only`
-   (read-only deload facts; below) and `--context-only` (read-only
-   programme and active-injury context; below), each JSON on stdin -> one JSON
+   (read-only deload facts; below), `--context-only` (read-only
+   programme and active-injury context; below) and `--volume-only`
+   (read-only volume/under-MEV/exposure facts; below), each JSON on stdin -> one JSON
    document on stdout with typed error documents and documented exit
    codes below.
 3. **Python adapter (flagged prescriber)** —
@@ -957,7 +958,9 @@ e1RM/VBT policies) and prints `{"schema_version": 26, "vbt": ...}`
 deload document and prints the structured deload facts (read-only, no
 selection search). `--context-only` takes the narrow programme/injury
 context document and prints the core-derived context facts (read-only, no
-selection search). Without any option the CLI resolves the full
+selection search). `--volume-only` takes the narrow read-only volume-history
+document and prints the core-derived weekly volume, under-MEV and exposure
+facts (read-only, no selection search). Without any option the CLI resolves the full
 session input as before.
 
 | Exit | Meaning | Stdout |
@@ -1071,12 +1074,51 @@ treatment remain in the full session derivation. A missing binary,
 timeout, non-zero exit or core rejection fails clear through the shared
 process runner, with no Python fallback; flag-off behaviour is unchanged.
 
-The wire schema version stays v25 and the narrow document introduces no
+The narrow document shares the document schema version (v26) and introduces no
 new policy or owner: every field is a slimmed projection of a field
-above. Volume landmark/exposure, weekly spinal cost/cap and continuity
-calibration remain the next dependent stack. The review back-pattern
+above. The review back-pattern
 prompt is a display-only `latest_symptom` read (not a prescription
 input), so it stays Python rather than a core-owned fact.
+
+
+## Read-only volume, under-MEV and exposure facts (issue #145)
+
+Read-only volume surfaces do not build a prescription document. The exporter
+builds a **narrow volume-only document**
+(`rust_export.build_read_only_volume_document`) carrying only the clean
+historical working sets (set/session/exercise/date/RIR/working flag), the
+declared-break, applied-deload and exemption rows in the derivations' union
+window, the volume projection needed for grouping and injury links, the
+resolved ledger/budget/exposure policy, the weekly band tolerance, under-MEV
+enablement, and the bounded known-as-of injury facts (configured regions in
+configured order with direct links plus their symptom rows). It carries no
+candidate pools, suitability, slots, dwell, DUP, VBT, deload decision, spinal
+inputs or unrelated resolver state, and never calls `build_document`.
+
+The core runs the shared `volume_history` weekly-volume, under-MEV and
+exposure calculations directly over that document; it never calls
+`prepare::prepare()` and never runs assignment search. The same shared
+calculations run inside `prepare` from the full document, so canonical and
+narrow paths stay one implementation (parity tested in `resolver-core`).
+Active injury regions for blocking are derived from the same bounded rows
+with the core's known-as-of rules, preserving configured region order and
+direct exercise/pattern/muscle/flag matching. The output is typed:
+`weekly_volume` (managed groups with target/done sets plus aggregate lower and
+upper bands), `under_mev` (group, MEV, average, window weeks, landmark status
+and blocked region), and `exposure` (acute/chronic hard-set totals, unrounded
+ratio, signal, abstention reasons and note-rounded per-group rows).
+
+The shell is `resolver-cli --volume-only` (one narrow document on stdin, one
+facts document on stdout, then exit); the Python adapter is
+`strength_coach/prescribe/rust_volume.py`. With `rust_resolver.enabled` on,
+`/api/volume`, `/api/exposure`, the progress dashboard, the CLI volume
+report, period comparison and the overview method attribution take their
+volume landmark/under-MEV/exposure decision facts from this call. Python
+keeps descriptive analytics that are not part of that decision contract
+(historical charts, per-pattern averages, previous-week exposure ratio,
+coverage/session diagnostics, advisories). A missing binary, timeout,
+non-zero exit, incompatible schema version or malformed output fails closed;
+there is no Python fallback flag-on, and flag-off behaviour is unchanged.
 
 
 ## Fixtures
@@ -1178,8 +1220,9 @@ Settings → Resolver → **Rust resolver** (`rust_resolver.*`):
 - `rust_resolver.cli_path` (default `rust/target/release/resolver-cli`,
   relative to the server working directory) and
   `rust_resolver.timeout_seconds` (default 30). The same binary and
-  timeout serve the read-only deload preview and the programme/injury
-  context (below); there is no separate configuration.
+  timeout serve the read-only deload preview, the programme/injury
+  context and the read-only volume facts (below); there is no separate
+  configuration.
 - `rust_resolver.seed_override` (default -1 = entropy; pins both
   resolver paths since issue #113 stage 3, key name historical) and the
   existing `rust_resolver.node_budget`.
@@ -1189,7 +1232,7 @@ Deployment on odroid-1: `cargo build --release` in `rust/` (or
 from the repo root), confirm the CLI path setting points at the built
 binary, then enable the flag. Nothing else to install; the server
 spawns the CLI per prescribe, per read-only deload preview and per
-read-only context derivation.
+read-only context and volume derivation.
 The web service does not build the CLI:
 after any Rust change, rebuild it in the service checkout and restart
 the unit; restarting the service alone leaves the previous binary in

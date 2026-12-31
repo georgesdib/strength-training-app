@@ -89,6 +89,65 @@ def _document(store: db.Store) -> dict:
     )
 
 
+def test_narrow_volume_document_projects_the_full_document_facts() -> None:
+    store = _store()
+    try:
+        full = _document(store)
+        narrow = rust_export.build_read_only_volume_document(
+            store.connection, for_date=FOR_DATE
+        )
+    finally:
+        store.close()
+
+    assert narrow["schema_version"] == full["schema_version"]
+    assert narrow["date"] == FOR_DATE
+    assert narrow["breaks"] == full["volume"]["breaks"]
+    assert narrow["deload_applied_dates"] == full["volume"]["deload_applied_dates"]
+    assert narrow["exemptions"] == full["volume"]["exemptions"]
+    assert narrow["policy"] == {
+        key: full["volume"]["policy"][key]
+        for key in ("volume", "budget", "exposure")
+    }
+    assert narrow["tolerance"] == full["constraints"]["volume"]["tolerance"]
+    assert narrow["under_mev_enabled"] == full["under_mev"]["enabled"]
+
+    projection = full["volume"]["exercise_projection"]
+    assert set(narrow["exercise_projection"]) == set(projection)
+    for exercise_id, row in projection.items():
+        assert narrow["exercise_projection"][exercise_id] == {
+            key: row[key]
+            for key in (
+                "pattern", "volume_target_key", "primary_muscles", "taxonomy_flags"
+            )
+        }
+    expected_sets = [
+        {
+            "set_id": row["set_id"],
+            "session_id": row["session_id"],
+            "exercise_id": row["exercise_id"],
+            "date": row["date"],
+            "rir": row["rir"],
+            "is_working_set": row["is_working_set"],
+        }
+        for row in full["history"]["continuity_sets"]
+        if row["is_working_set"]
+    ]
+    assert narrow["continuity_sets"] == expected_sets
+
+    narrow_regions = narrow["injury"]["injury_regions"]
+    full_regions = full["safety"]["injury_regions"]
+    assert [row["region"] for row in narrow_regions] == [
+        row["region"] for row in full_regions
+    ]
+    for narrow_row, full_row in zip(narrow_regions, full_regions, strict=True):
+        assert narrow_row == {
+            "region": full_row["region"],
+            "signal_enabled": full_row["signal_enabled"],
+            "max_entry_age_days": full_row["max_entry_age_days"],
+            "direct": full_row["direct"],
+        }
+
+
 def test_raw_volume_block_shape_and_no_derived_fields() -> None:
     store = _store()
     try:

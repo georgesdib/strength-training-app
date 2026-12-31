@@ -2682,8 +2682,29 @@ def _cmd_volume(args) -> int:
             return 0
         context = RuleContext.from_store(conn, end=on_date)
         base = settings_profile.feature_settings(conn, on_date).volume
-        report = volume_feature.compute(context.sets, on_date=on_date,
-                                        config=replace(base, window_weeks=args.weeks))
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+        rust_enabled = ResolverSettings.load(conn, on_date).rust_enabled
+        report = volume_feature.compute(
+            context.sets,
+            on_date=on_date,
+            config=replace(base, window_weeks=args.weeks),
+            judge_landmarks=not rust_enabled,
+        )
+        if rust_enabled:
+            from strength_coach.prescribe import rust_volume
+
+            core = rust_volume.read_only_volume_facts(conn, on_date)
+            landmarks = {
+                str(row.get("group")): row
+                for row in core.get("under_mev") or []
+                if isinstance(row, dict)
+            }
+            for row in report.get("patterns") or []:
+                fact = landmarks.get(str(row.get("group") or row.get("pattern")))
+                if fact is not None:
+                    row["status"] = fact.get("status", row.get("status"))
+                    row["group_average"] = fact.get("average_sets")
     finally:
         store.close()
     print(f"weekly hard sets, {report['from']} to {report['to']} (weeks {report['weeks']})")

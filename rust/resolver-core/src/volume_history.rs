@@ -34,8 +34,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::dates::Date;
 use crate::history;
 use crate::input::{
-    BandFactor, ExposureGroupFact, ExposureSignal, GroupSets, HistorySet, IndirectCredit,
-    LandmarkPolicy, LandmarkStatus, LedgerCoverage, ResolverInput, SetAccounting, UnderMevGroup,
+    BandFactor, BreakRow, BudgetPolicy, ExemptionRow, ExposureGroupFact, ExposurePolicy,
+    ExposureSignal, GroupSets, HistorySet, IndirectCredit, LandmarkPolicy, LandmarkStatus,
+    LedgerCoverage, ResolverInput, SetAccounting, UnderMevGroup, VolumeLedgerPolicy,
+    MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
+};
+use crate::prepare;
+use crate::read_only_volume::{
+    ReadOnlyExposureFacts, ReadOnlyVolumeDocument, ReadOnlyVolumeGroupFact, ReadOnlyVolumeInjury,
+    ReadOnlyVolumeInjuryRegion, ReadOnlyVolumeOutput, ReadOnlyVolumeProjection, ReadOnlyVolumeSet,
+    ReadOnlyVolumeSymptomRow, ReadOnlyWeeklyVolume,
 };
 use crate::ResolveError;
 
@@ -72,18 +80,134 @@ fn check_non_negative_finite(name: &str, value: f64) -> Result<(), ResolveError>
     }
 }
 
-/// One continuity set with its parsed date, the frame every
-/// derivation filters. Continuity rows are working sets by
-/// construction; a non-working row is malformed here, not a
-/// set to silently skip.
+/// One narrow continuity set with its parsed date, the frame every
+/// volume-history derivation filters. Continuity rows are working sets by
+/// construction; a non-working row is malformed here, not a set to silently
+/// skip.
 struct FrameSet {
+    set: ReadOnlyVolumeSet,
+    date: Date,
+}
+
+/// One full continuity set with its parsed date, kept only for the spinal
+/// derivation (which reads load/e1RM facts outside this task's narrow path).
+struct SpinalFrameSet {
     set: HistorySet,
     date: Date,
 }
 
-fn frame(out: &ResolverInput) -> Result<Vec<FrameSet>, ResolveError> {
-    let mut rows = Vec::with_capacity(out.history.continuity_sets.len());
-    for set in &out.history.continuity_sets {
+impl ReadOnlyVolumeSet {
+    fn from_history(set: &HistorySet) -> Self {
+        Self {
+            set_id: set.set_id,
+            session_id: set.session_id.clone(),
+            exercise_id: set.exercise_id.clone(),
+            date: set.date.clone(),
+            rir: set.rir,
+            is_working_set: set.is_working_set,
+        }
+    }
+}
+
+impl ReadOnlyVolumeProjection {
+    fn from_projection(projection: &crate::input::ExerciseProjection) -> Self {
+        Self {
+            pattern: projection.pattern.clone(),
+            volume_target_key: projection.volume_target_key.clone(),
+            primary_muscles: projection.primary_muscles.clone(),
+            taxonomy_flags: projection.taxonomy_flags.clone(),
+        }
+    }
+}
+
+/// The volume/budget/exposure/injury facts a derivation reads, owned by either
+/// a full session document or a narrow read-only document.
+struct OwnedFacts {
+    date: String,
+    continuity_sets: Vec<ReadOnlyVolumeSet>,
+    breaks: Vec<BreakRow>,
+    deload_applied_dates: Vec<String>,
+    exemptions: Vec<ExemptionRow>,
+    exercise_projection: BTreeMap<String, ReadOnlyVolumeProjection>,
+    ledger: VolumeLedgerPolicy,
+    budget: BudgetPolicy,
+    exposure: ExposurePolicy,
+    tolerance: f64,
+    under_mev_enabled: bool,
+    active_injury_regions: Vec<String>,
+    injury_regions: Vec<ReadOnlyVolumeInjuryRegion>,
+}
+
+impl OwnedFacts {
+    /// Convert the full prescription document's volume facts to the narrow
+    /// shapes; fields no volume-history derivation reads are dropped.
+    fn from_full(input: &ResolverInput) -> Self {
+        Self {
+            date: input.session.date.clone(),
+            continuity_sets: input
+                .history
+                .continuity_sets
+                .iter()
+                .map(ReadOnlyVolumeSet::from_history)
+                .collect(),
+            breaks: input.volume.breaks.clone(),
+            deload_applied_dates: input.volume.deload_applied_dates.clone(),
+            exemptions: input.volume.exemptions.clone(),
+            exercise_projection: input
+                .volume
+                .exercise_projection
+                .iter()
+                .map(|(exercise_id, projection)| {
+                    (
+                        exercise_id.clone(),
+                        ReadOnlyVolumeProjection::from_projection(projection),
+                    )
+                })
+                .collect(),
+            ledger: input.volume.policy.volume.clone(),
+            budget: input.volume.policy.budget.clone(),
+            exposure: input.volume.policy.exposure,
+            tolerance: input.constraints.volume.tolerance,
+            under_mev_enabled: input.under_mev.enabled,
+            active_injury_regions: input.settings.injury_preference.active_regions.clone(),
+            injury_regions: input
+                .safety
+                .injury_regions
+                .iter()
+                .map(|region| ReadOnlyVolumeInjuryRegion {
+                    region: region.region.clone(),
+                    signal_enabled: region.signal_enabled,
+                    max_entry_age_days: region.max_entry_age_days,
+                    direct: region.direct.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Convert a narrow read-only document, supplying the Rust-derived active
+    /// injury regions from the same document's bounded injury facts.
+    fn from_narrow(document: &ReadOnlyVolumeDocument, active_injury_regions: Vec<String>) -> Self {
+        Self {
+            date: document.date.clone(),
+            continuity_sets: document.continuity_sets.clone(),
+            breaks: document.breaks.clone(),
+            deload_applied_dates: document.deload_applied_dates.clone(),
+            exemptions: document.exemptions.clone(),
+            exercise_projection: document.exercise_projection.clone(),
+            ledger: document.policy.volume.clone(),
+            budget: document.policy.budget.clone(),
+            exposure: document.policy.exposure,
+            tolerance: document.tolerance,
+            under_mev_enabled: document.under_mev_enabled,
+            active_injury_regions,
+            injury_regions: document.injury.injury_regions.clone(),
+        }
+    }
+}
+
+fn frame(facts: &OwnedFacts) -> Result<Vec<FrameSet>, ResolveError> {
+    let mut rows = Vec::with_capacity(facts.continuity_sets.len());
+    for set in &facts.continuity_sets {
         if !set.is_working_set {
             return Err(invalid(format!(
                 "history.continuity_sets set {} is not a working set",
@@ -98,13 +222,33 @@ fn frame(out: &ResolverInput) -> Result<Vec<FrameSet>, ResolveError> {
     Ok(rows)
 }
 
+fn spinal_frame(out: &ResolverInput) -> Result<Vec<SpinalFrameSet>, ResolveError> {
+    let mut rows = Vec::with_capacity(out.history.continuity_sets.len());
+    for set in &out.history.continuity_sets {
+        if !set.is_working_set {
+            return Err(invalid(format!(
+                "history.continuity_sets set {} is not a working set",
+                set.set_id
+            )));
+        }
+        rows.push(SpinalFrameSet {
+            date: parse_date(&set.date, "continuity_sets")?,
+            set: set.clone(),
+        });
+    }
+    Ok(rows)
+}
+
 /// The ledger group a set counts toward, or `None` when the
 /// exercise is unknown to the projection or carries no pattern
 /// (such work is outside the ledger). An unregistered pattern
 /// is malformed for a derivation that needs the key: grouping
 /// it under an invented name would move volume silently.
-fn ledger_group(out: &ResolverInput, exercise_id: &str) -> Result<Option<String>, ResolveError> {
-    let Some(projection) = out.volume.exercise_projection.get(exercise_id) else {
+fn ledger_group(
+    projection: &BTreeMap<String, ReadOnlyVolumeProjection>,
+    exercise_id: &str,
+) -> Result<Option<String>, ResolveError> {
+    let Some(projection) = projection.get(exercise_id) else {
         return Ok(None);
     };
     let Some(pattern) = &projection.pattern else {
@@ -144,15 +288,19 @@ fn managed_keys<'a>(targets: &'a [GroupSets], landmarks: &[LandmarkPolicy]) -> V
         .collect()
 }
 
+/// Validate the shared volume/budget/exposure policy and raw rows both the
+/// canonical and narrow derivations read. Returns the parsed session date.
 #[allow(clippy::too_many_lines)] // one exhaustive policy/row validation table
 #[allow(clippy::float_cmp)] // exact equality: one policy stated twice must agree bit-for-bit
-fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
-    let day = parse_date(&out.session.date, "session")?;
-    let volume = &out.volume;
-    let policy = &volume.policy;
-    let ledger = &policy.volume;
+fn validate_derivation_policy(facts: &OwnedFacts) -> Result<Date, ResolveError> {
+    let day = parse_date(&facts.date, "session")?;
+    let ledger = &facts.ledger;
+    let budget = &facts.budget;
+    let exposure = &facts.exposure;
 
-    let keys = ledger_keys(&policy.budget.weekly_target);
+    check_non_negative_finite("constraints.volume.tolerance", facts.tolerance)?;
+
+    let keys = ledger_keys(&budget.weekly_target);
     if keys.is_empty() {
         return Err(invalid(
             "volume policy budget.weekly_target must not be empty",
@@ -206,14 +354,11 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
         }
     }
     validate_indirect(&ledger.indirect_by_group, "volume.indirect_by_group")?;
-    validate_indirect(&policy.budget.indirect_by_group, "budget.indirect_by_group")?;
+    validate_indirect(&budget.indirect_by_group, "budget.indirect_by_group")?;
 
     for (name, targets) in [
-        ("weekly_target", &policy.budget.weekly_target),
-        (
-            "weekly_target_effective",
-            &policy.budget.weekly_target_effective,
-        ),
+        ("weekly_target", &budget.weekly_target),
+        ("weekly_target_effective", &budget.weekly_target_effective),
     ] {
         let groups: Vec<&str> = targets.iter().map(|row| row.group.as_str()).collect();
         if groups != keys {
@@ -226,7 +371,6 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
         }
     }
 
-    let exposure = &policy.exposure;
     if exposure.acute_days == 0 || exposure.chronic_days == 0 {
         return Err(invalid(
             "volume policy exposure acute_days/chronic_days must be positive",
@@ -248,21 +392,9 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
         }
     }
 
-    for (exercise_id, cost) in &policy.spinal.costs {
-        check_non_negative_finite(&format!("spinal.costs.{exercise_id}"), *cost)?;
-    }
-    let mut excluded = BTreeSet::new();
-    for pattern in &policy.spinal.excluded_patterns {
-        if pattern.is_empty() || !excluded.insert(pattern.as_str()) {
-            return Err(invalid(format!(
-                "volume policy spinal.excluded_patterns repeats or empties {pattern:?}"
-            )));
-        }
-    }
-
     // Raw rows: identity and dates are extraction's contract.
     let mut break_ids = BTreeSet::new();
-    for row in &volume.breaks {
+    for row in &facts.breaks {
         if !break_ids.insert(row.break_id) {
             return Err(invalid(format!(
                 "volume breaks repeat break_id {}",
@@ -284,7 +416,7 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
             )));
         }
     }
-    for row in &volume.breaks {
+    for row in &facts.breaks {
         if let Some(target) = row.cancels_break_id {
             if !break_ids.contains(&target) {
                 return Err(invalid(format!(
@@ -294,26 +426,20 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
             }
         }
     }
-    for value in &volume.deload_applied_dates {
+    for value in &facts.deload_applied_dates {
         parse_date(value, "deload_applied_dates")?;
     }
-    for row in &volume.exemptions {
+    for row in &facts.exemptions {
         parse_date(&row.effective_on, "exemptions.effective_on")?;
         if row.pattern.is_empty() {
             return Err(invalid("volume exemption pattern must not be empty"));
         }
     }
-    for (exercise_id, projection) in &volume.exercise_projection {
+    for (exercise_id, projection) in &facts.exercise_projection {
         if exercise_id.is_empty() {
             return Err(invalid(
                 "volume exercise_projection must not empty an exercise id",
             ));
-        }
-        if let Some(cost) = projection.spinal_cost {
-            check_non_negative_finite(
-                &format!("exercise_projection.{exercise_id}.spinal_cost"),
-                cost,
-            )?;
         }
         // The projection key must agree with the supplied mapping:
         // a registered pattern carries its key, an unregistered
@@ -332,9 +458,46 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
         }
     }
 
-    // Supplied group orderings must state the policy they claim:
-    // constraint groups are the managed keys, MRV groups the
-    // landmarks with their truncated MRVs, in order.
+    // Managed groups are exactly the landmark groups, in ledger order.
+    let managed = managed_keys(&budget.weekly_target, &ledger.landmarks);
+    if managed.len() != landmark_groups.len() {
+        return Err(invalid(
+            "volume policy managed groups must be exactly the landmark groups",
+        ));
+    }
+    Ok(day)
+}
+
+/// Full-document policy checks beyond the shared derivation facts: spinal
+/// policy, supplied constraint/MRV ordering and the two spinal policy readers.
+#[allow(clippy::too_many_lines)] // one exhaustive full-document validation table
+#[allow(clippy::float_cmp)] // exact equality: one policy stated twice must agree bit-for-bit
+fn validate_policy(out: &ResolverInput, facts: &OwnedFacts) -> Result<Date, ResolveError> {
+    let day = validate_derivation_policy(facts)?;
+    let volume = &out.volume;
+    let policy = &volume.policy;
+    let ledger = &policy.volume;
+
+    for (exercise_id, cost) in &policy.spinal.costs {
+        check_non_negative_finite(&format!("spinal.costs.{exercise_id}"), *cost)?;
+    }
+    let mut excluded = BTreeSet::new();
+    for pattern in &policy.spinal.excluded_patterns {
+        if pattern.is_empty() || !excluded.insert(pattern.as_str()) {
+            return Err(invalid(format!(
+                "volume policy spinal.excluded_patterns repeats or empties {pattern:?}"
+            )));
+        }
+    }
+    for (exercise_id, projection) in &volume.exercise_projection {
+        if let Some(cost) = projection.spinal_cost {
+            check_non_negative_finite(
+                &format!("exercise_projection.{exercise_id}.spinal_cost"),
+                cost,
+            )?;
+        }
+    }
+
     let constraint_groups: Vec<&str> = out
         .constraints
         .volume
@@ -343,11 +506,6 @@ fn validate_policy(out: &ResolverInput) -> Result<Date, ResolveError> {
         .map(|group| group.group.as_str())
         .collect();
     let managed = managed_keys(&policy.budget.weekly_target, &ledger.landmarks);
-    if managed.len() != landmark_groups.len() {
-        return Err(invalid(
-            "volume policy managed groups must be exactly the landmark groups",
-        ));
-    }
     if constraint_groups != managed {
         return Err(invalid(
             "constraints.volume.groups must be the managed keys in order",
@@ -427,8 +585,8 @@ fn indirect_targets<'a>(
         })
 }
 
-/// Weekly volume constraint: done sets this week and targets
-/// after exemptions, per managed group, plus the total band.
+/// Weekly budget facts: done sets this week and targets after
+/// exemptions, per managed group, plus the total band.
 ///
 /// Done sets count continuity working sets from Monday through
 /// the session date. Including the session date is exact, not
@@ -444,12 +602,18 @@ fn indirect_targets<'a>(
 /// key, summed in ledger-key order. Group targets carry the
 /// note rounding (1 place) and done sets truncate to whole
 /// sets, the shape selection and diagnostics have always read.
+struct WeeklyVolumeFacts {
+    groups: Vec<ReadOnlyVolumeGroupFact>,
+    band_low_total_sets: f64,
+    band_high_total_sets: f64,
+}
+
 fn derive_volume_constraint(
-    out: &mut ResolverInput,
+    facts: &OwnedFacts,
     frame: &[FrameSet],
     day: Date,
-) -> Result<(), ResolveError> {
-    let budget = &out.volume.policy.budget;
+) -> Result<WeeklyVolumeFacts, ResolveError> {
+    let budget = &facts.budget;
     let monday = day.monday();
     let sunday = monday.add_days(6);
 
@@ -459,7 +623,7 @@ fn derive_volume_constraint(
         if row.date < monday || row.date > day {
             continue;
         }
-        let Some(group) = ledger_group(out, &row.set.exercise_id)? else {
+        let Some(group) = ledger_group(&facts.exercise_projection, &row.set.exercise_id)? else {
             continue;
         };
         let Some(slot) = done.get_mut(group.as_str()) else {
@@ -476,7 +640,7 @@ fn derive_volume_constraint(
     }
 
     let mut exempt: BTreeMap<&str, f64> = keys.iter().map(|key| (*key, 0.0)).collect();
-    for row in &out.volume.exemptions {
+    for row in &facts.exemptions {
         let effective = parse_date(&row.effective_on, "exemptions.effective_on")?;
         if effective < monday || effective > sunday {
             continue;
@@ -497,18 +661,26 @@ fn derive_volume_constraint(
         effective.insert(row.group.as_str(), value);
         total += value;
     }
-    let tolerance = out.constraints.volume.tolerance;
+    let tolerance = facts.tolerance;
     let half_width = (tolerance * total).max(0.0);
-    out.constraints.volume.band_low_total_sets = total - half_width;
-    out.constraints.volume.band_high_total_sets = total + half_width;
-    for group in &mut out.constraints.volume.groups {
-        group.target_sets = round_places(effective[group.group.as_str()], 1);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        {
-            group.done_sets = done[group.group.as_str()].trunc();
-        }
-    }
-    Ok(())
+    let managed = managed_keys(&budget.weekly_target, &facts.ledger.landmarks);
+    let groups = managed
+        .into_iter()
+        .map(|key| {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let done_sets = done[key].trunc();
+            ReadOnlyVolumeGroupFact {
+                group: key.to_string(),
+                target_sets: round_places(effective[key], 1),
+                done_sets,
+            }
+        })
+        .collect();
+    Ok(WeeklyVolumeFacts {
+        groups,
+        band_low_total_sets: total - half_width,
+        band_high_total_sets: total + half_width,
+    })
 }
 
 /// Declared-break reset weeks for the under-MEV window: ISO
@@ -517,18 +689,17 @@ fn derive_volume_constraint(
 /// boundary keeps that reading) touched by an active break
 /// inside the window, clipped to the window and the session
 /// date. Cancellation rows are audit records, never intervals.
-fn reset_weeks(out: &ResolverInput, day: Date, weeks: u32) -> BTreeSet<u32> {
+fn reset_weeks(facts: &OwnedFacts, day: Date, weeks: u32) -> BTreeSet<u32> {
     let start = day
         .monday()
         .add_days(-7 * i64::from(weeks.saturating_sub(1)));
-    let cancelled: BTreeSet<u64> = out
-        .volume
+    let cancelled: BTreeSet<u64> = facts
         .breaks
         .iter()
         .filter_map(|row| row.cancels_break_id)
         .collect();
     let mut resets = BTreeSet::new();
-    for row in &out.volume.breaks {
+    for row in &facts.breaks {
         if row.cancels_break_id.is_some() || cancelled.contains(&row.break_id) {
             continue;
         }
@@ -558,28 +729,25 @@ fn reset_weeks(out: &ResolverInput, day: Date, weeks: u32) -> BTreeSet<u32> {
 /// match projection exercises by id, pattern, primary muscle
 /// or taxonomy flag; a direct pattern no matched exercise
 /// covers still blocks its ledger group.
-fn blocked_groups(out: &ResolverInput) -> Result<BTreeMap<String, String>, ResolveError> {
-    let ledger = &out.volume.policy.volume;
-    let active: BTreeSet<&str> = out
-        .settings
-        .injury_preference
-        .active_regions
+fn blocked_groups(facts: &OwnedFacts) -> Result<BTreeMap<String, String>, ResolveError> {
+    let ledger = &facts.ledger;
+    let active: BTreeSet<&str> = facts
+        .active_injury_regions
         .iter()
         .map(String::as_str)
         .collect();
     let mut blocked: BTreeMap<String, String> = BTreeMap::new();
-    let managed: BTreeSet<&str> =
-        managed_keys(&out.volume.policy.budget.weekly_target, &ledger.landmarks)
-            .into_iter()
-            .collect();
-    for region in &out.safety.injury_regions {
+    let managed: BTreeSet<&str> = managed_keys(&facts.budget.weekly_target, &ledger.landmarks)
+        .into_iter()
+        .collect();
+    for region in &facts.injury_regions {
         if !active.contains(region.region.as_str()) {
             continue;
         }
         let direct = &region.direct;
         let mut covered_patterns: BTreeSet<&str> = BTreeSet::new();
         let mut keys: Vec<String> = Vec::new();
-        for (exercise_id, projection) in &out.volume.exercise_projection {
+        for (exercise_id, projection) in &facts.exercise_projection {
             let matched = direct.exercises.iter().any(|id| id == exercise_id)
                 || projection
                     .pattern
@@ -599,7 +767,7 @@ fn blocked_groups(out: &ResolverInput) -> Result<BTreeMap<String, String>, Resol
             if let Some(pattern) = &projection.pattern {
                 covered_patterns.insert(pattern.as_str());
             }
-            if let Some(key) = ledger_group(out, exercise_id)? {
+            if let Some(key) = ledger_group(&facts.exercise_projection, exercise_id)? {
                 keys.push(key);
             }
         }
@@ -652,15 +820,14 @@ fn blocked_groups(out: &ResolverInput) -> Result<BTreeMap<String, String>, Resol
 /// direct or indirect sets are not judged. Output is sorted
 /// by group; averages carry the note rounding (2 places).
 fn derive_under_mev(
-    out: &mut ResolverInput,
+    facts: &OwnedFacts,
     frame: &[FrameSet],
     day: Date,
-) -> Result<(), ResolveError> {
-    if !out.under_mev.enabled {
-        out.under_mev.groups = Vec::new();
-        return Ok(());
+) -> Result<Vec<UnderMevGroup>, ResolveError> {
+    if !facts.under_mev_enabled {
+        return Ok(Vec::new());
     }
-    let ledger = out.volume.policy.volume.clone();
+    let ledger = &facts.ledger;
     let weeks = ledger.under_mev_weeks;
     let monday = day.monday();
     let start = monday.add_days(-7 * i64::from(weeks.saturating_sub(1)));
@@ -688,7 +855,7 @@ fn derive_under_mev(
         if row.date < start || row.date >= day {
             continue;
         }
-        let Some(projection) = out.volume.exercise_projection.get(&row.set.exercise_id) else {
+        let Some(projection) = facts.exercise_projection.get(&row.set.exercise_id) else {
             continue;
         };
         let Some(pattern) = &projection.pattern else {
@@ -698,7 +865,7 @@ fn derive_under_mev(
         let group = if pattern.is_empty() {
             String::new()
         } else {
-            match ledger_group(out, &row.set.exercise_id)? {
+            match ledger_group(&facts.exercise_projection, &row.set.exercise_id)? {
                 Some(key) => key,
                 None => continue,
             }
@@ -713,14 +880,13 @@ fn derive_under_mev(
         }
     }
     if observed.is_empty() {
-        out.under_mev.groups = Vec::new();
-        return Ok(());
+        return Ok(Vec::new());
     }
     let labels: Vec<u32> = match ledger.ledger_coverage {
         LedgerCoverage::Unknown => observed.iter().copied().collect(),
         LedgerCoverage::Complete => calendar_labels,
     };
-    let resets = reset_weeks(out, day, weeks);
+    let resets = reset_weeks(facts, day, weeks);
     let training_weeks = labels
         .iter()
         .filter(|week| observed.contains(week) && !resets.contains(week))
@@ -728,7 +894,7 @@ fn derive_under_mev(
     #[allow(clippy::cast_precision_loss)]
     let denominator = labels.len().max(1) as f64;
 
-    let blocked = blocked_groups(out)?;
+    let blocked = blocked_groups(facts)?;
     let mut groups: BTreeSet<String> = direct.keys().cloned().collect();
     groups.extend(indirect.keys().cloned());
     let mut derived = Vec::new();
@@ -757,8 +923,7 @@ fn derive_under_mev(
             group,
         });
     }
-    out.under_mev.groups = derived;
-    Ok(())
+    Ok(derived)
 }
 
 /// Exposure trim facts: acute vs chronic hard-set exposure.
@@ -779,11 +944,11 @@ fn derive_under_mev(
 /// pattern-less work group as `unknown`.
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
 fn derive_exposure(
-    out: &mut ResolverInput,
+    facts: &OwnedFacts,
     frame: &[FrameSet],
     day: Date,
-) -> Result<(), ResolveError> {
-    let policy = out.volume.policy.exposure;
+) -> Result<ReadOnlyExposureFacts, ResolveError> {
+    let policy = &facts.exposure;
     let acute_start = day.add_days(-(i64::from(policy.acute_days) - 1));
     let chronic_end = acute_start.add_days(-1);
     let chronic_start = chronic_end.add_days(-(i64::from(policy.chronic_days) - 1));
@@ -794,8 +959,9 @@ fn derive_exposure(
             .rir
             .is_some_and(|rir| rir.is_finite() && rir <= f64::from(policy.effort_max_rir))
     };
-    let group_of = |out: &ResolverInput, exercise_id: &str| -> Result<String, ResolveError> {
-        Ok(ledger_group(out, exercise_id)?.unwrap_or_else(|| "unknown".to_string()))
+    let group_of = |exercise_id: &str| -> Result<String, ResolveError> {
+        Ok(ledger_group(&facts.exercise_projection, exercise_id)?
+            .unwrap_or_else(|| "unknown".to_string()))
     };
 
     let mut acute_hard = 0_u32;
@@ -812,7 +978,7 @@ fn derive_exposure(
             continue;
         }
         frame_any = true;
-        let group = group_of(out, &row.set.exercise_id)?;
+        let group = group_of(&row.set.exercise_id)?;
         let entry = per_group.entry(group).or_insert((0, 0));
         if row.date >= acute_start && hard(row) {
             acute_hard += 1;
@@ -867,13 +1033,12 @@ fn derive_exposure(
         0
     };
 
-    let cancelled: BTreeSet<u64> = out
-        .volume
+    let cancelled: BTreeSet<u64> = facts
         .breaks
         .iter()
         .filter_map(|row| row.cancels_break_id)
         .collect();
-    let break_in_window = out.volume.breaks.iter().any(|row| {
+    let break_in_window = facts.breaks.iter().any(|row| {
         if row.cancels_break_id.is_some() || cancelled.contains(&row.break_id) {
             return false;
         }
@@ -885,7 +1050,7 @@ fn derive_exposure(
         };
         starts <= day && ends >= chronic_start
     });
-    let deload_in_window = out.volume.deload_applied_dates.iter().any(|value| {
+    let deload_in_window = facts.deload_applied_dates.iter().any(|value| {
         parse_date(value, "deload_applied_dates")
             .is_ok_and(|date| date >= chronic_start && date <= day)
     });
@@ -911,14 +1076,12 @@ fn derive_exposure(
         abstain.push("gap_in_window".to_string());
     }
 
-    out.trims.exposure.signal = if abstain.is_empty() {
+    let signal = if abstain.is_empty() {
         signal_of(ratio)
     } else {
         ExposureSignal::Unknown
     };
-    out.trims.exposure.ratio = ratio;
-    out.trims.exposure.abstain = abstain;
-    out.trims.exposure.groups = per_group
+    let groups = per_group
         .into_iter()
         .map(|(group, (acute, chronic))| {
             let group_ratio = ratio_of(acute, chronic);
@@ -939,24 +1102,36 @@ fn derive_exposure(
             }
         })
         .collect();
-    Ok(())
+    Ok(ReadOnlyExposureFacts {
+        acute_hard_sets: acute_hard,
+        chronic_hard_sets: chronic_hard,
+        ratio,
+        signal,
+        abstain,
+        groups,
+    })
 }
 
 /// MRV prior counts: working sets in the 7 days before the
 /// session date (same-date work is what the plan replaces),
 /// by ledger group, filled into the supplied landmark order.
-fn derive_mrv(out: &mut ResolverInput, frame: &[FrameSet], day: Date) -> Result<(), ResolveError> {
+fn derive_mrv(
+    facts: &OwnedFacts,
+    frame: &[FrameSet],
+    day: Date,
+    groups: &mut [crate::input::MrvGroupFact],
+) -> Result<(), ResolveError> {
     let start = day.add_days(-7);
     let mut counts: BTreeMap<String, u32> = BTreeMap::new();
     for row in frame {
         if row.date <= start || row.date >= day {
             continue;
         }
-        if let Some(group) = ledger_group(out, &row.set.exercise_id)? {
+        if let Some(group) = ledger_group(&facts.exercise_projection, &row.set.exercise_id)? {
             *counts.entry(group).or_insert(0) += 1;
         }
     }
-    for group in &mut out.trims.mrv.groups {
+    for group in groups {
         group.prior_sets = counts.get(&group.group).copied().unwrap_or(0);
     }
     Ok(())
@@ -988,7 +1163,7 @@ fn band_factor(value: Option<f64>, bands: &[BandFactor]) -> f64 {
 /// excluded from the mean and does not poison it. Per-set
 /// e1RM derives from the history e1RM policy/applicability.
 /// Mix counts exposures per exercise, sorted by exercise id.
-fn derive_spinal(out: &mut ResolverInput, frame: &[FrameSet], day: Date) {
+fn derive_spinal(out: &mut ResolverInput, frame: &[SpinalFrameSet], day: Date) {
     let monday = day.monday();
     // (session, exercise) -> (sets, intensity sum, intensity count, poisoned)
     let mut groups: BTreeMap<(&str, &str), (u32, f64, u32, bool)> = BTreeMap::new();
@@ -1064,6 +1239,127 @@ fn derive_spinal(out: &mut ResolverInput, frame: &[FrameSet], day: Date) {
         .collect();
 }
 
+impl prepare::SymptomLike for ReadOnlyVolumeSymptomRow {
+    fn log_id(&self) -> u64 {
+        self.log_id
+    }
+
+    fn region(&self) -> &str {
+        &self.region
+    }
+
+    fn logged_on(&self) -> &str {
+        &self.logged_on
+    }
+
+    fn recorded_on(&self) -> &str {
+        &self.recorded_on
+    }
+
+    fn timing(&self) -> &str {
+        &self.timing
+    }
+}
+
+/// Active injury regions from the narrow document's bounded injury facts, in
+/// configured region order, using the same known-as-of reading rules as the
+/// safety pass.
+fn active_injury_regions(
+    injury: &ReadOnlyVolumeInjury,
+    day: Date,
+) -> Result<Vec<String>, ResolveError> {
+    let mut regions = BTreeSet::new();
+    for region in &injury.injury_regions {
+        if region.region.is_empty() || !regions.insert(region.region.as_str()) {
+            return Err(invalid(format!(
+                "volume injury.injury_regions has an empty or duplicate region {:?}",
+                region.region
+            )));
+        }
+        if region.max_entry_age_days == 0 {
+            return Err(invalid(format!(
+                "volume injury.injury_regions.{} max_entry_age_days must be positive",
+                region.region
+            )));
+        }
+    }
+    let mut log_ids = BTreeSet::new();
+    for row in &injury.symptom_rows {
+        if !log_ids.insert(row.log_id) {
+            return Err(invalid(format!(
+                "volume injury.symptom_rows has duplicate log_id {}",
+                row.log_id
+            )));
+        }
+        if row.level > MAX_FLARE_LEVEL {
+            return Err(invalid(format!(
+                "volume injury.symptom_rows log_id {} level {} is off the symptom scale",
+                row.log_id, row.level
+            )));
+        }
+        if Date::parse_prefix(&row.logged_on).is_none()
+            || Date::parse_prefix(&row.recorded_on).is_none()
+        {
+            return Err(invalid(format!(
+                "volume injury.symptom_rows log_id {} has a malformed logged_on/recorded_on date",
+                row.log_id
+            )));
+        }
+    }
+    let mut active = Vec::new();
+    for region in &injury.injury_regions {
+        if !region.signal_enabled {
+            continue;
+        }
+        let Some(latest) =
+            prepare::latest_symptom_like(&injury.symptom_rows, &region.region, day, true)
+        else {
+            continue;
+        };
+        let Some(logged) = Date::parse_prefix(&latest.logged_on) else {
+            return Err(invalid(format!(
+                "volume injury symptom row {} has a malformed logged_on date",
+                latest.log_id
+            )));
+        };
+        if latest.level > 0 && day.days_between(logged) <= i64::from(region.max_entry_age_days) {
+            active.push(region.region.clone());
+        }
+    }
+    Ok(active)
+}
+
+/// Derive the narrow read-only volume-history facts without building a full
+/// resolver document or running selection search.
+pub(crate) fn derive_read_only_volume(
+    document: &ReadOnlyVolumeDocument,
+) -> Result<ReadOnlyVolumeOutput, ResolveError> {
+    if document.schema_version != SUPPORTED_SCHEMA_VERSION {
+        return Err(ResolveError::UnsupportedSchemaVersion {
+            found: serde_json::json!(document.schema_version),
+            supported: vec![SUPPORTED_SCHEMA_VERSION],
+        });
+    }
+    let day = parse_date(&document.date, "session")?;
+    let active_injury_regions = active_injury_regions(&document.injury, day)?;
+    let owned = OwnedFacts::from_narrow(document, active_injury_regions);
+    let day = validate_derivation_policy(&owned)?;
+    let frame = frame(&owned)?;
+    let weekly = derive_volume_constraint(&owned, &frame, day)?;
+    let under_mev = derive_under_mev(&owned, &frame, day)?;
+    let exposure = derive_exposure(&owned, &frame, day)?;
+    Ok(ReadOnlyVolumeOutput {
+        schema_version: document.schema_version,
+        weekly_volume: ReadOnlyWeeklyVolume {
+            groups: weekly.groups,
+            band_low_total_sets: weekly.band_low_total_sets,
+            band_high_total_sets: weekly.band_high_total_sets,
+        },
+        under_mev,
+        exposure,
+    })
+}
+
 /// Derive every volume-history fact into the document.
 ///
 /// Runs after the safety pass: blocked under-MEV groups read
@@ -1073,13 +1369,29 @@ fn derive_spinal(out: &mut ResolverInput, frame: &[FrameSet], day: Date) {
 /// [`ResolveError::InvalidInput`] when a raw row or policy
 /// value is missing or malformed.
 pub fn prepare_volume(out: &mut ResolverInput) -> Result<(), ResolveError> {
-    let day = validate_policy(out)?;
-    let frame = frame(out)?;
-    derive_volume_constraint(out, &frame, day)?;
-    derive_under_mev(out, &frame, day)?;
-    derive_exposure(out, &frame, day)?;
-    derive_mrv(out, &frame, day)?;
-    derive_spinal(out, &frame, day);
+    let owned = OwnedFacts::from_full(out);
+    let day = validate_policy(out, &owned)?;
+    let frame = frame(&owned)?;
+    let weekly = derive_volume_constraint(&owned, &frame, day)?;
+    let under_mev = derive_under_mev(&owned, &frame, day)?;
+    let exposure = derive_exposure(&owned, &frame, day)?;
+
+    out.constraints.volume.band_low_total_sets = weekly.band_low_total_sets;
+    out.constraints.volume.band_high_total_sets = weekly.band_high_total_sets;
+    for group in &mut out.constraints.volume.groups {
+        if let Some(fact) = weekly.groups.iter().find(|fact| fact.group == group.group) {
+            group.target_sets = fact.target_sets;
+            group.done_sets = fact.done_sets;
+        }
+    }
+    out.under_mev.groups = under_mev;
+    out.trims.exposure.signal = exposure.signal;
+    out.trims.exposure.ratio = exposure.ratio;
+    out.trims.exposure.abstain = exposure.abstain;
+    out.trims.exposure.groups = exposure.groups;
+    derive_mrv(&owned, &frame, day, &mut out.trims.mrv.groups)?;
+    let spinal = spinal_frame(out)?;
+    derive_spinal(out, &spinal, day);
     Ok(())
 }
 
@@ -1089,7 +1401,11 @@ mod tests {
     use super::*;
     use crate::input::{
         BreakRow, ExemptionRow, ExerciseProjection, GroupSets, HistorySet, IndirectTarget,
-        LandmarkPolicy, MrvGroupFact, VolumeGroupConstraint,
+        LandmarkPolicy, MrvGroupFact, SymptomRow, VolumeGroupConstraint,
+    };
+    use crate::read_only_volume::{
+        ReadOnlyExposureFacts, ReadOnlyVolumeInjury, ReadOnlyVolumeInjuryRegion,
+        ReadOnlyVolumePolicy, ReadOnlyVolumeSymptomRow, ReadOnlyWeeklyVolume,
     };
     use crate::test_support::input;
 
@@ -1128,6 +1444,251 @@ mod tests {
             .exercise_projection
             .insert("squat_a".to_string(), projection("squat", "squat"));
         out
+    }
+
+    /// The narrow document carrying exactly the facts a full document carries,
+    /// assembled from the same conversion the canonical path uses.
+    fn narrow_from_full(input: &ResolverInput) -> ReadOnlyVolumeDocument {
+        ReadOnlyVolumeDocument {
+            schema_version: input.schema_version,
+            date: input.session.date.clone(),
+            continuity_sets: input
+                .history
+                .continuity_sets
+                .iter()
+                .map(ReadOnlyVolumeSet::from_history)
+                .collect(),
+            breaks: input.volume.breaks.clone(),
+            deload_applied_dates: input.volume.deload_applied_dates.clone(),
+            exemptions: input.volume.exemptions.clone(),
+            exercise_projection: input
+                .volume
+                .exercise_projection
+                .iter()
+                .map(|(id, projection)| {
+                    (
+                        id.clone(),
+                        ReadOnlyVolumeProjection::from_projection(projection),
+                    )
+                })
+                .collect(),
+            policy: ReadOnlyVolumePolicy {
+                volume: input.volume.policy.volume.clone(),
+                budget: input.volume.policy.budget.clone(),
+                exposure: input.volume.policy.exposure,
+            },
+            tolerance: input.constraints.volume.tolerance,
+            under_mev_enabled: input.under_mev.enabled,
+            injury: ReadOnlyVolumeInjury {
+                symptom_rows: input
+                    .safety
+                    .symptom_rows
+                    .iter()
+                    .map(|row| ReadOnlyVolumeSymptomRow {
+                        log_id: row.log_id,
+                        region: row.region.clone(),
+                        logged_on: row.logged_on.clone(),
+                        recorded_on: row.recorded_on.clone(),
+                        timing: row.timing.clone(),
+                        level: row.level,
+                    })
+                    .collect(),
+                injury_regions: input
+                    .safety
+                    .injury_regions
+                    .iter()
+                    .map(|region| ReadOnlyVolumeInjuryRegion {
+                        region: region.region.clone(),
+                        signal_enabled: region.signal_enabled,
+                        max_entry_age_days: region.max_entry_age_days,
+                        direct: region.direct.clone(),
+                    })
+                    .collect(),
+            },
+        }
+    }
+
+    fn canonical_output(prepared: &ResolverInput) -> ReadOnlyVolumeOutput {
+        let exposure = &prepared.trims.exposure;
+        ReadOnlyVolumeOutput {
+            schema_version: prepared.schema_version,
+            weekly_volume: ReadOnlyWeeklyVolume {
+                groups: prepared
+                    .constraints
+                    .volume
+                    .groups
+                    .iter()
+                    .map(|group| ReadOnlyVolumeGroupFact {
+                        group: group.group.clone(),
+                        target_sets: group.target_sets,
+                        done_sets: group.done_sets,
+                    })
+                    .collect(),
+                band_low_total_sets: prepared.constraints.volume.band_low_total_sets,
+                band_high_total_sets: prepared.constraints.volume.band_high_total_sets,
+            },
+            under_mev: prepared.under_mev.groups.clone(),
+            exposure: ReadOnlyExposureFacts {
+                acute_hard_sets: exposure
+                    .groups
+                    .iter()
+                    .map(|group| group.acute_hard_sets)
+                    .sum(),
+                chronic_hard_sets: exposure
+                    .groups
+                    .iter()
+                    .map(|group| group.chronic_hard_sets)
+                    .sum(),
+                ratio: exposure.ratio,
+                signal: exposure.signal,
+                abstain: exposure.abstain.clone(),
+                groups: exposure.groups.clone(),
+            },
+        }
+    }
+
+    #[test]
+    fn narrow_document_matches_full_document_derivation_exactly() {
+        let mut scenarios: Vec<ResolverInput> = Vec::new();
+
+        // Weekly constraint with done sets, an exemption and a band.
+        let mut weekly = doc();
+        weekly.history.continuity_sets = (1..=3)
+            .map(|id| set(id, "s1", "squat_a", "2027-01-04"))
+            .collect();
+        weekly.volume.exemptions.push(ExemptionRow {
+            effective_on: "2027-01-05".to_string(),
+            pattern: "squat".to_string(),
+            sets: 1,
+        });
+        scenarios.push(weekly);
+
+        // Under-MEV over prior weeks, including an indirect-only group.
+        let mut under = doc();
+        under.under_mev.enabled = true;
+        under.history.continuity_sets = vec![
+            set(1, "s1", "squat_a", "2026-12-22"),
+            set(2, "s2", "squat_a", "2026-12-29"),
+        ];
+        under.volume.policy.budget.weekly_target.push(GroupSets {
+            group: "core".to_string(),
+            sets: 6.0,
+        });
+        under
+            .volume
+            .policy
+            .budget
+            .weekly_target_effective
+            .push(GroupSets {
+                group: "core".to_string(),
+                sets: 6.0,
+            });
+        under.volume.policy.volume.landmarks.push(LandmarkPolicy {
+            group: "core".to_string(),
+            mev: 3.0,
+            mav_low: 4.0,
+            mav_high: 9.0,
+            mrv: 12.0,
+        });
+        under.volume.policy.volume.indirect_by_group = vec![IndirectCredit {
+            group: "squat".to_string(),
+            targets: vec![IndirectTarget {
+                group: "core".to_string(),
+                weight: 0.25,
+            }],
+        }];
+        under.volume.policy.budget.indirect_by_group =
+            under.volume.policy.volume.indirect_by_group.clone();
+        under.volume.policy.volume.set_accounting = SetAccounting::Effective;
+        under.volume.policy.budget.set_accounting = SetAccounting::Effective;
+        under.trims.mrv.groups.push(MrvGroupFact {
+            group: "core".to_string(),
+            mrv: 12,
+            prior_sets: 0,
+        });
+        under.constraints.volume.groups.push(VolumeGroupConstraint {
+            group: "core".to_string(),
+            target_sets: 0.0,
+            done_sets: 0.0,
+        });
+        scenarios.push(under);
+
+        // Injury blocking: configured region order and direct pattern matching.
+        let mut injured = doc();
+        injured.under_mev.enabled = true;
+        injured.history.continuity_sets = vec![set(1, "s1", "squat_a", "2026-12-29")];
+        injured.safety.injury_regions[0]
+            .direct
+            .patterns
+            .push("squat".to_string());
+        injured.safety.symptom_rows.push(SymptomRow {
+            log_id: 2,
+            region: "low_back".to_string(),
+            logged_on: "2027-01-03".to_string(),
+            recorded_on: "2027-01-03".to_string(),
+            timing: "morning".to_string(),
+            level: 2,
+            attributed_session_id: None,
+            attributed_exercise_id: None,
+            attribution_confidence: None,
+        });
+        scenarios.push(injured);
+
+        // Exposure abstentions: break, deload, missing RIR and an unknown lift.
+        let mut abstaining = doc();
+        abstaining.volume.breaks.push(BreakRow {
+            break_id: 1,
+            starts_on: "2026-12-20".to_string(),
+            ends_on: "2026-12-26".to_string(),
+            cancels_break_id: None,
+        });
+        abstaining.volume.deload_applied_dates = vec!["2026-12-22".to_string()];
+        abstaining.history.continuity_sets = vec![
+            set(1, "s1", "squat_a", "2026-12-22"),
+            HistorySet {
+                rir: None,
+                ..set(2, "s2", "unknown_lift", "2026-12-23")
+            },
+        ];
+        scenarios.push(abstaining);
+
+        // Complete coverage plus a declared-break reset week.
+        let mut reset = doc();
+        reset.under_mev.enabled = true;
+        reset.volume.policy.volume.ledger_coverage = LedgerCoverage::Complete;
+        reset.volume.breaks.push(BreakRow {
+            break_id: 1,
+            starts_on: "2026-12-28".to_string(),
+            ends_on: "2026-12-30".to_string(),
+            cancels_break_id: None,
+        });
+        reset.history.continuity_sets = vec![
+            set(1, "s1", "squat_a", "2026-12-22"),
+            set(2, "s2", "squat_a", "2026-12-29"),
+        ];
+        scenarios.push(reset);
+
+        for input in &scenarios {
+            let prepared = crate::prepare::prepare(input).expect("full preparation must derive");
+            let narrow = narrow_from_full(input);
+            let expected = canonical_output(&prepared);
+            let actual = derive_read_only_volume(&narrow).expect("narrow derivation must derive");
+            assert_eq!(actual, expected);
+
+            let json = serde_json::to_string(&narrow).unwrap();
+            let parsed: ReadOnlyVolumeDocument = serde_json::from_str(&json).unwrap();
+            assert_eq!(derive_read_only_volume(&parsed).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn narrow_document_rejects_unsupported_schema_version() {
+        let mut narrow = narrow_from_full(&doc());
+        narrow.schema_version = SUPPORTED_SCHEMA_VERSION + 1;
+        assert_eq!(
+            derive_read_only_volume(&narrow).unwrap_err().code(),
+            "unsupported_schema_version"
+        );
     }
 
     #[test]

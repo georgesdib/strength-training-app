@@ -5454,9 +5454,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/exposure":
             query = parse_qs(urlparse(self.path).query)
             day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-            self._json(200, self._with_conn(
-                lambda c: exposure_ratio_feature.compute(c, day).as_dict()
-            ))
+            self._json(200, self._with_conn(lambda c: self._exposure(c, day)))
         elif path == "/api/shadow":
             query = parse_qs(urlparse(self.path).query)
             day = query.get("date", [None])[0] or datetime.date.today().isoformat()
@@ -8956,7 +8954,41 @@ class Handler(BaseHTTPRequestHandler):
         cfg = replace(cfg, window_weeks=weeks)
         if accounting is not None:
             cfg = replace(cfg, set_accounting=accounting)
-        report = volume_feature.compute(context.sets, on_date=on_date, config=cfg)
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+        rust_enabled = ResolverSettings.load(conn, on_date).rust_enabled
+        report = volume_feature.compute(
+            context.sets,
+            on_date=on_date,
+            config=cfg,
+            judge_landmarks=not rust_enabled,
+        )
+        if rust_enabled:
+            from strength_coach.prescribe import rust_volume
+
+            core = rust_volume.read_only_volume_facts(conn, on_date)
+            landmark_rows = {
+                str(row.get("group")): row
+                for row in core.get("under_mev") or []
+                if isinstance(row, dict)
+            }
+            for pattern in report.get("patterns") or []:
+                fact = landmark_rows.get(str(pattern.get("group") or pattern.get("pattern")))
+                if fact is None:
+                    continue
+                pattern["status"] = fact.get("status", pattern.get("status"))
+                pattern["group_average"] = fact.get("average_sets")
+                pattern["mev"] = fact.get("mev")
+            for group in report.get("groups") or []:
+                fact = landmark_rows.get(str(group.get("group")))
+                if fact is not None:
+                    group["average"] = fact.get("average_sets", group.get("average"))
+                    group["effective_average"] = fact.get(
+                        "average_sets", group.get("effective_average")
+                    )
+                    group["status"] = fact.get("status")
+            report["weekly_budget"] = core.get("weekly_volume")
+            report["under_mev"] = core.get("under_mev")
         heavy_cfg = heavy_spinal.HeavySpinalConfig.load()
         heavy_cfg = heavy_spinal.HeavySpinalConfig(
             window_weeks=weeks, rir_max=heavy_cfg.rir_max,
@@ -8966,6 +8998,83 @@ class Handler(BaseHTTPRequestHandler):
             context.sets, on_date=on_date, config=heavy_cfg
         )
         return {"on_date": on_date, "window_weeks": weeks, **report}
+
+    def _exposure(self, conn, day: str) -> dict:
+        """Rolling exposure report with Rust-owned decision facts flag-on."""
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+        if not ResolverSettings.load(conn, day).rust_enabled:
+            return exposure_ratio_feature.compute(conn, day).as_dict()
+
+        from strength_coach.prescribe import rust_volume
+
+        facts = rust_volume.read_only_volume_facts(conn, day)["exposure"]
+        cfg = exposure_ratio_feature.ExposureConfig.load()
+        target = datetime.date.fromisoformat(day)
+        acute_start, acute_end, chronic_start, chronic_end = exposure_ratio_feature._window(
+            target, cfg
+        )
+        previous_start, previous_end, previous_chronic_start, previous_chronic_end = (
+            exposure_ratio_feature._window(target - datetime.timedelta(days=7), cfg)
+        )
+        frame = queries.clean_sets(
+            conn,
+            start=min(chronic_start, previous_chronic_start).isoformat(),
+            end=acute_end.isoformat(),
+        )
+        if not frame.empty:
+            frame = frame[frame["is_working_set"]].copy()
+        previous_ratio = exposure_ratio_feature._ratio(
+            exposure_ratio_feature._count(frame, previous_start, previous_end, cfg),
+            exposure_ratio_feature._count(
+                frame, previous_chronic_start, previous_chronic_end, cfg
+            ),
+            cfg,
+        )
+        sessions = exposure_ratio_feature._sessions_in(frame, chronic_start, chronic_end)
+        coverage = exposure_ratio_feature._coverage_in(frame, chronic_start, chronic_end)
+        gap = exposure_ratio_feature._gap_days(frame, chronic_start, chronic_end)
+        ratio = facts.get("ratio")
+        chronic_hard = int(facts.get("chronic_hard_sets", 0))
+        baseline = chronic_hard / (cfg.chronic_days / 7.0) if chronic_hard else 0.0
+        signal = facts.get("signal")
+        advisories = []
+        if signal == "low" and previous_ratio is not None and previous_ratio <= cfg.low_ratio:
+            advisories.append(
+                "low exposure: the last two weeks are at or below "
+                f"{cfg.low_ratio:g} of the preceding four-week average. This may reflect missed "
+                "sessions, a deload or intentional rest; low exposure alone is not evidence of "
+                "under-stimulation"
+            )
+        return {
+            "on_date": target.isoformat(),
+            "windows": {
+                "acute": {"start": acute_start.isoformat(), "end": acute_end.isoformat()},
+                "chronic": {"start": chronic_start.isoformat(), "end": chronic_end.isoformat()},
+            },
+            "acute_hard_sets": int(facts.get("acute_hard_sets", 0)),
+            "chronic_hard_sets": chronic_hard,
+            "baseline": round(baseline, 2),
+            "ratio": None if ratio is None else round(float(ratio), 2),
+            "previous_ratio": (
+                None if previous_ratio is None else round(previous_ratio, 2)
+            ),
+            "coverage": round(coverage, 3),
+            "sessions": sessions,
+            "signal": signal,
+            "active": signal in {"high", "low"},
+            "abstain": facts.get("abstain") or [],
+            "flags": {
+                "gap_days": gap,
+                "effort_max_rir": cfg.effort_max_rir,
+                "high_ratio": cfg.high_ratio,
+                "low_ratio": cfg.low_ratio,
+                "min_sessions": cfg.min_sessions,
+                "min_coverage": cfg.min_coverage,
+            },
+            "groups": facts.get("groups") or [],
+            "advisories": advisories,
+        }
 
     def _continuity(self, conn, day: str | None = None) -> dict:
         on_date = day or datetime.date.today().isoformat()
