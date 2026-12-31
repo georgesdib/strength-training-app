@@ -2682,10 +2682,14 @@ def _cmd_volume(args) -> int:
             return 0
         context = RuleContext.from_store(conn, end=on_date)
         base = settings_profile.feature_settings(conn, on_date).volume
-        report = volume_feature.compute(context.sets, on_date=on_date,
-                                        config=replace(base, window_weeks=args.weeks))
         from strength_coach.prescribe.resolver_settings import ResolverSettings
-        if ResolverSettings.load(conn, on_date).rust_enabled:
+        rust_enabled = ResolverSettings.load(conn, on_date).rust_enabled
+        report = volume_feature.compute(
+            context.sets, on_date=on_date,
+            config=replace(base, window_weeks=args.weeks),
+            judge_landmarks=not rust_enabled,
+        )
+        if rust_enabled:
             from strength_coach.prescribe import rust_volume, schedule
 
             core = rust_volume.read_only_volume_facts(
