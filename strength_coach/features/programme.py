@@ -198,28 +198,47 @@ def header(
         except ValueError:
             anchor = None
 
-    trained_week = (
-        trained_week_index(conn, str(anchor_raw), on_date) if anchor else None
-    )
-    out: dict[str, Any] = {"trained_week": trained_week}
+    rust_enabled = ResolverSettings.load(conn, on_date).rust_enabled
+    if rust_enabled:
+        from strength_coach.prescribe import rust_context
 
-    undulation = resolved.undulation
-    if (
-        anchor is not None
-        and trained_week is not None
-        and trained_week >= 1
-        and undulation.enabled
-        and undulation.cycle_weeks > 0
-    ):
-        schemes = undulation.for_week(trained_week)
-        if schemes:
+        core_context = rust_context.read_only_context(conn, on_date)
+        trained_week = core_context.get("block_week")
+        out: dict[str, Any] = {"trained_week": trained_week}
+        dup = core_context.get("dup")
+        if isinstance(dup, Mapping) and dup.get("plan"):
+            plan = {str(item.get("layer")): str(item.get("scheme_name"))
+                    for item in dup["plan"] if isinstance(item, Mapping)}
             out["dup"] = {
                 "enabled": True,
                 "cycle_weeks": int(undulation.cycle_weeks),
-                "cycle_week": ((trained_week - 1) % undulation.cycle_weeks) + 1,
-                "main_scheme": schemes.get("main"),
-                "accessory_scheme": schemes.get("accessory"),
+                "cycle_week": int(dup["cycle_week"]),
+                "main_scheme": plan.get("main"),
+                "accessory_scheme": plan.get("accessory"),
             }
+        out["competition_window"] = core_context.get("competition_window")
+    else:
+        trained_week = (
+            trained_week_index(conn, str(anchor_raw), on_date) if anchor else None
+        )
+        out = {"trained_week": trained_week}
+        undulation = resolved.undulation
+        if (
+            anchor is not None
+            and trained_week is not None
+            and trained_week >= 1
+            and undulation.enabled
+            and undulation.cycle_weeks > 0
+        ):
+            schemes = undulation.for_week(trained_week)
+            if schemes:
+                out["dup"] = {
+                    "enabled": True,
+                    "cycle_weeks": int(undulation.cycle_weeks),
+                    "cycle_week": ((trained_week - 1) % undulation.cycle_weeks) + 1,
+                    "main_scheme": schemes.get("main"),
+                    "accessory_scheme": schemes.get("accessory"),
+                }
 
     # Ask for the diagnostics: a failed spinal evaluation is a safety input that could not
     # run, and the header must not report it as an unremarkable "none" (DEC-PROGRAMME-14).
@@ -228,7 +247,7 @@ def header(
     # rejection fails clear; flag-off the Python helpers below remain the
     # display authority, unchanged.
     reactive_diagnostics: dict[str, Any] = {}
-    if ResolverSettings.load(conn, on_date).rust_enabled:
+    if rust_enabled:
         from strength_coach.prescribe import rust_deload
 
         preview = rust_deload.deload_preview(conn, on_date)
