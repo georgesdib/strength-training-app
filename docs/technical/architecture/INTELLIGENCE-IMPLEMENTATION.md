@@ -137,7 +137,8 @@ The window convention (`7 * weeks - 1` days ending on `as_of`) is the dashboard'
 one. Symptom-derived fields (`injury_free_weeks`, `symptom_weeks_logged`, the back level) are
 projected out.
 
-All intelligence deload facts are projections of the canonical programme header (issue #145):
+All intelligence deload facts are projections of the canonical programme header (issue #145,
+delivered by PR #147):
 `get_training_overview`, `get_programme_block_summary` and the weekly review's `programme`
 section call `features.programme.header` instead of `features.deload.decision`, and the
 `strength://programme/current` resource reads the same header. Flag on, the header derives the

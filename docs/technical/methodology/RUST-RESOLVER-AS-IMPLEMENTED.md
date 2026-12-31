@@ -114,7 +114,7 @@ export (adapter) → input document (JSON, schema v25)
   overview, programme block summary, weekly review and the
   `strength://programme/current` resource) take their deload facts
   from this header, so they inherit the core derivation flag-on and
-  keep the Python helpers flag-off (issue #145). Other read-only
+  keep the Python helpers flag-off (issue #145, PR #147). Other read-only
   surfaces (CLI status, web decision/preview and local cards,
   forecast, plan gates) remain on the Python helpers until they move
   to the same adapter.
