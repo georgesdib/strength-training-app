@@ -255,7 +255,7 @@ def programme_current(
         has_context = (
             state.get("profile_id") is not None
             or bool(active)
-            or decision is not None
+            or deload_state["status"] in ("active", "suggested")
         )
         envelope = Envelope(
             capability=PROGRAMME_RESOURCE,
