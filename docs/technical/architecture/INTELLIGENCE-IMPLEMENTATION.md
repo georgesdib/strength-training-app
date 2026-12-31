@@ -131,11 +131,24 @@ does not define a second evidence schema.
 | `feedback_coverage` | `features.progress.dashboard` |
 | `strength_trend` | `features.progress.dashboard` (performance points) |
 | `volume` | `features.volume.compute` (through the dashboard) |
-| `deload` | `features.deload.decision` |
+| `deload` | `features.programme.header` |
 
 The window convention (`7 * weeks - 1` days ending on `as_of`) is the dashboard's, not a second
 one. Symptom-derived fields (`injury_free_weeks`, `symptom_weeks_logged`, the back level) are
 projected out.
+
+All intelligence deload facts are projections of the canonical programme header (issue #145):
+`get_training_overview`, `get_programme_block_summary` and the weekly review's `programme`
+section call `features.programme.header` instead of `features.deload.decision`, and the
+`strength://programme/current` resource reads the same header. Flag on, the header derives the
+deload state through the core; flag off, it keeps the Python helpers, so the consumers inherit
+whichever authority the header uses and never derive a second decision. The overview and
+programme-summary projections report `active` for both header states `active` and `suggested`
+(a due, unanswered scheduled event was previously a present decision on those read-only
+surfaces), while the programme resource keeps `active` only for the header's `active` status.
+`block_week` carries the header's `calendar_week`, and the reactive evaluation is carried only
+when it failed, in the header's `{status, failures}` shape. `features.deload.decision` is no
+longer in the method allow-list.
 
 ## 5. Execution and failure policy
 
@@ -716,7 +729,7 @@ the plan §8.2 from their owners and adds no calculation beyond presentation lab
 | progression | `strength_trend.observations` + `summarize` over 84 days for main lifts, ordered by recency then evidence; at most eight, with omissions counted |
 | volume | `volume.compute` over the configured rolling window, with declared-break weeks excluded and reported in coverage |
 | readiness | `queries.readiness_series` + `readiness_score.compute` (coverage and direction only; the direction is the sign of the canonical composite change, never a second metric's average or an invented threshold) |
-| programme | `deload.decision`, `breaks.active_on`; the deload label is the policy state on the Sunday (regime findings were retired 2026-12-18, `DEC-REGIME-02`) |
+| programme | `programme.header` (deload state), `breaks.active_on`; the deload label is the policy state on the Sunday (regime findings were retired 2026-12-18, `DEC-REGIME-02`) |
 | observations | `observations.analyse(..., persist=False)`, at most two |
 
 An empty week is `no_data` with the expected inputs listed, never zeros. An imported-only week keeps
