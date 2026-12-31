@@ -1795,6 +1795,50 @@ def _session_fit_facts(
 
 
 
+
+def build_read_only_context_document(
+    conn: sqlite3.Connection, *, for_date: str, store: StoreView | None = None
+) -> dict[str, Any]:
+    """Build the narrow read-only programme/injury input for Rust (issue #145).
+
+    This deliberately does not call build_document and never creates template
+    candidates, history pools, volume rows or selection inputs. It reuses the
+    canonical calendar, DUP and safety fact exporters, with an empty candidate
+    list so only bounded symptom/policy facts are included.
+    """
+    view = store if store is not None else StoreView.from_connection(conn, for_date)
+    profile = view.athlete_profile(as_of=for_date) or {}
+    taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
+    registry = generator._registry_for(view, taxonomy)
+    thresholds = view.features.thresholds
+    injury_config = _resolved_injury_config(view)
+    safety = _safety_document(
+        conn,
+        for_date=for_date,
+        injury_config=injury_config,
+        registry=registry,
+        thresholds=thresholds,
+        candidates=[],
+        taxonomy=taxonomy,
+        deload_lookback_days=int(view.features.deload.local_lookback_days),
+    )
+    settings = view.resolver_settings
+    return {
+        "schema_version": SUPPORTED_SCHEMA_VERSION,
+        "date": str(for_date)[:10],
+        "calendar": _calendar_facts(
+            view, for_date=for_date, profile=profile, thresholds=thresholds
+        ),
+        "undulation": _undulation_config(view),
+        "competition": {
+            "override_enabled": bool(settings.competition_override_enabled),
+            "peak_weeks": int(settings.competition_peak_weeks),
+            "taper_days": int(settings.competition_taper_days),
+        },
+        "safety": safety,
+    }
+
+
 def _safety_document(
     conn: sqlite3.Connection,
     *,
