@@ -1,6 +1,6 @@
 //! `resolver-cli`: thin JSON stdin -> JSON stdout shell over `resolver-core`.
 //!
-//! Four modes, one binary (the server's `rust_resolver.cli_path` names it for all):
+//! Five modes, one binary (the server's `rust_resolver.cli_path` names it for all):
 //!
 //! * **Full resolve** (no arguments): one session document on stdin, one output
 //!   document on stdout, then exit. This is the prescription path; a long selection
@@ -8,6 +8,7 @@
 //! * **`--vbt-only`**: the narrow VBT calibration input on stdin, the calibration
 //!   document on stdout.
 //! * **`--context-only`**: the narrow programme/injury context document on stdin, the core-derived context on stdout.
+//! * **`--volume-only`**: a full resolver input on stdin, the core-derived volume facts on stdout; no assignment search runs.
 //! * **`--deload-only`**: the narrow deload-only document (issue #126 item 1) on stdin,
 //!   the structured deload facts on stdout. Read-only: no selection search runs. The
 //!   programme header uses this one-shot mode through the Python adapter.
