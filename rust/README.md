@@ -173,8 +173,9 @@ Three layers, one dependency direction:
    unchanged for on-device (static lib / XCFramework) and server (sidecar).
    Dependencies: `serde` / `serde_json` only (`proptest` is dev-only).
 2. **`resolver-cli`** — thin binary, one-shot modes: full session
-   document, `--vbt-only` (VBT calibration) and `--deload-only`
-   (read-only deload facts; below), each JSON on stdin -> one JSON
+   document, `--vbt-only` (VBT calibration), `--deload-only`
+   (read-only deload facts; below) and `--context-only` (read-only
+   programme and active-injury context; below), each JSON on stdin -> one JSON
    document on stdout with typed error documents and documented exit
    codes below.
 3. **Python adapter (flagged prescriber)** —
@@ -948,7 +949,9 @@ machine-readable. `--vbt-only` takes the narrow VBT input
 e1RM/VBT policies) and prints `{"schema_version": 25, "vbt": ...}`
 (the calibration-only document). `--deload-only` takes the narrow
 deload document and prints the structured deload facts (read-only, no
-selection search). Without either option the CLI resolves the full
+selection search). `--context-only` takes the narrow programme/injury
+context document and prints the core-derived context facts (read-only, no
+selection search). Without any option the CLI resolves the full
 session input as before.
 
 | Exit | Meaning | Stdout |
@@ -1021,6 +1024,53 @@ resolver-cli`, `tools/deploy_web.sh`) covers it. The one-shot invocation
 closes stdin, so an older binary that predates `--deload-only` fails
 clear instead of waiting. The web service does not build the CLI: after
 any Rust change, rebuild it in the service checkout and restart the unit.
+
+
+## Read-only programme and injury context (issue #145)
+
+Read-only surfaces that report the standing programme and active-injury
+state take the same narrow path for the parts the core owns. The exporter
+builds a **narrow context-only document**
+(`rust_export.build_read_only_context_document`): the `calendar` block
+(block anchor, block-window session/measured dates, active break intervals,
+last session, competition date, long-gap threshold), the raw `undulation`
+policy, the `settings.competition` policy and the `safety` block (symptom
+rows bounded by the widest entry-age window plus the latest dated and
+known-as-of carry-in per region, injury-region link policy, flare policy,
+load ceiling, suitability defaults and the pattern projection). It passes
+no candidate pools, suitability or constraint rows, training-history or
+volume rows, and never calls `build_document`.
+
+The core runs the shared `prepare` helpers for the block week, DUP
+cycle/plan, competition window, active regions and the latest known-as-of
+back-region row and returns those typed facts (`block_week`, `dup`,
+`competition_window`, `active_injury_regions`, `back_flare`) with no
+selection search and no human copy. The shell is `resolver-cli
+--context-only` (one narrow document on stdin, one facts document on
+stdout, then exit); the Python adapter is
+`strength_coach/prescribe/rust_context.py`.
+
+With `rust_resolver.enabled` on, the programme header takes its trained
+week, DUP cycle/plan and the `competition.window` field from this call
+(the competition date and days-until remain adapter calendar facts), and
+`features.injury_signal.compute` filters symptom entries known-as-of and
+reconciles each region's active status from `active_injury_regions`;
+tolerated-session and monitoring/review analytics stay Python display
+output. The overview and state `block_week` come from the same core
+context, and `programme_current` names the core context as the method for
+the trained week, DUP and competition facts. The output's
+`back_flare` is the latest known-as-of back-region reading (including a
+clean level-0 row); the dated back-flare state and per-candidate
+treatment remain in the full session derivation. A missing binary,
+timeout, non-zero exit or core rejection fails clear through the shared
+process runner, with no Python fallback; flag-off behaviour is unchanged.
+
+The wire schema version stays v25 and the narrow document introduces no
+new policy or owner: every field is a slimmed projection of a field
+above. Volume landmark/exposure, weekly spinal cost/cap and continuity
+calibration remain the next dependent stack. The review back-pattern
+prompt is a display-only `latest_symptom` read (not a prescription
+input), so it stays Python rather than a core-owned fact.
 
 
 ## Fixtures
@@ -1122,8 +1172,8 @@ Settings → Resolver → **Rust resolver** (`rust_resolver.*`):
 - `rust_resolver.cli_path` (default `rust/target/release/resolver-cli`,
   relative to the server working directory) and
   `rust_resolver.timeout_seconds` (default 30). The same binary and
-  timeout serve the read-only deload preview (below); there is no
-  separate configuration.
+  timeout serve the read-only deload preview and the programme/injury
+  context (below); there is no separate configuration.
 - `rust_resolver.seed_override` (default -1 = entropy; pins both
   resolver paths since issue #113 stage 3, key name historical) and the
   existing `rust_resolver.node_budget`.
@@ -1132,7 +1182,8 @@ Deployment on odroid-1: `cargo build --release` in `rust/` (or
 `cargo build --manifest-path rust/Cargo.toml --release -p resolver-cli`
 from the repo root), confirm the CLI path setting points at the built
 binary, then enable the flag. Nothing else to install; the server
-spawns the CLI per prescribe and per read-only deload preview.
+spawns the CLI per prescribe, per read-only deload preview and per
+read-only context derivation.
 The web service does not build the CLI:
 after any Rust change, rebuild it in the service checkout and restart
 the unit; restarting the service alone leaves the previous binary in

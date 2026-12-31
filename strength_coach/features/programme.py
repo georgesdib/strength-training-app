@@ -175,12 +175,19 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
     return out
 
 def header(
-    conn, on_date: str, *, live_plan: Mapping[str, Any] | None = None
+    conn, on_date: str, *, live_plan: Mapping[str, Any] | None = None,
+    core_context: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Read-only programme context for Today and intelligence (WP4).
 
     Uses the profile anchor, the trained-week query, effective settings and the deload
     decisions only: no full history or rule-context load, and it is never an evaluator input.
+
+    With the Rust resolver flag on, the trained week, DUP cycle/plan and the
+    competition window come from the narrow core context (``rust_context``); a
+    caller that already holds that context may pass it as ``core_context``.
+    Flag-off keeps the Python helpers unchanged. A missing binary, timeout or
+    core rejection fails clear.
     """
     from strength_coach.prescribe import top_set as top_set_mod
     from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -198,28 +205,55 @@ def header(
         except ValueError:
             anchor = None
 
-    trained_week = (
-        trained_week_index(conn, str(anchor_raw), on_date) if anchor else None
-    )
-    out: dict[str, Any] = {"trained_week": trained_week}
-
     undulation = resolved.undulation
-    if (
-        anchor is not None
-        and trained_week is not None
-        and trained_week >= 1
-        and undulation.enabled
-        and undulation.cycle_weeks > 0
-    ):
-        schemes = undulation.for_week(trained_week)
-        if schemes:
+    resolver_settings = ResolverSettings.load(conn, on_date)
+    rust_enabled = resolver_settings.rust_enabled
+    core_competition_window: str | None = None
+    if rust_enabled:
+        from strength_coach.prescribe import rust_context
+
+        if core_context is None:
+            core_context = rust_context.read_only_context(conn, on_date)
+        trained_week = core_context.get("block_week")
+        out: dict[str, Any] = {"trained_week": trained_week}
+        dup = core_context.get("dup")
+        if isinstance(dup, Mapping) and dup.get("plan"):
+            plan = {str(item.get("layer")): str(item.get("scheme_name"))
+                    for item in dup["plan"] if isinstance(item, Mapping)}
             out["dup"] = {
                 "enabled": True,
                 "cycle_weeks": int(undulation.cycle_weeks),
-                "cycle_week": ((trained_week - 1) % undulation.cycle_weeks) + 1,
-                "main_scheme": schemes.get("main"),
-                "accessory_scheme": schemes.get("accessory"),
+                "cycle_week": int(dup["cycle_week"]),
+                "main_scheme": plan.get("main"),
+                "accessory_scheme": plan.get("accessory"),
             }
+        core_competition_window = core_context.get("competition_window")
+        if core_competition_window not in ("none", "peak", "taper"):
+            raise ValueError(
+                "Rust read-only context returned an invalid competition window"
+            )
+    else:
+        trained_week = (
+            trained_week_index(conn, str(anchor_raw), on_date) if anchor else None
+        )
+        out = {"trained_week": trained_week}
+        undulation = resolved.undulation
+        if (
+            anchor is not None
+            and trained_week is not None
+            and trained_week >= 1
+            and undulation.enabled
+            and undulation.cycle_weeks > 0
+        ):
+            schemes = undulation.for_week(trained_week)
+            if schemes:
+                out["dup"] = {
+                    "enabled": True,
+                    "cycle_weeks": int(undulation.cycle_weeks),
+                    "cycle_week": ((trained_week - 1) % undulation.cycle_weeks) + 1,
+                    "main_scheme": schemes.get("main"),
+                    "accessory_scheme": schemes.get("accessory"),
+                }
 
     # Ask for the diagnostics: a failed spinal evaluation is a safety input that could not
     # run, and the header must not report it as an unremarkable "none" (DEC-PROGRAMME-14).
@@ -228,7 +262,7 @@ def header(
     # rejection fails clear; flag-off the Python helpers below remain the
     # display authority, unchanged.
     reactive_diagnostics: dict[str, Any] = {}
-    if ResolverSettings.load(conn, on_date).rust_enabled:
+    if rust_enabled:
         from strength_coach.prescribe import rust_deload
 
         preview = rust_deload.deload_preview(conn, on_date)
@@ -345,8 +379,12 @@ def header(
             current = None
         if competition is not None and current is not None:
             days = (competition - current).days
-            window = top_set_mod.competition_window(
-                competition.isoformat(), on_date, ResolverSettings.load(conn, on_date)
+            window = (
+                core_competition_window
+                if rust_enabled
+                else top_set_mod.competition_window(
+                    competition.isoformat(), on_date, resolver_settings
+                )
             )
             out["competition"] = {
                 "date": competition.isoformat(),

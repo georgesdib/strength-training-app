@@ -660,7 +660,8 @@ def irritant_exercises(
 
 def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
             ramp_week: int | None = None,
-            known_as_of: bool = False) -> InjurySignal:
+            known_as_of: bool = False,
+            core_context: Mapping[str, Any] | None = None) -> InjurySignal:
     """Build the general signal and one per configured region.
 
     ``known_as_of`` additionally requires each symptom entry to have been
@@ -670,14 +671,23 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
     letting it vote there empties pools the athlete actually trained
     from (issue #80 P3 corpus). Default off preserves production
     semantics, where the declared ``logged_on`` date governs.
+
+    With the Rust resolver flag on, entries are also filtered known-as-of and
+    each region's active status is reconciled with the core's read-only context
+    (known-as-of semantics); the tolerated-session and monitoring/review
+    analytics stay Python display output. A caller that already holds the core
+    context may pass it as ``core_context``.
     """
     cfg = config if config is not None else InjuryConfig.load()
     if not cfg.regions:
         return InjurySignal(
             STATUS_UNKNOWN, "no injury regions are configured", (), ramp_week
         )
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    rust_enabled = ResolverSettings.load(conn, on_date).rust_enabled
     entries = queries.symptom_entries(conn)
-    if known_as_of:
+    if known_as_of or rust_enabled:
         entries = [
             entry for entry in entries
             if str(entry.get("created_at") or "")[:10] <= str(on_date)[:10]
@@ -689,6 +699,30 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
         for rule in cfg.regions.values()
         if rule.signal_enabled
     )
+    if rust_enabled:
+        from dataclasses import replace
+
+        from strength_coach.prescribe import rust_context
+
+        if core_context is None:
+            core_context = rust_context.read_only_context(conn, on_date)
+        core_active = set(core_context.get("active_injury_regions") or ())
+        reconciled = []
+        for signal in signals:
+            if signal.region in core_active:
+                reconciled.append(replace(
+                    signal, status=STATUS_ACTIVE,
+                    summary=("a flare is active under Rust core policy"
+                             + (f" (level {signal.latest_level})" if signal.latest_level is not None else "")),
+                ))
+            elif signal.status == STATUS_ACTIVE:
+                reconciled.append(replace(
+                    signal, status=STATUS_MONITORING,
+                    summary="no active flare under Rust core policy; monitoring evidence retained",
+                ))
+            else:
+                reconciled.append(signal)
+        signals = tuple(reconciled)
     return InjurySignal(
         status=_aggregate_status(signals),
         summary=_aggregate_summary(signals),

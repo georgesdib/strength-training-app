@@ -77,6 +77,7 @@ pub mod modifiers;
 pub mod output;
 pub mod prepare;
 pub mod programme;
+pub mod read_only_context;
 pub mod resolve;
 pub mod rir;
 pub mod role_quality;
@@ -99,6 +100,7 @@ use serde::{Deserialize, Serialize};
 pub use deload::{DeloadDocument, DerivedDeload};
 pub use input::{ResolverInput, SetFlag, VbtInput, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
+pub use read_only_context::{ReadOnlyContextDocument, ReadOnlyContextOutput};
 pub use rir::{Rir, WorkingRir};
 pub use vbt::{VbtCalibrationOut, VbtDocument};
 
@@ -299,6 +301,16 @@ pub fn derive_deload_document(document: &DeloadDocument) -> Result<DerivedDeload
 pub fn run_deload_document_json(json: &str) -> Result<DerivedDeload, ErrorDocument> {
     let document = parse_deload_document(json).map_err(ErrorDocument::from)?;
     derive_deload_document(&document).map_err(ErrorDocument::from)
+}
+
+/// Parse and derive the narrow read-only programme and injury context.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] for an unsupported schema version or a
+/// malformed context document, exactly as the CLI shell emits it.
+pub fn run_read_only_context_json(json: &str) -> Result<ReadOnlyContextOutput, ErrorDocument> {
+    let document: ReadOnlyContextDocument = parse_versioned(json).map_err(ErrorDocument::from)?;
+    read_only_context::derive(&document).map_err(ErrorDocument::from)
 }
 
 /// Convenience for shells: JSON text in, output-or-error document out.

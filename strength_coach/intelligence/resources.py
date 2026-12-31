@@ -178,6 +178,13 @@ PROGRAMME_MODULES = (
     "strength_coach.prescribe.top_set.competition_window",
     "strength_coach.features.breaks.active_on",
 )
+PROGRAMME_CORE_METHOD = "strength_coach.prescribe.rust_context.read_only_context"
+PROGRAMME_CORE_MODULES = (
+    "strength_coach.settings_profile.state",
+    "strength_coach.features.programme.header",
+    PROGRAMME_CORE_METHOD,
+    "strength_coach.features.breaks.active_on",
+)
 
 
 def programme_current(
@@ -191,10 +198,18 @@ def programme_current(
         today = (clock.today() if clock is not None else dt.date.today()).isoformat()
         execution = execution_context(conn, config, clock=clock)
         state = settings_profile.state(conn, today)
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+        rust_enabled = ResolverSettings.load(conn, today).rust_enabled
         header = programme.header(conn, today)
         deload_state = header["deload"]
         evaluation = deload_state.get("evaluation") or {}
         active = breaks.as_dict(breaks.active_on(conn, today))
+        competition_method = (
+            PROGRAMME_CORE_METHOD
+            if rust_enabled
+            else "strength_coach.prescribe.top_set.competition_window"
+        )
 
         facts = {
             "profile": FactBlock(
@@ -209,17 +224,23 @@ def programme_current(
             "trained_week": FactBlock(
                 value=header.get("trained_week"),
                 basis="derived",
-                method="strength_coach.rules.context.trained_week_index",
+                method=(
+                    PROGRAMME_CORE_METHOD if rust_enabled
+                    else "strength_coach.rules.context.trained_week_index"
+                ),
             ),
             "dup": FactBlock(
                 value=header.get("dup"),
                 basis="derived",
-                method="strength_coach.prescribe.undulation.Undulation.for_week",
+                method=(
+                    PROGRAMME_CORE_METHOD if rust_enabled
+                    else "strength_coach.prescribe.undulation.Undulation.for_week"
+                ),
             ),
             "competition": FactBlock(
                 value=header.get("competition"),
                 basis="derived",
-                method="strength_coach.prescribe.top_set.competition_window",
+                method=competition_method,
             ),
             "deload": FactBlock(
                 value={
@@ -285,7 +306,7 @@ def programme_current(
                 capability=PROGRAMME_RESOURCE,
                 version=PROGRAMME_VERSION,
                 arguments={},
-                modules=PROGRAMME_MODULES,
+                modules=PROGRAMME_CORE_MODULES if rust_enabled else PROGRAMME_MODULES,
             ),
             generated_at=execution.generated_at,
         )
