@@ -306,6 +306,16 @@ def test_ui_linked_docs_have_related_footer(server):
     assert isinstance(state["e1rm_override_ledger"], list)
 
 
+def test_state_and_overview_use_the_programme_block_week_helper(server, monkeypatch):
+    monkeypatch.setattr(
+        web_server, "_programme_block_week", lambda conn, day: (9, None)
+    )
+    for path in ("/api/state", "/api/overview"):
+        status, body = get(server, path)
+        assert status == 200
+        assert json.loads(body)["block_week"] == 9, path
+
+
 def test_form_trend_endpoint_is_read_only(server):
     status, body = get(server, "/api/form-trend?weeks=4&date=2024-02-01")
     assert status == 200

@@ -1051,10 +1051,14 @@ stdout, then exit); the Python adapter is
 `strength_coach/prescribe/rust_context.py`.
 
 With `rust_resolver.enabled` on, the programme header takes its trained
-week, DUP cycle/plan and top-level `competition_window` from this call,
-and `features.injury_signal.compute` reconciles each region's active
-status from `active_injury_regions`; tolerated-session and
-monitoring/review analytics stay Python display output. The output's
+week, DUP cycle/plan and the `competition.window` field from this call
+(the competition date and days-until remain adapter calendar facts), and
+`features.injury_signal.compute` filters symptom entries known-as-of and
+reconciles each region's active status from `active_injury_regions`;
+tolerated-session and monitoring/review analytics stay Python display
+output. The overview and state `block_week` come from the same core
+context, and `programme_current` names the core context as the method for
+the trained week, DUP and competition facts. The output's
 `back_flare` is the latest known-as-of back-region reading (including a
 clean level-0 row); the dated back-flare state and per-candidate
 treatment remain in the full session derivation. A missing binary,
@@ -1063,13 +1067,10 @@ process runner, with no Python fallback; flag-off behaviour is unchanged.
 
 The wire schema version stays v25 and the narrow document introduces no
 new policy or owner: every field is a slimmed projection of a field
-above. Remaining #145 surfaces still on Python flag-on: the header's
-`competition.window` field (the new top-level `competition_window` is
-not yet read by a consumer), `programme_current`'s method provenance
-(`trained_week_index`, `Undulation.for_week`,
-`top_set.competition_window`), and the overview/state `block_week` from
-`RuleContext`. Volume landmark/exposure, weekly spinal cost/cap and
-continuity calibration remain the next dependent stack.
+above. Volume landmark/exposure, weekly spinal cost/cap and continuity
+calibration remain the next dependent stack. The review back-pattern
+prompt is a display-only `latest_symptom` read (not a prescription
+input), so it stays Python rather than a core-owned fact.
 
 
 ## Fixtures

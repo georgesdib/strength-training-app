@@ -175,7 +175,8 @@ def build_programme(conn, *, start: str | None = None, weeks: int = 4,
     return out
 
 def header(
-    conn, on_date: str, *, live_plan: Mapping[str, Any] | None = None
+    conn, on_date: str, *, live_plan: Mapping[str, Any] | None = None,
+    core_context: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Read-only programme context for Today and intelligence (WP4).
 
@@ -183,10 +184,10 @@ def header(
     decisions only: no full history or rule-context load, and it is never an evaluator input.
 
     With the Rust resolver flag on, the trained week, DUP cycle/plan and the
-    top-level ``competition_window`` come from the narrow core context
-    (``rust_context``). The ``competition`` block's ``window`` field still comes
-    from the Python helper, and flag-off keeps the Python helpers unchanged. A
-    missing binary, timeout or core rejection fails clear.
+    competition window come from the narrow core context (``rust_context``); a
+    caller that already holds that context may pass it as ``core_context``.
+    Flag-off keeps the Python helpers unchanged. A missing binary, timeout or
+    core rejection fails clear.
     """
     from strength_coach.prescribe import top_set as top_set_mod
     from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -205,11 +206,14 @@ def header(
             anchor = None
 
     undulation = resolved.undulation
-    rust_enabled = ResolverSettings.load(conn, on_date).rust_enabled
+    resolver_settings = ResolverSettings.load(conn, on_date)
+    rust_enabled = resolver_settings.rust_enabled
+    core_competition_window: str | None = None
     if rust_enabled:
         from strength_coach.prescribe import rust_context
 
-        core_context = rust_context.read_only_context(conn, on_date)
+        if core_context is None:
+            core_context = rust_context.read_only_context(conn, on_date)
         trained_week = core_context.get("block_week")
         out: dict[str, Any] = {"trained_week": trained_week}
         dup = core_context.get("dup")
@@ -223,7 +227,11 @@ def header(
                 "main_scheme": plan.get("main"),
                 "accessory_scheme": plan.get("accessory"),
             }
-        out["competition_window"] = core_context.get("competition_window")
+        core_competition_window = core_context.get("competition_window")
+        if core_competition_window not in ("none", "peak", "taper"):
+            raise ValueError(
+                "Rust read-only context returned an invalid competition window"
+            )
     else:
         trained_week = (
             trained_week_index(conn, str(anchor_raw), on_date) if anchor else None
@@ -371,8 +379,12 @@ def header(
             current = None
         if competition is not None and current is not None:
             days = (competition - current).days
-            window = top_set_mod.competition_window(
-                competition.isoformat(), on_date, ResolverSettings.load(conn, on_date)
+            window = (
+                core_competition_window
+                if rust_enabled
+                else top_set_mod.competition_window(
+                    competition.isoformat(), on_date, resolver_settings
+                )
             )
             out["competition"] = {
                 "date": competition.isoformat(),

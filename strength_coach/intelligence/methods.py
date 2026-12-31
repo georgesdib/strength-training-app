@@ -27,7 +27,7 @@ from strength_coach.features import (
     vbt_performance,
     volume,
 )
-from strength_coach.prescribe import top_set, undulation, volume_budget
+from strength_coach.prescribe import rust_context, top_set, undulation, volume_budget
 from strength_coach.rules import context as rules_context
 from strength_coach.store import queries
 from strength_coach.utils import exercises
@@ -65,6 +65,7 @@ METHODS: dict[str, Callable[..., object]] = {
     "strength_coach.rules.context.trained_week_index": rules_context.trained_week_index,
     "strength_coach.prescribe.undulation.Undulation.for_week": undulation.Undulation.for_week,
     "strength_coach.prescribe.top_set.competition_window": top_set.competition_window,
+    "strength_coach.prescribe.rust_context.read_only_context": rust_context.read_only_context,
 }
 
 

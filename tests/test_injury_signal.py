@@ -10,12 +10,14 @@ The properties that matter:
 from __future__ import annotations
 
 import copy
+import datetime as dt
 from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 from conftest import make_training
 
+from strength_coach import settings_profile
 from strength_coach.features import injury_signal
 from strength_coach.rules import RuleContext
 from strength_coach.store import db, importer, queries, repositories
@@ -511,3 +513,88 @@ def test_a_clear_reading_between_flares_starts_a_new_episode():
 
     assert region.prior_flares == 1
     assert region.window_days == CONFIG.regions["low_back"].window_days(1)
+
+
+def _core_context(*, active=()) -> dict:
+    return {
+        "schema_version": 25,
+        "block_week": 1,
+        "dup": None,
+        "competition_window": "none",
+        "active_injury_regions": list(active),
+        "back_flare": None,
+    }
+
+
+def _enable_rust(conn) -> None:
+    settings_profile.save(
+        conn,
+        set_values={"rust_resolver.enabled": True},
+        effective_from="2000-01-01",
+    )
+
+
+def test_flag_on_active_regions_come_from_the_core(monkeypatch):
+    from strength_coach.prescribe import rust_context
+
+    monkeypatch.setattr(
+        rust_context,
+        "read_only_context",
+        lambda conn, day: _core_context(active=["low_back"]),
+    )
+    with store_with() as store:
+        _enable_rust(store.connection)
+        signal = injury_signal.compute(store.connection, "2024-03-01")
+    region = signal.region("low_back")
+    assert region.status == injury_signal.STATUS_ACTIVE
+    assert "Rust core policy" in region.summary
+
+
+def test_flag_on_filters_readings_recorded_after_the_date(monkeypatch):
+    from strength_coach.prescribe import rust_context
+
+    monkeypatch.setattr(
+        rust_context, "read_only_context", lambda conn, day: _core_context()
+    )
+    on_date = (dt.date.today() - dt.timedelta(days=30)).isoformat()
+    with store_with() as store:
+        conn = store.connection
+        log(conn, on_date, 2)
+        _enable_rust(conn)
+        region = injury_signal.compute(conn, on_date).region("low_back")
+    assert region.status == injury_signal.STATUS_UNKNOWN
+    assert region.latest_level is None
+
+
+def test_flag_on_reuses_a_supplied_core_context(monkeypatch):
+    from strength_coach.prescribe import rust_context
+
+    monkeypatch.setattr(
+        rust_context,
+        "read_only_context",
+        lambda conn, day: pytest.fail("compute must reuse the supplied core context"),
+    )
+    with store_with() as store:
+        _enable_rust(store.connection)
+        signal = injury_signal.compute(
+            store.connection,
+            dt.date.today().isoformat(),
+            core_context=_core_context(active=["low_back"]),
+        )
+    assert signal.region("low_back").status == injury_signal.STATUS_ACTIVE
+
+
+def test_flag_on_core_not_active_downgrades_python_active(monkeypatch):
+    from strength_coach.prescribe import rust_context
+
+    monkeypatch.setattr(
+        rust_context, "read_only_context", lambda conn, day: _core_context()
+    )
+    today = dt.date.today().isoformat()
+    with store_with() as store:
+        conn = store.connection
+        log(conn, today, 2)
+        _enable_rust(conn)
+        region = injury_signal.compute(conn, today).region("low_back")
+    assert region.status == injury_signal.STATUS_MONITORING
+    assert "no active flare under Rust core policy" in region.summary

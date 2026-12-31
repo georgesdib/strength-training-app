@@ -98,7 +98,7 @@ def deload_preview(
         context=deload_feature.DeloadContext(presentation=presentation),
     )
     derived = rust_prescriber.run_rust_deload_cli(
-        cli_path, float(settings.rust_timeout_seconds), document
+        cli_path, settings.rust_timeout_seconds, document
     )
     applied_raw = derived.get("applied")
     suggestion_raw = derived.get("suggestion")

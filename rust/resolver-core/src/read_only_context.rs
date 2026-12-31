@@ -166,11 +166,110 @@ pub fn derive(document: &ReadOnlyContextDocument) -> Result<ReadOnlyContextOutpu
 }
 
 #[cfg(test)]
+#[allow(clippy::pedantic)]
 mod tests {
+    use super::*;
+    use crate::input::{SymptomRow, UndulationLayer, UndulationWeek};
+
+    fn layer(layer: &str, scheme: &str) -> UndulationLayer {
+        UndulationLayer {
+            layer: layer.to_string(),
+            scheme_name: scheme.to_string(),
+        }
+    }
+
+    fn document() -> ReadOnlyContextDocument {
+        let input = crate::test_support::input();
+        ReadOnlyContextDocument {
+            schema_version: input.schema_version,
+            date: input.session.date,
+            calendar: input.calendar,
+            undulation: input.undulation,
+            competition: input.settings.competition,
+            safety: input.safety,
+        }
+    }
+
+    fn symptom(log_id: u64, logged_on: &str, recorded_on: &str, level: u8) -> SymptomRow {
+        SymptomRow {
+            log_id,
+            region: "low_back".to_string(),
+            logged_on: logged_on.to_string(),
+            recorded_on: recorded_on.to_string(),
+            timing: "morning".to_string(),
+            level,
+            attributed_session_id: None,
+            attributed_exercise_id: None,
+            attribution_confidence: None,
+        }
+    }
+
     #[test]
     fn rejects_unknown_schema_before_decoding_context_fields() {
         let error = crate::run_read_only_context_json(r#"{"schema_version":999}"#)
             .expect_err("unknown schema must fail closed");
         assert_eq!(error.error.code(), "unsupported_schema_version");
+    }
+
+    #[test]
+    fn derives_block_week_dup_and_competition_window() {
+        let mut doc = document();
+        doc.calendar.block_start_date = Some("2026-12-28".to_string());
+        doc.calendar.session_dates = vec!["2026-12-28".to_string(), "2027-01-04".to_string()];
+        doc.undulation.enabled = true;
+        doc.undulation.cycle_weeks = 2;
+        doc.undulation.weeks = vec![
+            UndulationWeek {
+                week: 1,
+                plan: vec![layer("main", "strength"), layer("accessory", "accessory")],
+            },
+            UndulationWeek {
+                week: 2,
+                plan: vec![layer("main", "maximal"), layer("accessory", "accessory")],
+            },
+        ];
+        doc.calendar.competition_date = Some("2027-01-10".to_string());
+
+        let output = derive(&doc).expect("context derives");
+        assert_eq!(output.block_week, Some(2));
+        let dup = output.dup.expect("dup cycle");
+        assert_eq!(dup.cycle_week, 2);
+        assert_eq!(dup.plan[0].layer, "main");
+        assert_eq!(dup.plan[0].scheme_name, "maximal");
+        assert_eq!(output.competition_window, "taper");
+
+        doc.calendar.competition_date = Some("2027-01-30".to_string());
+        let output = derive(&doc).expect("context derives");
+        assert_eq!(output.competition_window, "peak");
+
+        doc.competition.override_enabled = false;
+        let output = derive(&doc).expect("context derives");
+        assert_eq!(output.competition_window, "none");
+    }
+
+    #[test]
+    fn derives_active_regions_and_known_as_of_back_flare() {
+        let mut doc = document();
+        let clean = derive(&doc).expect("context derives");
+        assert!(clean.active_injury_regions.is_empty());
+        assert_eq!(clean.back_flare.expect("back row").level, 0);
+
+        doc.safety
+            .symptom_rows
+            .push(symptom(2, "2027-01-03", "2027-01-03", 2));
+        let output = derive(&doc).expect("context derives");
+        assert_eq!(output.active_injury_regions, vec!["low_back".to_string()]);
+        let flare = output.back_flare.expect("back row");
+        assert_eq!(flare.level, 2);
+        assert_eq!(flare.severity, "full");
+        assert_eq!(flare.logged_on, "2027-01-03");
+
+        // A reading recorded after the context date is not known as of that date.
+        doc.safety
+            .symptom_rows
+            .push(symptom(3, "2027-01-04", "2027-01-05", 3));
+        let output = derive(&doc).expect("context derives");
+        assert_eq!(output.active_injury_regions, vec!["low_back".to_string()]);
+        assert_eq!(output.back_flare.expect("back row").level, 2);
     }
 }

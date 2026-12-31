@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -345,3 +346,116 @@ def test_header_surfaces_a_due_event_while_a_local_deload_is_active(monkeypatch)
         "pending": True,
     }
     assert "scheduled deload due 2024-01-15 to 2024-01-21" in header["deload"]["reason"]
+
+
+def _core_context(*, window: str = "taper", week: int = 5, active=()) -> dict[str, Any]:
+    return {
+        "schema_version": 25,
+        "block_week": week,
+        "dup": {
+            "cycle_week": 1,
+            "plan": [
+                {"layer": "main", "scheme_name": "strength"},
+                {"layer": "accessory", "scheme_name": "accessory"},
+            ],
+        },
+        "competition_window": window,
+        "active_injury_regions": list(active),
+        "back_flare": None,
+    }
+
+
+def _stub_deload_preview(monkeypatch) -> None:
+    from strength_coach.prescribe import rust_deload
+
+    monkeypatch.setattr(
+        rust_deload,
+        "deload_preview",
+        lambda conn, day: SimpleNamespace(
+            applied=None,
+            scheduled=None,
+            evaluation={"status": "disabled", "trigger": None, "failures": []},
+        ),
+    )
+
+
+def test_header_reads_programme_context_from_core_flag_on(monkeypatch) -> None:
+    from strength_coach.prescribe import rust_context, top_set
+
+    monkeypatch.setattr(
+        rust_context, "read_only_context", lambda conn, day: _core_context()
+    )
+    _stub_deload_preview(monkeypatch)
+    monkeypatch.setattr(
+        top_set,
+        "competition_window",
+        lambda *args, **kwargs: pytest.fail(
+            "the flag-on header must not re-derive the competition window in Python"
+        ),
+    )
+    with store_with(competition_date="2024-02-01") as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"rust_resolver.enabled": True},
+            effective_from="2000-01-01",
+        )
+        header = programme.header(store.connection, "2024-01-15")
+    assert header["trained_week"] == 5
+    assert header["dup"] == {
+        "enabled": True,
+        "cycle_weeks": 4,
+        "cycle_week": 1,
+        "main_scheme": "strength",
+        "accessory_scheme": "accessory",
+    }
+    assert header["competition"]["window"] == "taper"
+    assert "competition_window" not in header
+
+
+def test_header_reuses_a_supplied_core_context(monkeypatch) -> None:
+    from strength_coach.prescribe import rust_context
+
+    monkeypatch.setattr(
+        rust_context,
+        "read_only_context",
+        lambda conn, day: pytest.fail("the header must reuse the supplied core context"),
+    )
+    _stub_deload_preview(monkeypatch)
+    with store_with() as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"rust_resolver.enabled": True},
+            effective_from="2000-01-01",
+        )
+        header = programme.header(
+            store.connection, "2024-01-15", core_context=_core_context()
+        )
+    assert header["trained_week"] == 5
+
+
+def test_programme_resource_attributes_core_context_flag_on(monkeypatch) -> None:
+    from strength_coach.prescribe import rust_context
+
+    monkeypatch.setattr(
+        rust_context, "read_only_context", lambda conn, day: _core_context()
+    )
+    _stub_deload_preview(monkeypatch)
+    with store_with(competition_date="2024-02-01") as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"rust_resolver.enabled": True},
+            effective_from="2000-01-01",
+        )
+        envelope = resources.programme_current(
+            store.connection,
+            config=enabled_config(),
+            clock=FixedClock(day=dt.date(2024, 1, 15)),
+        )
+    core_method = "strength_coach.prescribe.rust_context.read_only_context"
+    assert envelope.facts["trained_week"].method == core_method
+    assert envelope.facts["dup"].method == core_method
+    assert envelope.facts["competition"].method == core_method
+    services = dict(envelope.provenance.services)
+    assert core_method in services
+    assert "strength_coach.rules.context.trained_week_index" not in services
+    assert "strength_coach.prescribe.top_set.competition_window" not in services

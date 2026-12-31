@@ -123,18 +123,21 @@ export (adapter) → input document (JSON, schema v25)
 - Read-only programme and active-injury context flag-on comes from the
   same binary through `resolver-cli --context-only` over a narrow
   context-only document (issue #145): the programme header takes its
-  trained week, DUP cycle/plan and top-level `competition_window` from
-  the core, and `injury_signal.compute` reconciles each region's active
-  status from the core's `active_injury_regions`. The document carries
+  trained week, DUP cycle/plan and `competition.window` from the core,
+  and `injury_signal.compute` filters entries known-as-of and reconciles
+  each region's active status from the core's `active_injury_regions`;
+  the overview/state `block_week` and the `programme_current` method
+  provenance share the same core context. The document carries
   only the calendar, undulation, competition policy and bounded safety
   facts the shared `prepare` helpers read (no candidate pools, history
   or volume), and the core returns typed facts with no selection search.
   Tolerated-session and monitoring/review analytics stay Python display
   output. A missing binary, timeout or core rejection fails clear;
-  flag-off is unchanged. Remaining #145 surfaces (the header
-  `competition.window` field, `programme_current` method provenance, the
-  overview/state `block_week`, and the volume/spinal/continuity items)
-  stay on the Python helpers for now. Build/deploy: `rust/README.md`
+  flag-off is unchanged. Remaining #145 items (volume landmark/exposure,
+  weekly spinal cost/cap and continuity calibration) are the next
+  dependent stack; the review back-pattern prompt is a display-only
+  `latest_symptom` read, not a core-owned fact. Build/deploy:
+  `rust/README.md`
   ("Read-only programme and injury context (issue #145)") — the same
   binary, nothing extra to install.
 
