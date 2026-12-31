@@ -185,9 +185,12 @@ def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[s
         }
     if metric == "volume":
         frame = queries.clean_sets(conn, start=start.isoformat(), end=end.isoformat())
-        report = volume.compute(frame, on_date=end.isoformat())
         from strength_coach.prescribe.resolver_settings import ResolverSettings
-        if ResolverSettings.load(conn, end.isoformat()).rust_enabled:
+        rust_enabled = ResolverSettings.load(conn, end.isoformat()).rust_enabled
+        report = volume.compute(
+            frame, on_date=end.isoformat(), judge_landmarks=not rust_enabled
+        )
+        if rust_enabled:
             from strength_coach.prescribe import rust_volume, schedule
 
             core = rust_volume.read_only_volume_facts(
