@@ -955,6 +955,9 @@ def _history_document(
                 f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})",
                 (for_date, *query_ids),
             )
+        continuity_sets = fetch(
+            " AND s.occurred_on <= ? AND s.is_working_set = 1", (for_date,)
+        )
     rows_by_exercise: dict[str, list[dict[str, Any]]] = {}
     for row in group_rows:
         rows_by_exercise.setdefault(row["exercise_id"], []).append(row)
@@ -1047,11 +1050,6 @@ def _history_document(
         and row["velocity_mps"] is not None
         and row["velocity_mps"] > 0
     ]
-    if history_frame is None:
-        continuity_sets = fetch(
-            " AND s.occurred_on <= ? AND s.is_working_set = 1", (for_date,)
-        )
-
     overrides = [
         {
             "override_id": int(row["override_id"]),
