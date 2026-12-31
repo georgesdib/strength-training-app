@@ -78,6 +78,7 @@ pub mod output;
 pub mod prepare;
 pub mod programme;
 pub mod read_only_context;
+pub mod read_only_volume;
 pub mod resolve;
 pub mod rir;
 pub mod role_quality;
@@ -101,6 +102,7 @@ pub use deload::{DeloadDocument, DerivedDeload};
 pub use input::{ResolverInput, SetFlag, VbtInput, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
 pub use read_only_context::{ReadOnlyContextDocument, ReadOnlyContextOutput};
+pub use read_only_volume::ReadOnlyVolumeOutput;
 pub use rir::{Rir, WorkingRir};
 pub use vbt::{VbtCalibrationOut, VbtDocument};
 
@@ -301,6 +303,12 @@ pub fn derive_deload_document(document: &DeloadDocument) -> Result<DerivedDeload
 pub fn run_deload_document_json(json: &str) -> Result<DerivedDeload, ErrorDocument> {
     let document = parse_deload_document(json).map_err(ErrorDocument::from)?;
     derive_deload_document(&document).map_err(ErrorDocument::from)
+}
+
+/// Derive volume-history facts from a full resolver document without running selection.
+pub fn run_read_only_volume_json(json: &str) -> Result<ReadOnlyVolumeOutput, ErrorDocument> {
+    let input = parse_input(json).map_err(ErrorDocument::from)?;
+    read_only_volume::derive(&input).map_err(ErrorDocument::from)
 }
 
 /// Parse and derive the narrow read-only programme and injury context.
