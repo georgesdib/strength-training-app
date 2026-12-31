@@ -11,7 +11,7 @@ from contextlib import contextmanager
 import pytest
 from conftest import make_training
 
-from strength_coach.prescribe import build_prescription, catalogue, engine
+from strength_coach.prescribe import build_prescription, catalogue, engine, gather
 from strength_coach.store import db, importer, repositories
 
 ROWS = [
@@ -77,6 +77,22 @@ def _compare(conn, built, item) -> None:
         item.exercise_id, expected["load_kg"], resolved.load_kg,
     )
     assert expected["sets"] == resolved.sets, (item.exercise_id, expected, resolved.sets)
+
+
+def test_catalogue_shares_its_derived_build_state(monkeypatch):
+    """The catalogue must derive the dated build state once, not once per exercise."""
+    calls = []
+    real = gather.derived_inputs
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(gather, "derived_inputs", counting)
+    with store_with() as conn:
+        built = catalogue.build_catalogue(conn, for_date=TODAY, session_type="squat")
+    assert calls == [1]
+    assert built["exercises"]
 
 
 def test_the_catalogue_matches_the_online_resolver_for_a_planned_lift():

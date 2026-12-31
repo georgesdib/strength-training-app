@@ -2,8 +2,9 @@
 
 The phone must be able to substitute an exercise with no connection, and the replacement load is
 a training decision. So the server ships the *decision* — one entry per taxonomy exercise, built
-by the resolver itself through `engine.build_item` — and the phone applies only the deterministic
-tail: `round_down(base / epley_denominator(reps, rir), increment)`.
+by the resolver's own item builder against one shared context/derived-input pass — and the phone
+applies only the deterministic tail:
+`round_down(base / epley_denominator(reps, rir), increment)`.
 
 There is no second implementation of the load rules here. Each entry is the resolver's own output
 for that exercise, which is why the parity test can be exact rather than approximate.
@@ -28,8 +29,10 @@ from typing import Any
 
 from strength_coach.domain.e1rm import epley_denominator
 from strength_coach.prescribe import config as config_mod
-from strength_coach.prescribe import engine, loads, templates
+from strength_coach.prescribe import engine, gather, loads, templates
+from strength_coach.prescribe.store_view import StoreView
 from strength_coach.utils import exercises as exercises_mod
+from strength_coach.utils import pattern_registry
 
 CATALOGUE_VERSION = "load-catalogue/v1"
 
@@ -102,90 +105,99 @@ def build_catalogue(
 ) -> dict[str, Any]:
     """Build every entry the phone may need to substitute offline.
 
-    Cost is two `build_item` calls per taxonomy exercise against one shared history context, so
-    it stays a single pass over the same facts the plan build already loaded.
+    One `RuleContext`, calibration, `StoreView` and `DerivedInputs` pass serve the
+    whole catalogue; each entry then runs only the resolver's own item builder
+    (`engine.build_item_from_store`) against those shared facts.
     """
     resolved = thresholds if thresholds is not None else config_mod.Thresholds.load()
     template = templates.SessionTemplate.load(session_type)
+    from strength_coach.features import vbt_calibration
     from strength_coach.rules import RuleContext
 
-    context = RuleContext.from_store(conn, end=for_date, rep_ranges=template.rep_ranges())
-    from strength_coach.features import vbt_calibration
-
-    # One calibration for the whole catalogue; its lookup is what the plan's own attachment uses.
-    calibration = vbt_calibration.calibrate(context.sets)
-    exercises: dict[str, Any] = {}
-    history = context.sets
-    for position, exercise_id in enumerate(sorted(exercises_mod.taxonomy().entities)):
-        props = context.entity(exercise_id)
-        bodyweight = bool(props.get("bodyweight_type", False))
-        power = str(props.get("pattern")) == "power_jump"
-        increment = resolved.increment_for(exercise_id)
-        source = "power" if power else _load_source(props, essential=True)
-
-        equivalents = exercises_mod.history_equivalents(exercise_id)
-        has_history = (
-            not history.empty
-            and bool(history["exercise_id"].isin(equivalents).any())
+    view = StoreView.from_connection(conn, for_date)
+    with view.snapshot():
+        context = RuleContext.from_store(
+            conn, end=for_date, rep_ranges=template.rep_ranges(),
         )
-        if not has_history and not bodyweight and not power:
-            # No stored set can produce a base or a held load. The phone reads the null and asks
-            # the athlete for the weight instead of being given an invented one.
-            exercises[exercise_id] = {
-                "load_source": source,
-                "base_load_kg": None,
-                "accessory_load_kg": None,
-                "increment_kg": float(increment),
-                "bodyweight": False,
-                "power": False,
-            }
-            continue
+        # One calibration for the whole catalogue; its lookup is what the plan's own
+        # attachment uses.
+        calibration = vbt_calibration.calibrate(context.sets)
+        derived = gather.derived_inputs(view, window_days=resolved.e1rm_window_days)
+        registry = pattern_registry.registry_from_config(
+            getattr(view.config, "patterns", None), entities=context.entities,
+        )
+        exercises: dict[str, Any] = {}
+        history = context.sets
+        for position, exercise_id in enumerate(sorted(exercises_mod.taxonomy().entities)):
+            props = context.entity(exercise_id)
+            bodyweight = bool(props.get("bodyweight_type", False))
+            power = str(props.get("pattern")) == "power_jump"
+            increment = resolved.increment_for(exercise_id)
+            source = "power" if power else _load_source(props, essential=True)
 
-        essential_item, _ = engine.build_item(
-            conn, context, _slot(exercise_id, essential=True, props=props),
-            position, resolved, for_date, {}, template,
-            exercise_id=exercise_id,
-        )
-        entry = _entry(
-            essential_item,
-            essential=not bodyweight and not power,
-            increment_kg=increment,
-            bodyweight=bodyweight,
-            power=power,
-            load_source=source,
-        )
-        if not bodyweight and not power:
-            # The accessory path holds the last working load; reuse the resolver's own helper
-            # rather than re-deriving it here (the double-progression decision for a replacement
-            # is always hold_load).
-            found = engine._last_working_set(context, exercise_id)
-            entry["accessory_load_kg"] = (
-                loads.round_down(found[0], increment) if found is not None else None
+            equivalents = exercises_mod.history_equivalents(exercise_id)
+            has_history = (
+                not history.empty
+                and bool(history["exercise_id"].isin(equivalents).any())
             )
-        target = calibration.lookup(exercise_id, _REPS)
-        if target is not None and target.velocity_median is not None:
-            entry["vbt_target"] = {
-                "target_mps": float(target.velocity_median),
-                "low_mps": target.velocity_low,
-                "high_mps": target.velocity_high,
-                "rep_count": int(target.rep_count),
-                "scope": str(target.scope),
-                "n_sets": int(target.n_sets),
-                "n_sessions": int(target.n_sessions),
-            }
-        if context.symptom_flare is True and props.get("direct_erector", False):
-            # Ask the session's own dose modifier, with a set count above any cap, so the answer
-            # is the cap itself rather than a capped copy of the probe's shape.
-            probe, _ = engine.build_item(
-                conn, context,
-                _slot(exercise_id, essential=False, props=props, sets=_DOSE_PROBE_SETS),
+            if not has_history and not bodyweight and not power:
+                # No stored set can produce a base or a held load. The phone reads the null and asks
+                # the athlete for the weight instead of being given an invented one.
+                exercises[exercise_id] = {
+                    "load_source": source,
+                    "base_load_kg": None,
+                    "accessory_load_kg": None,
+                    "increment_kg": float(increment),
+                    "bodyweight": False,
+                    "power": False,
+                }
+                continue
+
+            essential_item, _ = engine.build_item_from_store(
+                derived, context, _slot(exercise_id, essential=True, props=props),
                 position, resolved, for_date, {}, template,
-                exercise_id=exercise_id,
+                exercise_id=exercise_id, registry=registry,
             )
-            dosed, _ = engine._apply_back_flare_dose((probe,), context, resolved)
-            entry["dose_load_kg"] = dosed[0].load_kg
-            entry["dose_sets_cap"] = int(dosed[0].sets)
-        exercises[exercise_id] = entry
+            entry = _entry(
+                essential_item,
+                essential=not bodyweight and not power,
+                increment_kg=increment,
+                bodyweight=bodyweight,
+                power=power,
+                load_source=source,
+            )
+            if not bodyweight and not power:
+                # The accessory path holds the last working load; reuse the resolver's own helper
+                # rather than re-deriving it here (the double-progression decision for a replacement
+                # is always hold_load).
+                found = engine._last_working_set(context, exercise_id)
+                entry["accessory_load_kg"] = (
+                    loads.round_down(found[0], increment) if found is not None else None
+                )
+            target = calibration.lookup(exercise_id, _REPS)
+            if target is not None and target.velocity_median is not None:
+                entry["vbt_target"] = {
+                    "target_mps": float(target.velocity_median),
+                    "low_mps": target.velocity_low,
+                    "high_mps": target.velocity_high,
+                    "rep_count": int(target.rep_count),
+                    "scope": str(target.scope),
+                    "n_sets": int(target.n_sets),
+                    "n_sessions": int(target.n_sessions),
+                }
+            if context.symptom_flare is True and props.get("direct_erector", False):
+                # Ask the session's own dose modifier, with a set count above any cap, so the answer
+                # is the cap itself rather than a capped copy of the probe's shape.
+                probe, _ = engine.build_item_from_store(
+                    derived, context,
+                    _slot(exercise_id, essential=False, props=props, sets=_DOSE_PROBE_SETS),
+                    position, resolved, for_date, {}, template,
+                    exercise_id=exercise_id, registry=registry,
+                )
+                dosed, _ = engine._apply_back_flare_dose((probe,), context, resolved)
+                entry["dose_load_kg"] = dosed[0].load_kg
+                entry["dose_sets_cap"] = int(dosed[0].sets)
+            exercises[exercise_id] = entry
 
     return {
         "catalogue_version": CATALOGUE_VERSION,

@@ -13,6 +13,12 @@
 
 ### Changed
 
+- **iOS load catalogue build.** Building the offline load catalogue now shares one
+  `StoreView`, `DerivedInputs`, `RuleContext`, VBT calibration and pattern
+  registry across all taxonomy exercises instead of rebuilding the derived inputs
+  for every exercise. On the live account (2026-12-30, hinge) the catalogue fell
+  from ~319 s to ~22 s.
+
 **Rust authority and VBT target calibration (schema v25).** The
 flagged Rust path no longer runs the independent Python validity
 preparation/check; the core returns the candidate facts conversion
