@@ -198,6 +198,7 @@ def header(
         except ValueError:
             anchor = None
 
+    undulation = resolved.undulation
     rust_enabled = ResolverSettings.load(conn, on_date).rust_enabled
     if rust_enabled:
         from strength_coach.prescribe import rust_context
