@@ -44,45 +44,85 @@ pub struct BackFlareContext {
     pub logged_on: String,
 }
 
-pub fn derive(document: &ReadOnlyContextDocument) -> Result<ReadOnlyContextOutput, ResolveError> {
+pub fn derive(
+    document: &ReadOnlyContextDocument,
+) -> Result<ReadOnlyContextOutput, ResolveError> {
     let block_week = prepare::block_week(&document.calendar, &document.date);
     let dup = if document.undulation.enabled && document.undulation.cycle_weeks > 0 {
         block_week.and_then(|week| {
             let cycle_week = ((week - 1) % document.undulation.cycle_weeks) + 1;
-            document.undulation.weeks.iter().find(|item| item.week == cycle_week)
+            document
+                .undulation
+                .weeks
+                .iter()
+                .find(|item| item.week == cycle_week)
                 .filter(|item| !item.plan.is_empty())
-                .map(|item| DupContext { cycle_week, plan: item.plan.clone() })
+                .map(|item| DupContext {
+                    cycle_week,
+                    plan: item.plan.clone(),
+                })
         })
-    } else { None };
+    } else {
+        None
+    };
+
     let window = prepare::competition_window(
-        document.calendar.competition_date.as_deref(), &document.date, document.competition
+        document.calendar.competition_date.as_deref(),
+        &document.date,
+        document.competition,
     );
     let competition_window = match window {
         CompetitionWindow::None => "none",
         CompetitionWindow::Peak => "peak",
         CompetitionWindow::Taper => "taper",
-    }.to_string();
+    }
+    .to_string();
+
     let day = prepare::validate_safety(&document.safety, &document.date)?;
     let mut active_injury_regions = Vec::new();
     for region in &document.safety.injury_regions {
-        if !region.signal_enabled { continue; }
-        if let Some(latest) = prepare::latest_symptom(&document.safety.symptom_rows, &region.region, day, true) {
-            let logged = Date::parse_prefix(&latest.logged_on).expect("validated symptom date");
-            if latest.level > 0 && day.days_between(logged) <= i64::from(region.max_entry_age_days) {
+        if !region.signal_enabled {
+            continue;
+        }
+        if let Some(latest) = prepare::latest_symptom(
+            &document.safety.symptom_rows,
+            &region.region,
+            day,
+            true,
+        ) {
+            let logged =
+                Date::parse_prefix(&latest.logged_on).expect("validated symptom date");
+            if latest.level > 0
+                && day.days_between(logged) <= i64::from(region.max_entry_age_days)
+            {
                 active_injury_regions.push(region.region.clone());
             }
         }
     }
+
     let back_flare = prepare::latest_symptom(
-        &document.safety.symptom_rows, &document.safety.flare_policy.back_region, day, true
-    ).map(|row| BackFlareContext {
+        &document.safety.symptom_rows,
+        &document.safety.flare_policy.back_region,
+        day,
+        true,
+    )
+    .map(|row| BackFlareContext {
         level: row.level,
-        severity: format!("{:?}", prepare::severity(row.level, &document.safety.flare_policy)).to_lowercase(),
+        severity: format!(
+            "{:?}",
+            prepare::severity(row.level, &document.safety.flare_policy)
+        )
+        .to_lowercase(),
         logged_on: row.logged_on.clone(),
     });
+
     Ok(ReadOnlyContextOutput {
         schema_version: document.schema_version,
-        block_week, dup, competition_window, active_injury_regions, back_flare,
+        block_week,
+        dup,
+        competition_window,
+        active_injury_regions,
+        back_flare,
     })
 }
 
