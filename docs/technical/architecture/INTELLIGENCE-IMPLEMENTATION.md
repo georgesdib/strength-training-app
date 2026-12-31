@@ -146,9 +146,12 @@ whichever authority the header uses and never derive a second decision. The over
 programme-summary projections report `active` for both header states `active` and `suggested`
 (a due, unanswered scheduled event was previously a present decision on those read-only
 surfaces), while the programme resource keeps `active` only for the header's `active` status.
-`block_week` carries the header's `calendar_week`, and the reactive evaluation is carried only
-when it failed, in the header's `{status, failures}` shape. `features.deload.decision` is no
-longer in the method allow-list.
+`trigger` and `reason` are the header's, so the old combined `scheduled+reactive` label is not
+produced, and a due scheduled event the athlete dismissed or deferred now reports inactive,
+matching the header's `none`, instead of as a present decision. `block_week` carries the
+header's `calendar_week` (set whenever an anchor exists, even with no deload), and the reactive
+evaluation is carried only when it failed, in the header's `{status, failures}` shape.
+`features.deload.decision` is no longer in the method allow-list.
 
 ## 5. Execution and failure policy
 
