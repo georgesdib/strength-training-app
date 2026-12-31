@@ -7,7 +7,7 @@
 //!   search occupies its own process and blocks nothing else.
 //! * **`--prepare-only`**: a full resolver input on stdin, the prepared input document
 //!   on stdout. Runs every core preparation derivation but no candidate selection.
-//! * **`--vbt-only**: the narrow VBT calibration input on stdin, the calibration
+//! * **`--vbt-only`**: the narrow VBT calibration input on stdin, the calibration
 //!   document on stdout.
 //! * **`--deload-only`**: the narrow deload-only document (issue #126 item 1) on stdin,
 //!   the structured deload facts on stdout. Read-only: no selection search runs. The
