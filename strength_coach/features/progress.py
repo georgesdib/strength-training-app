@@ -189,8 +189,15 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8,
             "n": len(points),
         },
         "volume": [
-            {"pattern": row["pattern"], "average": row["average"],
-             "status": row["status"], "mrv": row["mrv"]}
+            {
+                **{
+                    "pattern": row["pattern"],
+                    "average": row["average"],
+                    "status": row["status"],
+                    "mrv": row["mrv"],
+                },
+                **({"core_average": row["core_average"]} if "core_average" in row else {}),
+            }
             for row in volume["patterns"]
         ],
         "volume_sessions": volume.get("source_sessions") or [],
