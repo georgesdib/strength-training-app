@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::dates::Date;
-use crate::input::{CalendarInput, CompetitionSettings, FlarePolicy, SafetyInput, UndulationInput};
+use crate::input::{CalendarInput, CompetitionSettings, SafetyInput, UndulationInput};
 use crate::prepare::{self, CompetitionWindow};
 use crate::ResolveError;
 
