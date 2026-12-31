@@ -8995,20 +8995,79 @@ class Handler(BaseHTTPRequestHandler):
         return {"on_date": on_date, "window_weeks": weeks, **report}
 
     def _exposure(self, conn, day: str) -> dict:
-        report = exposure_ratio_feature.compute(conn, day).as_dict()
         from strength_coach.prescribe.resolver_settings import ResolverSettings
         if not ResolverSettings.load(conn, day).rust_enabled:
-            return report
+            return exposure_ratio_feature.compute(conn, day).as_dict()
+
         from strength_coach.prescribe import rust_volume
 
         session_type = schedule_mod.next_session_type(conn, day)
-        facts = rust_volume.read_only_volume_facts(conn, day, session_type).get("exposure") or {}
-        # The core owns decision-bearing acute/chronic counts, ratio, abstentions and signal.
-        for key in ("acute_hard_sets", "chronic_hard_sets", "ratio", "signal", "abstain", "groups"):
-            if key in facts:
-                report[key] = facts[key]
-        report["active"] = report.get("signal") in {"high", "low"}
-        return report
+        facts = rust_volume.read_only_volume_facts(conn, day, session_type)["exposure"]
+        cfg = exposure_ratio_feature.ExposureConfig.load()
+        target = datetime.date.fromisoformat(day)
+        acute_start, acute_end, chronic_start, chronic_end = exposure_ratio_feature._window(
+            target, cfg
+        )
+        previous_start, previous_end, previous_chronic_start, previous_chronic_end = (
+            exposure_ratio_feature._window(target - datetime.timedelta(days=7), cfg)
+        )
+        frame = queries.clean_sets(
+            conn,
+            start=min(chronic_start, previous_chronic_start).isoformat(),
+            end=acute_end.isoformat(),
+        )
+        if not frame.empty:
+            frame = frame[frame["is_working_set"]].copy()
+        previous_ratio = exposure_ratio_feature._ratio(
+            exposure_ratio_feature._count(frame, previous_start, previous_end, cfg),
+            exposure_ratio_feature._count(
+                frame, previous_chronic_start, previous_chronic_end, cfg
+            ),
+            cfg,
+        )
+        sessions = exposure_ratio_feature._sessions_in(frame, chronic_start, chronic_end)
+        coverage = exposure_ratio_feature._coverage_in(frame, chronic_start, chronic_end)
+        gap = exposure_ratio_feature._gap_days(frame, chronic_start, chronic_end)
+        ratio = facts.get("ratio")
+        signal = facts.get("signal")
+        advisories = []
+        if signal == "low" and previous_ratio is not None and previous_ratio <= cfg.low_ratio:
+            advisories.append(
+                "low exposure: the last two weeks are at or below "
+                f"{cfg.low_ratio:g} of the preceding four-week average. This may reflect missed "
+                "sessions, a deload or intentional rest; low exposure alone is not evidence of "
+                "under-stimulation"
+            )
+        return {
+            "on_date": day,
+            "windows": {
+                "acute": {"start": acute_start.isoformat(), "end": acute_end.isoformat()},
+                "chronic": {"start": chronic_start.isoformat(), "end": chronic_end.isoformat()},
+            },
+            "acute_hard_sets": facts.get("acute_hard_sets", 0),
+            "chronic_hard_sets": facts.get("chronic_hard_sets", 0),
+            "baseline": (
+                facts.get("chronic_hard_sets", 0) / (cfg.chronic_days / 7.0)
+                if facts.get("chronic_hard_sets", 0) else 0.0
+            ),
+            "ratio": ratio,
+            "previous_ratio": previous_ratio,
+            "coverage": round(coverage, 3),
+            "sessions": sessions,
+            "signal": signal,
+            "active": signal in {"high", "low"},
+            "abstain": facts.get("abstain") or [],
+            "flags": {
+                "gap_days": gap,
+                "effort_max_rir": cfg.effort_max_rir,
+                "high_ratio": cfg.high_ratio,
+                "low_ratio": cfg.low_ratio,
+                "min_sessions": cfg.min_sessions,
+                "min_coverage": cfg.min_coverage,
+            },
+            "groups": facts.get("groups") or [],
+            "advisories": advisories,
+        }
 
     def _continuity(self, conn, day: str | None = None) -> dict:
         on_date = day or datetime.date.today().isoformat()
