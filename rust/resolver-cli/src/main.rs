@@ -1,12 +1,13 @@
 //! `resolver-cli`: thin JSON stdin -> JSON stdout shell over `resolver-core`.
 //!
-//! Three modes, one binary (the server's `rust_resolver.cli_path` names it for all):
+//! Four modes, one binary (the server's `rust_resolver.cli_path` names it for all):
 //!
 //! * **Full resolve** (no arguments): one session document on stdin, one output
 //!   document on stdout, then exit. This is the prescription path; a long selection
 //!   search occupies its own process and blocks nothing else.
 //! * **`--vbt-only`**: the narrow VBT calibration input on stdin, the calibration
 //!   document on stdout.
+//! * **`--context-only`**: the narrow programme/injury context document on stdin, the core-derived context on stdout.
 //! * **`--deload-only`**: the narrow deload-only document (issue #126 item 1) on stdin,
 //!   the structured deload facts on stdout. Read-only: no selection search runs. The
 //!   programme header uses this one-shot mode through the Python adapter.
@@ -23,6 +24,7 @@ enum Mode {
     Full,
     VbtOnly,
     DeloadOnly,
+    ContextOnly,
 }
 
 fn main() -> ExitCode {
@@ -31,8 +33,9 @@ fn main() -> ExitCode {
         [] => Mode::Full,
         [arg] if arg == "--vbt-only" => Mode::VbtOnly,
         [arg] if arg == "--deload-only" => Mode::DeloadOnly,
+        [arg] if arg == "--context-only" => Mode::ContextOnly,
         _ => {
-            eprintln!("usage: resolver-cli [--vbt-only | --deload-only]");
+            eprintln!("usage: resolver-cli [--vbt-only | --deload-only | --context-only]");
             return ExitCode::from(2);
         }
     };
@@ -51,6 +54,10 @@ fn main() -> ExitCode {
             Err(error) => (serde_json::to_string(&error), 2),
         },
         Mode::DeloadOnly => match resolver_core::run_deload_document_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::ContextOnly => match resolver_core::run_read_only_context_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
         },
