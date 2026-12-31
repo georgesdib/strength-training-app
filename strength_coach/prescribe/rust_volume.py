@@ -12,48 +12,41 @@ def _fail(message: str) -> ValueError:
     return ValueError(f"Rust read-only volume returned {message}")
 
 
+def _require_keys(value: Any, keys: tuple[str, ...]) -> dict[str, Any]:
+    """Require a JSON object carrying every key in `keys`."""
+    if not isinstance(value, dict) or not set(keys) <= set(value):
+        raise _fail("incomplete volume facts")
+    return value
+
+
 def _validate_volume_output(result: Any, schema_version: Any) -> dict[str, Any]:
     """Check the narrow Rust volume output shape; malformed output fails closed."""
     if not isinstance(result, dict):
         raise _fail("a non-object document")
     if result.get("schema_version") != schema_version:
         raise _fail("a mismatched schema version")
-    weekly = result.get("weekly_volume")
-    if not isinstance(weekly, dict) or not {
-        "groups", "band_low_total_sets", "band_high_total_sets"
-    } <= set(weekly):
-        raise _fail("incomplete weekly budget facts")
-    if not isinstance(weekly["groups"], list):
-        raise _fail("invalid weekly budget groups")
-    for row in weekly["groups"]:
-        if not isinstance(row, dict) or not {
-            "group", "target_sets", "done_sets"
-        } <= set(row):
-            raise _fail("invalid weekly budget group row")
-    under_mev = result.get("under_mev")
-    if not isinstance(under_mev, list):
-        raise _fail("invalid under-MEV facts")
-    for row in under_mev:
-        if not isinstance(row, dict) or not {
-            "group", "mev", "average_sets", "weeks", "status", "blocked_region"
-        } <= set(row):
-            raise _fail("invalid under-MEV group row")
-    exposure = result.get("exposure")
-    if not isinstance(exposure, dict) or not {
-        "acute_hard_sets", "chronic_hard_sets", "ratio", "signal", "abstain", "groups"
-    } <= set(exposure):
-        raise _fail("incomplete exposure facts")
+    weekly = _require_keys(
+        result.get("weekly_volume"),
+        ("groups", "band_low_total_sets", "band_high_total_sets"),
+    )
+    exposure = _require_keys(
+        result.get("exposure"),
+        ("acute_hard_sets", "chronic_hard_sets", "ratio", "signal", "abstain", "groups"),
+    )
+    for rows, keys in (
+        (weekly["groups"], ("group", "target_sets", "done_sets")),
+        (result.get("under_mev"), ("group", "mev", "average_sets", "weeks", "status", "blocked_region")),
+        (exposure["groups"], ("group", "acute_hard_sets", "chronic_hard_sets", "baseline", "ratio", "signal")),
+    ):
+        if not isinstance(rows, list):
+            raise _fail("invalid volume rows")
+        for row in rows:
+            if not isinstance(row, dict) or not set(keys) <= set(row):
+                raise _fail("invalid volume row")
     if exposure["signal"] not in {"high", "normal", "low", "unknown"}:
         raise _fail("an invalid exposure signal")
     if not isinstance(exposure["abstain"], list):
         raise _fail("invalid exposure abstentions")
-    if not isinstance(exposure["groups"], list):
-        raise _fail("invalid exposure groups")
-    for row in exposure["groups"]:
-        if not isinstance(row, dict) or not {
-            "group", "acute_hard_sets", "chronic_hard_sets", "baseline", "ratio", "signal"
-        } <= set(row):
-            raise _fail("invalid exposure group row")
     return result
 
 
