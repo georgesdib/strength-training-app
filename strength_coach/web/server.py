@@ -5454,9 +5454,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/exposure":
             query = parse_qs(urlparse(self.path).query)
             day = query.get("date", [None])[0] or datetime.date.today().isoformat()
-            self._json(200, self._with_conn(
-                lambda c: exposure_ratio_feature.compute(c, day).as_dict()
-            ))
+            self._json(200, self._with_conn(lambda c: self._exposure(c, day)))
         elif path == "/api/shadow":
             query = parse_qs(urlparse(self.path).query)
             day = query.get("date", [None])[0] or datetime.date.today().isoformat()
@@ -8957,6 +8955,26 @@ class Handler(BaseHTTPRequestHandler):
         if accounting is not None:
             cfg = replace(cfg, set_accounting=accounting)
         report = volume_feature.compute(context.sets, on_date=on_date, config=cfg)
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+        if ResolverSettings.load(conn, on_date).rust_enabled:
+            from strength_coach.prescribe import rust_volume
+
+            session_type = schedule_mod.next_session_type(conn, on_date)
+            core = rust_volume.read_only_volume_facts(conn, on_date, session_type)
+            landmark_rows = {
+                str(row.get("group")): row
+                for row in core.get("under_mev") or []
+                if isinstance(row, dict)
+            }
+            for pattern in report.get("patterns") or []:
+                fact = landmark_rows.get(str(pattern.get("group") or pattern.get("pattern")))
+                if fact is None:
+                    continue
+                pattern["status"] = fact.get("status", pattern.get("status"))
+                pattern["group_average"] = fact.get("average_sets")
+                pattern["mev"] = fact.get("mev")
+            report["weekly_budget"] = core.get("weekly_volume")
+            report["under_mev"] = core.get("under_mev")
         heavy_cfg = heavy_spinal.HeavySpinalConfig.load()
         heavy_cfg = heavy_spinal.HeavySpinalConfig(
             window_weeks=weeks, rir_max=heavy_cfg.rir_max,
@@ -8966,6 +8984,22 @@ class Handler(BaseHTTPRequestHandler):
             context.sets, on_date=on_date, config=heavy_cfg
         )
         return {"on_date": on_date, "window_weeks": weeks, **report}
+
+    def _exposure(self, conn, day: str) -> dict:
+        report = exposure_ratio_feature.compute(conn, day).as_dict()
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+        if not ResolverSettings.load(conn, day).rust_enabled:
+            return report
+        from strength_coach.prescribe import rust_volume
+
+        session_type = schedule_mod.next_session_type(conn, day)
+        facts = rust_volume.read_only_volume_facts(conn, day, session_type).get("exposure") or {}
+        # The core owns decision-bearing acute/chronic counts, ratio, abstentions and signal.
+        for key in ("acute_hard_sets", "chronic_hard_sets", "ratio", "signal", "abstain", "groups"):
+            if key in facts:
+                report[key] = facts[key]
+        report["active"] = report.get("signal") in {"high", "low"}
+        return report
 
     def _continuity(self, conn, day: str | None = None) -> dict:
         on_date = day or datetime.date.today().isoformat()
