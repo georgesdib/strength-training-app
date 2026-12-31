@@ -1,11 +1,13 @@
 //! `resolver-cli`: thin JSON stdin -> JSON stdout shell over `resolver-core`.
 //!
-//! Three modes, one binary (the server's `rust_resolver.cli_path` names it for all):
+//! Four modes, one binary (the server's `rust_resolver.cli_path` names it for all):
 //!
 //! * **Full resolve** (no arguments): one session document on stdin, one output
 //!   document on stdout, then exit. This is the prescription path; a long selection
 //!   search occupies its own process and blocks nothing else.
-//! * **`--vbt-only`**: the narrow VBT calibration input on stdin, the calibration
+//! * **`--prepare-only`**: a full resolver input on stdin, the prepared input document
+//!   on stdout. Runs every core preparation derivation but no candidate selection.
+//! * **`--vbt-only**: the narrow VBT calibration input on stdin, the calibration
 //!   document on stdout.
 //! * **`--deload-only`**: the narrow deload-only document (issue #126 item 1) on stdin,
 //!   the structured deload facts on stdout. Read-only: no selection search runs. The
