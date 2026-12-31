@@ -33,9 +33,11 @@ def test_read_only_volume_uses_core_and_checks_output(monkeypatch):
     )
     expected = {
         "schema_version": 25,
-        "weekly_volume": {},
+        "weekly_volume": {
+            "groups": [], "band_low_total_sets": 0.0, "band_high_total_sets": 0.0
+        },
         "under_mev": [],
-        "exposure": {},
+        "exposure": {"signal": "unknown", "ratio": None, "abstain": [], "groups": []},
     }
     monkeypatch.setattr(
         rust_prescriber, "run_rust_volume_cli", lambda *args: expected
@@ -60,7 +62,14 @@ def test_read_only_volume_rejects_mismatched_schema(monkeypatch):
     monkeypatch.setattr(
         rust_prescriber,
         "run_rust_volume_cli",
-        lambda *args: {"schema_version": 24, "weekly_volume": {}, "under_mev": [], "exposure": {}},
+        lambda *args: {
+            "schema_version": 24,
+            "weekly_volume": {
+                "groups": [], "band_low_total_sets": 0.0, "band_high_total_sets": 0.0
+            },
+            "under_mev": [],
+            "exposure": {"signal": "unknown", "ratio": None, "abstain": [], "groups": []},
+        },
     )
 
     import pytest
