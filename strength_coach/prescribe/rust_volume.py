@@ -25,6 +25,11 @@ def read_only_volume_facts(conn: Any, on_date: str, session_type: str) -> dict[s
         raise ValueError("Rust read-only volume returned invalid weekly volume facts")
     if not isinstance(result.get("under_mev"), list):
         raise ValueError("Rust read-only volume returned invalid under-MEV facts")
-    if not isinstance(result.get("exposure"), dict):
+    exposure = result.get("exposure")
+    if not isinstance(exposure, dict):
         raise ValueError("Rust read-only volume returned invalid exposure facts")
+    if not {"signal", "ratio", "abstain", "groups"} <= set(exposure):
+        raise ValueError("Rust read-only volume returned incomplete exposure facts")
+    if not {"groups", "band_low_total_sets", "band_high_total_sets"} <= set(result["weekly_volume"]):
+        raise ValueError("Rust read-only volume returned incomplete weekly budget facts")
     return result
