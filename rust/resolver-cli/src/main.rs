@@ -25,6 +25,7 @@ enum Mode {
     VbtOnly,
     DeloadOnly,
     ContextOnly,
+    VolumeOnly,
 }
 
 fn main() -> ExitCode {
@@ -34,8 +35,9 @@ fn main() -> ExitCode {
         [arg] if arg == "--vbt-only" => Mode::VbtOnly,
         [arg] if arg == "--deload-only" => Mode::DeloadOnly,
         [arg] if arg == "--context-only" => Mode::ContextOnly,
+        [arg] if arg == "--volume-only" => Mode::VolumeOnly,
         _ => {
-            eprintln!("usage: resolver-cli [--vbt-only | --deload-only | --context-only]");
+            eprintln!("usage: resolver-cli [--vbt-only | --deload-only | --context-only | --volume-only]");
             return ExitCode::from(2);
         }
     };
@@ -58,6 +60,10 @@ fn main() -> ExitCode {
             Err(error) => (serde_json::to_string(&error), 2),
         },
         Mode::ContextOnly => match resolver_core::run_read_only_context_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::VolumeOnly => match resolver_core::run_read_only_volume_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
         },
