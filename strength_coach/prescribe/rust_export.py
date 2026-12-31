@@ -1824,7 +1824,7 @@ def build_read_only_context_document(
     )
     settings = view.resolver_settings
     return {
-        "schema_version": SUPPORTED_SCHEMA_VERSION,
+        "schema_version": SCHEMA_VERSION,
         "date": str(for_date)[:10],
         "calendar": _calendar_facts(
             view, for_date=for_date, profile=profile, thresholds=thresholds
