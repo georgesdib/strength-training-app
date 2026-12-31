@@ -134,8 +134,8 @@ export (adapter) → input document (JSON, schema v26)
   or volume), and the core returns typed facts with no selection search.
   Tolerated-session and monitoring/review analytics stay Python display
   output. A missing binary, timeout or core rejection fails clear;
-  flag-off is unchanged. Remaining #145 items (volume landmark/exposure,
-  weekly spinal cost/cap and continuity calibration) are the next
+  flag-off is unchanged. Remaining #145 items (weekly spinal cost/cap
+  and continuity calibration) are the next
   dependent stack; the review back-pattern prompt is a display-only
   `latest_symptom` read, not a core-owned fact. Build/deploy:
   `rust/README.md`
@@ -143,7 +143,7 @@ export (adapter) → input document (JSON, schema v26)
   binary, nothing extra to install.
 - Read-only volume, under-MEV and exposure facts flag-on come from the same
   binary through `resolver-cli --volume-only` over a narrow volume-only
-  document (issue #145): clean historical working sets, bounded
+  document (issue #145; merged in #151, 2026-12-31): clean historical working sets, bounded
   break/deload/exemption rows, volume projection, resolved ledger/budget/
   exposure policy, weekly tolerance, under-MEV enablement and bounded
   known-as-of injury facts (configured regions with direct links plus symptom

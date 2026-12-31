@@ -1081,7 +1081,9 @@ prompt is a display-only `latest_symptom` read (not a prescription
 input), so it stays Python rather than a core-owned fact.
 
 
-## Read-only volume, under-MEV and exposure facts (issue #145)
+## Read-only volume, under-MEV and exposure facts (issue #145, PR #151)
+
+Implemented in #151 (merged 2026-12-31).
 
 Read-only volume surfaces do not build a prescription document. The exporter
 builds a **narrow volume-only document**
