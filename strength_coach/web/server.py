@@ -8973,6 +8973,12 @@ class Handler(BaseHTTPRequestHandler):
                 pattern["status"] = fact.get("status", pattern.get("status"))
                 pattern["group_average"] = fact.get("average_sets")
                 pattern["mev"] = fact.get("mev")
+            for group in report.get("groups") or []:
+                fact = landmark_rows.get(str(group.get("group")))
+                if fact is not None:
+                    group["average"] = fact.get("average_sets", group.get("average"))
+                    group["effective_average"] = fact.get("average_sets", group.get("effective_average"))
+                    group["status"] = fact.get("status")
             report["weekly_budget"] = core.get("weekly_volume")
             report["under_mev"] = core.get("under_mev")
         heavy_cfg = heavy_spinal.HeavySpinalConfig.load()
