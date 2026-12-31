@@ -69,9 +69,6 @@ def test_overview_surfaces_a_failed_deload_evaluation(monkeypatch):
         def broken(*args, **kwargs):
             raise RuleDocumentError("missing rule document")
 
-        monkeypatch.setattr(deload, "decision", lambda *args, **kwargs: pytest.fail(
-            "intelligence must consume the programme header, not call deload.decision"
-        ))
         monkeypatch.setattr(
             deload,
             "decision",
