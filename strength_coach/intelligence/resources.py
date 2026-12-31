@@ -14,7 +14,7 @@ import json
 import sqlite3
 
 from strength_coach import settings_profile
-from strength_coach.features import breaks, deload, programme
+from strength_coach.features import breaks, programme
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import Envelope, FactBlock, Period, Privacy
 from strength_coach.intelligence.service import (
@@ -176,7 +176,6 @@ PROGRAMME_MODULES = (
     "strength_coach.rules.context.trained_week_index",
     "strength_coach.prescribe.undulation.Undulation.for_week",
     "strength_coach.prescribe.top_set.competition_window",
-    "strength_coach.features.deload.decision",
     "strength_coach.features.breaks.active_on",
 )
 
@@ -192,9 +191,9 @@ def programme_current(
         today = (clock.today() if clock is not None else dt.date.today()).isoformat()
         execution = execution_context(conn, config, clock=clock)
         state = settings_profile.state(conn, today)
-        deload_diagnostics: dict[str, object] = {}
-        decision = deload.decision(conn, today, diagnostics=deload_diagnostics)
         header = programme.header(conn, today)
+        deload_state = header["deload"]
+        evaluation = deload_state.get("evaluation") or {}
         active = breaks.as_dict(breaks.active_on(conn, today))
 
         facts = {
@@ -224,16 +223,16 @@ def programme_current(
             ),
             "deload": FactBlock(
                 value={
-                    "active": header["deload"]["status"] == "active",
-                    "status": header["deload"]["status"],
-                    "calendar_week": header["deload"]["calendar_week"],
-                    "reason": header["deload"]["reason"],
-                    "trigger": header["deload"]["trigger"],
-                    "block_week": getattr(decision, "block_week", None),
+                    "active": deload_state["status"] == "active",
+                    "status": deload_state["status"],
+                    "calendar_week": deload_state["calendar_week"],
+                    "reason": deload_state["reason"],
+                    "trigger": deload_state["trigger"],
+                    "block_week": deload_state["calendar_week"],
                     **(
-                        {"evaluation": deload_diagnostics}
-                        if deload_diagnostics.get("status") == "failed"
-                        or deload_diagnostics.get("failures")
+                        {"evaluation": evaluation}
+                        if evaluation.get("status") == "failed"
+                        or evaluation.get("failures")
                         else {}
                     ),
                 },
@@ -256,7 +255,7 @@ def programme_current(
         has_context = (
             state.get("profile_id") is not None
             or bool(active)
-            or decision is not None
+            or deload_state["status"] in ("active", "suggested")
         )
         envelope = Envelope(
             capability=PROGRAMME_RESOURCE,

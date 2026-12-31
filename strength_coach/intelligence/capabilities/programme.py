@@ -11,7 +11,7 @@ import sqlite3
 from dataclasses import dataclass
 
 from strength_coach import settings_profile
-from strength_coach.features import attendance, breaks, deload
+from strength_coach.features import attendance, breaks, programme
 from strength_coach.intelligence.capabilities._common import (
     envelope,
     evidence_item,
@@ -39,7 +39,7 @@ MAX_BREAKS = 10
 
 MODULES = (
     "strength_coach.settings_profile",
-    "strength_coach.features.deload",
+    "strength_coach.features.programme.header",
     "strength_coach.features.breaks",
     "strength_coach.features.attendance",
 )
@@ -94,19 +94,19 @@ class ProgrammeRequest(CapabilityRequest):
         return {"as_of": self.as_of.isoformat(), "block_weeks": self.block_weeks}
 
 
-def _deload_value(
-    decision: object, diagnostics: dict[str, object] | None = None,
-) -> dict[str, object]:
-    value = {
-        "active": decision is not None,
-        "reason": getattr(decision, "reason", None),
-        "trigger": getattr(decision, "trigger", None),
-        "block_week": getattr(decision, "block_week", None),
+def _deload_value(state: dict[str, object]) -> dict[str, object]:
+    """Project the canonical programme-header deload state into this capability."""
+    value: dict[str, object] = {
+        "active": state.get("status") in ("active", "suggested"),
+        "reason": state.get("reason"),
+        "trigger": state.get("trigger"),
+        "block_week": state.get("calendar_week"),
     }
-    if diagnostics and (
-        diagnostics.get("status") == "failed" or diagnostics.get("failures")
+    evaluation = state.get("evaluation")
+    if isinstance(evaluation, dict) and (
+        evaluation.get("status") == "failed" or evaluation.get("failures")
     ):
-        value["evaluation"] = diagnostics
+        value["evaluation"] = evaluation
     return value
 
 
@@ -130,11 +130,8 @@ def programme_block(
         "reason": state.get("reason"),
         "budget": state.get("budget"),
     }
-    deload_diagnostics: dict[str, object] = {}
-    deload_value = _deload_value(
-        deload.decision(conn, day, diagnostics=deload_diagnostics),
-        deload_diagnostics,
-    )
+    programme_header = programme.header(conn, day)
+    deload_value = _deload_value(programme_header["deload"])
     declared = breaks.as_dict(breaks.all_breaks(conn))[:MAX_BREAKS]
     attendance_value = attendance.summary(
         conn, start=start, end=end, weeks=request.block_weeks,
@@ -161,7 +158,7 @@ def programme_block(
         "deload": FactBlock(
             value=deload_value,
             basis="derived",
-            method="strength_coach.features.deload.decision",
+            method="strength_coach.features.programme.header",
         ),
         "breaks": FactBlock(
             value=declared,

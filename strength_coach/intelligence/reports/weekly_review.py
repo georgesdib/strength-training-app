@@ -16,7 +16,6 @@ from strength_coach.features import (
     adherence_analytics,
     attendance,
     breaks,
-    deload,
     programme,
     strength_trend,
     volume,
@@ -202,31 +201,35 @@ def _volume_section(conn, start: str, end: str) -> tuple[Section, dict]:
 
 
 def _programme_section(conn, end: str) -> tuple[Section, dict]:
-    deload_diagnostics: dict[str, object] = {}
-    decision = deload.decision(conn, end, diagnostics=deload_diagnostics)
     header = programme.header(conn, end)
+    deload_state = header["deload"]
+    evaluation = deload_state.get("evaluation") or {}
+    evaluation_status = str(evaluation.get("status") or "")
     active = breaks.as_dict(breaks.active_on(conn, end))[:MAX_BREAKS]
-    evaluation_status = str(deload_diagnostics.get("status") or "")
     deload_label = (
         "evaluation_failed"
         if evaluation_status == "failed"
-        else ("active" if decision is not None else "none_scheduled")
+        else (
+            "active"
+            if deload_state.get("status") in ("active", "suggested")
+            else "none_scheduled"
+        )
     )
     value = {
         # Policy state on the report's Sunday, not evidence that a deload was performed.
         "deload": deload_label,
         "deload_policy": deload_label,
-        "deload_reason": getattr(decision, "reason", None),
-        "deload_trigger": getattr(decision, "trigger", None),
-        "deload_status": header["deload"]["status"],
-        "deload_calendar_week": header["deload"]["calendar_week"],
+        "deload_reason": deload_state.get("reason"),
+        "deload_trigger": deload_state.get("trigger"),
+        "deload_status": deload_state.get("status"),
+        "deload_calendar_week": deload_state.get("calendar_week"),
         "trained_week": header.get("trained_week"),
         "dup": header.get("dup"),
         "competition": header.get("competition"),
         "breaks": active,
     }
     if evaluation_status == "failed":
-        value["deload_evaluation"] = deload_diagnostics
+        value["deload_evaluation"] = evaluation
     return Section(value=value, method="strength_coach.features.programme.header",
                    n=len(active)), {"breaks": len(active)}
 
