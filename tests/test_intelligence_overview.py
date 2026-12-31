@@ -69,6 +69,13 @@ def test_overview_surfaces_a_failed_deload_evaluation(monkeypatch):
         def broken(*args, **kwargs):
             raise RuleDocumentError("missing rule document")
 
+        monkeypatch.setattr(
+            deload,
+            "decision",
+            lambda *args, **kwargs: pytest.fail(
+                "overview must consume the programme header, not call deload.decision"
+            ),
+        )
         monkeypatch.setattr(deload, "evaluate", broken)
         result = _overview(store.connection)
         assert result.ok, result.error
@@ -76,6 +83,29 @@ def test_overview_surfaces_a_failed_deload_evaluation(monkeypatch):
         assert value["active"] is False
         assert value["evaluation"]["status"] == "failed"
         assert value["evaluation"]["failures"]
+    finally:
+        store.close()
+
+
+def test_programme_summary_uses_header_not_direct_deload_decision(monkeypatch):
+    from strength_coach.features import deload
+
+    monkeypatch.setattr(
+        deload,
+        "decision",
+        lambda *args, **kwargs: pytest.fail(
+            "programme summary must consume the programme header, not call deload.decision"
+        ),
+    )
+    store = seed_store()
+    try:
+        result = service(store.connection).execute(
+            INTERNAL_PRINCIPAL,
+            "get_programme_block_summary",
+            {"as_of": "2026-11-14", "block_weeks": 4},
+        )
+        assert result.ok, result.error
+        assert "deload" in result.envelope.facts
     finally:
         store.close()
 

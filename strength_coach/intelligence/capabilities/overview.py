@@ -22,8 +22,7 @@ import datetime as dt
 import sqlite3
 from dataclasses import dataclass
 
-from strength_coach.features import deload as deload_feature
-from strength_coach.features import progress
+from strength_coach.features import programme, progress
 from strength_coach.intelligence.capabilities._common import evidence_item, with_evidence
 from strength_coach.intelligence.config import IntelligenceConfig
 from strength_coach.intelligence.envelope import (
@@ -53,7 +52,7 @@ MODULES = (
     "strength_coach.features.progress",
     "strength_coach.features.attendance",
     "strength_coach.features.volume",
-    "strength_coach.features.deload",
+    "strength_coach.features.programme.header",
     "strength_coach.store.queries",
 )
 
@@ -121,19 +120,19 @@ def _attendance_value(attendance: dict) -> dict[str, object]:
     }
 
 
-def _deload_value(
-    decision: object, diagnostics: dict[str, object] | None = None,
-) -> dict[str, object]:
-    value = {
-        "active": decision is not None,
-        "reason": getattr(decision, "reason", None),
-        "trigger": getattr(decision, "trigger", None),
-        "block_week": getattr(decision, "block_week", None),
+def _deload_value(state: dict[str, object]) -> dict[str, object]:
+    """Project the canonical programme-header deload state into the overview."""
+    value: dict[str, object] = {
+        "active": state.get("status") in ("active", "suggested"),
+        "reason": state.get("reason"),
+        "trigger": state.get("trigger"),
+        "block_week": state.get("calendar_week"),
     }
-    if diagnostics and (
-        diagnostics.get("status") == "failed" or diagnostics.get("failures")
+    evaluation = state.get("evaluation")
+    if isinstance(evaluation, dict) and (
+        evaluation.get("status") == "failed" or evaluation.get("failures")
     ):
-        value["evaluation"] = diagnostics
+        value["evaluation"] = evaluation
     return value
 
 
@@ -154,8 +153,7 @@ def overview(
     # One dashboard read feeds every fact block, so attendance, coverage and performance are
     # computed from the same snapshot.
     dashboard = progress.dashboard(conn, day, weeks=weeks, include_session_ids=True)
-    deload_diagnostics: dict[str, object] = {}
-    deload = deload_feature.decision(conn, day, diagnostics=deload_diagnostics)
+    programme_header = programme.header(conn, day)
 
     attendance = dashboard["attendance"]
     coverage = dashboard["coverage"]
@@ -207,9 +205,9 @@ def overview(
             note="Per-pattern weekly average against the configured landmarks.",
         ),
         "deload": FactBlock(
-            value=_deload_value(deload, deload_diagnostics),
+            value=_deload_value(programme_header["deload"]),
             basis="derived",
-            method="strength_coach.features.deload.decision",
+            method="strength_coach.features.programme.header",
             note="Scheduled and reactive triggers combined by the owning policy.",
         ),
     }

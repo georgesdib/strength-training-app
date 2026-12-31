@@ -6,12 +6,13 @@ import datetime as dt
 from contextlib import contextmanager
 from typing import Any
 
+import pytest
 from conftest import make_training
-from intelligence_support import FixedClock, enabled_config
+from intelligence_support import FixedClock, enabled_config, service
 
 from strength_coach import settings_profile
 from strength_coach.features import deload, programme
-from strength_coach.intelligence import methods, resources
+from strength_coach.intelligence import INTERNAL_PRINCIPAL, methods, resources
 from strength_coach.intelligence.reports import weekly_review
 from strength_coach.rules import RuleDocumentError
 from strength_coach.store import db, importer, repositories
@@ -149,7 +150,14 @@ def test_header_reports_competition_days_and_window() -> None:
     assert past["competition"]["window"] == "none"
 
 
-def test_programme_resource_exposes_the_header_facts() -> None:
+def test_programme_resource_exposes_the_header_facts(monkeypatch) -> None:
+    monkeypatch.setattr(
+        deload,
+        "decision",
+        lambda *args, **kwargs: pytest.fail(
+            "programme resource must consume the header, not call deload.decision"
+        ),
+    )
     with store_with(competition_date="2024-02-01") as store:
         envelope = resources.programme_current(
             store.connection,
@@ -163,7 +171,14 @@ def test_programme_resource_exposes_the_header_facts() -> None:
     assert envelope.facts["trained_week"].method in methods.METHODS
 
 
-def test_weekly_review_programme_section_carries_the_header() -> None:
+def test_weekly_review_programme_section_carries_the_header(monkeypatch) -> None:
+    monkeypatch.setattr(
+        deload,
+        "decision",
+        lambda *args, **kwargs: pytest.fail(
+            "weekly review must consume the header, not call deload.decision"
+        ),
+    )
     with store_with() as store:
         section, _coverage = weekly_review._programme_section(store.connection, "2024-01-15")
     assert section.value["trained_week"] == 3
@@ -171,6 +186,45 @@ def test_weekly_review_programme_section_carries_the_header() -> None:
     assert section.value["deload_calendar_week"] == 3
     assert section.method == "strength_coach.features.programme.header"
 
+
+def test_overview_and_weekly_review_report_a_suggested_deload_as_present() -> None:
+    with store_with() as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"deload.scheduled.every_weeks": 2},
+            effective_from="2024-01-01",
+        )
+        result = service(store.connection).execute(
+            INTERNAL_PRINCIPAL,
+            "get_training_overview",
+            {"as_of": "2024-01-08", "window_weeks": 4},
+        )
+        section, _coverage = weekly_review._programme_section(
+            store.connection, "2024-01-08"
+        )
+    assert result.ok, result.error
+    deload_value = result.envelope.facts["deload"].value
+    assert deload_value["active"] is True
+    assert deload_value["trigger"] == "scheduled"
+    assert deload_value["block_week"] == 2
+    assert section.value["deload_status"] == "suggested"
+    assert section.value["deload"] == "active"
+
+
+def test_programme_resource_keeps_a_suggested_deload_inactive() -> None:
+    with store_with() as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"deload.scheduled.every_weeks": 2},
+            effective_from="2024-01-01",
+        )
+        envelope = resources.programme_current(
+            store.connection,
+            config=enabled_config(),
+            clock=FixedClock(day=dt.date(2024, 1, 8)),
+        )
+    assert envelope.facts["deload"].value["status"] == "suggested"
+    assert envelope.facts["deload"].value["active"] is False
 
 
 def _scheduled(owner_decision: str | None = None, owner_decision_id: int | None = None):

@@ -110,9 +110,14 @@ export (adapter) → input document (JSON, schema v25)
   core rejection fails clear; flag-off display is unchanged, and
   prescription stays on the separate full one-shot document so a
   long search never blocks the header. There is no daemon, cache or
-  scheduler job. Other read-only surfaces (CLI status, web
-  decision/preview and local cards, forecast, plan gates) remain on
-  the Python helpers until they move to the same adapter.
+  scheduler job. The intelligence read-only consumers (training
+  overview, programme block summary, weekly review and the
+  `strength://programme/current` resource) take their deload facts
+  from this header, so they inherit the core derivation flag-on and
+  keep the Python helpers flag-off (issue #145). Other read-only
+  surfaces (CLI status, web decision/preview and local cards,
+  forecast, plan gates) remain on the Python helpers until they move
+  to the same adapter.
   Build/deploy: `rust/README.md` ("Read-only deload (issue #126 item
   1)") — the same binary, nothing extra to install.
 
