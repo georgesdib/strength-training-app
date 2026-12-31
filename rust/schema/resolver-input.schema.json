@@ -3339,7 +3339,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 24
+      "const": 25
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -3402,6 +3402,6 @@
     "history",
     "volume"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 24)",
+  "title": "Rust resolver input document (issue #80, schema_version 25)",
   "type": "object"
 }

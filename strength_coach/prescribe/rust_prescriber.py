@@ -2,9 +2,8 @@
 
 When `rust_resolver.enabled` is on, server-side generation runs:
 
-    export input document -> Rust CLI subprocess -> independent validity
-    check (`rust_validity`) -> conversion to the existing prescription
-    format.
+    export input document -> Rust CLI subprocess -> conversion to the
+    existing prescription format.
 
 Owner decisions this module encodes:
 
@@ -53,7 +52,7 @@ exercise, so `resolve_forced_exercise` exports a document with one
 appended forced slot, prunes/neutralises the session constraints so
 the single slot resolves on its own, runs the core first (issue #98
 PR 2: no adapter pre-validation duplicate), and converts through the
-same validity gate with a base item built directly from
+same conversion with a base item built directly from
 candidate/taxonomy facts. The core's typed exclusion — or its
 invalid-load-fact refusal, or an unknown spinal cost on an otherwise
 eligible pick — maps to `ResolverBuildError` (`forced_ineligible` /
@@ -74,9 +73,10 @@ from pathlib import Path
 from typing import Any
 
 from strength_coach.features import deload as deload_feature
+from strength_coach.features import vbt_calibration
 from strength_coach.prescribe import deload as prescribe_deload
 from strength_coach.prescribe import generated as generated_snapshot
-from strength_coach.prescribe import rust_export, rust_validity
+from strength_coach.prescribe import rust_export
 from strength_coach.prescribe import seed as seed_mod
 from strength_coach.prescribe.canonical import canonical_json
 from strength_coach.prescribe.models import PrescriptionItem, SetGroup, WarmupSet
@@ -183,7 +183,12 @@ def stored_seed_for(conn, *, for_date: str, session_type: str) -> int | None:
     return max(seeded)[1]
 
 
-def run_rust_cli(cli_path: str, timeout_seconds: int, document: Mapping[str, Any]) -> dict:
+def _run_rust_process(
+    cli_path: str,
+    timeout_seconds: int,
+    document: Mapping[str, Any],
+    *extra_args: str,
+) -> dict:
     """Run the Rust CLI once: JSON document in, JSON document out.
 
     Every failure is a `ResolverBuildError`; there is no fallback. The
@@ -201,7 +206,7 @@ def run_rust_cli(cli_path: str, timeout_seconds: int, document: Mapping[str, Any
     payload = json.dumps(document, separators=(",", ":"), allow_nan=False)
     try:
         completed = subprocess.run(
-            [path],
+            [path, *extra_args],
             input=payload,
             capture_output=True,
             text=True,
@@ -271,6 +276,18 @@ def run_rust_cli(cli_path: str, timeout_seconds: int, document: Mapping[str, Any
     return output
 
 
+def run_rust_cli(cli_path: str, timeout_seconds: int, document: Mapping[str, Any]) -> dict:
+    """Run the resolver CLI in its normal resolve mode."""
+    return _run_rust_process(cli_path, timeout_seconds, document)
+
+
+def run_rust_vbt_cli(
+    cli_path: str, timeout_seconds: int, document: Mapping[str, Any]
+) -> dict:
+    """Run the resolver CLI in calibration-only mode over the narrow VBT input."""
+    return _run_rust_process(cli_path, timeout_seconds, document, "--vbt-only")
+
+
 def _cli_error_detail(stdout: str) -> str | None:
     try:
         decoded = json.loads(stdout)
@@ -299,6 +316,7 @@ def export_document(
     minimum_include_main: bool = False,
     required_minutes: int | None = None,
     accessory_shape: Any | None = None,
+    history_frame: Any | None = None,
 ) -> dict[str, Any]:
     """The input document for one build, with per-request facts injected.
 
@@ -311,7 +329,8 @@ def export_document(
     (schema v9, issue #96 PR C: the request is supplied as a fact
     and the core owns the arithmetic, so no Python reducer runs
     flag-on and nothing can double-apply). Competition taper/peak
-    are exporter-resolved.
+    are exporter-resolved. `history_frame` is the build's already-loaded
+    clean-set frame; passing it avoids the exporter's repeated history queries.
     """
     from strength_coach.prescribe.time_fit import SessionTargetRequired
 
@@ -322,6 +341,7 @@ def export_document(
             session_type=session_type,
             seed=seed,
             store=store,
+            history_frame=history_frame,
             forced_slot=forced_slot,
             deload_context=deload_context,
             accessory_shape=accessory_shape,
@@ -582,6 +602,7 @@ def _omitted_slot_rows(
     document: Mapping[str, Any],
     output: Mapping[str, Any],
     assigned: Mapping[str, str],
+    facts_by_candidate: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Every omitted slot with Python-parity cause/reason/excluded counts.
 
@@ -621,6 +642,14 @@ def _omitted_slot_rows(
         if ordered.get(slot_id) and slot_id not in rescue_omitted:
             continue
         candidates = list(slot.get("candidates") or [])
+        facts = facts_by_candidate or {}
+        candidates = [
+            {
+                **candidate,
+                **facts.get((slot_id, str(candidate.get("exercise_id"))), {}),
+            }
+            for candidate in candidates
+        ]
         if not candidates:
             rows.append(
                 {
@@ -807,6 +836,108 @@ def _time_fit_note(outcome: Any) -> dict[str, Any] | None:
     return note
 
 
+def _candidate_facts(
+    output: Mapping[str, Any],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Candidate facts returned by the Rust core, keyed by slot and exercise."""
+    facts: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in ((output.get("adapter") or {}).get("candidates") or []):
+        if not isinstance(row, Mapping):
+            continue
+        slot_id = str(row.get("slot_id") or "")
+        exercise_id = str(row.get("exercise_id") or "")
+        if slot_id and exercise_id:
+            facts[(slot_id, exercise_id)] = dict(row)
+    return facts
+
+
+def _vbt_frame_result(frame: Mapping[str, Any]) -> vbt_calibration.CalibrationResult:
+    """Rebuild the Python target objects from one Rust calibration frame."""
+    params = dict(frame.get("params") or {})
+    targets: list[vbt_calibration.CalibrationTarget] = []
+    for row in frame.get("targets") or []:
+        if not isinstance(row, Mapping):
+            continue
+        rir_band = row.get("rir_band") or (0, 0)
+        targets.append(
+            vbt_calibration.CalibrationTarget(
+                exercise_id=str(row.get("exercise_id") or ""),
+                scope=str(row.get("scope") or "none"),
+                rep_count=int(row.get("rep_count") or 0),
+                rir_band=(int(rir_band[0]), int(rir_band[1])),
+                velocity_median=row.get("velocity_median"),
+                velocity_low=row.get("velocity_low"),
+                velocity_high=row.get("velocity_high"),
+                n_sets=int(row.get("n_sets") or 0),
+                n_sessions=int(row.get("n_sessions") or 0),
+                velocity_mad=row.get("velocity_mad"),
+                vbt_family=row.get("vbt_family"),
+                source=str(row.get("source") or "computed"),
+                method_version=str(row.get("method_version") or ""),
+                params=params,
+                velocity_slope=row.get("velocity_slope"),
+                velocity_intercept=row.get("velocity_intercept"),
+                velocity_rir_coef=row.get("velocity_rir_coef"),
+                velocity_residual_mad=row.get("velocity_residual_mad"),
+                load_min=row.get("load_min"),
+                load_max=row.get("load_max"),
+                fit_method=str(row.get("fit_method") or "median"),
+                velocity_rep_coef=row.get("velocity_rep_coef"),
+                reps_min=row.get("reps_min"),
+                reps_max=row.get("reps_max"),
+                velocity_r2=row.get("velocity_r2"),
+                fit_quality=row.get("fit_quality"),
+                median_rir_matched=bool(row.get("median_rir_matched")),
+                window_start=row.get("window_start"),
+            )
+        )
+    notes: dict[tuple[str, int], dict[str, Any]] = {}
+    for row in frame.get("notes") or []:
+        if not isinstance(row, Mapping):
+            continue
+        key = (str(row.get("exercise_id") or ""), int(row.get("rep_count") or 0))
+        notes[key] = {
+            key_name: value
+            for key_name, value in row.items()
+            if key_name not in ("exercise_id", "rep_count")
+        }
+    return vbt_calibration.CalibrationResult(
+        targets=targets,
+        excluded={str(key): int(value) for key, value in (frame.get("excluded") or {}).items()},
+        params=params,
+        notes=notes,
+    )
+
+
+def vbt_result_from_calibration(
+    calibration: Mapping[str, Any],
+) -> vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None:
+    """Build the Python VBT result object from a Rust calibration payload."""
+    full = calibration.get("full")
+    if not isinstance(full, Mapping):
+        return None
+    full_result = _vbt_frame_result(full)
+    recent = calibration.get("recent")
+    if isinstance(recent, Mapping):
+        return vbt_calibration.RecentCalibration(
+            _vbt_frame_result(recent),
+            full_result,
+            int(calibration.get("window_days") or 0),
+        )
+    return full_result
+
+
+def vbt_result_from_output(
+    output: Mapping[str, Any],
+) -> vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None:
+    """The calibration the core already computed for its VBT component."""
+    adapter = output.get("adapter") or {}
+    calibration = adapter.get("vbt") if isinstance(adapter, Mapping) else None
+    if not isinstance(calibration, Mapping):
+        return None
+    return vbt_result_from_calibration(calibration)
+
+
 def convert(
     document: Mapping[str, Any],
     output: Mapping[str, Any],
@@ -814,41 +945,13 @@ def convert(
     item_builder: ItemBuilder,
     require_can_do: bool,
 ) -> ConvertedSession:
-    """Validate the Rust output, then convert it to prescription items.
+    """Convert a resolved Rust output into prescription items.
 
-    Raises `ResolverBuildError` on infeasibility or any validity
-    violation: the validity gate is independent of the Rust core, and a
-    tampered or buggy output must fail the prescribe, not be repaired.
+    The core is the training-decision authority. It returns the
+    candidate facts conversion needs alongside the assignment, so this
+    adapter does not re-derive eligibility, load facts or VBT values.
+    A typed infeasibility still raises `ResolverBuildError`.
     """
-    prepared: dict[str, Any] | None = None
-    try:
-        prepared = rust_validity.prepare_document(dict(document))
-    except (KeyError, TypeError, ValueError):
-        # The validity gate repeats this derivation and reports the
-        # malformed input as a violation with the same message as before.
-        prepared = None
-    try:
-        violations = rust_validity.validate_output(
-            dict(document), dict(output), prepared=prepared
-        )
-    except Exception as exc:  # the gate must fail the build, never escape raw
-        raise ResolverBuildError(
-            "final_integrity",
-            f"rust resolver output failed validity check: malformed output ({exc})",
-            details={"rust_failure": "validity"},
-        ) from exc
-    if violations:
-        summary = "; ".join(
-            f"{violation.code}: {violation.message}" for violation in violations[:5]
-        )
-        raise ResolverBuildError(
-            "final_integrity",
-            f"rust resolver output failed validity check: {summary}",
-            details={
-                "rust_failure": "validity",
-                "violations": [violation.as_dict() for violation in violations],
-            },
-        )
     if output.get("status") == "infeasible":
         infeasibility = output.get("infeasibility") or {}
         constraint = str(infeasibility.get("constraint") or "infeasible")
@@ -880,18 +983,7 @@ def convert(
         )
 
     slots = {str(slot["id"]): slot for slot in document.get("slots") or []}
-    # Core-derived facts (suitability, injury exclusion, veto,
-    # pattern disablement, dwell/basis/load fact/components) are
-    # not on the wire (schemas v19/v21); the checker's independent
-    # re-derivation supplies them for conversion provenance and
-    # diagnostics, so the adapter carries no second derivation.
-    if prepared is None:
-        # Unreachable after a clean validation, which reports malformed
-        # input; retained so the conversion has a concrete prepared document.
-        prepared = rust_validity.prepare_document(dict(document))
-    prepared_slots = {
-        str(slot["id"]): slot for slot in prepared.get("slots") or []
-    }
+    facts_by_candidate = _candidate_facts(output)
     warnings: list[str] = []
     items: list[PrescriptionItem] = []
     assignment: list[tuple[str, str]] = []
@@ -905,34 +997,36 @@ def convert(
         candidate = next(
             c for c in slot.get("candidates") or [] if c.get("exercise_id") == exercise_id
         )
-        prepared_candidate = next(
-            (
-                c
-                for c in (prepared_slots.get(slot_id) or {}).get("candidates") or []
-                if c.get("exercise_id") == exercise_id
-            ),
-            candidate,
-        )
-        if require_can_do and prepared_candidate.get("suitability") is None:
+        fact = facts_by_candidate.get((slot_id, exercise_id), {})
+        candidate = {**candidate, **fact}
+        if require_can_do and candidate.get("suitability") is None:
             pending.append(exercise_id)
         # The builder sees the final shape (DUP reps, under-MEV and
         # accessory-fill sets) so item provenance is built for the
         # prescribed scheme; the core-decided load overlays it for
         # every shape (schema v15), never an adapter-solved load.
-        prepared_slot = prepared_slots.get(slot_id) or slot
         effective_slot = {
-            **prepared_slot,
+            **slot,
             "scheme": {
                 **(slot.get("scheme") or {}),
                 "sets": int(entry["sets"]),
                 "reps_low": int(entry["reps_low"]),
                 "reps_high": int(entry["reps_high"]),
             },
+            "candidates": [
+                {
+                    **candidate,
+                    **facts_by_candidate.get(
+                        (slot_id, str(candidate.get("exercise_id"))), {},
+                    ),
+                }
+                for candidate in slot.get("candidates") or []
+            ],
         }
         item, item_warnings = item_builder(effective_slot, exercise_id, order_index)
         warnings.extend(item_warnings)
         item = _apply_rust_entry(
-            item, slot, prepared_candidate, entry,
+            item, slot, candidate, entry,
             stack_floor=float(
                 ((output.get("diagnostics") or {}).get("load_stack") or {}).get(
                     "floor"
@@ -976,7 +1070,9 @@ def convert(
         warnings.append(message)
 
     assigned = dict(assignment)
-    omitted = _omitted_slot_rows(prepared, output, assigned)
+    omitted = _omitted_slot_rows(
+        document, output, assigned, facts_by_candidate=facts_by_candidate
+    )
     # Candidate pools are the eligible dwell-ordered pools from
     # diagnostics (Python parity), not the raw input pools: excluded
     # candidates are not alternatives. Slots with no ordered pool are
@@ -1003,9 +1099,15 @@ def convert(
     }
     candidates_by_slot = {
         str(slot["id"]): {
-            str(c.get("exercise_id")): c for c in slot.get("candidates") or []
+            str(c.get("exercise_id")): {
+                **c,
+                **facts_by_candidate.get(
+                    (str(slot["id"]), str(c.get("exercise_id"))), {}
+                ),
+            }
+            for c in slot.get("candidates") or []
         }
-        for slot in prepared.get("slots") or []
+        for slot in document.get("slots") or []
     }
     assignment_details = tuple(
         {
@@ -1227,8 +1329,7 @@ def _warmup_sets(entry: Mapping[str, Any], heaviest: float) -> tuple[WarmupSet, 
     """Convert typed warm-up rungs, validating the stated kind.
 
     Schema v11 rungs carry `rir: "warm_up"` — the kind stated,
-    never a number. Conversion checks it (the validity gate has
-    already run; this is defence in depth so a rung that is not
+    never a number. Conversion checks it (defence in depth so a rung that is not
     a warm-up can never be silently carried as one) and drops it:
     `WarmupSet` has no RIR field, and the stored RIR 6 sentinel
     (DEC-RIR-01/05) is stamped downstream at the storage/logging
@@ -2026,12 +2127,16 @@ def resolve_forced_exercise(
     order_index: int,
     entity: Mapping[str, Any],
     flare_policy: str = "none",
-) -> tuple[PrescriptionItem, tuple[str, ...]]:
+) -> tuple[
+    PrescriptionItem,
+    tuple[str, ...],
+    vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None,
+]:
     """Resolve one athlete-chosen substitution/addition through the core.
 
     Export (with the forced slot appended) → prune/neutralise →
     Rust CLI first (no adapter pre-validation; the core's typed
-    exclusion is the refusal reason) → validity gate via `convert` → one
+    exclusion is the refusal reason) → `convert` → one
     item. Every failure raises `ResolverBuildError`; there is no
     Python fallback and no extra logging. The seed follows generation
     precedence (override > stored plan seed > entropy) and the stored
@@ -2042,8 +2147,8 @@ def resolve_forced_exercise(
     generation; injury/per-lift/deload reduction and the trims are
     neutralised for the amend shape (see `_prune_to_forced_slot`),
     so nothing applies twice and no Python reducer runs. No VBT target is
-    attached here; the caller attaches one to the final load exactly
-    as the Python substitution path does.
+    attached here; the core calibration is returned with the item so the
+    caller attaches a target from it exactly as generation does.
     """
     seed, _seed_source = resolve_seed(
         stored_seed_for(conn, for_date=for_date, session_type=session_type),
@@ -2080,15 +2185,6 @@ def resolve_forced_exercise(
         )
     candidate = slot["candidates"][0]
     document = _prune_to_forced_slot(document, forced.slot_id)
-    # The load fact is core-derived (schema v21); the checker's
-    # re-derivation names its shape for refusal diagnostics. A
-    # malformed document still reaches the core, which refuses
-    # it as the authority.
-    try:
-        prepared_forced = rust_validity.prepare_document(dict(document))
-        candidate = prepared_forced["slots"][0]["candidates"][0]
-    except Exception:
-        pass
     try:
         output = run_rust_cli(
             settings.rust_cli_path, settings.rust_timeout_seconds, document
@@ -2177,4 +2273,4 @@ def resolve_forced_exercise(
             )
     if updates:
         item = replace(item, **updates)
-    return item, converted.warnings
+    return item, converted.warnings, vbt_result_from_output(output)

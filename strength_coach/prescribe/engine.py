@@ -70,8 +70,8 @@ from strength_coach.rules import History, RuleContext, evaluate, registry
 from strength_coach.rules import policy as policy_mod
 from strength_coach.rules.loader import load_document_text
 from strength_coach.store import queries, repositories
+from strength_coach.utils import exercise_collections, pattern_registry
 from strength_coach.utils import exercises as exercises_mod
-from strength_coach.utils import pattern_registry
 
 RULE_REF_RE = re.compile(r"^(PRG|MOD)(?:-[A-Z0-9]+)+-\d{3}$")
 # The only remaining load cap is the injury ceiling and the per-lift adjustment.
@@ -528,7 +528,6 @@ def _build_with_rust(
     document,
     thresholds,
     history,
-    vbt,
     apply_selection: bool,
     selection_confirmed: bool,
     minimum_session: bool,
@@ -554,7 +553,7 @@ def _build_with_rust(
 ) -> Prescription:
     """Build through the flagged Rust prescriber (issue #80, next step 2).
 
-    Export -> Rust CLI -> independent validity check -> conversion,
+    Export -> Rust CLI -> conversion,
     then finalisation, so the result is an ordinary prescription.
     Every reducer is core-owned (issue #96): injury/per-lift/deload
     (PR A), back-flare/load-stack/trims (PR B) and technique
@@ -669,6 +668,7 @@ def _build_with_rust(
         minimum_include_main=minimum_include_main,
         required_minutes=required_minutes,
         accessory_shape=accessory_shape,
+        history_frame=history.sets if history is not None else None,
     )
     output = rust_prescriber.run_rust_cli(
         settings.rust_cli_path, settings.rust_timeout_seconds, document_in
@@ -787,7 +787,7 @@ def _build_with_rust(
     # from exported facts, and the core already scaled any
     # supplied-base load fact by the core-decided ratio. What remains
     # Python-side is the injury signal note, the blocked-volume keys
-    # the trims read, the VBT calibration and the warning/fallback
+    # the trims read, the VBT target stamping and the warning/fallback
     # the core outcome carries — no reducer runs here. Loads for
     # every shape were decided in the core (schema v15).
     injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
@@ -795,7 +795,13 @@ def _build_with_rust(
         injury, keys=features.volume.pattern_volume_keys,
         managed_keys=features.volume.managed_keys,
     )
-    vbt_cal = vbt if vbt is not None else _calibration_for(context, for_date, features.vbt)
+    vbt_cal = rust_prescriber.vbt_result_from_output(output)
+    if vbt_cal is None:
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver output has no VBT calibration",
+            details={"rust_failure": "missing_vbt"},
+        )
     lift_adjustment = converted.per_lift_note or {}
     _post_adjustment_rir = _primary_rir(items, _main_exercise(template))
     if converted.load_adjustment_warning:
@@ -2174,49 +2180,50 @@ def build_prescription(
     )
     owns_pending = pending is None
     pending = [] if pending is None else pending
-    inputs = PrescriptionInputs(
-        schema_version=SCHEMA_VERSION,
-        for_date=for_date,
-        session_type=session_type,
-        history=_history_inputs(history, store),
-        profile=gather.profile_inputs(store.conn, for_date),
-        dated=gather.dated_state_inputs(store.conn, for_date),
-        config=store.config,
-        catalogue=gather.catalogue_inputs(),
-        derived=gather.derived_inputs(
-            store,
-            window_days=(
-                thresholds.e1rm_window_days
-                if thresholds is not None
-                else store.features.thresholds.e1rm_window_days
+    with queries.clean_sets_snapshot(conn):
+        inputs = PrescriptionInputs(
+            schema_version=SCHEMA_VERSION,
+            for_date=for_date,
+            session_type=session_type,
+            history=_history_inputs(history, store),
+            profile=gather.profile_inputs(store.conn, for_date),
+            dated=gather.dated_state_inputs(store.conn, for_date),
+            config=store.config,
+            catalogue=gather.catalogue_inputs(),
+            derived=gather.derived_inputs(
+                store,
+                window_days=(
+                    thresholds.e1rm_window_days
+                    if thresholds is not None
+                    else store.features.thresholds.e1rm_window_days
+                ),
             ),
-        ),
-        document=document,
-        thresholds=thresholds,
-        undulation=undulation,
-        vbt=vbt,
-        template=template,
-        apply_selection=apply_selection,
-        selection_confirmed=selection_confirmed,
-        minimum_session=minimum_session,
-        minimum_target_minutes=minimum_target_minutes,
-        minimum_include_main=minimum_include_main,
-        minimum_accessories_only=minimum_accessories_only,
-        technique_throttle=technique_throttle,
-        technique_throttle_pattern=technique_throttle_pattern,
-        deload_context=deload_context or deload_feature.NO_DELOAD,
-        drop_confirmed=drop_confirmed,
-        top_set_intent=top_set_intent,
-        use_resolver=use_resolver,
-        apply_drop=apply_drop,
-        projected_items=projected_items,
-        projected_sessions=projected_sessions,
-        rust_seed=rust_seed,
-    )
-    prescription = build_from_inputs(
-        inputs, store=store, pending=pending, policy_result=policy_result,
-        _deload_derived=_deload_derived,
-    )
+            document=document,
+            thresholds=thresholds,
+            undulation=undulation,
+            vbt=vbt,
+            template=template,
+            apply_selection=apply_selection,
+            selection_confirmed=selection_confirmed,
+            minimum_session=minimum_session,
+            minimum_target_minutes=minimum_target_minutes,
+            minimum_include_main=minimum_include_main,
+            minimum_accessories_only=minimum_accessories_only,
+            technique_throttle=technique_throttle,
+            technique_throttle_pattern=technique_throttle_pattern,
+            deload_context=deload_context or deload_feature.NO_DELOAD,
+            drop_confirmed=drop_confirmed,
+            top_set_intent=top_set_intent,
+            use_resolver=use_resolver,
+            apply_drop=apply_drop,
+            projected_items=projected_items,
+            projected_sessions=projected_sessions,
+            rust_seed=rust_seed,
+        )
+        prescription = build_from_inputs(
+            inputs, store=store, pending=pending, policy_result=policy_result,
+            _deload_derived=_deload_derived,
+        )
     if owns_pending:
         # The build computed the calibration rows; writing them is the adapter's job, and it
         # happens only after the build succeeded.
@@ -2385,42 +2392,43 @@ def build_from_inputs(
         else DocumentView.from_inputs(inputs, taxonomy=taxonomy)
     )
     view = replace(base_view, taxonomy=taxonomy)
-    prescription = _build_on_store(
-        view,
-        derived=inputs.derived,
-        for_date=inputs.for_date,
-        session_type=inputs.session_type,
-        document=inputs.document,
-        thresholds=inputs.thresholds,
-        template=inputs.template,
-        undulation=inputs.undulation,
-        history=(
-            None if inputs.history is None else History(
-                sets=inputs.history.sets, sessions=inputs.history.sessions,
-            )
-        ),
-        vbt=inputs.vbt,
-        pending=sink,
-        owns_pending=False,
-        apply_selection=inputs.apply_selection,
-        selection_confirmed=inputs.selection_confirmed,
-        minimum_session=inputs.minimum_session,
-        minimum_target_minutes=inputs.minimum_target_minutes,
-        minimum_include_main=inputs.minimum_include_main,
-        minimum_accessories_only=inputs.minimum_accessories_only,
-        technique_throttle=inputs.technique_throttle,
-        technique_throttle_pattern=inputs.technique_throttle_pattern,
-        deload_context=inputs.deload_context or deload_feature.NO_DELOAD,
-        _deload_derived=_deload_derived,
-        drop_confirmed=inputs.drop_confirmed,
-        top_set_intent=inputs.top_set_intent,
-        use_resolver=inputs.use_resolver,
-        apply_drop=inputs.apply_drop,
-        projected_items=inputs.projected_items,
-        projected_sessions=inputs.projected_sessions,
-        policy_result=policy_result,
-        rust_seed=inputs.rust_seed,
-    )
+    with exercise_collections.parse_cache_scope():
+        prescription = _build_on_store(
+            view,
+            derived=inputs.derived,
+            for_date=inputs.for_date,
+            session_type=inputs.session_type,
+            document=inputs.document,
+            thresholds=inputs.thresholds,
+            template=inputs.template,
+            undulation=inputs.undulation,
+            history=(
+                None if inputs.history is None else History(
+                    sets=inputs.history.sets, sessions=inputs.history.sessions,
+                )
+            ),
+            vbt=inputs.vbt,
+            pending=sink,
+            owns_pending=False,
+            apply_selection=inputs.apply_selection,
+            selection_confirmed=inputs.selection_confirmed,
+            minimum_session=inputs.minimum_session,
+            minimum_target_minutes=inputs.minimum_target_minutes,
+            minimum_include_main=inputs.minimum_include_main,
+            minimum_accessories_only=inputs.minimum_accessories_only,
+            technique_throttle=inputs.technique_throttle,
+            technique_throttle_pattern=inputs.technique_throttle_pattern,
+            deload_context=inputs.deload_context or deload_feature.NO_DELOAD,
+            _deload_derived=_deload_derived,
+            drop_confirmed=inputs.drop_confirmed,
+            top_set_intent=inputs.top_set_intent,
+            use_resolver=inputs.use_resolver,
+            apply_drop=inputs.apply_drop,
+            projected_items=inputs.projected_items,
+            projected_sessions=inputs.projected_sessions,
+            policy_result=policy_result,
+            rust_seed=inputs.rust_seed,
+        )
     if cache_key is not None:
         _cache_prescription(cache_key, (prescription, tuple(sink[before:])))
     return prescription
@@ -2440,15 +2448,16 @@ def build_from_view(
     This is the evaluator's and the replay path's entry point: unlike `build_prescription`, it
     gathers nothing, so a document view can drive it with no connection.
     """
-    return _build_on_store(
-        store,
-        derived=derived,
-        for_date=for_date,
-        session_type=session_type,
-        template=template,
-        owns_pending=False,
-        **options,
-    )
+    with exercise_collections.parse_cache_scope():
+        return _build_on_store(
+            store,
+            derived=derived,
+            for_date=for_date,
+            session_type=session_type,
+            template=template,
+            owns_pending=False,
+            **options,
+        )
 
 
 def _build_rule_context(
@@ -2587,7 +2596,6 @@ def _build_on_store(
             document=document,
             thresholds=thresholds,
             history=history,
-            vbt=vbt,
             apply_selection=apply_selection,
             selection_confirmed=selection_confirmed,
             minimum_session=minimum_session,
@@ -4750,12 +4758,13 @@ def _resolve_replacement_rust(
     generation — schema v10, issue #96 PRs B+C, session fit
     neutralised); failure raises
     `ResolverBuildError` with no Python fallback and no Python
-    reducer runs afterwards. VBT attaches to the final load
-    through the same code as the Python path, so a substituted lift
+    reducer runs afterwards. VBT attaches from the core calibration
+    so a substituted lift
     with a trustworthy calibration keeps its target and a stale one
     is never carried across.
     """
     from strength_coach.prescribe import rust_prescriber
+    from strength_coach.prescribe.resolver import ResolverBuildError
 
     store = StoreView.from_connection(conn, for_date)
     entity = props
@@ -4783,7 +4792,7 @@ def _resolve_replacement_rust(
         default_exercise=exercise_id, members=(exercise_id,),
         power=power,
     )
-    item, warnings = rust_prescriber.resolve_forced_exercise(
+    item, warnings, vbt_result = rust_prescriber.resolve_forced_exercise(
         conn,
         store=store,
         settings=settings,
@@ -4801,9 +4810,15 @@ def _resolve_replacement_rust(
         flare_policy=_resolve_flare_policy(slot, entity, power, context),
     )
     pending: list[Any] = []
+    if vbt_result is None:
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver output has no VBT calibration",
+            details={"rust_failure": "missing_vbt"},
+        )
     items, _, vbt_note = _attach_vbt_targets(
         context, (item,), for_date, "full",
-        calibration=_calibration_for(context, for_date, resolved.vbt),
+        calibration=vbt_result,
         vbt_settings=resolved.vbt,
         pending=pending,
     )

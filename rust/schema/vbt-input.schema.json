@@ -1,0 +1,300 @@
+{
+  "$defs": {
+    "historySet": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "type": "string"
+        },
+        "exercise_id": {
+          "type": "string"
+        },
+        "flags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "is_working_set": {
+          "type": "boolean"
+        },
+        "load_basis": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "load_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rir": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "set_id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "velocity_mps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "set_id",
+        "session_id",
+        "exercise_id",
+        "date",
+        "load_kg",
+        "load_basis",
+        "reps",
+        "rir",
+        "is_working_set",
+        "flags",
+        "velocity_mps"
+      ],
+      "type": "object"
+    },
+    "rirWindow": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "$ref": "#/$defs/workingRir"
+        },
+        "min": {
+          "$ref": "#/$defs/workingRir"
+        }
+      },
+      "required": [
+        "min",
+        "max"
+      ],
+      "type": "object"
+    },
+    "workingRir": {
+      "description": "Working-set RIR target, 0..=5 (schema v11 typed RIR). Above 5 is not effort: a warm-up is \"warm_up\" (DEC-RIR-01/05), never a number in the resolver documents.",
+      "maximum": 5,
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "$id": "https://strength-app.local/schemas/vbt-input.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The bounded VBT history and policy the target ladder reads; no slots, safety, volume, deload or session-fit data.",
+  "properties": {
+    "history": {
+      "additionalProperties": false,
+      "properties": {
+        "e1rm_applicable": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "type": "object"
+        },
+        "e1rm_policy": {
+          "additionalProperties": false,
+          "properties": {
+            "decay": {
+              "additionalProperties": false,
+              "properties": {
+                "apply": {
+                  "type": "boolean"
+                },
+                "grace_days": {
+                  "type": "number"
+                },
+                "max_decay": {
+                  "type": "number"
+                },
+                "weekly_decay": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "apply",
+                "grace_days",
+                "weekly_decay",
+                "max_decay"
+              ],
+              "type": "object"
+            },
+            "max_reliable_reps": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "max_usable_reps": {
+              "minimum": 1,
+              "type": "integer"
+            },
+            "robust_window_days": {
+              "type": "integer"
+            },
+            "source": {
+              "enum": [
+                "override",
+                "best_usable",
+                "median",
+                "most_recent"
+              ]
+            },
+            "window_days": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "window_days",
+            "robust_window_days",
+            "max_reliable_reps",
+            "max_usable_reps",
+            "source",
+            "decay"
+          ],
+          "type": "object"
+        },
+        "vbt_policy": {
+          "additionalProperties": false,
+          "properties": {
+            "family_by_exercise": {
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": "object"
+            },
+            "fit_rir_high": {
+              "$ref": "#/$defs/workingRir"
+            },
+            "fit_rir_low": {
+              "$ref": "#/$defs/workingRir"
+            },
+            "min_distinct_loads": {
+              "type": "integer"
+            },
+            "min_distinct_reps": {
+              "type": "integer"
+            },
+            "min_load_fraction": {
+              "type": "number"
+            },
+            "min_load_span": {
+              "type": "number"
+            },
+            "min_sessions_lift": {
+              "type": "integer"
+            },
+            "min_sets_family": {
+              "type": "integer"
+            },
+            "min_sets_lift": {
+              "type": "integer"
+            },
+            "outlier_k": {
+              "type": "number"
+            },
+            "outlier_min_group": {
+              "type": "integer"
+            },
+            "outlier_passes": {
+              "type": "integer"
+            },
+            "pooled_min_sets_per_rep": {
+              "type": "integer"
+            },
+            "reps_max": {
+              "type": "integer"
+            },
+            "reps_min": {
+              "type": "integer"
+            },
+            "target_rir_by_exercise": {
+              "additionalProperties": {
+                "$ref": "#/$defs/rirWindow"
+              },
+              "type": "object"
+            },
+            "window_days": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "window_days",
+            "min_sets_lift",
+            "min_sessions_lift",
+            "min_sets_family",
+            "min_distinct_loads",
+            "min_load_span",
+            "min_load_fraction",
+            "reps_min",
+            "reps_max",
+            "fit_rir_low",
+            "fit_rir_high",
+            "outlier_k",
+            "outlier_min_group",
+            "outlier_passes",
+            "pooled_min_sets_per_rep",
+            "min_distinct_reps",
+            "family_by_exercise",
+            "target_rir_by_exercise"
+          ],
+          "type": "object"
+        },
+        "vbt_sets": {
+          "items": {
+            "$ref": "#/$defs/historySet"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "e1rm_applicable",
+        "e1rm_policy",
+        "vbt_policy",
+        "vbt_sets"
+      ],
+      "type": "object"
+    },
+    "schema_version": {
+      "const": 25,
+      "type": "integer"
+    },
+    "session": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "format": "date",
+          "type": "string"
+        }
+      },
+      "required": [
+        "date"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "schema_version",
+    "session",
+    "history"
+  ],
+  "title": "Narrow VBT calibration input (schema v25)",
+  "type": "object"
+}

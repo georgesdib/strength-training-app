@@ -36,10 +36,11 @@ use crate::input::{
     Candidate, ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands,
     ContinuityCalibration, E1rmBasis, E1rmPolicy, E1rmQuality, E1rmSelector, HistoryInput,
     HistorySet, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, ProgressionDecision,
-    ResolverInput, SetFlag, SlotInput,
+    ResolverInput, SetFlag, SlotInput, VbtHistoryInput, VbtInput, VbtPolicy,
 };
 use crate::loads::round_down;
 use crate::rir::WorkingRir;
+use crate::vbt_targets::{derive_vbt, VbtCalibration, VbtDerived};
 use crate::ResolveError;
 
 /// Median-absolute-deviation scale making MAD comparable to a
@@ -52,7 +53,7 @@ fn invalid(message: impl Into<String>) -> ResolveError {
     }
 }
 
-fn median(values: &[f64]) -> Option<f64> {
+pub(crate) fn median(values: &[f64]) -> Option<f64> {
     if values.is_empty() {
         return None;
     }
@@ -66,7 +67,7 @@ fn median(values: &[f64]) -> Option<f64> {
     }
 }
 
-fn mad(values: &[f64]) -> Option<f64> {
+pub(crate) fn mad(values: &[f64]) -> Option<f64> {
     let centre = median(values)?;
     let deviations: Vec<f64> = values.iter().map(|value| (value - centre).abs()).collect();
     median(&deviations).map(|raw| raw * MAD_TO_SIGMA)
@@ -78,7 +79,7 @@ fn clamp01(value: f64) -> f64 {
 
 /// Round to four decimals, ties to even: the stated precision
 /// of calibrated factors and velocity medians.
-fn round4(value: f64) -> f64 {
+pub(crate) fn round4(value: f64) -> f64 {
     (value * 10_000.0).round_ties_even() / 10_000.0
 }
 
@@ -101,7 +102,7 @@ fn effort_rir(rir: Option<f64>) -> Option<WorkingRir> {
     WorkingRir::new(rounded as u32)
 }
 
-fn rir_within(rir: Option<f64>, low: WorkingRir, high: WorkingRir) -> bool {
+pub(crate) fn rir_within(rir: Option<f64>, low: WorkingRir, high: WorkingRir) -> bool {
     effort_rir(rir).is_some_and(|value| value >= low && value <= high)
 }
 
@@ -168,9 +169,54 @@ pub(crate) fn set_e1rm_kg(
     Some(load * crate::loads::epley_denominator_f64(reps, rir))
 }
 
-pub(crate) fn applicable(history: &HistoryInput, exercise_id: &str) -> bool {
+/// The VBT calibration's view of a history document. The full and narrow
+/// inputs implement one trait so the target ladder has a single owner.
+pub(crate) trait VbtHistory {
+    fn e1rm_applicable(&self) -> &BTreeMap<String, bool>;
+    fn e1rm_policy(&self) -> &E1rmPolicy;
+    fn vbt_policy(&self) -> &VbtPolicy;
+    fn vbt_sets(&self) -> &[HistorySet];
+}
+
+impl VbtHistory for HistoryInput {
+    fn e1rm_applicable(&self) -> &BTreeMap<String, bool> {
+        &self.e1rm_applicable
+    }
+
+    fn e1rm_policy(&self) -> &E1rmPolicy {
+        &self.e1rm_policy
+    }
+
+    fn vbt_policy(&self) -> &VbtPolicy {
+        &self.vbt_policy
+    }
+
+    fn vbt_sets(&self) -> &[HistorySet] {
+        &self.vbt_sets
+    }
+}
+
+impl VbtHistory for VbtHistoryInput {
+    fn e1rm_applicable(&self) -> &BTreeMap<String, bool> {
+        &self.e1rm_applicable
+    }
+
+    fn e1rm_policy(&self) -> &E1rmPolicy {
+        &self.e1rm_policy
+    }
+
+    fn vbt_policy(&self) -> &VbtPolicy {
+        &self.vbt_policy
+    }
+
+    fn vbt_sets(&self) -> &[HistorySet] {
+        &self.vbt_sets
+    }
+}
+
+pub(crate) fn applicable<H: VbtHistory + ?Sized>(history: &H, exercise_id: &str) -> bool {
     history
-        .e1rm_applicable
+        .e1rm_applicable()
         .get(exercise_id)
         .copied()
         .unwrap_or(false)
@@ -219,11 +265,7 @@ fn validate_rows(rows: &[HistorySet], list: &str) -> Result<(), ResolveError> {
     Ok(())
 }
 
-#[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
-    let history = &out.history;
-    let session_date = parse_date(&out.session.date, "session")?;
-    let e1rm = &history.e1rm_policy;
+fn validate_e1rm_policy(e1rm: &E1rmPolicy) -> Result<(), ResolveError> {
     if e1rm.source == E1rmSelector::Override {
         return Err(invalid(
             "history.e1rm_policy.source must name a set selector, not override".to_string(),
@@ -251,12 +293,10 @@ fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
             "history.e1rm_policy.decay is out of range".to_string(),
         ));
     }
-    if history.progression_policy.window_sessions == 0 {
-        return Err(invalid(
-            "history.progression_policy.window_sessions must be positive".to_string(),
-        ));
-    }
-    let vbt = &history.vbt_policy;
+    Ok(())
+}
+
+fn validate_vbt_policy(vbt: &VbtPolicy) -> Result<(), ResolveError> {
     if vbt.reps_min == 0
         || vbt.reps_min > vbt.reps_max
         || vbt.fit_rir_low > vbt.fit_rir_high
@@ -276,6 +316,32 @@ fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
     {
         return Err(invalid("history.vbt_policy is out of range".to_string()));
     }
+    Ok(())
+}
+
+/// Validate the narrow VBT calibration document and return its session date.
+///
+/// # Errors
+/// [`ResolveError::InvalidInput`] when the date, policy or any row is malformed.
+pub(crate) fn validate_vbt_input(input: &VbtInput) -> Result<Date, ResolveError> {
+    let session_date = parse_date(&input.session.date, "session")?;
+    validate_e1rm_policy(&input.history.e1rm_policy)?;
+    validate_vbt_policy(&input.history.vbt_policy)?;
+    validate_rows(&input.history.vbt_sets, "vbt_sets")?;
+    Ok(session_date)
+}
+
+#[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
+fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
+    let history = &out.history;
+    let session_date = parse_date(&out.session.date, "session")?;
+    validate_e1rm_policy(&history.e1rm_policy)?;
+    if history.progression_policy.window_sessions == 0 {
+        return Err(invalid(
+            "history.progression_policy.window_sessions must be positive".to_string(),
+        ));
+    }
+    validate_vbt_policy(&history.vbt_policy)?;
     let continuity = &history.continuity_policy;
     if !continuity.confidence.is_finite()
         || continuity.confidence <= 0.0
@@ -802,17 +868,24 @@ fn derive_load_fact(slot: &SlotInput, candidate: &Candidate, evidence: &LoadEvid
 
 /// One calibration frame after the fit filters: rows that may
 /// calibrate a velocity median, with family and e1RM resolved.
-struct VbtRow<'a> {
-    set: &'a HistorySet,
-    family: &'a str,
-    reps: i64,
+pub(crate) struct VbtRow<'a> {
+    pub(crate) set: &'a HistorySet,
+    pub(crate) family: &'a str,
+    pub(crate) reps: i64,
 }
 
-fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) -> Vec<VbtRow<'a>> {
-    let policy = &history.vbt_policy;
+pub(crate) fn vbt_frame<'a, H: VbtHistory + ?Sized>(
+    history: &'a H,
+    rows: &[&'a HistorySet],
+) -> Vec<VbtRow<'a>> {
+    let policy = history.vbt_policy();
     let mut frame: Vec<VbtRow<'a>> = Vec::new();
     for set in rows {
-        let Some(Some(family)) = history.vbt_policy.family_by_exercise.get(&set.exercise_id) else {
+        let Some(Some(family)) = history
+            .vbt_policy()
+            .family_by_exercise
+            .get(&set.exercise_id)
+        else {
             continue;
         };
         if !set.is_working_set
@@ -844,7 +917,7 @@ fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) -> Vec<VbtR
         if let Some((e1rm, _)) = set_e1rm(
             row.set,
             applicable(history, &row.set.exercise_id),
-            &history.e1rm_policy,
+            history.e1rm_policy(),
         ) {
             let entry = best.entry(row.set.exercise_id.as_str()).or_insert(e1rm);
             if e1rm > *entry {
@@ -857,7 +930,7 @@ fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) -> Vec<VbtR
             set_e1rm(
                 row.set,
                 applicable(history, &row.set.exercise_id),
-                &history.e1rm_policy,
+                history.e1rm_policy(),
             ),
             best.get(row.set.exercise_id.as_str()),
         ) {
@@ -905,30 +978,10 @@ fn vbt_frame<'a>(history: &'a HistoryInput, rows: &[&'a HistorySet]) -> Vec<VbtR
     frame
 }
 
-/// Flat velocity median of one group at the candidate's target
-/// RIR band; a group with no set in band keeps the wide-band
-/// median rather than presenting no target.
-fn group_median(history: &HistoryInput, exercise_id: &str, rows: &[&VbtRow<'_>]) -> Option<f64> {
-    let band = history.vbt_policy.target_rir_by_exercise.get(exercise_id)?;
-    let in_band: Vec<f64> = rows
-        .iter()
-        .filter(|row| rir_within(row.set.rir, band.min, band.max))
-        .filter_map(|row| row.set.velocity_mps)
-        .collect();
-    let sample = if in_band.is_empty() {
-        rows.iter()
-            .filter_map(|row| row.set.velocity_mps)
-            .collect::<Vec<_>>()
-    } else {
-        in_band
-    };
-    median(&sample).map(round4)
-}
-
 /// Solve a small dense linear system by Gaussian elimination
 /// with partial pivoting; `None` when singular. The pooled
 /// fit's design matrix is the only caller.
-fn solve_linear(mut matrix: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Option<Vec<f64>> {
+pub(crate) fn solve_linear(mut matrix: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Option<Vec<f64>> {
     let n = rhs.len();
     for column in 0..n {
         let pivot = (column..n).max_by(|a, b| {
@@ -963,12 +1016,21 @@ fn solve_linear(mut matrix: Vec<Vec<f64>>, mut rhs: Vec<f64>) -> Option<Vec<f64>
     )
 }
 
-struct PooledFit {
-    slope: f64,
-    intercept: f64,
-    rep_coef: f64,
-    rir_coef: Option<f64>,
-    reference_load: f64,
+pub(crate) struct PooledFit {
+    pub(crate) slope: f64,
+    pub(crate) intercept: f64,
+    pub(crate) rep_coef: f64,
+    pub(crate) rir_coef: Option<f64>,
+    pub(crate) reference_load: f64,
+    pub(crate) residual_mad: f64,
+    pub(crate) r2: Option<f64>,
+    pub(crate) load_min: f64,
+    pub(crate) load_max: f64,
+    pub(crate) reps_min: i64,
+    pub(crate) reps_max: i64,
+    pub(crate) n_sets: u32,
+    pub(crate) n_sessions: u32,
+    pub(crate) window_start: String,
 }
 
 /// Two-stage pooled load-velocity fit across one lift's rep
@@ -980,8 +1042,11 @@ struct PooledFit {
 /// counts. Refused rather than issued when a trend is
 /// non-negative or a gate fails.
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-fn pooled_fit(history: &HistoryInput, rows: &[&VbtRow<'_>]) -> Option<PooledFit> {
-    let policy = &history.vbt_policy;
+pub(crate) fn pooled_fit<H: VbtHistory + ?Sized>(
+    history: &H,
+    rows: &[&VbtRow<'_>],
+) -> Option<PooledFit> {
+    let policy = history.vbt_policy();
     let mut counts: BTreeMap<i64, usize> = BTreeMap::new();
     for row in rows {
         *counts.entry(row.reps).or_insert(0) += 1;
@@ -1107,146 +1172,51 @@ fn pooled_fit(history: &HistoryInput, rows: &[&VbtRow<'_>]) -> Option<PooledFit>
             row.set.velocity_mps.unwrap_or(0.0) - predicted
         })
         .collect();
-    if mad(&residuals).is_none_or(|spread| !spread.is_finite()) {
+    let residual_mad = mad(&residuals)?;
+    if !residual_mad.is_finite() {
         return None;
     }
+    let total = residuals
+        .iter()
+        .map(|residual| residual * residual)
+        .sum::<f64>();
+    let values: Vec<f64> = frame
+        .iter()
+        .map(|row| row.set.velocity_mps.unwrap_or(0.0))
+        .collect();
+    #[allow(clippy::cast_precision_loss)]
+    let mean = values.iter().sum::<f64>() / values.len() as f64;
+    let total_variance = values
+        .iter()
+        .map(|value| (value - mean) * (value - mean))
+        .sum::<f64>();
+    let r2 = if total_variance > 0.0 {
+        let value = 1.0 - total / total_variance;
+        if value.is_finite() {
+            Some(value)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let dates: BTreeSet<&str> = frame.iter().map(|row| row.set.date.as_str()).collect();
     Some(PooledFit {
         slope,
         intercept,
         rep_coef,
         rir_coef,
         reference_load: median(&loads)?,
+        residual_mad,
+        r2,
+        load_min: bottom,
+        load_max: top,
+        reps_min: *kept.first()?,
+        reps_max: *kept.last()?,
+        n_sets: u32::try_from(frame.len()).unwrap_or(u32::MAX),
+        n_sessions: u32::try_from(dates.len()).unwrap_or(u32::MAX),
+        window_start: dates.iter().next()?.to_string(),
     })
-}
-
-/// Calibration medians for one frame, keyed (exercise, reps)
-/// for pool candidates only: lift scope first, then family,
-/// then the pooled fit for uncovered rep counts.
-fn calibrate_frame(history: &HistoryInput, frame: &[VbtRow<'_>]) -> BTreeMap<(String, i64), f64> {
-    let policy = &history.vbt_policy;
-    let candidates: BTreeSet<&str> = policy
-        .target_rir_by_exercise
-        .keys()
-        .map(String::as_str)
-        .collect();
-    let mut targets: BTreeMap<(String, i64), f64> = BTreeMap::new();
-    // Lift scope.
-    let mut lift_groups: BTreeMap<(&str, i64), Vec<&VbtRow<'_>>> = BTreeMap::new();
-    for row in frame {
-        lift_groups
-            .entry((row.set.exercise_id.as_str(), row.reps))
-            .or_default()
-            .push(row);
-    }
-    for ((exercise_id, reps), group) in &lift_groups {
-        if !candidates.contains(exercise_id)
-            || group.len() < usize::try_from(policy.min_sets_lift).unwrap_or(usize::MAX)
-        {
-            continue;
-        }
-        let sessions: BTreeSet<&str> = group.iter().map(|row| row.set.date.as_str()).collect();
-        if sessions.len() < usize::try_from(policy.min_sessions_lift).unwrap_or(usize::MAX) {
-            continue;
-        }
-        if let Some(median) = group_median(history, exercise_id, group) {
-            targets.insert((exercise_id.to_string(), *reps), median);
-        }
-    }
-    // Family scope fills rep counts a lift could not support.
-    let mut family_groups: BTreeMap<(&str, i64), Vec<&VbtRow<'_>>> = BTreeMap::new();
-    for row in frame {
-        family_groups
-            .entry((row.family, row.reps))
-            .or_default()
-            .push(row);
-    }
-    for ((_, reps), group) in &family_groups {
-        if group.len() < usize::try_from(policy.min_sets_family).unwrap_or(usize::MAX) {
-            continue;
-        }
-        let members: BTreeSet<&str> = group
-            .iter()
-            .map(|row| row.set.exercise_id.as_str())
-            .collect();
-        for exercise_id in members {
-            if !candidates.contains(exercise_id)
-                || targets.contains_key(&(exercise_id.to_string(), *reps))
-            {
-                continue;
-            }
-            if let Some(median) = group_median(history, exercise_id, group) {
-                targets.insert((exercise_id.to_string(), *reps), median);
-            }
-        }
-    }
-    // Pooled scope for rep counts nothing else covers.
-    for exercise_id in &candidates {
-        let group: Vec<&VbtRow<'_>> = frame
-            .iter()
-            .filter(|row| row.set.exercise_id == *exercise_id)
-            .collect();
-        if group.is_empty() {
-            continue;
-        }
-        let Some(pooled) = pooled_fit(history, &group) else {
-            continue;
-        };
-        let band = &policy.target_rir_by_exercise[*exercise_id];
-        let rir_mid = f64::from(band.min.get()).midpoint(f64::from(band.max.get()));
-        for reps in i64::from(policy.reps_min.max(1))..=i64::from(policy.reps_max) {
-            if targets.contains_key(&((*exercise_id).to_string(), reps)) {
-                continue;
-            }
-            #[allow(clippy::cast_precision_loss)]
-            let value = pooled.intercept
-                + pooled.slope * pooled.reference_load
-                + pooled.rep_coef * reps as f64
-                + pooled.rir_coef.unwrap_or(0.0) * rir_mid;
-            if value.is_finite() && value > 0.0 {
-                targets.insert(((*exercise_id).to_string(), reps), round4(value));
-            }
-        }
-    }
-    targets
-}
-
-/// Recent-window calibration with the full-history frame as a
-/// per-lookup fallback: recent sets track current strength, and
-/// a sparse lift keeps its target instead of losing it.
-struct VbtCalibration {
-    recent: BTreeMap<(String, i64), f64>,
-    full: BTreeMap<(String, i64), f64>,
-}
-
-impl VbtCalibration {
-    fn lookup(&self, exercise_id: &str, reps: i64) -> Option<f64> {
-        self.recent
-            .get(&(exercise_id.to_string(), reps))
-            .or_else(|| self.full.get(&(exercise_id.to_string(), reps)))
-            .copied()
-    }
-}
-
-fn derive_vbt(out: &ResolverInput, session_date: Date) -> VbtCalibration {
-    let history = &out.history;
-    let rows: Vec<&HistorySet> = history
-        .vbt_sets
-        .iter()
-        .filter(|set| Date::parse_prefix(&set.date).is_some_and(|date| date <= session_date))
-        .collect();
-    let cutoff = session_date.add_days(-i64::from(history.vbt_policy.window_days));
-    let recent_rows: Vec<&HistorySet> = rows
-        .iter()
-        .filter(|set| Date::parse_prefix(&set.date).is_some_and(|date| date >= cutoff))
-        .copied()
-        .collect();
-    let full = calibrate_frame(history, &vbt_frame(history, &rows));
-    let recent = if recent_rows.is_empty() || recent_rows.len() == rows.len() {
-        BTreeMap::new()
-    } else {
-        calibrate_frame(history, &vbt_frame(history, &recent_rows))
-    };
-    VbtCalibration { recent, full }
 }
 
 struct LiftFacts {
@@ -1591,7 +1561,10 @@ fn derive_continuity(out: &ResolverInput, session_date: Date) -> ContinuityCalib
 /// policy value is malformed.
 pub fn prepare_history(out: &mut ResolverInput) -> Result<(), ResolveError> {
     let session_date = validate(out)?;
-    let vbt = derive_vbt(out, session_date);
+    let VbtDerived {
+        out: vbt_out,
+        lookup: vbt,
+    } = derive_vbt(&out.history, session_date);
     out.modifiers.continuity_calibration = derive_continuity(out, session_date);
     // Per-exercise derivations are slot-independent; the load
     // fact additionally reads the slot shape.
@@ -1666,6 +1639,7 @@ pub fn prepare_history(out: &mut ResolverInput) -> Result<(), ResolveError> {
             }
         }
     }
+    out.derived_vbt = Some(vbt_out);
     Ok(())
 }
 

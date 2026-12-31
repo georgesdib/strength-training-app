@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -10,13 +12,19 @@ from conftest import make_training
 
 from strength_coach import settings_profile, workout
 from strength_coach.features import vbt_analysis, vbt_calibration
-from strength_coach.prescribe import build_prescription, engine
+from strength_coach.prescribe import build_prescription, engine, rust_export, rust_prescriber
 from strength_coach.prescribe.models import PrescriptionItem
-from strength_coach.store import db, importer
+from strength_coach.rules import RuleContext
+from strength_coach.store import db, importer, repositories
 from strength_coach.web.server import prescription_dict
 
 DATES = ("2024-01-04", "2024-01-11", "2024-01-18")
 READINESS = {"sleep": 4, "energy": 4, "mood": 4, "soreness": 2, "stress": 3}
+RUST_CLI = Path(__file__).resolve().parents[1] / "rust" / "target" / "release" / "resolver-cli"
+REQUIRE_CLI = (
+    os.environ.get("REQUIRE_RUST_CLI") == "1"
+    or os.environ.get("CI") == "true"
+)
 
 
 def rows_with_velocity() -> list[dict]:
@@ -569,3 +577,72 @@ def test_a_single_rep_range_returns_an_empty_per_rep_pair() -> None:
     )
     assert per_rep == ()
     assert unavailable == ()
+
+
+@pytest.mark.skipif(
+    not RUST_CLI.exists() and not REQUIRE_CLI,
+    reason="release resolver-cli not built (cargo build --release in rust/)",
+)
+def test_rust_vbt_calibration_matches_python_and_drives_the_plan() -> None:
+    with store_with(rows_with_velocity()) as store:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn, effective_from="2024-01-01", max_session_minutes=180,
+        )
+        document = rust_export.build_vbt_document(
+            conn, for_date="2024-01-22",
+        )
+        payload = rust_prescriber.run_rust_vbt_cli(str(RUST_CLI), 30, document)
+        rust_result = rust_prescriber.vbt_result_from_calibration(
+            payload.get("vbt") or {}
+        )
+        context = RuleContext.from_store(conn, end="2024-01-22")
+        resolved = settings_profile.feature_settings(conn, "2024-01-22")
+        python_result = vbt_calibration.calibrate_recent(
+            context.sets,
+            "2024-01-22",
+            window_days=resolved.vbt.window_days,
+            params=resolved.vbt.calibration_params(),
+        )
+
+        def summary(result):
+            return {
+                (target.exercise_id, target.rep_count, target.scope): (
+                    target.velocity_median,
+                    target.velocity_low,
+                    target.velocity_high,
+                    target.n_sets,
+                    target.n_sessions,
+                    target.velocity_mad,
+                    target.fit_method,
+                    target.velocity_slope,
+                    target.velocity_r2,
+                    target.fit_quality,
+                    target.median_rir_matched,
+                    target.window_start,
+                    target.rir_band,
+                )
+                for target in result.targets
+            }
+
+        assert summary(rust_result) == summary(python_result)
+        settings_profile.save(
+            conn,
+            set_values={
+                "rust_resolver.enabled": True,
+                "rust_resolver.cli_path": str(RUST_CLI),
+                "rust_resolver.seed_override": 42,
+            },
+            effective_from="2000-01-01",
+        )
+        plan = build_prescription(
+            conn, for_date="2024-01-22", session_type="squat",
+        )
+        squat = next(item for item in plan.items if item.exercise_id == "ssb_squat")
+        assert squat.vbt is not None
+        assert squat.velocity_target == pytest.approx(0.355, abs=0.01)
+        python_target = python_result.lookup("ssb_squat", int(squat.vbt.rep_count))
+        assert python_target is not None
+        assert squat.vbt.calibration_id == engine.calibration_id_for(
+            python_target, "2024-01-22"
+        )

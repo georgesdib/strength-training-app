@@ -1,0 +1,142 @@
+{
+  "schema_version": 25,
+  "session": {
+    "date": "2027-01-04"
+  },
+  "history": {
+    "e1rm_applicable": {
+      "synthetic_box_jump": false,
+      "synthetic_ssb_squat": true,
+      "synthetic_front_squat": true,
+      "synthetic_belt_squat": true,
+      "synthetic_paused_squat": true,
+      "synthetic_squat_to_box": true,
+      "synthetic_narrow_bench": true,
+      "synthetic_paused_bench": true,
+      "synthetic_floor_press": true,
+      "synthetic_dumbbell_row": true,
+      "synthetic_cable_row": true,
+      "synthetic_lat_pulldown": true,
+      "synthetic_ab_wheel": false,
+      "synthetic_plank": false,
+      "synthetic_return_lift_01": true,
+      "synthetic_return_lift_02": true,
+      "synthetic_return_lift_03": true,
+      "synthetic_return_lift_04": true,
+      "synthetic_return_lift_05": true,
+      "synthetic_return_lift_06": true,
+      "synthetic_return_lift_07": true,
+      "synthetic_return_lift_08": true,
+      "synthetic_return_lift_09": true,
+      "synthetic_return_lift_10": true,
+      "synthetic_return_lift_11": true,
+      "synthetic_return_lift_12": true
+    },
+    "e1rm_policy": {
+      "window_days": 84,
+      "robust_window_days": 28,
+      "source": "best_usable",
+      "decay": {
+        "apply": true,
+        "grace_days": 21.0,
+        "weekly_decay": 0.01,
+        "max_decay": 0.1
+      },
+      "max_reliable_reps": 10,
+      "max_usable_reps": 20
+    },
+    "vbt_policy": {
+      "window_days": 84,
+      "min_sets_lift": 12,
+      "min_sessions_lift": 3,
+      "min_sets_family": 24,
+      "min_distinct_loads": 3,
+      "min_load_span": 0.1,
+      "min_load_fraction": 0.6,
+      "reps_min": 1,
+      "reps_max": 8,
+      "fit_rir_low": 0,
+      "fit_rir_high": 4,
+      "outlier_k": 4.0,
+      "outlier_min_group": 5,
+      "outlier_passes": 2,
+      "pooled_min_sets_per_rep": 3,
+      "min_distinct_reps": 2,
+      "family_by_exercise": {
+        "synthetic_box_jump": null,
+        "synthetic_ssb_squat": null,
+        "synthetic_front_squat": null,
+        "synthetic_belt_squat": null,
+        "synthetic_paused_squat": null,
+        "synthetic_squat_to_box": null,
+        "synthetic_narrow_bench": null,
+        "synthetic_paused_bench": null,
+        "synthetic_floor_press": null,
+        "synthetic_dumbbell_row": null,
+        "synthetic_cable_row": null,
+        "synthetic_lat_pulldown": null,
+        "synthetic_ab_wheel": null,
+        "synthetic_plank": null
+      },
+      "target_rir_by_exercise": {
+        "synthetic_box_jump": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_ssb_squat": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_front_squat": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_belt_squat": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_paused_squat": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_squat_to_box": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_narrow_bench": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_paused_bench": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_floor_press": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_dumbbell_row": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_cable_row": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_lat_pulldown": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_ab_wheel": {
+          "min": 2,
+          "max": 3
+        },
+        "synthetic_plank": {
+          "min": 2,
+          "max": 3
+        }
+      }
+    },
+    "vbt_sets": []
+  }
+}

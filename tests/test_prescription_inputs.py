@@ -286,6 +286,21 @@ def test_bare_nan_is_rejected_when_it_reaches_the_serializer() -> None:
         json.dumps({"value": float("nan")}, allow_nan=False)
 
 
+def test_canonical_json_fast_path_matches_the_general_canonicaliser() -> None:
+    values = [
+        {"b": [1, 2.5, "x\n", True, None, "é"], "a": {"z": 0.0, "y": "\""}},
+        [(), [], {}, {"k": [1, {"n": False}]}],
+        {"é": 1, "e": 2, "a\n": 3},
+    ]
+    for value in values:
+        assert canonical_json(value) == json.dumps(
+            canonical(value),
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+
+
 def test_unsupported_object_fails_rather_than_stringifying() -> None:
     """An unstable repr must never become part of a fingerprint."""
 

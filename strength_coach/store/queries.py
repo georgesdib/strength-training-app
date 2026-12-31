@@ -50,6 +50,45 @@ _SET_COLUMNS = {
     "source_row": "source_row",
 }
 
+#: The clean-set joins and leaf/void filters both `_clean_sets_query` and
+#: `clean_set_counts` use. Keep the two counting paths on one definition.
+_CLEAN_SET_BASE_SQL = (
+    " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
+    " JOIN session sess ON sess.session_id = s.session_id"
+    " WHERE s.voided = 0 AND sess.voided = 0 AND NOT EXISTS ("
+    "SELECT 1 FROM clean_set child WHERE child.supersedes_id = s.set_id)"
+)
+
+
+def _clean_set_key_covers(cached: tuple, wanted: tuple) -> bool:
+    """Whether a cached filters tuple can answer another filters tuple by slicing."""
+    cached_start, cached_end, cached_ids = cached
+    wanted_start, wanted_end, wanted_ids = wanted
+    if cached_start is not None and (
+        wanted_start is None or pd.Timestamp(cached_start) > pd.Timestamp(wanted_start)
+    ):
+        return False
+    if cached_end is not None and (
+        wanted_end is None or pd.Timestamp(cached_end) < pd.Timestamp(wanted_end)
+    ):
+        return False
+    if cached_ids is None:
+        return True
+    return wanted_ids is not None and set(wanted_ids) <= set(cached_ids)
+
+
+def _clean_set_slice(frame: pd.DataFrame, key: tuple) -> pd.DataFrame:
+    """Narrow a cached clean-set frame to one `(start, end, exercise_ids)` filter."""
+    start, end, ids = key
+    out = frame
+    if start is not None:
+        out = out[out["date"] >= pd.Timestamp(start)]
+    if end is not None:
+        out = out[out["date"] <= pd.Timestamp(end)]
+    if ids is not None:
+        out = out[out["exercise_id"].isin(ids)]
+    return out
+
 
 class _CleanSetsSnapshot:
     """Lazy, request-scoped clean-set frame cache.
@@ -79,6 +118,14 @@ class _CleanSetsSnapshot:
     def get(self, key: tuple) -> pd.DataFrame | None:
         self._refresh()
         return self._frames.get(key)
+
+    def subset(self, key: tuple) -> pd.DataFrame | None:
+        """Return a sliced copy from any cached superset of `key`, if one exists."""
+        self._refresh()
+        for cached_key, frame in self._frames.items():
+            if _clean_set_key_covers(cached_key, key):
+                return _clean_set_slice(frame, key)
+        return None
 
     def put(self, key: tuple, frame: pd.DataFrame) -> None:
         self._refresh()
@@ -116,7 +163,8 @@ def clean_sets(
     """Every clean set in [start, end], in the cleaner's domain shape.
 
     Inside clean_sets_snapshot, identical filters are queried once and returned as defensive
-    copies. Outside it, behaviour is unchanged.
+    copies. A cached superset (an unbounded or wider frame) answers narrower date/exercise
+    filters by slicing instead of re-querying. Outside it, behaviour is unchanged.
     """
     ids = None if exercise_ids is None else tuple(str(item) for item in exercise_ids)
     snapshot = _CLEAN_SETS_SNAPSHOT.get()
@@ -125,7 +173,9 @@ def clean_sets(
     key = (start, end, ids)
     frame = snapshot.get(key)
     if frame is None:
-        frame = _clean_sets_query(conn, start=start, end=end, exercise_ids=ids)
+        frame = snapshot.subset(key)
+        if frame is None:
+            frame = _clean_sets_query(conn, start=start, end=end, exercise_ids=ids)
         snapshot.put(key, frame)
     return frame.copy(deep=True)
 
@@ -196,11 +246,7 @@ def _clean_sets_query(
         "   ) GROUP BY idx HAVING pri = MAX(pri)"
         " )) AS rep_velocity,"
         " s.form_score, s.tonnage_kg, s.is_working_set, s.flags, r.source_row"
-        " FROM clean_set s JOIN raw_row r ON r.raw_id = s.raw_id"
-        " JOIN session sess ON sess.session_id = s.session_id"
-        " WHERE s.voided = 0 AND sess.voided = 0 AND NOT EXISTS ("
-        "SELECT 1 FROM clean_set child WHERE child.supersedes_id = s.set_id)"
-    )
+    ) + _CLEAN_SET_BASE_SQL
     params: list[object] = []
     clauses: list[str] = []
     if start is not None:
@@ -234,6 +280,23 @@ def _clean_sets_query(
     frame["flags"] = frame["flags"].map(_flags_to_ingest_form)
     frame["source_row"] = frame["source_row"].astype(int)
     return frame
+
+
+def clean_set_counts(conn, *, end: str, since: str) -> tuple[int, int]:
+    """Count clean sets through `end`, and those on/after `since`, without materializing them.
+
+    The same leaf/void filters as `clean_sets`; the two return values are
+    `(total_through_end, at_or_after_since)`. Status surfaces use this instead
+    of loading and enriching the whole history just to display two counts.
+    """
+    row = conn.execute(
+        "SELECT COUNT(*) AS total,"
+        " COALESCE(SUM(CASE WHEN s.occurred_on >= ? THEN 1 ELSE 0 END), 0) AS recent"
+        + _CLEAN_SET_BASE_SQL
+        + " AND s.occurred_on <= ?",
+        (since, end),
+    ).fetchone()
+    return int(row[0]), int(row[1])
 
 
 def _effective_velocity(frame: pd.DataFrame) -> pd.DataFrame:

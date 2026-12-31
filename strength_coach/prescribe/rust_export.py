@@ -223,6 +223,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import math
 import sqlite3
 import sys
 from collections.abc import Mapping
@@ -230,6 +231,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
+
+from strength_coach import settings_profile
 from strength_coach.domain.athlete_state import SUITABILITY_DEFAULTS
 from strength_coach.domain.rir import require_working_rir
 from strength_coach.domain.rir import target_for as rir_target_for
@@ -269,12 +273,13 @@ from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
+from strength_coach.utils import exercises as exercises_mod
 
 #: Input-document schema version this exporter writes. Mechanism, not
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 24
+SCHEMA_VERSION = 25
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -594,6 +599,78 @@ def _history_row(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _frame_number(value: Any) -> float | None:
+    """A nullable numeric frame cell, never NaN."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(number) else number
+
+
+def _frame_text(value: Any) -> str | None:
+    """A nullable text frame cell, with NaN/None read as absent."""
+    if value is None:
+        return None
+    try:
+        if math.isnan(float(value)):
+            return None
+    except (TypeError, ValueError):
+        pass
+    return str(value)
+
+
+def _history_rows_from_frame(frame: Any) -> list[dict[str, Any]]:
+    """History rows from the build's already-loaded clean-set frame.
+
+    The frame carries the same effective velocity columns and flags the
+    exporter's SQL path reads; this conversion preserves the override >
+    stored > per-rep precedence and turns the ingest-form flag string back
+    into the typed name list. Iterating tuples avoids the per-row mapping
+    materialisation that made a frame conversion slower than the SQL path.
+    """
+    if frame.empty:
+        return []
+    columns = [
+        "set_id", "session_id", "exercise_id", "date", "load_kg",
+        "load_basis", "reps", "rir", "is_working_set", "flags",
+        "stored_velocity", "override_velocity", "rep_velocity",
+    ]
+    rows: list[dict[str, Any]] = []
+    append = rows.append
+    for values in frame[columns].itertuples(index=False, name=None):
+        (
+            set_id, session_id, exercise_id, date_value, load_kg,
+            load_basis, reps, rir, is_working_set, raw_flags,
+            stored_velocity, override_velocity, rep_velocity,
+        ) = values
+        velocity = _frame_number(override_velocity)
+        if velocity is None:
+            velocity = _frame_number(stored_velocity)
+        if velocity is None:
+            velocity = _frame_number(rep_velocity)
+        flag_text = _frame_text(raw_flags)
+        append({
+            "set_id": int(set_id),
+            "session_id": str(session_id),
+            "exercise_id": str(exercise_id),
+            "date": str(date_value)[:10],
+            "load_kg": _frame_number(load_kg),
+            "load_basis": _frame_text(load_basis),
+            "reps": _frame_number(reps),
+            "rir": _frame_number(rir),
+            "is_working_set": bool(is_working_set),
+            "flags": (
+                [] if flag_text is None
+                else [part for part in flag_text.split(";") if part]
+            ),
+            "velocity_mps": velocity,
+        })
+    return rows
+
+
 _HISTORY_SET_SQL = (
     "SELECT s.set_id, s.session_id, s.occurred_on, s.exercise_id,"
     " s.load_kg, s.load_basis, s.reps, s.rir, s.is_working_set, s.flags,"
@@ -623,6 +700,143 @@ _HISTORY_SET_SQL = (
 )
 
 
+def _e1rm_policy_document(thresholds: Thresholds, decay: Any) -> dict[str, Any]:
+    """The resolved e1RM/decay policy the core's history derivations read."""
+    return {
+        "window_days": int(thresholds.e1rm_window_days),
+        "robust_window_days": int(thresholds.e1rm_robust_window_days),
+        "source": str(thresholds.e1rm_source),
+        "max_reliable_reps": int(thresholds.e1rm_max_reliable_reps),
+        "max_usable_reps": int(thresholds.e1rm_max_usable_reps),
+        "decay": {
+            "apply": bool(decay.apply),
+            "grace_days": float(decay.grace_days),
+            "weekly_decay": float(decay.weekly_decay),
+            "max_decay": float(decay.max_decay),
+        },
+    }
+
+
+def _vbt_policy_document(
+    vbt: Any, taxonomy: Mapping[str, Any], exercise_ids: set[str],
+) -> dict[str, Any]:
+    """The resolved VBT policy, with family/target-RIR facts for `exercise_ids`."""
+    ids = sorted(exercise_ids)
+    return {
+        "window_days": int(vbt.window_days),
+        "min_sets_lift": int(vbt.min_sets_lift),
+        "min_sessions_lift": int(vbt.min_sessions_lift),
+        "min_sets_family": int(vbt.min_sets_family),
+        "min_distinct_loads": int(vbt.min_distinct_loads),
+        "min_load_span": float(vbt.min_load_span),
+        "min_load_fraction": float(vbt.min_load_fraction),
+        "reps_min": int(vbt.reps_min),
+        "reps_max": int(vbt.reps_max),
+        "fit_rir_low": int(vbt.fit_rir_low),
+        "fit_rir_high": int(vbt.fit_rir_high),
+        "outlier_k": float(vbt.outlier_k),
+        "outlier_min_group": int(vbt.outlier_min_group),
+        "outlier_passes": int(vbt.outlier_passes),
+        "pooled_min_sets_per_rep": int(vbt.pooled_min_sets_per_rep),
+        "min_distinct_reps": int(vbt.min_distinct_reps),
+        "family_by_exercise": {
+            exercise_id: (
+                taxonomy.get(exercise_id, {}).get("vbt_family") or None
+            )
+            for exercise_id in ids
+        },
+        "target_rir_by_exercise": {
+            exercise_id: {
+                "min": _working_rir(
+                    rir_target_for(exercise_id)[0], "vbt target_rir min"
+                ),
+                "max": _working_rir(
+                    rir_target_for(exercise_id)[1], "vbt target_rir max"
+                ),
+            }
+            for exercise_id in ids
+        },
+    }
+
+
+def _fetch_vbt_sets(
+    conn: sqlite3.Connection, *, for_date: str, family_members: list[str],
+) -> list[dict[str, Any]]:
+    """Every velocity-bearing working set of the VBT families, through `for_date`."""
+    if not family_members:
+        return []
+    placeholders = ", ".join("?" for _ in family_members)
+    rows = conn.execute(
+        _HISTORY_SET_SQL
+        + f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})"
+        + " ORDER BY s.occurred_on, s.set_id",
+        (for_date, *family_members),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        item = _history_row(dict(row))
+        if (
+            item["is_working_set"]
+            and item["velocity_mps"] is not None
+            and item["velocity_mps"] > 0
+        ):
+            out.append(item)
+    return out
+
+
+def build_vbt_document(
+    conn: sqlite3.Connection,
+    *,
+    for_date: str,
+    features: Any | None = None,
+    taxonomy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Export the narrow VBT calibration input for one date (schema v25).
+
+    Read-only status surfaces need only the VBT target ladder. This document
+    carries the velocity-bearing VBT family rows and the two policies the
+    calibration reads; it omits slots, safety, volume, deload and session-fit
+    data, so the core can calibrate without preparing a full resolver request.
+    `features` and `taxonomy` may be supplied by a caller that already resolved
+    them; otherwise they are resolved here.
+    """
+    if features is None:
+        features = settings_profile.feature_settings(conn, for_date)
+    entities = (
+        taxonomy if taxonomy is not None else exercises_mod.taxonomy().entities
+    )
+    family_members = sorted(
+        exercise_id
+        for exercise_id, props in entities.items()
+        if props.get("vbt_family")
+    )
+    vbt_sets = _fetch_vbt_sets(
+        conn, for_date=for_date, family_members=family_members,
+    )
+    row_exercises = {row["exercise_id"] for row in vbt_sets} | set(family_members)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "session": {"date": for_date},
+        "history": {
+            "e1rm_applicable": {
+                exercise_id: bool(
+                    derived_feature.e1rm_applicable(
+                        dict(entities.get(exercise_id, {}))
+                    )
+                )
+                for exercise_id in sorted(row_exercises)
+            },
+            "e1rm_policy": _e1rm_policy_document(
+                features.thresholds, features.decay,
+            ),
+            "vbt_policy": _vbt_policy_document(
+                features.vbt, entities, row_exercises,
+            ),
+            "vbt_sets": vbt_sets,
+        },
+    }
+
+
 def _history_document(
     conn: sqlite3.Connection,
     view: StoreView,
@@ -632,6 +846,7 @@ def _history_document(
     exercise_ids: list[str],
     rir_windows: Mapping[str, Mapping[str, Any] | None],
     for_date: str,
+    history_frame: Any | None = None,
 ) -> dict[str, Any]:
     """Bounded raw training history + resolved policy (schema v22).
 
@@ -671,7 +886,9 @@ def _history_document(
 
     The document lives in memory and only its hash/diagnostics
     are snapshotted (issue #98 owner decision 1); no row is
-    persisted by the resolver.
+    persisted by the resolver. When `history_frame` is supplied it is the
+    build's already-loaded clean-set frame, and the group, continuity and
+    candidate-day reads are derived from it instead of querying again.
     """
     state_dwell_counts = view.dwell_counts()
     equivalents_of: dict[str, list[str]] = {}
@@ -714,23 +931,39 @@ def _history_document(
     # Candidate-group rows (working or not: progression judges
     # comparable working sets inside whole sessions) and the
     # VBT family rows, in one grouped pass.
-    families = {
-        exercise_id: (taxonomy.get(exercise_id, {}).get("vbt_family") or None)
-        for exercise_id in exercise_ids
-    }
-    candidate_families = {family for family in families.values() if family}
     family_members = sorted(
         exercise_id
         for exercise_id, props in taxonomy.items()
-        if props.get("vbt_family") in candidate_families
+        if props.get("vbt_family")
     )
     query_ids = sorted(set(group_ids) | set(family_members))
-    group_rows: list[dict[str, Any]] = []
-    if query_ids:
-        placeholders = ", ".join("?" for _ in query_ids)
-        group_rows = fetch(
-            f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})",
-            (for_date, *query_ids),
+    query_id_set = set(query_ids)
+    history_rows: list[dict[str, Any]] | None = None
+    if history_frame is not None:
+        needed = history_frame
+        if not needed.empty:
+            needed = needed[needed["date"] <= pd.Timestamp(for_date)]
+            needed = needed[
+                needed["exercise_id"].isin(query_ids)
+                | needed["is_working_set"].astype(bool)
+            ]
+        history_rows = _history_rows_from_frame(needed)
+        group_rows = [
+            row for row in history_rows if row["exercise_id"] in query_id_set
+        ]
+        continuity_sets = [
+            row for row in history_rows if row["is_working_set"]
+        ]
+    else:
+        group_rows = []
+        if query_ids:
+            placeholders = ", ".join("?" for _ in query_ids)
+            group_rows = fetch(
+                f" AND s.occurred_on <= ? AND s.exercise_id IN ({placeholders})",
+                (for_date, *query_ids),
+            )
+        continuity_sets = fetch(
+            " AND s.occurred_on <= ? AND s.is_working_set = 1", (for_date,)
         )
     rows_by_exercise: dict[str, list[dict[str, Any]]] = {}
     for row in group_rows:
@@ -749,7 +982,18 @@ def _history_document(
     # Distinct working days strictly before the session, per
     # candidate: the dwell reconstruction's own clean-row rule.
     candidate_days: dict[str, list[str]] = {eid: [] for eid in exercise_ids}
-    if exercise_ids:
+    if history_frame is not None:
+        candidate_ids = set(exercise_ids)
+        for row in history_rows or []:
+            if (
+                row["is_working_set"]
+                and row["exercise_id"] in candidate_ids
+                and row["date"] < for_date
+            ):
+                candidate_days[row["exercise_id"]].append(row["date"])
+        for exercise_id, days in candidate_days.items():
+            candidate_days[exercise_id] = sorted(set(days))
+    elif exercise_ids:
         placeholders = ", ".join("?" for _ in exercise_ids)
         for row in conn.execute(
             "SELECT DISTINCT exercise_id, occurred_on FROM clean_set"
@@ -813,10 +1057,6 @@ def _history_document(
         and row["velocity_mps"] is not None
         and row["velocity_mps"] > 0
     ]
-    continuity_sets = fetch(
-        " AND s.occurred_on <= ? AND s.is_working_set = 1", (for_date,)
-    )
-
     overrides = [
         {
             "override_id": int(row["override_id"]),
@@ -879,19 +1119,7 @@ def _history_document(
         "continuity_sets": continuity_sets,
         "overrides": overrides,
         "withdrawals": withdrawals,
-        "e1rm_policy": {
-            "window_days": int(thresholds.e1rm_window_days),
-            "robust_window_days": int(thresholds.e1rm_robust_window_days),
-            "source": str(thresholds.e1rm_source),
-            "max_reliable_reps": int(thresholds.e1rm_max_reliable_reps),
-            "max_usable_reps": int(thresholds.e1rm_max_usable_reps),
-            "decay": {
-                "apply": bool(decay.apply),
-                "grace_days": float(decay.grace_days),
-                "weekly_decay": float(decay.weekly_decay),
-                "max_decay": float(decay.max_decay),
-            },
-        },
+        "e1rm_policy": _e1rm_policy_document(thresholds, decay),
         "progression_policy": {
             "min_rir_at_top": int(rule.params["min_rir_at_top"]),
             "window_sessions": window_sessions,
@@ -906,49 +1134,11 @@ def _history_document(
             },
         },
         "lift_policy": {"enabled": True},
-        "vbt_policy": {
-            "window_days": int(vbt.window_days),
-            "min_sets_lift": int(vbt.min_sets_lift),
-            "min_sessions_lift": int(vbt.min_sessions_lift),
-            "min_sets_family": int(vbt.min_sets_family),
-            "min_distinct_loads": int(vbt.min_distinct_loads),
-            "min_load_span": float(vbt.min_load_span),
-            "min_load_fraction": float(vbt.min_load_fraction),
-            "reps_min": int(vbt.reps_min),
-            "reps_max": int(vbt.reps_max),
-            "fit_rir_low": int(vbt.fit_rir_low),
-            "fit_rir_high": int(vbt.fit_rir_high),
-            "outlier_k": float(vbt.outlier_k),
-            "outlier_min_group": int(vbt.outlier_min_group),
-            "outlier_passes": int(vbt.outlier_passes),
-            "pooled_min_sets_per_rep": int(vbt.pooled_min_sets_per_rep),
-            "min_distinct_reps": int(vbt.min_distinct_reps),
-            "family_by_exercise": {
-                exercise_id: (
-                    taxonomy.get(exercise_id, {}).get("vbt_family") or None
-                )
-                for exercise_id in sorted(
-                    {row["exercise_id"] for row in vbt_sets} | set(exercise_ids)
-                )
-            },
-            "target_rir_by_exercise": {
-                exercise_id: {
-                    "min": _working_rir(
-                        (
-                            rir_windows.get(exercise_id) or {}
-                        ).get("min", rir_target_for(exercise_id)[0]),
-                        "vbt target_rir min",
-                    ),
-                    "max": _working_rir(
-                        (
-                            rir_windows.get(exercise_id) or {}
-                        ).get("max", rir_target_for(exercise_id)[1]),
-                        "vbt target_rir max",
-                    ),
-                }
-                for exercise_id in exercise_ids
-            },
-        },
+        "vbt_policy": _vbt_policy_document(
+            vbt,
+            taxonomy,
+            {row["exercise_id"] for row in vbt_sets} | set(exercise_ids),
+        ),
         "continuity_policy": {
             "enabled": bool(continuity.enabled),
             "apply": bool(continuity.apply),
@@ -2232,6 +2422,7 @@ def build_document(
     seed: int | None = None,
     node_budget: int | None = None,
     store: StoreView | None = None,
+    history_frame: Any | None = None,
     forced_slot: ForcedSlot | None = None,
     deload_context: deload_feature.DeloadContext | None = None,
     accessory_shape: minimum_session_mod.ResolverMinimumShape | None = None,
@@ -2242,6 +2433,10 @@ def build_document(
     Read-only: nothing is written. `store` is the caller's already-resolved
     view (the flagged prescriber's build shares its one configuration read);
     without it a view is resolved from the connection for `for_date`.
+    `history_frame` is the build's already-loaded clean-set frame; when
+    supplied, the history block is derived from it (effective velocities and
+    flags included) instead of querying the clean-set table again. It must be
+    the enriched frame complete through `for_date`.
 
     With `forced_slot` (issue #88 part B, amendment substitution/addition)
     the document additionally carries one appended slot whose only
@@ -2344,6 +2539,7 @@ def build_document(
         exercise_ids=all_candidates,
         rir_windows=rir_windows,
         for_date=for_date,
+        history_frame=history_frame,
     )
     # Load-reduction facts (schema v7, issue #96 PR A): injury
     # ceiling per candidate from the resolved signal + YAML link

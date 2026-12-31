@@ -28,8 +28,11 @@ rows/policy with core-derived weekly ledger, under-MEV, exposure, MRV prior
 sets and spinal spent/prior, schema v22; issue #98 PR 5 adds raw deload
 schedule/ledger rows and resolved trigger policy with core-derived
 scheduled/reactive/local trigger and scope, schema v23; explicit accessory-only/minimum
-session shape, schema v24; the generic injury ceiling skips the
-back-flare region and the independent exclusion field is removed). It is the "what actually runs"
+session shape, schema v24; schema v25 adds the output adapter facts
+(conversion candidates and the full VBT target calibration) and takes
+the independent Python validity guard off the request path; the generic
+injury ceiling skips the back-flare region and the independent exclusion
+field is removed). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
 (the resolver principles; the Python resolver remains the
 production authority when the flag is off) and to
@@ -50,7 +53,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v24)
+export (adapter) → input document (JSON, schema v25)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -60,9 +63,8 @@ export (adapter) → input document (JSON, schema v24)
                   → loads/modifiers/top-set for the winner
                   → technique throttle → warm-ups → minimum session
                   → time fit → top-set group resize)
-  → independent validity check (Python, rust_validity)
-  → conversion to the existing prescription/snapshot format
-  → VBT targets (Python)
+  → conversion to the existing prescription/snapshot format (candidate facts from the core)
+  → VBT targets stamped from the core calibration
   → finalise (unchanged)
 ```
 
@@ -176,7 +178,7 @@ name the machinery, not a coaching choice:
 
 | Constant | Where | Why it is mechanism |
 |---|---|---|
-| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 22) | exporter, validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
+| Schema versions (`SCHEMA_VERSION` / `SUPPORTED_SCHEMA_VERSION` = 25) | exporter, offline validity checker, core `input.rs` | Wire-format identity; unknown versions are rejected, never guessed |
 | Working RIR range 0..=5 (`rir::WorkingRir`) | core `rir.rs`, exporter/loader validation, validity checker | The effort scale's definition (DEC-RIR-01/05), not a policy cap: YAML floors/caps arrive in the document inside the range; a warm-up is the distinct `"warm_up"` state and the stored RIR 6 sentinel is stamped only at the storage boundary |
 | `SEED_MAX` (2^53−1), `FINGERPRINT_VERSION` | prescriber | JSON-safe seed range; input-hash recipe name |
 | Omission/infeasibility reason maps | prescriber, validity checker | Translation between reason vocabularies; eligibility policy arrives in the document |
@@ -614,8 +616,8 @@ One owner per stage; nothing runs twice. The full table is in
   outside the core); protect-off top-set resize after fit cuts
   reports `fallback`/`fewer_than_two_sets` instead of keeping
   an applied note over cleared groups.
-- **Post-conversion stages**: VBT targets and finalise
-  only. They never re-select.
+- **Post-conversion stages**: VBT target stamping from the core
+  calibration and finalise only. They never re-select.
 - **Top-set structure** is core-owned, gated on blockers plus the
   core-derived `top_set_would_apply` not false, an `e1rm` load fact, and sees the final DUP scheme:
   groups use final reps/trimmed sets and the per-final-scheme top
@@ -702,7 +704,7 @@ pick:
    the session is already fixed. Modifier facts are *not*
    neutralised: flare level, continuity anchor and the YAML modifier
    constants reach core load solving exactly as in generation.
-4. **Convert through the same validity gate**, with a base item built
+4. **Convert using the core-returned candidate facts**, with a base item built
    directly from candidate/taxonomy/load-fact provenance — deliberately
    not an adapter solver. The core load/RIR/warm-ups overlay the base;
    an unknown core load clears set groups and keeps its typed reason.
@@ -724,8 +726,8 @@ pick:
    under an active flare refuses earlier as injury-excluded, so
    the dose binds only if those links or the taxonomy change.
    VBT attaches
-   to the final load through the same code as the substitution
-   path: a substituted lift with a trustworthy calibration gets its
+   to the final load from the core calibration returned with the
+   forced output: a substituted lift with a trustworthy calibration gets its
    target, a stale target is never carried across, and no target is
    invented without calibration.
 
@@ -926,7 +928,7 @@ app/watch/offline/amend consume it unchanged:
   volume ledger, time estimate and warnings. Snapshot slot specs
   carry final DUP reps and under-MEV sets. The full input document
   and history are **not** stored; the input hash-only rule stays.
-- The validity checker (`rust_validity`) independently re-derives hard
+- The offline validity checker (`rust_validity`, tests/tools only) independently re-derives hard
   constraints from the input document — including every candidate
   load fact and final load, accessory-only trigger/fill/cap/outcome/
   warning, programme shaping (final DUP scheme/fallback, under-MEV
@@ -934,8 +936,8 @@ app/watch/offline/amend consume it unchanged:
   removals and warnings, diagnostics outcomes and programme
   warnings — and must never raise
   on malformed
-  CLI output — malformed shapes return violations, which the prescriber
-  converts to a clean `ResolverBuildError`. A well-formed infeasible
+  CLI output — malformed shapes return violations. It is not run by the
+  prescriber on the request path. A well-formed infeasible
   output carries no undulation/technique/minimum/time-fit outcome,
   the default under-MEV outcome, and an accessory-only outcome that
   states whether rescue was attempted and infeasible.
@@ -963,5 +965,5 @@ app/watch/offline/amend consume it unchanged:
   `REQUIRE_RUST_CLI=1` before pytest (applied in PR #92), so a missing
   binary fails instead of skipping on that runner. For `development`
   generally, the gate remains local: run `./check.sh full` before
-  merge. A green CI that never exercised export → CLI → validity →
-  conversion proves nothing about the flag-on path.
+  merge. A green CI that never exercised export → CLI → conversion
+  proves nothing about the flag-on path.

@@ -21,10 +21,10 @@ issue #96), load reduction (injury ceiling, per-lift step and
 deload trigger/scope derivation and arithmetic from raw facts, issue #98 PR 5), back-flare
 effort hold/erector dose, exposure/MRV/spinal trims and the
 automatic load-stack cap (issue #96 PR B), and
-the corpus harness + independent validity checker (P3, below). Loads
+the corpus harness (which retains an offline independent validity tester). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-  plus `needs_load_basis`, never invented. Schema version is **23**
+  plus `needs_load_basis`, never invented. Schema version is **25**
   (issue #98 PR 5: raw deload schedule/ledger rows and resolved policy
   with core-owned scheduled/reactive/local trigger and scope derivation;
   issue #98 PR 1: raw policy/calendar facts with core-owned hinge-day,
@@ -55,7 +55,7 @@ Canonical reference for the principles:
 
 ## Why this exists
 
-The Python resolver is the production authority. This experiment asks a
+The Python resolver remains the flag-off fallback; with the flag on, the Rust core is the training-decision authority and the adapter no longer re-derives its facts per request. This experiment asks a
 different question: if the same principles were implemented from scratch in
 Rust — typed quality key, exhaustive-first search, diagnostics as
 first-class output, typed infeasibility — would the result be easier to
@@ -70,8 +70,9 @@ package active. That plan ported the whole build reachable from
 `build_from_inputs`; this experiment is the resolver's pure decision core —
 selection, loads, volume and (schema v18, issue #98) raw-fact derivation —
 reimplemented from principles, free to differ. The deferred plan's rollout ideas were not retained: no shadow
-mode and no Python fallback — the flagged prescriber's validity guard
-fails the prescribe instead (owner decision).
+mode and no Python fallback — a Rust failure fails the prescribe. An offline
+independent validity checker is retained for tests/tools, not as a
+request-path gate (owner decision, 2026-12-30).
 
 ## Principles
 
@@ -178,18 +179,21 @@ Three layers, one dependency direction:
    deload derivation at display latency (below).
 3. **Python adapter (flagged prescriber)** —
    `strength_coach/prescribe/rust_prescriber.py`: export → CLI
-   subprocess → independent validity gate → conversion to the existing
-   prescription format. Swift/UniFFI bindings remain later work.
+   subprocess → conversion to the existing prescription format. The core
+   returns the candidate facts conversion needs and the full VBT target
+   calibration. Swift/UniFFI bindings remain later work.
 
 Supporting pieces:
 
 - `schema/resolver-input.schema.json`,
-  `schema/resolver-output.schema.json` — hand-written JSON Schemas
+  `schema/resolver-output.schema.json`,
+  `schema/vbt-input.schema.json` — hand-written JSON Schemas
   describing the Rust types. A core test checks required top-level fields,
   candidate facts and output statuses stay in sync; schemas document the
   contract for non-Rust consumers, Rust types are the authority.
-- `fixtures/` — synthetic session input (seed pinned) + the recorded
-  resolved output for it. Invented data only; real history is never
+- `fixtures/` — synthetic session input (seed pinned), the recorded
+  resolved output for it, and the narrow VBT calibration input derived
+  from that fixture's history. Invented data only; real history is never
   committed.
 - `../strength_coach/prescribe/rust_export.py` — Python exporter that
   resolves a real input document from database and config (read-only);
@@ -197,11 +201,11 @@ Supporting pieces:
   contains real history-derived facts: keep local, never commit.
 - `../tools/rust_corpus.py` — P3 corpus harness (below): last 36 actual
   sessions, Rust vs Python re-run as-of, divergence report. Read-only.
-- `../strength_coach/prescribe/rust_validity.py` — independent validity
-  checker: output vs input document only, imports nothing else from
-  `strength_coach`, rules restated from this README. The corpus harness
-  and the flagged prescriber's validity gate both run it;
-  `../tools/rust_validity.py` re-exports it.
+- `../strength_coach/prescribe/rust_validity.py` — offline independent
+  validity checker: output vs input document only, imports nothing else
+  from `strength_coach`, rules restated from this README. The corpus
+  harness and targeted tests run it; `../tools/rust_validity.py`
+  re-exports it. It is not on the request path.
 
 The core never reads YAML, SQLite or the clock, and never interprets
 config. Everything arrives resolved in the input document — the seam a
@@ -332,12 +336,19 @@ leaves; median of three); the output documents were byte-identical in
 both. The leaf-parallel stage alone took the already-optimized binary
 from 3.94 s to 2.91 s and from 4.88 s to 3.02 s.
 
-Those are Rust search timings only: the full web/iOS prescription also
-pays Python export, rule evaluation, the independent validity derivation
-and VBT calibration. The adapter reuses the build's already-loaded
-history for the rule context and shares one prepared document between
-the validity gate and conversion, but the Python work can still dominate
-end-to-end latency.
+Those are Rust search timings only. The full web/iOS prescription still
+pays Python export, rule evaluation and finalisation; the independent
+validity derivation and VBT target calibration are no longer per-request
+Python work, one build shares a single clean-set read across its history,
+context, exposure and minimum-shape consumers, the exporter derives its
+history rows from that loaded frame, parsed collections are reused for the
+build, and plain canonical JSON is encoded directly with a byte-identical
+result. On the owner's live data (2026-12-30, cold previews, median of
+three fresh processes), the accessory preview fell from 16.7s to 7.0s and
+the hinge from 22.5s to 10.5s with this build. The VBT status page fell
+from 7.3s to 1.1s (median of three fresh-process runs): it now sends the
+narrow VBT input and uses a lightweight set count instead of building the
+full document and loading a RuleContext.
 
 Empty pools: a non-main slot/group with no eligible candidate is
 omitted with a warning (`slot_skipped_no_eligible_candidate` /
@@ -454,7 +465,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 23 (`schema_version: 23`). Unknown versions are rejected with
+Schema version 25 (`schema_version: 25`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -496,7 +507,7 @@ injury ceiling, because the back-flare stage owns that region's response.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `23`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `25`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `calendar` | object | Raw calendar facts: block anchor, last session, block-window session/measured-override dates, active break intervals, competition date and the long-break threshold. The core derives the block week and competition window from these (schema v18, issue #98 PR 1). |
 | `slots` | array | Slots in template order. |
@@ -637,7 +648,8 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `23`. |
+| `schema_version` | Output version, currently `25`. |
+| `adapter` | Core-derived adapter facts (schema v25). `candidates[]` carries each slot candidate's `slot_id`, `exercise_id`, `suitability`, `vetoed`, `pattern_disabled`, `injury_excluded`, `e1rm_basis` and `load_fact` for conversion. `vbt` carries the core's VBT target calibration: `window_days`, `full` and optional `recent` frames (`targets`, `excluded`, `params`, `notes`). Python conversion and target stamping use these; they do not re-derive them. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because the surviving eligible units cannot cover them (empty when none): omitted slots, no eligible covering candidate in a surviving slot, or a distinct-unit conflict. Consumers must read this field, never parse the warnings. The validity checker excuses an uncovered occurrence only when the kept requirements stay matchable to distinct eligible units and the listed occurrence could not be added back. |
 | `volume_ledger[]` | Per constrained group: target, done-before, session, after, per-group band low/high (`max(band_min, tolerance×target)` half-width), `position` (`under`\|`within`\|`over`). Final prescribed sets (template + under-MEV − deload/dose − trims, spinal removals absent); the quality key's volume remains selection-time, pre-reduction, so a deliberate deload does not fight the band that chose the session. Ledger rows exist only for constrained volume groups. |
@@ -720,7 +732,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[23]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[25]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -733,7 +745,12 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `23`.
+- One integer `schema_version` for input and output; currently `25`.
+  Schema v25: output `adapter` facts (conversion candidate facts and
+  the full VBT target calibration); no input-field change beyond the
+  version. The independent validity checker is offline test tooling,
+  not a request-path gate.
+  Schema v24: the explicit accessory-only minimum shape.
   Schema v23: raw deload schedule/ledger rows and the full resolved
   trigger policy for core-owned scheduled/reactive/local trigger and
   scope derivation (issue #98 PR 5; clean-slate, no shim): supplied
@@ -926,8 +943,13 @@ cargo run --manifest-path rust/Cargo.toml -p resolver-cli \
 
 One JSON document stdin → one JSON document stdout: real selection
 plus P2 loads/structure and programme shaping. Human diagnostics to stderr; stdout always
-machine-readable. The only argument is `daemon` (read-only deload
-daemon, below); any other argument is a usage error (exit 1).
+machine-readable. `--vbt-only` takes the narrow VBT input
+(`schema/vbt-input.schema.json`: session date plus VBT rows and the
+e1RM/VBT policies) and prints `{"schema_version": 25, "vbt": ...}`
+(the calibration-only document). `--deload-only` takes the narrow
+deload document and prints the structured deload facts (read-only, no
+selection search). Without either option the CLI resolves the full
+session input as before.
 
 | Exit | Meaning | Stdout |
 |---|---|---|
@@ -1123,8 +1145,10 @@ Settings → Resolver → **Rust resolver** (`rust_resolver.*`):
 - `rust_resolver.enabled` (default **off**) — when on, server-side
   generation (iOS-requested prescribe, web generation, 02:00
   pre-generation, and the resolver preview) runs: export input
-  document → Rust CLI subprocess → independent validity check
-  (`rust_validity`) → conversion to the existing prescription format.
+  document → Rust CLI subprocess → conversion to the existing
+  prescription format. The core also returns conversion candidate
+  facts and the full VBT target calibration; Python does not re-derive
+  them or run a per-request validity guard.
 - `rust_resolver.cli_path` (default `rust/target/release/resolver-cli`,
   relative to the server working directory) and
   `rust_resolver.timeout_seconds` (default 30). The same binary and
@@ -1151,8 +1175,7 @@ Use `--install-deps` when the Python requirements or editable package changed.
 
 **Failure behaviour: fail, never fall back.** A missing or
 non-executable binary, a timeout, a non-zero exit, unparseable output,
-a validity-check violation, or a typed infeasibility fails the
-prescribe with a clear `ResolverBuildError` in the existing
+or a typed infeasibility fails the prescribe with a clear `ResolverBuildError` in the existing
 prescribe-failure style. The Python resolver is not consulted as a
 rescue. The only rescue is core-owned accessory-only generation
 when no eligible main lift exists (below); if that is infeasible it
@@ -1200,8 +1223,8 @@ warnings are re-inserted at their documented pipeline positions
 (injury/per-lift after conversion, back-flare, load-stack,
 exposure/MRV/spinal after VBT attachment, technique, minimum,
 deload, time fit, top-set resize, suggestion last). Remaining
-Python stages: VBT targets and finalisation — trim/reduce only,
-never re-select. Technique/minimum/time-fit notes come from core
+Python stage: finalisation and reporting — trim/reduce only, never
+re-select. VBT targets are stamped from the core calibration. Technique/minimum/time-fit notes come from core
 diagnostics; no Python technique/minimum/time reducer runs
 flag-on. An explicitly requested accessory-only/minimum session
 (schema v24) is adapter-shaped (synthetic cross-template
@@ -1271,7 +1294,8 @@ a test asserts flag-off keys are a subset of flag-on.
 | Warm-ups | (a) Rust core | Core ramps at final/dose load (exact even when empty) replace adapter ramps. |
 | Accessory-only rescue | (a) Rust core (schema v15) | Generation only: no eligible main lift omits essential slots, warns explicitly, caps/fills accessory sets toward YAML target within per-slot/volume/MRV/spinal caps; diagnostics/snapshot/preview carry outcome; infeasible rescue fails clearly. Explicit accessory-only request is the separate typed shape (schema v24). |
 | Broader forced load shapes | (a) Rust core (schema v15) | Typed `load_fact` validated/recomputed in core for bodyweight/power/double-progression/time-based/not-loadable/latest-load/unknown; invalid facts fail clearly (409 amendment); model-assisted path identical. |
-| VBT, finalise | (b) Python | As before. |
+| VBT calibration, target stamping | (a) Rust core + adapter (schema v25) | Core computes the lift/family/pooled target ladder once from raw history for both the per-lift velocity component and the output `adapter.vbt`; the adapter converts targets to its object shape, attaches item targets and persists issued rows. No Python calibration runs flag-on. |
+| Finalise | (b) Python | Presentation/finalisation only. |
 | Technique throttle, minimum session, time fit | (a) Rust core (#96 PR C) | Exporter supplies request scope + YAML constants fail-fast; core compares technique against the cumulative automatic factor (never a second cut), gates minimum on executability, trims minimum then time fit. Design choices, by principle: an unknown/power load does not disable time fit (the estimate needs sets/rest/warm-ups only); the fit estimate counts core warm-up rungs; a supplied-base positive load counts as technique-capped even if rounding absorbs it; double-progression zero base is judged zero for the minimum gate; protect-off top-set resize reports fallback. See `docs/technical/methodology/TECHNIQUE-THROTTLE.md` and `RUST-RESOLVER-AS-IMPLEMENTED.md`. |
 | Seed | Adapter | UI override > stored snapshot seed (same date/type, via `build_prescription`: web prescribe, CLI `--force`, iOS worker, pre-generation) > entropy. |
 | Deload | (a) Rust core derivation + arithmetic (issue #98 PR 5, schema v23) | Raw schedule/ledger rows, symptom attribution and resolved policy supplied; core derives scheduled/reactive/local trigger, scope, precedence and presentation composition, applies sets/load/RIR in scope as the most restrictive single factor, suggestion-only when unconfirmed, and blocks top-set structure. Ledger writes and all copy stay adapter-side. No Python deload reducer flag-on. |
@@ -1717,9 +1741,9 @@ rules.
   the typed fact; inconsistent facts raise `forced_invalid_load_fact`
   and map to 409 on amendment — no hybrid solve), session constraints
   are pruned/neutralised and accessory fallback is disabled so
-  the single slot resolves, and conversion reuses the validity gate
-  with a base item built from candidate/taxonomy facts (no
-  adapter solver). Detail:
+  the single slot resolves, and conversion uses the core-returned
+  candidate facts with a base item built from candidate/taxonomy facts
+  (no adapter solver). Detail:
   `docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md` §6.1.
 - Compiled-constant audit (issue #88): dwell
   target/tau/probability/exploration_floor, modifier constants
