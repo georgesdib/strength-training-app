@@ -51,3 +51,13 @@ pub fn derive(input: &ResolverInput) -> Result<ReadOnlyVolumeOutput, ResolveErro
         exposure,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rejects_unknown_schema_before_decoding_full_input() {
+        let error = crate::run_read_only_volume_json(r#"{"schema_version":999}"#)
+            .expect_err("unknown schema must fail closed");
+        assert_eq!(error.error.code(), "unsupported_schema_version");
+    }
+}
