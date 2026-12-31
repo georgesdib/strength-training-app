@@ -32,7 +32,13 @@ pub fn derive(input: &ResolverInput) -> Result<ReadOnlyVolumeOutput, ResolveErro
         .map_err(|error| ResolveError::InvalidInput {
             message: format!("could not serialise under-MEV facts: {error}"),
         })?;
+    let acute_hard_sets: u32 = prepared.trims.exposure.groups.iter()
+        .map(|group| group.acute_hard_sets).sum();
+    let chronic_hard_sets: u32 = prepared.trims.exposure.groups.iter()
+        .map(|group| group.chronic_hard_sets).sum();
     let exposure = serde_json::json!({
+        "acute_hard_sets": acute_hard_sets,
+        "chronic_hard_sets": chronic_hard_sets,
         "signal": prepared.trims.exposure.signal,
         "ratio": prepared.trims.exposure.ratio,
         "abstain": prepared.trims.exposure.abstain,
