@@ -288,6 +288,20 @@ def run_rust_vbt_cli(
     return _run_rust_process(cli_path, timeout_seconds, document, "--vbt-only")
 
 
+def run_rust_deload_cli(
+    cli_path: str, timeout_seconds: int, document: Mapping[str, Any]
+) -> dict:
+    """Run the resolver CLI in deload-only mode over the narrow deload input."""
+    return _run_rust_process(cli_path, timeout_seconds, document, "--deload-only")
+
+
+def run_rust_context_cli(
+    cli_path: str, timeout_seconds: int, document: Mapping[str, Any]
+) -> dict:
+    """Run the narrow programme/injury context derivation without selection."""
+    return _run_rust_process(cli_path, timeout_seconds, document, "--context-only")
+
+
 def _cli_error_detail(stdout: str) -> str | None:
     try:
         decoded = json.loads(stdout)

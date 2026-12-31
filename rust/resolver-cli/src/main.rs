@@ -1,20 +1,41 @@
 //! `resolver-cli`: thin JSON stdin -> JSON stdout shell over `resolver-core`.
 //!
-//! Exit codes: 0 when an output document was produced (including
-//! `infeasible`, a successful typed outcome), 2 when the input was rejected with
-//! a typed error document, 1 on I/O failure. The document always goes to
-//! stdout; human diagnostics go to stderr.
+//! Four modes, one binary (the server's `rust_resolver.cli_path` names it for all):
+//!
+//! * **Full resolve** (no arguments): one session document on stdin, one output
+//!   document on stdout, then exit. This is the prescription path; a long selection
+//!   search occupies its own process and blocks nothing else.
+//! * **`--vbt-only`**: the narrow VBT calibration input on stdin, the calibration
+//!   document on stdout.
+//! * **`--context-only`**: the narrow programme/injury context document on stdin, the core-derived context on stdout.
+//! * **`--deload-only`**: the narrow deload-only document (issue #126 item 1) on stdin,
+//!   the structured deload facts on stdout. Read-only: no selection search runs. The
+//!   programme header uses this one-shot mode through the Python adapter.
+//!
+//! Exit codes: 0 when an output document was produced (including `infeasible`, a
+//! successful typed outcome), 2 when the input was rejected with a typed error
+//! document, 1 on I/O failure. The document always goes to stdout; human diagnostics
+//! go to stderr.
 
 use std::io::{Read, Write};
 use std::process::ExitCode;
 
+enum Mode {
+    Full,
+    VbtOnly,
+    DeloadOnly,
+    ContextOnly,
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let vbt_only = match args.as_slice() {
-        [] => false,
-        [arg] if arg == "--vbt-only" => true,
+    let mode = match args.as_slice() {
+        [] => Mode::Full,
+        [arg] if arg == "--vbt-only" => Mode::VbtOnly,
+        [arg] if arg == "--deload-only" => Mode::DeloadOnly,
+        [arg] if arg == "--context-only" => Mode::ContextOnly,
         _ => {
-            eprintln!("usage: resolver-cli [--vbt-only]");
+            eprintln!("usage: resolver-cli [--vbt-only | --deload-only | --context-only]");
             return ExitCode::from(2);
         }
     };
@@ -23,16 +44,23 @@ fn main() -> ExitCode {
         eprintln!("resolver-cli: failed to read stdin: {e}");
         return ExitCode::from(1);
     }
-    let (document, code) = if vbt_only {
-        match resolver_core::run_vbt_json(&stdin) {
+    let (document, code) = match mode {
+        Mode::Full => match resolver_core::run_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
-        }
-    } else {
-        match resolver_core::run_json(&stdin) {
+        },
+        Mode::VbtOnly => match resolver_core::run_vbt_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
-        }
+        },
+        Mode::DeloadOnly => match resolver_core::run_deload_document_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::ContextOnly => match resolver_core::run_read_only_context_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
     };
     match document {
         Ok(json) => {

@@ -100,6 +100,47 @@ export (adapter) → input document (JSON, schema v26)
   fails clearly. Turning the flag off is the way back.
 - Loads are computed once, for the winning assignment only, never
   inside search. Search compares assignments; it does not price loads.
+- Read-only deload state flag-on comes from the core through a
+  one-shot `resolver-cli --deload-only` call over a narrow
+  deload-only document (issue #126 item 1): the programme header
+  exports only the raw rows and resolved policy the deload
+  derivation reads (relevance-bounded sets/symptoms/projection, no
+  candidate pools or prescription prerequisites) and the core runs
+  the identical derivation `prepare` runs in a session document,
+  corpus-checked for exact equality. A missing binary, timeout or
+  core rejection fails clear; flag-off display is unchanged, and
+  prescription stays on the separate full one-shot document so a
+  long search never blocks the header. There is no daemon, cache or
+  scheduler job. The intelligence read-only consumers (training
+  overview, programme block summary, weekly review and the
+  `strength://programme/current` resource) take their deload facts
+  from this header, so they inherit the core derivation flag-on and
+  keep the Python helpers flag-off (issue #145, PR #147). Other read-only
+  surfaces (CLI status, web decision/preview and local cards,
+  forecast, plan gates) remain on the Python helpers until they move
+  to the same adapter.
+  Build/deploy: `rust/README.md` ("Read-only deload (issue #126 item
+  1)") — the same binary, nothing extra to install.
+- Read-only programme and active-injury context flag-on comes from the
+  same binary through `resolver-cli --context-only` over a narrow
+  context-only document (issue #145): the programme header takes its
+  trained week, DUP cycle/plan and `competition.window` from the core,
+  and `injury_signal.compute` filters entries known-as-of and reconciles
+  each region's active status from the core's `active_injury_regions`;
+  the overview/state `block_week` and the `programme_current` method
+  provenance share the same core context. The document carries
+  only the calendar, undulation, competition policy and bounded safety
+  facts the shared `prepare` helpers read (no candidate pools, history
+  or volume), and the core returns typed facts with no selection search.
+  Tolerated-session and monitoring/review analytics stay Python display
+  output. A missing binary, timeout or core rejection fails clear;
+  flag-off is unchanged. Remaining #145 items (volume landmark/exposure,
+  weekly spinal cost/cap and continuity calibration) are the next
+  dependent stack; the review back-pattern prompt is a display-only
+  `latest_symptom` read, not a core-owned fact. Build/deploy:
+  `rust/README.md`
+  ("Read-only programme and injury context (issue #145)") — the same
+  binary, nothing extra to install.
 
 ## 2. YAML config authority
 

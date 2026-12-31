@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import datetime as dt
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from conftest import make_training
-from intelligence_support import FixedClock, enabled_config
+from intelligence_support import FixedClock, enabled_config, service
 
 from strength_coach import settings_profile
 from strength_coach.features import deload, programme
-from strength_coach.intelligence import methods, resources
+from strength_coach.intelligence import INTERNAL_PRINCIPAL, methods, resources
 from strength_coach.intelligence.reports import weekly_review
 from strength_coach.rules import RuleDocumentError
 from strength_coach.store import db, importer, repositories
@@ -149,7 +151,14 @@ def test_header_reports_competition_days_and_window() -> None:
     assert past["competition"]["window"] == "none"
 
 
-def test_programme_resource_exposes_the_header_facts() -> None:
+def test_programme_resource_exposes_the_header_facts(monkeypatch) -> None:
+    monkeypatch.setattr(
+        deload,
+        "decision",
+        lambda *args, **kwargs: pytest.fail(
+            "programme resource must consume the header, not call deload.decision"
+        ),
+    )
     with store_with(competition_date="2024-02-01") as store:
         envelope = resources.programme_current(
             store.connection,
@@ -163,7 +172,14 @@ def test_programme_resource_exposes_the_header_facts() -> None:
     assert envelope.facts["trained_week"].method in methods.METHODS
 
 
-def test_weekly_review_programme_section_carries_the_header() -> None:
+def test_weekly_review_programme_section_carries_the_header(monkeypatch) -> None:
+    monkeypatch.setattr(
+        deload,
+        "decision",
+        lambda *args, **kwargs: pytest.fail(
+            "weekly review must consume the header, not call deload.decision"
+        ),
+    )
     with store_with() as store:
         section, _coverage = weekly_review._programme_section(store.connection, "2024-01-15")
     assert section.value["trained_week"] == 3
@@ -171,6 +187,45 @@ def test_weekly_review_programme_section_carries_the_header() -> None:
     assert section.value["deload_calendar_week"] == 3
     assert section.method == "strength_coach.features.programme.header"
 
+
+def test_overview_and_weekly_review_report_a_suggested_deload_as_present() -> None:
+    with store_with() as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"deload.scheduled.every_weeks": 2},
+            effective_from="2024-01-01",
+        )
+        result = service(store.connection).execute(
+            INTERNAL_PRINCIPAL,
+            "get_training_overview",
+            {"as_of": "2024-01-08", "window_weeks": 4},
+        )
+        section, _coverage = weekly_review._programme_section(
+            store.connection, "2024-01-08"
+        )
+    assert result.ok, result.error
+    deload_value = result.envelope.facts["deload"].value
+    assert deload_value["active"] is True
+    assert deload_value["trigger"] == "scheduled"
+    assert deload_value["block_week"] == 2
+    assert section.value["deload_status"] == "suggested"
+    assert section.value["deload"] == "active"
+
+
+def test_programme_resource_keeps_a_suggested_deload_inactive() -> None:
+    with store_with() as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"deload.scheduled.every_weeks": 2},
+            effective_from="2024-01-01",
+        )
+        envelope = resources.programme_current(
+            store.connection,
+            config=enabled_config(),
+            clock=FixedClock(day=dt.date(2024, 1, 8)),
+        )
+    assert envelope.facts["deload"].value["status"] == "suggested"
+    assert envelope.facts["deload"].value["active"] is False
 
 
 def _scheduled(owner_decision: str | None = None, owner_decision_id: int | None = None):
@@ -291,3 +346,116 @@ def test_header_surfaces_a_due_event_while_a_local_deload_is_active(monkeypatch)
         "pending": True,
     }
     assert "scheduled deload due 2024-01-15 to 2024-01-21" in header["deload"]["reason"]
+
+
+def _core_context(*, window: str = "taper", week: int = 5, active=()) -> dict[str, Any]:
+    return {
+        "schema_version": 25,
+        "block_week": week,
+        "dup": {
+            "cycle_week": 1,
+            "plan": [
+                {"layer": "main", "scheme_name": "strength"},
+                {"layer": "accessory", "scheme_name": "accessory"},
+            ],
+        },
+        "competition_window": window,
+        "active_injury_regions": list(active),
+        "back_flare": None,
+    }
+
+
+def _stub_deload_preview(monkeypatch) -> None:
+    from strength_coach.prescribe import rust_deload
+
+    monkeypatch.setattr(
+        rust_deload,
+        "deload_preview",
+        lambda conn, day: SimpleNamespace(
+            applied=None,
+            scheduled=None,
+            evaluation={"status": "disabled", "trigger": None, "failures": []},
+        ),
+    )
+
+
+def test_header_reads_programme_context_from_core_flag_on(monkeypatch) -> None:
+    from strength_coach.prescribe import rust_context, top_set
+
+    monkeypatch.setattr(
+        rust_context, "read_only_context", lambda conn, day: _core_context()
+    )
+    _stub_deload_preview(monkeypatch)
+    monkeypatch.setattr(
+        top_set,
+        "competition_window",
+        lambda *args, **kwargs: pytest.fail(
+            "the flag-on header must not re-derive the competition window in Python"
+        ),
+    )
+    with store_with(competition_date="2024-02-01") as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"rust_resolver.enabled": True},
+            effective_from="2000-01-01",
+        )
+        header = programme.header(store.connection, "2024-01-15")
+    assert header["trained_week"] == 5
+    assert header["dup"] == {
+        "enabled": True,
+        "cycle_weeks": 4,
+        "cycle_week": 1,
+        "main_scheme": "strength",
+        "accessory_scheme": "accessory",
+    }
+    assert header["competition"]["window"] == "taper"
+    assert "competition_window" not in header
+
+
+def test_header_reuses_a_supplied_core_context(monkeypatch) -> None:
+    from strength_coach.prescribe import rust_context
+
+    monkeypatch.setattr(
+        rust_context,
+        "read_only_context",
+        lambda conn, day: pytest.fail("the header must reuse the supplied core context"),
+    )
+    _stub_deload_preview(monkeypatch)
+    with store_with() as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"rust_resolver.enabled": True},
+            effective_from="2000-01-01",
+        )
+        header = programme.header(
+            store.connection, "2024-01-15", core_context=_core_context()
+        )
+    assert header["trained_week"] == 5
+
+
+def test_programme_resource_attributes_core_context_flag_on(monkeypatch) -> None:
+    from strength_coach.prescribe import rust_context
+
+    monkeypatch.setattr(
+        rust_context, "read_only_context", lambda conn, day: _core_context()
+    )
+    _stub_deload_preview(monkeypatch)
+    with store_with(competition_date="2024-02-01") as store:
+        settings_profile.save(
+            store.connection,
+            set_values={"rust_resolver.enabled": True},
+            effective_from="2000-01-01",
+        )
+        envelope = resources.programme_current(
+            store.connection,
+            config=enabled_config(),
+            clock=FixedClock(day=dt.date(2024, 1, 15)),
+        )
+    core_method = "strength_coach.prescribe.rust_context.read_only_context"
+    assert envelope.facts["trained_week"].method == core_method
+    assert envelope.facts["dup"].method == core_method
+    assert envelope.facts["competition"].method == core_method
+    services = dict(envelope.provenance.services)
+    assert core_method in services
+    assert "strength_coach.rules.context.trained_week_index" not in services
+    assert "strength_coach.prescribe.top_set.competition_window" not in services

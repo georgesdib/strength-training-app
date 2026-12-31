@@ -28,6 +28,13 @@ would see:
   is stamped here or by the prescriber; ledger writes and human
   copy stay adapter-side. The exporter alone presents `none`
   (no derivation) unless the caller passes a `DeloadContext`;
+* read-only deload surfaces build the narrow deload-only document
+  (`build_deload_document`, issue #126 item 1) instead: only the
+  raw schedule/symptom/set rows and resolved policy the core's
+  deload derivation reads, relevance-bounded as that function
+  states, for the one-shot `resolver-cli --deload-only` call
+  (`prescribe.rust_deload`). No candidate pool or other
+  derivation's history list is built;
 * volume/exposure/spinal history travels as raw bounded rows plus
   resolved policy in the `volume` block (schema v22, issue #98 PR 4),
   reusing `history.continuity_sets` as the only working-set source;
@@ -1347,6 +1354,68 @@ def _indirect_document(
     ]
 
 
+def _projection_entry(
+    exercise_id: str, entity: Mapping[str, Any]
+) -> dict[str, Any]:
+    """One taxonomy exercise's projection as derivations read it.
+
+    The volume document adds the configured volume-target key;
+    the narrow deload document carries this shape as-is. One
+    definition, so the two documents cannot project the same
+    exercise differently.
+    """
+    raw_pattern = entity.get("pattern")
+    spinal_cost = entity.get("spinal_cost")
+    return {
+        "label": str(entity.get("display") or exercise_id),
+        "pattern": None if raw_pattern is None else str(raw_pattern),
+        "primary_muscles": [
+            str(muscle) for muscle in entity.get("primary_muscles") or []
+        ],
+        "taxonomy_flags": sorted(
+            str(key) for key, value in entity.items() if value is True
+        ),
+        "high_fatigue_spinal": bool(entity.get("high_fatigue_spinal")),
+        "spinal_cost": None if spinal_cost is None else float(spinal_cost),
+    }
+
+
+def _resolved_injury_config(view: StoreView) -> Any:
+    """Profile-resolved injury region/link policy for the core.
+
+    The one resolution both document builders use, structural
+    overrides included: a read-only deload answer must judge from
+    the same region policy a prescription build would.
+    """
+    return view.features.injury_config(
+        injury_signal.InjuryConfig.from_document(
+            view.config.injuries, taxonomy=view.taxonomy
+        )
+        if view.config.injuries
+        else injury_signal.InjuryConfig.load(),
+        include_structural_overrides=True,
+    )
+
+
+def _spinal_policy(view: StoreView) -> tuple[dict[str, float], frozenset[str]]:
+    """Resolved spinal base costs + excluded patterns.
+
+    PRG-SPINE-001 rule costs merged with profile overrides, YAML
+    authoritative and fail-fast: a missing rule param fails the
+    export, never defaults. The one resolution both document
+    builders use.
+    """
+    spinal_params = rules_registry.spinal_params(generator._spinal_rule())
+    costs = {
+        **{str(k): float(v) for k, v in spinal_params["costs"].items()},
+        **{str(k): float(v) for k, v in view.features.spinal_costs.items()},
+    }
+    excluded = frozenset(
+        str(pattern) for pattern in spinal_params["excluded_patterns"]
+    )
+    return costs, excluded
+
+
 def _volume_document(
     conn: sqlite3.Connection,
     view: StoreView,
@@ -1467,8 +1536,8 @@ def _volume_document(
     projection: dict[str, Any] = {}
     for exercise_id in sorted(taxonomy):
         entity = taxonomy.get(exercise_id) or {}
-        raw_pattern = entity.get("pattern")
-        pattern = None if raw_pattern is None else str(raw_pattern)
+        entry = _projection_entry(str(exercise_id), entity)
+        pattern = entry["pattern"]
         if pattern is None or pattern == "":
             volume_key = None
         elif pattern == "unknown":
@@ -1476,21 +1545,16 @@ def _volume_document(
         else:
             volume_key = pattern_keys.get(pattern)
             volume_key = None if volume_key is None else str(volume_key)
-        spinal_cost = entity.get("spinal_cost")
+        # Key order as the document has always carried it: the
+        # slim entry plus the volume key in its original place.
         projection[str(exercise_id)] = {
-            "label": str(entity.get("display") or exercise_id),
+            "label": entry["label"],
             "pattern": pattern,
             "volume_target_key": volume_key,
-            "primary_muscles": [
-                str(muscle) for muscle in entity.get("primary_muscles") or []
-            ],
-            "taxonomy_flags": sorted(
-                str(key) for key, value in entity.items() if value is True
-            ),
-            "high_fatigue_spinal": bool(entity.get("high_fatigue_spinal")),
-            "spinal_cost": (
-                None if spinal_cost is None else float(spinal_cost)
-            ),
+            "primary_muscles": entry["primary_muscles"],
+            "taxonomy_flags": entry["taxonomy_flags"],
+            "high_fatigue_spinal": entry["high_fatigue_spinal"],
+            "spinal_cost": entry["spinal_cost"],
         }
 
     budget = view.budget
@@ -1729,6 +1793,50 @@ def _session_fit_facts(
         "e1rm_window_days": int(thresholds.e1rm_window_days),
     }
 
+
+
+
+def build_read_only_context_document(
+    conn: sqlite3.Connection, *, for_date: str, store: StoreView | None = None
+) -> dict[str, Any]:
+    """Build the narrow read-only programme/injury input for Rust (issue #145).
+
+    This deliberately does not call build_document and never creates template
+    candidates, history pools, volume rows or selection inputs. It reuses the
+    canonical calendar, DUP and safety fact exporters, with an empty candidate
+    list so only bounded symptom/policy facts are included.
+    """
+    view = store if store is not None else StoreView.from_connection(conn, for_date)
+    profile = view.athlete_profile(as_of=for_date) or {}
+    taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
+    registry = generator._registry_for(view, taxonomy)
+    thresholds = view.features.thresholds
+    injury_config = _resolved_injury_config(view)
+    safety = _safety_document(
+        conn,
+        for_date=for_date,
+        injury_config=injury_config,
+        registry=registry,
+        thresholds=thresholds,
+        candidates=[],
+        taxonomy=taxonomy,
+        deload_lookback_days=int(view.features.deload.local_lookback_days),
+    )
+    settings = view.resolver_settings
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "date": str(for_date)[:10],
+        "calendar": _calendar_facts(
+            view, for_date=for_date, profile=profile, thresholds=thresholds
+        ),
+        "undulation": _undulation_config(view),
+        "competition": {
+            "override_enabled": bool(settings.competition_override_enabled),
+            "peak_weeks": int(settings.competition_peak_weeks),
+            "taper_days": int(settings.competition_taper_days),
+        },
+        "safety": safety,
+    }
 
 
 def _safety_document(
@@ -2074,6 +2182,281 @@ def _deload_document(
     }
 
 
+def _link_matches_taxonomy(
+    clause: Any, exercise_id: str, entity: Mapping[str, Any]
+) -> bool:
+    """Whether one region link clause names a taxonomy exercise.
+
+    Extraction bounding only: this decides which set rows and
+    projection entries can move the local trigger, so it must be
+    a superset of the core's own link matching over the same
+    clauses and projection facts (exercise id, pattern, primary
+    muscle, true taxonomy flag). The judgement itself — weights,
+    exposure runs, scope — stays in the core.
+    """
+    if exercise_id in clause.exercises:
+        return True
+    pattern = entity.get("pattern")
+    if pattern is not None and str(pattern) in clause.patterns:
+        return True
+    muscles = {str(muscle) for muscle in entity.get("primary_muscles") or []}
+    if muscles & set(clause.muscles):
+        return True
+    flags = {str(key) for key, value in entity.items() if value is True}
+    return bool(flags & set(clause.flags))
+
+
+def build_deload_document(
+    conn: sqlite3.Connection,
+    *,
+    for_date: str,
+    context: deload_feature.DeloadContext,
+    store: StoreView | None = None,
+) -> dict[str, Any]:
+    """Build the narrow deload-only document (issue #126 item 1).
+
+    Only the raw rows and resolved policy the core's deload
+    derivation reads — no session template, candidate pools or
+    other derivation's history lists, and no session-time target
+    or other prescription prerequisite. Policy resolution is the
+    same code a prescription document uses (`_deload_document`,
+    `_resolved_injury_config`, `_spinal_policy`, the profile
+    thresholds), so the standing-state answer judges from exactly
+    the policy a build would; missing YAML keys fail the export,
+    never default. Bounds:
+
+    * schedule/ledger rows: `_deload_document`'s stated bounds,
+      presentation and pending overlay from `context`;
+    * symptom rows: deload-enabled regions only — every row in
+      the local lookback window through the day after `for_date`
+      (the next-morning exposure reading) plus the latest row at
+      or before `for_date` per region (the standing latest
+      reading, however old). Rows for regions the local trigger
+      never reads do not travel;
+    * working sets: clean working sets at or before `for_date`
+      that can move a trigger. The spinal trigger's costed weeks
+      and uncostable evidence span the whole history (its
+      evaluation counts every costed week), so its bound is by
+      exercise relevance, not date: every set of a
+      high-fatigue-spinal exercise and of an exercise absent from
+      the taxonomy (uncostable evidence — absence from the
+      projection must mean exactly that). Region-linked sets
+      travel inside the local lookback window, the only window
+      the local trigger reads. Slim columns only: no velocity
+      resolution, flags or load basis, which judge other stages;
+    * exercise projection: every high-fatigue or region-linked
+      taxonomy exercise (the spinal/local scopes name them
+      whether or not they were performed) plus every exercise
+      appearing in the set rows;
+    * injury regions: every configured region in configured
+      order, slimmed to the deload policy fields; load weights
+      from the same resolved config. Safety policy the deload
+      derivation never reads (load ceiling, flare boundary) is
+      not required here — a prescription build still fails fast
+      on it, a standing-state display does not inherit that
+      prerequisite.
+
+    Read-only: nothing is written.
+    """
+    view = store if store is not None else StoreView.from_connection(conn, for_date)
+    taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
+    profile = view.athlete_profile(as_of=for_date) or {}
+    thresholds = view.features.thresholds
+    injury_config = _resolved_injury_config(view)
+    if (
+        injury_config.load_weight_direct is None
+        or injury_config.load_weight_indirect is None
+        or not injury_config.regions
+    ):
+        raise ValueError(
+            "injuries config missing required deload policy: "
+            "load_weights and configured regions"
+        )
+    regions = list(injury_config.regions.values())
+    deload_regions = [rule for rule in regions if rule.deload_enabled]
+    lookback_days = int(view.features.deload.local_lookback_days)
+    day = dt.date.fromisoformat(for_date)
+    local_start = (day - dt.timedelta(days=lookback_days)).isoformat()
+    local_end = (day + dt.timedelta(days=1)).isoformat()
+
+    # Symptom rows for deload-enabled regions: lookback window
+    # through the next morning, plus the latest carry-in per
+    # region. Same stored-row shape the safety block exports,
+    # minus the recorded-on date the deload derivation never reads.
+    symptom_by_id: dict[int, dict[str, Any]] = {}
+
+    def add_symptom(row: Any) -> None:
+        symptom_by_id[int(row["log_id"])] = {
+            "log_id": int(row["log_id"]),
+            "region": str(row["region"]).lower(),
+            "logged_on": str(row["logged_on"])[:10],
+            "timing": str(row["timing"]),
+            "level": int(row["level"]),
+            "attributed_session_id": row["attributed_session_id"],
+            "attributed_exercise_id": row["attributed_exercise_id"],
+            "attribution_confidence": row["attribution_confidence"],
+        }
+
+    symptom_columns = (
+        "log_id, region, logged_on, timing, level, "
+        "attributed_session_id, attributed_exercise_id, attribution_confidence"
+    )
+    if deload_regions:
+        names = [rule.region for rule in deload_regions]
+        placeholders = ", ".join("?" for _ in names)
+        for row in conn.execute(
+            f"SELECT {symptom_columns} "
+            f"FROM symptom_log WHERE lower(region) IN ({placeholders}) "
+            "AND logged_on >= ? AND logged_on <= ? ORDER BY log_id",
+            (*names, local_start, local_end),
+        ):
+            add_symptom(row)
+        for name in names:
+            row = conn.execute(
+                f"SELECT {symptom_columns} "
+                "FROM symptom_log WHERE lower(region) = ? AND logged_on <= ? "
+                "ORDER BY logged_on DESC, log_id DESC LIMIT 1",
+                (name, for_date),
+            ).fetchone()
+            if row is not None:
+                add_symptom(row)
+
+    # Exercise relevance for the set/projection bounds.
+    spinal_ids = sorted(
+        str(exercise_id)
+        for exercise_id, entity in taxonomy.items()
+        if (entity or {}).get("high_fatigue_spinal")
+    )
+    linked_ids = sorted(
+        str(exercise_id)
+        for exercise_id, entity in taxonomy.items()
+        if any(
+            _link_matches_taxonomy(clause, str(exercise_id), entity or {})
+            for rule in deload_regions
+            for clause in (rule.direct, rule.indirect)
+        )
+    )
+    taxonomy_ids = sorted(str(exercise_id) for exercise_id in taxonomy)
+
+    def marks(values: list[str]) -> str:
+        return ", ".join("?" for _ in values)
+
+    # Relevance-bounded working sets, slim columns, clean-row
+    # identity resolved exactly as the history block resolves it
+    # (voided/superseded rows never travel). Order is the
+    # continuity order, so per-exposure float accumulation in the
+    # core sees the same sequence a full document would give it.
+    relevance = [f"s.exercise_id NOT IN ({marks(taxonomy_ids)})"] \
+        if taxonomy_ids else ["1 = 1"]
+    params: list[Any] = [for_date, *taxonomy_ids]
+    if spinal_ids:
+        relevance.append(f"s.exercise_id IN ({marks(spinal_ids)})")
+        params.extend(spinal_ids)
+    if linked_ids:
+        relevance.append(
+            f"(s.occurred_on >= ? AND s.exercise_id IN ({marks(linked_ids)}))"
+        )
+        params.extend([local_start, *linked_ids])
+    working_sets = [
+        {
+            "session_id": str(row["session_id"]),
+            "exercise_id": str(row["exercise_id"]),
+            "date": str(row["occurred_on"])[:10],
+            "load_kg": None if row["load_kg"] is None else float(row["load_kg"]),
+            "reps": None if row["reps"] is None else float(row["reps"]),
+            "rir": None if row["rir"] is None else float(row["rir"]),
+        }
+        for row in conn.execute(
+            "SELECT s.session_id, s.exercise_id, s.occurred_on,"
+            " s.load_kg, s.reps, s.rir"
+            " FROM clean_set s"
+            " JOIN session sess ON sess.session_id = s.session_id"
+            " WHERE s.voided = 0 AND sess.voided = 0"
+            " AND NOT EXISTS (SELECT 1 FROM clean_set child"
+            "                 WHERE child.supersedes_id = s.set_id)"
+            " AND s.is_working_set = 1 AND s.occurred_on <= ?"
+            f" AND ({' OR '.join(relevance)})"
+            " ORDER BY s.occurred_on, s.set_id",
+            params,
+        )
+    ]
+
+    projection_ids = sorted(
+        set(spinal_ids)
+        | set(linked_ids)
+        | {row["exercise_id"] for row in working_sets}
+    )
+    spinal_costs, spinal_excluded = _spinal_policy(view)
+    anchor_raw = profile.get("block_start_date")
+
+    def link(clause: Any) -> dict[str, Any]:
+        return {
+            "patterns": list(clause.patterns),
+            "muscles": list(clause.muscles),
+            "flags": list(clause.flags),
+            "exercises": list(clause.exercises),
+        }
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "date": for_date,
+        "block_start_date": str(anchor_raw)[:10] if anchor_raw else None,
+        "deload": _deload_document(
+            conn, view, for_date=for_date, profile=profile, context=context
+        ),
+        "symptom_rows": [symptom_by_id[key] for key in sorted(symptom_by_id)],
+        "injury_regions": [
+            {
+                "region": rule.region,
+                "label": str(rule.label),
+                "deload_enabled": bool(rule.deload_enabled),
+                "attribution_scope_enabled": bool(
+                    rule.attribution_scope_enabled
+                ),
+                "min_session_load": int(rule.min_session_load),
+                "max_entry_age_days": int(rule.max_entry_age_days),
+                "direct": link(rule.direct),
+                "indirect": link(rule.indirect),
+            }
+            for rule in regions
+        ],
+        "load_weights": {
+            "direct": int(injury_config.load_weight_direct),
+            "indirect": int(injury_config.load_weight_indirect),
+        },
+        "working_sets": working_sets,
+        "e1rm_applicable": {
+            exercise_id: bool(
+                derived_feature.e1rm_applicable(
+                    dict(taxonomy.get(exercise_id, {}))
+                )
+            )
+            for exercise_id in sorted(
+                {row["exercise_id"] for row in working_sets}
+            )
+        },
+        "e1rm_max_usable_reps": int(thresholds.e1rm_max_usable_reps),
+        "exercise_projection": {
+            exercise_id: _projection_entry(
+                exercise_id, taxonomy.get(exercise_id) or {}
+            )
+            for exercise_id in projection_ids
+            if exercise_id in taxonomy
+        },
+        "spinal": {
+            "cap": float(view.features.spinal_cap),
+            "set_factors": [dict(b) for b in view.features.spinal_set_factors],
+            "intensity_factors": [
+                dict(b) for b in view.features.spinal_intensity_factors
+            ],
+            "costs": {
+                str(key): float(value)
+                for key, value in sorted(spinal_costs.items())
+            },
+            "excluded_patterns": sorted(spinal_excluded),
+        },
+    }
+
 
 def build_document(
     conn: sqlite3.Connection,
@@ -2222,14 +2605,7 @@ def build_document(
     # structural injury policy (flare boundary, back-flare region)
     # reach the Rust core. Flag-off deliberately keeps the YAML
     # boundary and low_back semantics (issue #98 PR 2).
-    injury_config = view.features.injury_config(
-        injury_signal.InjuryConfig.from_document(
-            view.config.injuries, taxonomy=view.taxonomy
-        )
-        if view.config.injuries
-        else injury_signal.InjuryConfig.load(),
-        include_structural_overrides=True,
-    )
+    injury_config = _resolved_injury_config(view)
     role_quality_config = role_quality.RoleQualityConfig.from_document(
         view.config.role_quality
     )
@@ -2243,14 +2619,7 @@ def build_document(
         for exercise_id in all_candidates
     }
     spinal_rule = generator._spinal_rule()
-    # YAML authoritative, fail-fast (issue #96 PR B): a missing
-    # PRG-SPINE-001 param fails the export, never defaults.
-    spinal_params = rules_registry.spinal_params(spinal_rule)
-    spinal_costs = {
-        **{str(k): float(v) for k, v in spinal_params["costs"].items()},
-        **{str(k): float(v) for k, v in view.features.spinal_costs.items()},
-    }
-    spinal_excluded_patterns = frozenset(spinal_params["excluded_patterns"])
+    spinal_costs, spinal_excluded_patterns = _spinal_policy(view)
 
     profile = view.athlete_profile(as_of=for_date) or {}
     undulation_config = _undulation_config(view)

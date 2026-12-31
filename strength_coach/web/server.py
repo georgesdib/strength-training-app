@@ -838,6 +838,28 @@ def programme_payload(conn, body: dict) -> dict:
     ]}
 
 
+def _programme_block_week(
+    conn, on_date: str
+) -> tuple[int | None, Mapping[str, Any] | None]:
+    """Read the trained block week, core-derived flag-on (issue #145).
+
+    Flag-on also returns the narrow core context so the caller can reuse it for
+    the programme header and injury signal instead of spawning the CLI again;
+    flag-off returns the RuleContext-derived week and no core context.
+    """
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    if ResolverSettings.load(conn, on_date).rust_enabled:
+        from strength_coach.prescribe import rust_context
+
+        core_context = rust_context.read_only_context(conn, on_date)
+        week = core_context.get("block_week")
+        return (
+            week if isinstance(week, int) and not isinstance(week, bool) else None
+        ), core_context
+    return RuleContext.from_store(conn, end=on_date).block_week_index, None
+
+
 def _database_revision(conn) -> list[list[str | int]]:
     """Cheap fingerprint of the live database files for the programme cache.
 
@@ -7187,9 +7209,9 @@ class Handler(BaseHTTPRequestHandler):
     def _overview(self, conn) -> dict:
         today = datetime.date.today().isoformat()
         profile = queries.athlete_profile(conn, as_of=today)
-        context = RuleContext.from_store(conn, end=today)
+        block_week, core_context = _programme_block_week(conn, today)
         signal = injury_signal.compute(
-            conn, today, ramp_week=context.block_week_index
+            conn, today, ramp_week=block_week, core_context=core_context
         ).as_dict()
         # The Today card reads the compact fields; the summary alone no longer carries them.
         cardio = cardio_metrics.activity_summary(conn, weeks=4)
@@ -7199,9 +7221,10 @@ class Handler(BaseHTTPRequestHandler):
         return {
             "today": today,
             "profile": dict(profile) if profile else None,
-            "block_week": context.block_week_index,
+            "block_week": block_week,
             "programme_header": programme_feature.header(
                 conn, today, live_plan=(active or {}).get("plan"),
+                core_context=core_context,
             ),
             "illness": illness_feature.state(conn, today),
             "cardio": cardio,
@@ -8736,7 +8759,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _state(self, conn) -> dict:
         today = datetime.date.today().isoformat()
-        context = RuleContext.from_store(conn, end=today)
+        block_week, core_context = _programme_block_week(conn, today)
         constraints = []
         for row in queries.athlete_constraints(conn):
             data = dict(row)
@@ -8775,9 +8798,9 @@ class Handler(BaseHTTPRequestHandler):
                 for row in e1rm_override_ledger_feature.build(conn, on_date=today)
             ],
             "declared_breaks": breaks_feature.as_dict(breaks_feature.all_breaks(conn)),
-            "block_week": context.block_week_index,
+            "block_week": block_week,
             "injury_signal": injury_signal.compute(
-                conn, today, ramp_week=context.block_week_index
+                conn, today, ramp_week=block_week, core_context=core_context
             ).as_dict(),
             # Symptom-driven regional deloads that are active today. Dormant unless a region
             # sets policy.deload in config/injuries.v1.yaml (DEC-SYMPTOM-06).

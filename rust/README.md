@@ -172,10 +172,12 @@ Three layers, one dependency direction:
    `input`/`output` document types. Eventually intended to compile
    unchanged for on-device (static lib / XCFramework) and server (sidecar).
    Dependencies: `serde` / `serde_json` only (`proptest` is dev-only).
-2. **`resolver-cli`** — thin binary: JSON on stdin, one JSON document on
-   stdout, human diagnostics on stderr, typed error documents and
-   documented exit codes (below). Server-sidecar and corpus-harness entry
-   point.
+2. **`resolver-cli`** — thin binary, one-shot modes: full session
+   document, `--vbt-only` (VBT calibration), `--deload-only`
+   (read-only deload facts; below) and `--context-only` (read-only
+   programme and active-injury context; below), each JSON on stdin -> one JSON
+   document on stdout with typed error documents and documented exit
+   codes below.
 3. **Python adapter (flagged prescriber)** —
    `strength_coach/prescribe/rust_prescriber.py`: export → CLI
    subprocess → conversion to the existing prescription format. The core
@@ -948,10 +950,14 @@ cargo run --manifest-path rust/Cargo.toml -p resolver-cli \
 
 One JSON document stdin → one JSON document stdout: real selection
 plus P2 loads/structure and programme shaping. Human diagnostics to stderr; stdout always
-machine-readable. The one option, `--vbt-only`, takes the narrow VBT
-input (`schema/vbt-input.schema.json`: session date plus VBT rows and
-the e1RM/VBT policies) and prints `{"schema_version": 26, "vbt": ...}`
-(the calibration-only document). Without it the CLI resolves the full
+machine-readable. `--vbt-only` takes the narrow VBT input
+(`schema/vbt-input.schema.json`: session date plus VBT rows and the
+e1RM/VBT policies) and prints `{"schema_version": 26, "vbt": ...}`
+(the calibration-only document). `--deload-only` takes the narrow
+deload document and prints the structured deload facts (read-only, no
+selection search). `--context-only` takes the narrow programme/injury
+context document and prints the core-derived context facts (read-only, no
+selection search). Without any option the CLI resolves the full
 session input as before.
 
 | Exit | Meaning | Stdout |
@@ -959,6 +965,119 @@ session input as before.
 | 0 | Output produced, incl. `infeasible` (typed outcome, not an error). | Output document |
 | 2 | Input rejected. | Error document |
 | 1 | I/O failure (stdin/stdout/serialisation). | Nothing guaranteed; stderr message |
+
+## Read-only deload (issue #126 item 1)
+
+Read-only surfaces that report standing deload state do not build a
+prescription document. The exporter builds a **narrow deload-only
+document** (`rust_export.build_deload_document`): only the raw rows and
+resolved policy the core's deload derivation reads — date and block
+anchor, the `deload` config/policy/schedule block, symptom rows for
+deload-enabled regions (local lookback window through the next morning,
+plus the latest carry-in per region), injury-region deload policy and
+load weights, relevance-bounded working sets, the e1RM-applicable
+projection and usable-reps cap, the taxonomy projection for
+high-fatigue/region-linked/performed exercises, and the spinal
+cap/factors/costs/excluded patterns. No candidate pools, session
+template or other derivation's history lists, and no prescription
+prerequisite (session-time target included).
+
+The set bound is by exercise relevance, not date, for the spinal
+trigger: its evaluation counts every costed week in the history, so
+every working set of a high-fatigue-spinal or unprojected exercise
+travels (slim columns only); region-linked sets travel inside the local
+lookback window, the only window the local trigger reads. The core runs
+the identical derivation over these facts as `prepare` runs inside a
+session document — one code path, corpus-checked for exact equality
+against the full document (`tests/test_rust_deload.py`, core unit
+tests) — and returns structured facts
+(`applied`/`suggestion`/`scheduled`/`evaluation`, no human copy, no
+selection search). `scheduled` carries the due/deferred scheduled event
+whether or not the presentation applies or suggests it, so
+standing-state surfaces can report a dismissed/deferred event and its
+owner decision.
+
+The shell is the same `resolver-cli` binary in one-shot `--deload-only`
+mode: one narrow deload document on stdin, one structured facts document
+on stdout, then exit. The Python adapter is
+`strength_coach/prescribe/rust_deload.py`: it runs the narrow export
+through the existing `rust_resolver.cli_path` and
+`rust_resolver.timeout_seconds`; there is no daemon, cache or scheduler
+job. Prescription stays on the separate full one-shot document, so a
+long selection search never blocks a header derivation.
+
+With `rust_resolver.enabled` on, the programme header (and therefore the
+nudge, intelligence and weekly-review readers of the header) derives its
+deload state through this adapter; a missing binary, a timeout, a
+non-zero exit or a core rejection **fails clear** with the rebuild step
+named — no Python-helper fallback. Flag off, display paths keep using the
+Python helpers unchanged. Remaining read-only surfaces still on the
+Python helpers flag-on: CLI `deload status` and the web local-deload
+cards (both print per-region local detail even when the spinal trigger
+pre-empts it, a shape the derived facts do not carry), the web
+decision/preview endpoints, the programme forecast (it builds projected
+prescriptions, not a standing-state preview) and the plan-request/
+plan-worker decision gates (they record and freeze owner decisions, not
+just display them). Issue #126 item 1 stays open for them; the adapter
+above is the shared entry they move to where the shape fits.
+
+### Build and deploy (odroid)
+
+Nothing extra to build or install: the narrow mode is the `resolver-cli`
+binary the prescription path already uses, so the existing deploy
+(`cargo build --manifest-path rust/Cargo.toml --release --locked -p
+resolver-cli`, `tools/deploy_web.sh`) covers it. The one-shot invocation
+closes stdin, so an older binary that predates `--deload-only` fails
+clear instead of waiting. The web service does not build the CLI: after
+any Rust change, rebuild it in the service checkout and restart the unit.
+
+
+## Read-only programme and injury context (issue #145)
+
+Read-only surfaces that report the standing programme and active-injury
+state take the same narrow path for the parts the core owns. The exporter
+builds a **narrow context-only document**
+(`rust_export.build_read_only_context_document`): the `calendar` block
+(block anchor, block-window session/measured dates, active break intervals,
+last session, competition date, long-gap threshold), the raw `undulation`
+policy, the `settings.competition` policy and the `safety` block (symptom
+rows bounded by the widest entry-age window plus the latest dated and
+known-as-of carry-in per region, injury-region link policy, flare policy,
+load ceiling, suitability defaults and the pattern projection). It passes
+no candidate pools, suitability or constraint rows, training-history or
+volume rows, and never calls `build_document`.
+
+The core runs the shared `prepare` helpers for the block week, DUP
+cycle/plan, competition window, active regions and the latest known-as-of
+back-region row and returns those typed facts (`block_week`, `dup`,
+`competition_window`, `active_injury_regions`, `back_flare`) with no
+selection search and no human copy. The shell is `resolver-cli
+--context-only` (one narrow document on stdin, one facts document on
+stdout, then exit); the Python adapter is
+`strength_coach/prescribe/rust_context.py`.
+
+With `rust_resolver.enabled` on, the programme header takes its trained
+week, DUP cycle/plan and the `competition.window` field from this call
+(the competition date and days-until remain adapter calendar facts), and
+`features.injury_signal.compute` filters symptom entries known-as-of and
+reconciles each region's active status from `active_injury_regions`;
+tolerated-session and monitoring/review analytics stay Python display
+output. The overview and state `block_week` come from the same core
+context, and `programme_current` names the core context as the method for
+the trained week, DUP and competition facts. The output's
+`back_flare` is the latest known-as-of back-region reading (including a
+clean level-0 row); the dated back-flare state and per-candidate
+treatment remain in the full session derivation. A missing binary,
+timeout, non-zero exit or core rejection fails clear through the shared
+process runner, with no Python fallback; flag-off behaviour is unchanged.
+
+The wire schema version stays v25 and the narrow document introduces no
+new policy or owner: every field is a slimmed projection of a field
+above. Volume landmark/exposure, weekly spinal cost/cap and continuity
+calibration remain the next dependent stack. The review back-pattern
+prompt is a display-only `latest_symptom` read (not a prescription
+input), so it stays Python rather than a core-owned fact.
+
 
 ## Fixtures
 
@@ -1058,7 +1177,9 @@ Settings → Resolver → **Rust resolver** (`rust_resolver.*`):
   them or run a per-request validity guard.
 - `rust_resolver.cli_path` (default `rust/target/release/resolver-cli`,
   relative to the server working directory) and
-  `rust_resolver.timeout_seconds` (default 30).
+  `rust_resolver.timeout_seconds` (default 30). The same binary and
+  timeout serve the read-only deload preview and the programme/injury
+  context (below); there is no separate configuration.
 - `rust_resolver.seed_override` (default -1 = entropy; pins both
   resolver paths since issue #113 stage 3, key name historical) and the
   existing `rust_resolver.node_budget`.
@@ -1067,7 +1188,9 @@ Deployment on odroid-1: `cargo build --release` in `rust/` (or
 `cargo build --manifest-path rust/Cargo.toml --release -p resolver-cli`
 from the repo root), confirm the CLI path setting points at the built
 binary, then enable the flag. Nothing else to install; the server
-spawns the CLI per prescribe. The web service does not build the CLI:
+spawns the CLI per prescribe, per read-only deload preview and per
+read-only context derivation.
+The web service does not build the CLI:
 after any Rust change, rebuild it in the service checkout and restart
 the unit; restarting the service alone leaves the previous binary in
 use.

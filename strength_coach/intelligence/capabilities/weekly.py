@@ -35,7 +35,7 @@ MODULES = (
     "strength_coach.features.adherence_analytics.analytics",
     "strength_coach.features.strength_trend.summarize",
     "strength_coach.features.volume.compute",
-    "strength_coach.features.deload.decision",
+    "strength_coach.features.programme.header",
     "strength_coach.features.breaks.active_on",
     "strength_coach.features.observations.analyse",
 )

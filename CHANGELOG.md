@@ -4,6 +4,17 @@
 
 ### Added
 
+- **Read-only deload in the Rust core (Rust resolver flag-on).** The
+  programme header now derives its deload state in the Rust core from a
+  narrow deload-only document (only the raw rows and resolved policy the
+  derivation reads), run through the existing one-shot `resolver-cli`
+  (`--deload-only`) with no selection search, no daemon and no cache.
+  The core runs the identical derivation `prepare` runs in a session
+  document, corpus-checked for exact equality. A missing binary, timeout
+  or core rejection fails clear; flag-off display is unchanged and
+  prescription stays on the full one-shot document. See `rust/README.md`
+  ("Read-only deload (issue #126 item 1)").
+
 - **Web deployment script.** `tools/deploy_web.sh` requires a clean service
   checkout, fast-forwards its current branch to its upstream (unless
   `--no-sync`), rebuilds the locked release `resolver-cli`, restarts

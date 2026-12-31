@@ -30,13 +30,13 @@ fn invalid(message: impl Into<String>) -> ResolveError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum CompetitionWindow {
+pub(crate) enum CompetitionWindow {
     None,
     Peak,
     Taper,
 }
 
-fn competition_window(
+pub(crate) fn competition_window(
     competition_date: Option<&str>,
     session_date: &str,
     settings: CompetitionSettings,
@@ -82,7 +82,10 @@ fn resolve_top_set_rir(
     }
 }
 
-fn block_week(calendar: &crate::input::CalendarInput, session_date: &str) -> Option<u32> {
+pub(crate) fn block_week(
+    calendar: &crate::input::CalendarInput,
+    session_date: &str,
+) -> Option<u32> {
     let start = Date::parse_prefix(calendar.block_start_date.as_deref()?)?;
     let when = Date::parse_prefix(session_date)?;
     if when < start {
@@ -316,7 +319,7 @@ fn prepare_candidate(
     );
 }
 
-fn severity(level: u8, policy: &FlarePolicy) -> FlareSeverity {
+pub(crate) fn severity(level: u8, policy: &FlarePolicy) -> FlareSeverity {
     if level == 0 {
         FlareSeverity::None
     } else if level <= policy.mild_max_level {
@@ -335,7 +338,7 @@ fn severity(level: u8, policy: &FlarePolicy) -> FlareSeverity {
 /// session date — a reading entered later about an earlier
 /// day was not knowledge available then. The dated back-flare
 /// state reads the declared date alone.
-fn latest_symptom<'a>(
+pub(crate) fn latest_symptom<'a>(
     rows: &'a [SymptomRow],
     region: &str,
     session_date: Date,
@@ -374,7 +377,10 @@ fn latest_symptom<'a>(
 }
 
 #[allow(clippy::too_many_lines)] // one exhaustive safety-policy validation table
-fn validate_safety(safety: &SafetyInput, session_date: &str) -> Result<Date, ResolveError> {
+pub(crate) fn validate_safety(
+    safety: &SafetyInput,
+    session_date: &str,
+) -> Result<Date, ResolveError> {
     let day = Date::parse_prefix(session_date).ok_or_else(|| {
         invalid(format!(
             "session.date {session_date:?} is not an ISO date; safety state cannot be derived"

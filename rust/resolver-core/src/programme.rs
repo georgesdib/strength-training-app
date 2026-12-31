@@ -1844,6 +1844,7 @@ mod reduction_tests {
                 owner_reconsider_after: None,
             }),
             suggestion: None,
+            scheduled: None,
             evaluation: DeloadEvaluation {
                 status: "not_activated".to_string(),
                 trigger: None,

@@ -19,7 +19,6 @@ from strength_coach.features import (
     attendance,
     breaks,
     cardio_metrics,
-    deload,
     exercise_history,
     observations,
     programme,
@@ -28,7 +27,7 @@ from strength_coach.features import (
     vbt_performance,
     volume,
 )
-from strength_coach.prescribe import top_set, undulation, volume_budget
+from strength_coach.prescribe import rust_context, top_set, undulation, volume_budget
 from strength_coach.rules import context as rules_context
 from strength_coach.store import queries
 from strength_coach.utils import exercises
@@ -38,7 +37,6 @@ METHODS: dict[str, Callable[..., object]] = {
     "strength_coach.features.attendance.summary": attendance.summary,
     "strength_coach.store.queries.athlete_constraints": queries.athlete_constraints,
     "strength_coach.store.queries.athlete_profile": queries.athlete_profile,
-    "strength_coach.features.deload.decision": deload.decision,
     "strength_coach.features.progress.dashboard": progress.dashboard,
     "strength_coach.features.volume.compute": volume.compute,
     "strength_coach.history.detail": history.detail,
@@ -67,6 +65,7 @@ METHODS: dict[str, Callable[..., object]] = {
     "strength_coach.rules.context.trained_week_index": rules_context.trained_week_index,
     "strength_coach.prescribe.undulation.Undulation.for_week": undulation.Undulation.for_week,
     "strength_coach.prescribe.top_set.competition_window": top_set.competition_window,
+    "strength_coach.prescribe.rust_context.read_only_context": rust_context.read_only_context,
 }
 
 
