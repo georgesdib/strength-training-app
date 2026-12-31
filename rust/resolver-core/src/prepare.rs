@@ -82,7 +82,10 @@ fn resolve_top_set_rir(
     }
 }
 
-pub(crate) fn block_week(calendar: &crate::input::CalendarInput, session_date: &str) -> Option<u32> {
+pub(crate) fn block_week(
+    calendar: &crate::input::CalendarInput,
+    session_date: &str,
+) -> Option<u32> {
     let start = Date::parse_prefix(calendar.block_start_date.as_deref()?)?;
     let when = Date::parse_prefix(session_date)?;
     if when < start {
@@ -374,7 +377,10 @@ pub(crate) fn latest_symptom<'a>(
 }
 
 #[allow(clippy::too_many_lines)] // one exhaustive safety-policy validation table
-pub(crate) fn validate_safety(safety: &SafetyInput, session_date: &str) -> Result<Date, ResolveError> {
+pub(crate) fn validate_safety(
+    safety: &SafetyInput,
+    session_date: &str,
+) -> Result<Date, ResolveError> {
     let day = Date::parse_prefix(session_date).ok_or_else(|| {
         invalid(format!(
             "session.date {session_date:?} is not an ISO date; safety state cannot be derived"

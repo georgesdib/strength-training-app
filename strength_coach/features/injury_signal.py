@@ -670,6 +670,11 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
     letting it vote there empties pools the athlete actually trained
     from (issue #80 P3 corpus). Default off preserves production
     semantics, where the declared ``logged_on`` date governs.
+
+    With the Rust resolver flag on, each region's active status is reconciled
+    with the core's read-only context (known-as-of semantics); the
+    tolerated-session and monitoring/review analytics stay Python display
+    output.
     """
     cfg = config if config is not None else InjuryConfig.load()
     if not cfg.regions:
@@ -692,6 +697,7 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
     from strength_coach.prescribe.resolver_settings import ResolverSettings
     if ResolverSettings.load(conn, on_date).rust_enabled:
         from dataclasses import replace
+
         from strength_coach.prescribe import rust_context
 
         core_context = rust_context.read_only_context(conn, on_date)

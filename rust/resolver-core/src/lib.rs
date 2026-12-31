@@ -76,8 +76,8 @@ pub mod loads;
 pub mod modifiers;
 pub mod output;
 pub mod prepare;
-pub mod read_only_context;
 pub mod programme;
+pub mod read_only_context;
 pub mod resolve;
 pub mod rir;
 pub mod role_quality;
@@ -98,9 +98,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub use deload::{DeloadDocument, DerivedDeload};
-pub use read_only_context::{ReadOnlyContextDocument, ReadOnlyContextOutput};
 pub use input::{ResolverInput, SetFlag, VbtInput, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
+pub use read_only_context::{ReadOnlyContextDocument, ReadOnlyContextOutput};
 pub use rir::{Rir, WorkingRir};
 pub use vbt::{VbtCalibrationOut, VbtDocument};
 
@@ -304,6 +304,10 @@ pub fn run_deload_document_json(json: &str) -> Result<DerivedDeload, ErrorDocume
 }
 
 /// Parse and derive the narrow read-only programme and injury context.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] for an unsupported schema version or a
+/// malformed context document, exactly as the CLI shell emits it.
 pub fn run_read_only_context_json(json: &str) -> Result<ReadOnlyContextOutput, ErrorDocument> {
     let document: ReadOnlyContextDocument = parse_versioned(json).map_err(ErrorDocument::from)?;
     read_only_context::derive(&document).map_err(ErrorDocument::from)

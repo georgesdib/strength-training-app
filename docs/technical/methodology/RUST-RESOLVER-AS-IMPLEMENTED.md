@@ -115,6 +115,23 @@ export (adapter) → input document (JSON, schema v25)
   the Python helpers until they move to the same adapter.
   Build/deploy: `rust/README.md` ("Read-only deload (issue #126 item
   1)") — the same binary, nothing extra to install.
+- Read-only programme and active-injury context flag-on comes from the
+  same binary through `resolver-cli --context-only` over a narrow
+  context-only document (issue #145): the programme header takes its
+  trained week, DUP cycle/plan and top-level `competition_window` from
+  the core, and `injury_signal.compute` reconciles each region's active
+  status from the core's `active_injury_regions`. The document carries
+  only the calendar, undulation, competition policy and bounded safety
+  facts the shared `prepare` helpers read (no candidate pools, history
+  or volume), and the core returns typed facts with no selection search.
+  Tolerated-session and monitoring/review analytics stay Python display
+  output. A missing binary, timeout or core rejection fails clear;
+  flag-off is unchanged. Remaining #145 surfaces (the header
+  `competition.window` field, `programme_current` method provenance, the
+  overview/state `block_week`, and the volume/spinal/continuity items)
+  stay on the Python helpers for now. Build/deploy: `rust/README.md`
+  ("Read-only programme and injury context (issue #145)") — the same
+  binary, nothing extra to install.
 
 ## 2. YAML config authority
 

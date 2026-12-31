@@ -1,4 +1,9 @@
 //! Narrow read-only programme and active-injury derivations (issue #145).
+//!
+//! The input is a slimmed projection of the full session document: only the
+//! calendar, undulation, competition and safety blocks the shared `prepare`
+//! helpers read. The output carries the core-derived facts only; no selection
+//! search runs and the adapter composes every display string.
 
 use serde::{Deserialize, Serialize};
 
@@ -7,46 +12,78 @@ use crate::input::{CalendarInput, CompetitionSettings, SafetyInput, UndulationIn
 use crate::prepare::{self, CompetitionWindow};
 use crate::ResolveError;
 
+/// Narrow read-only context input (schema v25, issue #145).
+///
+/// Every block is a projection of the same-named field in the full session
+/// input; no field introduces a new policy or owner.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadOnlyContextDocument {
+    /// Wire schema version; must match `SUPPORTED_SCHEMA_VERSION`.
     pub schema_version: u32,
+    /// Session date the context is read as of.
     pub date: String,
+    /// Raw block calendar facts used by the block-week and competition helpers.
     pub calendar: CalendarInput,
+    /// Raw DUP policy used by the cycle-week lookup.
     pub undulation: UndulationInput,
+    /// Competition-window policy (`override_enabled`, `peak_weeks`, `taper_days`).
     pub competition: CompetitionSettings,
+    /// Raw safety rows and resolved injury policy.
     pub safety: SafetyInput,
 }
 
+/// Core-derived programme and active-injury context (`--context-only`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadOnlyContextOutput {
+    /// Wire schema version echoed from the input document.
     pub schema_version: u32,
+    /// Trained block week as of `date`, or `None` before the block starts.
     pub block_week: Option<u32>,
+    /// DUP cycle week and scheme plan for `block_week`.
     pub dup: Option<DupContext>,
+    /// Competition window: `none`, `peak` or `taper`.
     pub competition_window: String,
+    /// Active injury regions in configured order (known-as-of semantics).
     pub active_injury_regions: Vec<String>,
+    /// Latest known-as-of back-region reading, including a clean level-0 row.
     pub back_flare: Option<BackFlareContext>,
 }
 
+/// DUP cycle week and the scheme plan configured for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DupContext {
+    /// 1-based week within the DUP cycle.
     pub cycle_week: u32,
+    /// Configured per-layer scheme names for `cycle_week`.
     pub plan: Vec<crate::input::UndulationLayer>,
 }
 
+/// Latest known-as-of back-region symptom reading.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BackFlareContext {
+    /// Reported symptom level (0 is a clean reading).
     pub level: u8,
+    /// Lowercase core severity name: `none`, `mild` or `full`.
     pub severity: String,
+    /// Declared event date (`logged_on`), not the recording date.
     pub logged_on: String,
 }
 
-pub fn derive(
-    document: &ReadOnlyContextDocument,
-) -> Result<ReadOnlyContextOutput, ResolveError> {
+/// Derive the read-only programme and active-injury context.
+///
+/// Reuses the shared `prepare` helpers so the block week, DUP cycle/plan,
+/// competition window, active regions and known-as-of back-flare row match a
+/// full session document. No selection search runs.
+///
+/// # Errors
+/// [`ResolveError::InvalidInput`] when the safety policy or symptom rows fail
+/// the shared validation (malformed policy, duplicate ids, invalid dates or
+/// levels).
+pub fn derive(document: &ReadOnlyContextDocument) -> Result<ReadOnlyContextOutput, ResolveError> {
     let block_week = prepare::block_week(&document.calendar, &document.date);
     let dup = if document.undulation.enabled && document.undulation.cycle_weeks > 0 {
         block_week.and_then(|week| {
@@ -84,16 +121,18 @@ pub fn derive(
         if !region.signal_enabled {
             continue;
         }
-        if let Some(latest) = prepare::latest_symptom(
-            &document.safety.symptom_rows,
-            &region.region,
-            day,
-            true,
-        ) {
-            let logged =
-                Date::parse_prefix(&latest.logged_on).expect("validated symptom date");
-            if latest.level > 0
-                && day.days_between(logged) <= i64::from(region.max_entry_age_days)
+        if let Some(latest) =
+            prepare::latest_symptom(&document.safety.symptom_rows, &region.region, day, true)
+        {
+            let Some(logged) = Date::parse_prefix(&latest.logged_on) else {
+                return Err(ResolveError::InvalidInput {
+                    message: format!(
+                        "symptom log {} has a malformed logged_on date",
+                        latest.log_id
+                    ),
+                });
+            };
+            if latest.level > 0 && day.days_between(logged) <= i64::from(region.max_entry_age_days)
             {
                 active_injury_regions.push(region.region.clone());
             }

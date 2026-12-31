@@ -181,6 +181,12 @@ def header(
 
     Uses the profile anchor, the trained-week query, effective settings and the deload
     decisions only: no full history or rule-context load, and it is never an evaluator input.
+
+    With the Rust resolver flag on, the trained week, DUP cycle/plan and the
+    top-level ``competition_window`` come from the narrow core context
+    (``rust_context``). The ``competition`` block's ``window`` field still comes
+    from the Python helper, and flag-off keeps the Python helpers unchanged. A
+    missing binary, timeout or core rejection fails clear.
     """
     from strength_coach.prescribe import top_set as top_set_mod
     from strength_coach.prescribe.resolver_settings import ResolverSettings
