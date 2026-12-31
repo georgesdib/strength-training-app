@@ -303,6 +303,7 @@ def compute(
     excluded_weeks: Iterable[int] = (),
     reset_weeks: Iterable[int] = (),
     entities: Mapping[str, Mapping[str, Any]] | None = None,
+    judge_landmarks: bool = True,
 ) -> dict:
     """Compute rolling calendar-window volume for each landmark group.
 
@@ -392,7 +393,11 @@ def compute(
         group_average = (
             sum(member["total"] for member in members) + indirect_total
         ) / denominator
-        if landmark is None:
+        if not judge_landmarks:
+            # Flag-on consumers overlay the core's authoritative judgement;
+            # keep this reducer descriptive and do not compute a shadow status.
+            status = "not_judged"
+        elif landmark is None:
             status = "untargeted"
         elif training_weeks < len(labels):
             # A zero/missed/break week resets the under-MEV clock; do not add sets on stale evidence.
