@@ -186,11 +186,29 @@ def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[s
     if metric == "volume":
         frame = queries.clean_sets(conn, start=start.isoformat(), end=end.isoformat())
         report = volume.compute(frame, on_date=end.isoformat())
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+        if ResolverSettings.load(conn, end.isoformat()).rust_enabled:
+            from strength_coach.prescribe import rust_volume, schedule
+
+            core = rust_volume.read_only_volume_facts(
+                conn, end.isoformat(), schedule.next_session_type(conn, end.isoformat())
+            )
+            landmarks = {
+                str(row.get("group")): row
+                for row in core.get("under_mev") or []
+                if isinstance(row, dict)
+            }
+            for row in report.get("patterns") or []:
+                fact = landmarks.get(str(row.get("group") or row.get("pattern")))
+                if fact is not None:
+                    row["status"] = fact.get("status", row.get("status"))
+                    row["core_average"] = fact.get("average_sets")
         patterns = [
             {
                 "pattern": row.get("pattern"),
                 "average": row.get("average"),
                 "status": row.get("status"),
+                "core_average": row.get("core_average"),
             }
             for row in (report.get("patterns") or [])
         ]
