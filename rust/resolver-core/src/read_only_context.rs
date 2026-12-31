@@ -85,3 +85,13 @@ pub fn derive(document: &ReadOnlyContextDocument) -> Result<ReadOnlyContextOutpu
         block_week, dup, competition_window, active_injury_regions, back_flare,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rejects_unknown_schema_before_decoding_context_fields() {
+        let error = crate::run_read_only_context_json(r#"{"schema_version":999}"#)
+            .expect_err("unknown schema must fail closed");
+        assert_eq!(error.error.code(), "unsupported_schema_version");
+    }
+}
