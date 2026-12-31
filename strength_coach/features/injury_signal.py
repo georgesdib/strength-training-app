@@ -689,6 +689,28 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
         for rule in cfg.regions.values()
         if rule.signal_enabled
     )
+    if ResolverSettings.load(conn, on_date).rust_enabled:
+        from dataclasses import replace
+        from strength_coach.prescribe import rust_context
+
+        core_context = rust_context.read_only_context(conn, on_date)
+        core_active = set(core_context.get("active_injury_regions") or ())
+        reconciled = []
+        for signal in signals:
+            if signal.region in core_active:
+                reconciled.append(replace(
+                    signal, status=STATUS_ACTIVE,
+                    summary=("a flare is active under Rust core policy"
+                             + (f" (level {signal.latest_level})" if signal.latest_level is not None else "")),
+                ))
+            elif signal.status == STATUS_ACTIVE:
+                reconciled.append(replace(
+                    signal, status=STATUS_MONITORING,
+                    summary="no active flare under Rust core policy; monitoring evidence retained",
+                ))
+            else:
+                reconciled.append(signal)
+        signals = tuple(reconciled)
     return InjurySignal(
         status=_aggregate_status(signals),
         summary=_aggregate_summary(signals),
