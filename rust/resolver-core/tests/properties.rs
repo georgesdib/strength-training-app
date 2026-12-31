@@ -1068,6 +1068,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                     },
                     resolved_undulation: None,
                     derived_vbt: None,
+                    catalogue: None,
                 }
             },
         )
@@ -1471,6 +1472,7 @@ fn document_single_slot() -> ResolverInput {
         },
         resolved_undulation: None,
         derived_vbt: None,
+        catalogue: None,
         safety: safety_for(&[]),
         history: history_for(&[]),
         volume: volume_for(&[], 0.0),

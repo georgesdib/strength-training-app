@@ -398,16 +398,20 @@ fn decay_factor(out: &ResolverInput, session_date: Date, age_days: f64) -> f64 {
     (1.0 - decay.weekly_decay * weeks).max(1.0 - decay.max_decay)
 }
 
-struct BasisFacts {
-    basis: Option<E1rmBasis>,
-    decay_factor: f64,
+pub(crate) struct BasisFacts {
+    pub(crate) basis: Option<E1rmBasis>,
+    pub(crate) decay_factor: f64,
 }
 
 /// The e1RM basis for one candidate: a measured override in
 /// force wins; otherwise the supplied selector over usable
 /// working sets in the window. Unknown stays unknown.
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-fn derive_basis(out: &ResolverInput, session_date: Date, exercise_id: &str) -> BasisFacts {
+pub(crate) fn derive_basis(
+    out: &ResolverInput,
+    session_date: Date,
+    exercise_id: &str,
+) -> BasisFacts {
     let history = &out.history;
     let session = out.session.date.as_str();
     let override_row = history
@@ -576,15 +580,19 @@ fn derive_basis(out: &ResolverInput, session_date: Date, exercise_id: &str) -> B
     }
 }
 
-struct LoadEvidence {
-    prior_load_kg: Option<f64>,
-    evidence_ref: Option<String>,
-    decision: ProgressionDecision,
+pub(crate) struct LoadEvidence {
+    pub(crate) prior_load_kg: Option<f64>,
+    pub(crate) evidence_ref: Option<String>,
+    pub(crate) decision: ProgressionDecision,
 }
 
 /// Prior-load evidence and the PRG-DP-001 decision for one
 /// candidate, from its load-history rows (equivalents included).
-fn derive_evidence(out: &ResolverInput, session_date: Date, exercise_id: &str) -> LoadEvidence {
+pub(crate) fn derive_evidence(
+    out: &ResolverInput,
+    session_date: Date,
+    exercise_id: &str,
+) -> LoadEvidence {
     let history = &out.history;
     let mut rows: Vec<&HistorySet> = history
         .load_sets
@@ -665,7 +673,11 @@ fn derive_evidence(out: &ResolverInput, session_date: Date, exercise_id: &str) -
 /// is the amendment shape: a forced pick holds its prior load
 /// and never progresses a substitution just chosen.
 #[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
-fn derive_load_fact(slot: &SlotInput, candidate: &Candidate, evidence: &LoadEvidence) -> LoadFact {
+pub(crate) fn derive_load_fact(
+    slot: &SlotInput,
+    candidate: &Candidate,
+    evidence: &LoadEvidence,
+) -> LoadFact {
     let prior = evidence.prior_load_kg;
     let evidence_ref = if prior.is_some() {
         evidence.evidence_ref.clone()

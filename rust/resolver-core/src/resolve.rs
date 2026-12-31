@@ -2262,6 +2262,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             omitted_required_patterns,
             volume_ledger,
             time_estimate_minutes: time_estimate,
+            load_catalogue: None,
+            load_catalogue_error: None,
             diagnostics: diagnostics_base(
                 Some(evaluation.breakdown),
                 limitations,

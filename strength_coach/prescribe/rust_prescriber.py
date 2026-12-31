@@ -317,6 +317,7 @@ def export_document(
     required_minutes: int | None = None,
     accessory_shape: Any | None = None,
     history_frame: Any | None = None,
+    request_catalogue: bool = False,
 ) -> dict[str, Any]:
     """The input document for one build, with per-request facts injected.
 
@@ -348,6 +349,7 @@ def export_document(
             accessory_target_minutes=(
                 minimum_target_minutes if accessory_shape is None else None
             ),
+            request_catalogue=request_catalogue,
         )
     except SessionTargetRequired:
         # The existing prescribe-failure for a missing session target
@@ -402,6 +404,38 @@ def export_document(
         session_fit["time_fit"]["target_minutes"] = int(required_minutes)
         document["constraints"]["time_target_minutes"] = int(required_minutes)
     return document
+
+
+def catalogue_from_output(
+    output: Mapping[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """The exact load catalogue from a resolved Rust output.
+
+    Best effort (issue #137): a typed core error passes through;
+    a malformed catalogue object is omitted with a typed adapter
+    error rather than stored or failing the plan. Returns
+    `(catalogue, error)` with at most one non-None.
+    """
+    error = output.get("load_catalogue_error")
+    if isinstance(error, Mapping) and error.get("code"):
+        return None, {"code": str(error["code"]), "message": str(error.get("message") or "")}
+    catalogue = output.get("load_catalogue")
+    if catalogue is None:
+        return None, {
+            "code": "catalogue_missing",
+            "message": "rust resolver returned no load catalogue for an issuance request",
+        }
+    if (
+        not isinstance(catalogue, Mapping)
+        or catalogue.get("catalogue_version") != "load-catalogue/v2"
+        or not isinstance(catalogue.get("exercises"), Mapping)
+        or not isinstance(catalogue.get("grid"), Mapping)
+    ):
+        return None, {
+            "code": "catalogue_malformed",
+            "message": "rust resolver returned a malformed load catalogue; omitted",
+        }
+    return dict(catalogue), None
 
 
 @dataclass(frozen=True)

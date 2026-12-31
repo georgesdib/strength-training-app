@@ -13,6 +13,21 @@
 
 ### Changed
 
+- **Exact load catalogue (schema v26, issue #137).** Flag-on iOS
+  issuance now requests the load catalogue in the same Rust resolver
+  call and stores the returned `load-catalogue/v2` exact table
+  (load + effective RIR per exercise x essential/accessory x
+  reps 1-20 x RIR 0-5, set cap/delta, erector dose, availability
+  with typed refusal reason, VBT targets by rep count) in
+  `ios_issued_plan.load_catalogue_json`; the phone is lookup only.
+  The v1 scalar catalogue failed its exactness gate against forced
+  substitution (2026-12-31), so the Python builder remains the
+  flag-off path only and is never called on the Rust path.
+  Catalogue failure is best-effort: a typed error beside a resolved
+  plan, never a failed plan. Web/preview/what-if builds never
+  request a catalogue. The app decodes both v1 and v2; merge the
+  app change before this one. See `rust/README.md` and
+  `docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md` §6.3.
 - **iOS load catalogue build.** Building the offline load catalogue now shares one
   `StoreView`, `DerivedInputs`, `RuleContext`, VBT calibration and pattern
   registry across all taxonomy exercises instead of rebuilding the derived inputs

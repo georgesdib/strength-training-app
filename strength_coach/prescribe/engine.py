@@ -550,6 +550,7 @@ def _build_with_rust(
     required_minutes: int,
     owns_pending: bool,
     injury_config=None,
+    request_load_catalogue: bool = False,
 ) -> Prescription:
     """Build through the flagged Rust prescriber (issue #80, next step 2).
 
@@ -669,6 +670,7 @@ def _build_with_rust(
         required_minutes=required_minutes,
         accessory_shape=accessory_shape,
         history_frame=history.sets if history is not None else None,
+        request_catalogue=request_load_catalogue,
     )
     output = rust_prescriber.run_rust_cli(
         settings.rust_cli_path, settings.rust_timeout_seconds, document_in
@@ -1084,6 +1086,15 @@ def _build_with_rust(
     if converted.deload_suggestion_warning:
         warnings.append(converted.deload_suggestion_warning)
 
+    # Exact load catalogue (issue #137): when issuance asked
+    # for one, the same Rust call returned it (or a typed
+    # error — best effort, the plan stands either way). A
+    # malformed catalogue object is omitted with a typed
+    # adapter error rather than stored or failing the plan.
+    load_catalogue = None
+    load_catalogue_error = None
+    if request_load_catalogue:
+        load_catalogue, load_catalogue_error = rust_prescriber.catalogue_from_output(output)
     prescription = Prescription(
         for_date=for_date,
         session_type=session_type,
@@ -1094,6 +1105,9 @@ def _build_with_rust(
         issues=tuple(issues),
         calibration_ids=tuple(calibration_ids),
         notes=unfreeze(notes),
+        load_catalogue=load_catalogue,
+        load_catalogue_error=load_catalogue_error,
+        catalogue_via_resolver=request_load_catalogue,
     )
     if owns_pending:
         for target in pending:
@@ -2137,6 +2151,7 @@ def build_prescription(
     projected_sessions: int = 0,
     policy_result: Any | None = None,
     rust_seed: int | None = None,
+    request_load_catalogue: bool = False,
 ) -> Prescription:
     """Generate the session for `for_date`.
 
@@ -2219,6 +2234,7 @@ def build_prescription(
             projected_items=projected_items,
             projected_sessions=projected_sessions,
             rust_seed=rust_seed,
+            request_load_catalogue=request_load_catalogue,
         )
         prescription = build_from_inputs(
             inputs, store=store, pending=pending, policy_result=policy_result,
@@ -2428,6 +2444,7 @@ def build_from_inputs(
             projected_sessions=inputs.projected_sessions,
             policy_result=policy_result,
             rust_seed=inputs.rust_seed,
+            request_load_catalogue=inputs.request_load_catalogue,
         )
     if cache_key is not None:
         _cache_prescription(cache_key, (prescription, tuple(sink[before:])))
@@ -2554,6 +2571,7 @@ def _build_on_store(
     projected_sessions: int = 0,
     policy_result: Any | None = None,
     rust_seed: int | None = None,
+    request_load_catalogue: bool = False,
 ) -> Prescription:
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
@@ -2618,6 +2636,7 @@ def _build_on_store(
             required_minutes=required_minutes,
             owns_pending=owns_pending,
             injury_config=injury_config,
+            request_load_catalogue=request_load_catalogue,
         )
     (
         resolver_enabled, session_type, minimum_session, minimum_accessories_only,

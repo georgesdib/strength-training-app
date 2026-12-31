@@ -389,6 +389,12 @@ class PrescriptionInputs:
     # reuses. None draws entropy (or the UI override) at build time when
     # the Rust resolver is enabled; ignored on the Python paths.
     rust_seed: int | None = None
+    # Exact load catalogue (issue #137): only iOS issuance sets
+    # this; web/preview/what-if builds leave it off so no
+    # catalogue is requested or derived for them. Part of the
+    # document digest, so a cached no-catalogue build is never
+    # reused for issuance (or vice versa).
+    request_load_catalogue: bool = False
 
     def __post_init__(self) -> None:
         if self.schema_version != SCHEMA_VERSION:

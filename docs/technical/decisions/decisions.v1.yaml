@@ -786,6 +786,8 @@ decisions:
     status: active
   DEC-RESOLVER-55:
     status: active
+  DEC-RESOLVER-56:
+    status: active
   DEC-REVIEW-01:
     status: archived
   DEC-REVIEW-02:

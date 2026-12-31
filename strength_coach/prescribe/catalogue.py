@@ -1,13 +1,18 @@
-"""The load catalogue shipped with an issued plan (WP0 D9).
+"""The load catalogue shipped with an issued plan (WP0 D9, issue #137).
 
 The phone must be able to substitute an exercise with no connection, and the replacement load is
-a training decision. So the server ships the *decision* — one entry per taxonomy exercise, built
-by the resolver's own item builder against one shared context/derived-input pass — and the phone
-applies only the deterministic tail:
-`round_down(base / epley_denominator(reps, rir), increment)`.
+a training decision. So the server ships the *decision* — one entry per taxonomy exercise.
 
-There is no second implementation of the load rules here. Each entry is the resolver's own output
-for that exercise, which is why the parity test can be exact rather than approximate.
+Flag-on, the Rust resolver returns the exact table
+(`load-catalogue/v2`, issue #137 option B) in the same call as
+the plan: load and effective RIR per exercise x essential/
+accessory x reps x RIR, plus set cap/delta, dose, availability
+and VBT targets by rep count. The phone is lookup only; no
+modifier tail arithmetic applies to v2. This module's Python
+builder remains the flag-off path only and still emits the v1
+scalar contract below; `prescription_from_catalogue` verifies
+a client-applied replacement against whichever version was
+issued, mirroring the client's lookup/tail exactly.
 
 Entry shape (`load-catalogue/v1`):
 
@@ -35,6 +40,7 @@ from strength_coach.utils import exercises as exercises_mod
 from strength_coach.utils import pattern_registry
 
 CATALOGUE_VERSION = "load-catalogue/v1"
+CATALOGUE_VERSION_V2 = "load-catalogue/v2"
 
 # A neutral slot shape: the catalogue records the load *base* and the held accessory load, never
 # a per-rep target. The client supplies the reps and RIR of the slot it is substituting into.
@@ -233,6 +239,130 @@ def shape_from_base(
     return out
 
 
+def _v2_cell(values: Any, *, reps: int, rir: int, grid: Mapping[str, Any]) -> tuple[bool, Any]:
+    """One exact-table cell: `(in_grid, value)`.
+
+    A scalar (or null) broadcasts to every cell; a list is
+    row-major by reps then RIR. Outside the stated grid there
+    is no cell and no extrapolation.
+    """
+    reps_min = int(grid.get("reps_min") or 1)
+    reps_max = int(grid.get("reps_max") or 0)
+    rir_min = int(grid.get("rir_min") or 0)
+    rir_max = int(grid.get("rir_max") or 0)
+    if not (reps_min <= reps <= reps_max and rir_min <= rir <= rir_max):
+        return False, None
+    if isinstance(values, list):
+        index = (reps - reps_min) * (rir_max - rir_min + 1) + (rir - rir_min)
+        if index >= len(values):
+            return False, None
+        return True, values[index]
+    return True, values
+
+
+def _prescription_from_catalogue_v2(
+    shipped: Mapping[str, Any],
+    *,
+    exercise_id: str,
+    essential: bool,
+    reps_low: int,
+    rir: int | None,
+    sets: int,
+    groups: list[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Verify a v2 client lookup: the exact table, read back.
+
+    Mirrors the client's v2 lookup cell for cell — availability,
+    grid bounds (no clamping/extrapolation), scalar broadcast,
+    accessory-identical-to-essential, set delta then cap, dose,
+    effective RIR and the VBT target at the exact rep count.
+    """
+    base = {
+        "load_kg": None,
+        "sets": int(sets),
+        "prefill_source": "none",
+        "reason": None,
+        "set_groups": [],
+        "top_set": {"status": "not_applicable", "reason_code": "substituted"},
+        "vbt_target": None,
+        "effective_rir": None,
+    }
+    entry = (shipped.get("exercises") or {}).get(exercise_id)
+    if not isinstance(entry, Mapping):
+        base["reason"] = "no_catalogue_entry"
+        return base
+    targets = entry.get("vbt_targets") or {}
+    if isinstance(targets, Mapping):
+        base["vbt_target"] = targets.get(str(int(reps_low)))
+    if not entry.get("available", True):
+        base["reason"] = entry.get("unavailable_reason") or "catalogue_unavailable"
+        return base
+    grid = shipped.get("grid") or {}
+    # Power work carries no RIR target; its cells are constant
+    # across the RIR axis, read at the grid floor. Any other
+    # shape without an RIR is not a grid coordinate.
+    if rir is None and entry.get("power"):
+        rir = int(grid.get("rir_min") or 0)
+    if rir is None:
+        base["reason"] = "outside_catalogue_grid"
+        return base
+    shape = entry.get("essential") if essential else (
+        entry.get("accessory") or entry.get("essential")
+    )
+    if not isinstance(shape, Mapping):
+        base["reason"] = "no_catalogue_entry"
+        return base
+    in_grid, load = _v2_cell(shape.get("load_kg"), reps=int(reps_low), rir=int(rir), grid=grid)
+    if not in_grid:
+        base["reason"] = "outside_catalogue_grid"
+        return base
+    _, effective_rir = _v2_cell(
+        shape.get("effective_rir"), reps=int(reps_low), rir=int(rir), grid=grid
+    )
+    adjusted_sets = max(1, int(sets) + int(entry.get("sets_delta") or 0))
+    cap = entry.get("sets_cap")
+    if cap is not None:
+        adjusted_sets = min(adjusted_sets, int(cap))
+    base["sets"] = adjusted_sets
+    base["effective_rir"] = None if effective_rir is None else int(effective_rir)
+    if load is None:
+        base["reason"] = entry.get("load_unknown_reason") or "no_catalogue_load"
+        return base
+    if entry.get("dose_load_kg") is not None:
+        # The dose ceiling is the load; straight sets only.
+        base.update(load_kg=float(load), prefill_source="flare_dose")
+        return base
+    if entry.get("bodyweight"):
+        source = "bodyweight"
+    elif entry.get("power"):
+        source = "power"
+    else:
+        source = "catalogue_table"
+    base.update(load_kg=float(load), prefill_source=source)
+    shaped: list[dict[str, Any]] = []
+    for group in groups or []:
+        group_rir = group.get("rir_target")
+        if group_rir is None and entry.get("power"):
+            group_rir = int(grid.get("rir_min") or 0)
+        if group_rir is None:
+            shaped = []
+            break
+        group_in_grid, group_load = _v2_cell(
+            shape.get("load_kg"),
+            reps=int(group.get("reps_low") or 1),
+            rir=int(group_rir),
+            grid=grid,
+        )
+        if not group_in_grid or group_load is None:
+            shaped = []
+            break
+        resolved = dict(group)
+        resolved["load_kg"] = float(group_load)
+        shaped.append(resolved)
+    base["set_groups"] = shaped
+    return base
+
+
 def prescription_from_catalogue(
     shipped: Mapping[str, Any] | None,
     *,
@@ -261,10 +391,21 @@ def prescription_from_catalogue(
         "set_groups": [],
         "top_set": {"status": "not_applicable", "reason_code": "substituted"},
         "vbt_target": None,
+        "effective_rir": rir,
     }
     if not shipped:
         base["reason"] = "catalogue_unavailable"
         return base
+    if shipped.get("catalogue_version") == CATALOGUE_VERSION_V2:
+        return _prescription_from_catalogue_v2(
+            shipped,
+            exercise_id=exercise_id,
+            essential=essential,
+            reps_low=reps_low,
+            rir=rir,
+            sets=sets,
+            groups=groups,
+        )
     entry = (shipped.get("exercises") or {}).get(exercise_id)
     if not isinstance(entry, Mapping):
         base["reason"] = "no_catalogue_entry"

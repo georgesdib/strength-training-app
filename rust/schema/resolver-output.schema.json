@@ -2805,6 +2805,294 @@
         "full"
       ],
       "type": "object"
+    },
+    "catalogueCellLoads": {
+      "description": "Exact load cells over the grid, row-major by reps then RIR; a scalar (or null) broadcasts to every cell.",
+      "anyOf": [
+        {
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      ]
+    },
+    "catalogueCellRirs": {
+      "description": "Effective RIR cells over the grid, row-major by reps then RIR; a scalar (or null, power work) broadcasts to every cell.",
+      "anyOf": [
+        {
+          "items": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      ]
+    },
+    "catalogueShape": {
+      "additionalProperties": false,
+      "properties": {
+        "load_kg": {
+          "$ref": "#/$defs/catalogueCellLoads"
+        },
+        "effective_rir": {
+          "$ref": "#/$defs/catalogueCellRirs"
+        }
+      },
+      "required": [
+        "load_kg",
+        "effective_rir"
+      ],
+      "type": "object"
+    },
+    "catalogueVbtTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "target_mps": {
+          "type": "number"
+        },
+        "low_mps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "high_mps": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rep_count": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rir_low": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rir_high": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "n_sets": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_sessions": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "target_mps",
+        "low_mps",
+        "high_mps",
+        "rep_count",
+        "rir_low",
+        "rir_high",
+        "scope",
+        "n_sets",
+        "n_sessions"
+      ],
+      "type": "object"
+    },
+    "catalogueEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "unavailable_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unavailable_detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bodyweight": {
+          "type": "boolean"
+        },
+        "power": {
+          "type": "boolean"
+        },
+        "time_based": {
+          "type": "boolean"
+        },
+        "increment_kg": {
+          "type": "number"
+        },
+        "load_source": {
+          "type": "string"
+        },
+        "load_unknown_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sets_cap": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sets_delta": {
+          "type": "integer"
+        },
+        "dose_load_kg": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dose_sets_cap": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "essential": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/catalogueShape"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "accessory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/catalogueShape"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when identical to essential (available) or when unavailable; available tells the two apart."
+        },
+        "vbt_targets": {
+          "additionalProperties": {
+            "$ref": "#/$defs/catalogueVbtTarget"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "available",
+        "unavailable_reason",
+        "unavailable_detail",
+        "bodyweight",
+        "power",
+        "time_based",
+        "increment_kg",
+        "load_source",
+        "load_unknown_reason",
+        "sets_cap",
+        "sets_delta",
+        "dose_load_kg",
+        "dose_sets_cap",
+        "essential",
+        "accessory",
+        "vbt_targets"
+      ],
+      "type": "object"
+    },
+    "loadCatalogue": {
+      "additionalProperties": false,
+      "description": "Exact precomputed substitution table (load-catalogue/v2, issue #137): lookup only on the client, no modifier arithmetic.",
+      "properties": {
+        "catalogue_version": {
+          "const": "load-catalogue/v2"
+        },
+        "as_of": {
+          "type": "string"
+        },
+        "grid": {
+          "additionalProperties": false,
+          "properties": {
+            "reps_min": {
+              "type": "integer"
+            },
+            "reps_max": {
+              "type": "integer"
+            },
+            "rir_min": {
+              "type": "integer"
+            },
+            "rir_max": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "reps_min",
+            "reps_max",
+            "rir_min",
+            "rir_max"
+          ],
+          "type": "object"
+        },
+        "exercises": {
+          "additionalProperties": {
+            "$ref": "#/$defs/catalogueEntry"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "catalogue_version",
+        "as_of",
+        "grid",
+        "exercises"
+      ],
+      "type": "object"
+    },
+    "catalogueError": {
+      "additionalProperties": false,
+      "description": "Typed catalogue failure beside a resolved plan (best effort): the catalogue is omitted, the plan stands.",
+      "properties": {
+        "code": {
+          "enum": [
+            "catalogue_request_invalid",
+            "catalogue_derivation_failed"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
     }
   },
   "$id": "resolver-output.schema.json",
@@ -2830,7 +3118,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 25
+          "const": 26
         },
         "status": {
           "const": "resolved"
@@ -2852,6 +3140,26 @@
         },
         "adapter": {
           "$ref": "#/$defs/adapterFacts"
+        },
+        "load_catalogue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/loadCatalogue"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "load_catalogue_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/catalogueError"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -2863,7 +3171,9 @@
         "time_estimate_minutes",
         "diagnostics",
         "warnings",
-        "adapter"
+        "adapter",
+        "load_catalogue",
+        "load_catalogue_error"
       ],
       "type": "object"
     },
@@ -2906,7 +3216,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 25
+          "const": 26
         },
         "status": {
           "const": "infeasible"
@@ -2928,5 +3238,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 25)"
+  "title": "Rust resolver output document (issue #80, schema_version 26)"
 }

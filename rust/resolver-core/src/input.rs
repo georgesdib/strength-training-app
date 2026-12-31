@@ -26,7 +26,7 @@ use crate::vbt::VbtCalibrationOut;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 25;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 26;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -34,13 +34,13 @@ pub const SUPPORTED_SCHEMA_VERSION: u32 = 25;
 /// supplied policy (`safety.flare_policy`), never compiled in.
 pub const MAX_FLARE_LEVEL: u8 = 3;
 
-/// Narrow VBT calibration input (schema v25).
+/// Narrow VBT calibration input (schema v26).
 ///
 /// Read-only status surfaces need the VBT target ladder, not slots,
 /// safety, volume, deload or session-fit facts. This document carries
 /// only the raw VBT rows and the policies the calibration reads, so
 /// the core can calibrate without preparing a full resolver request.
-/// It is a schema-v25 wire document like [`ResolverInput`], with its
+/// It is a schema-v26 wire document like [`ResolverInput`], with its
 /// own type and validation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -182,6 +182,17 @@ pub struct ResolverInput {
     /// preparation and returned to the adapter; not on the wire.
     #[serde(skip)]
     pub derived_vbt: Option<VbtCalibrationOut>,
+    /// Optional load-catalogue request (schema v26, issue #137):
+    /// the all-taxonomy static facts the catalogue derivation
+    /// needs, present only on iOS plan issuance. The subdocument
+    /// is carried undecoded (`serde_json::Value`) and decoded
+    /// independently by the catalogue pass, so a malformed or
+    /// unavailable catalogue can never fail an otherwise valid
+    /// plan (best effort): the plan resolves and the catalogue
+    /// is omitted with a typed error. Absent/`None` pays no
+    /// catalogue cost (web, preview and what-if builds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalogue: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -990,6 +1001,23 @@ pub enum LoadFactKind {
     LatestLoad,
     /// No executable load basis exists; `unknown_reason` names why.
     Unknown,
+}
+
+impl LoadFactKind {
+    /// Wire/output label.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::E1rm => "e1rm",
+            Self::Bodyweight => "bodyweight",
+            Self::PowerQuality => "power_quality",
+            Self::DoubleProgression => "double_progression",
+            Self::TimeBased => "time_based",
+            Self::NotLoadable => "not_loadable",
+            Self::LatestLoad => "latest_load",
+            Self::Unknown => "unknown",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

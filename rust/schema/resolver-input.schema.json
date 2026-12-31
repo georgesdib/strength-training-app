@@ -3322,6 +3322,234 @@
         "decisions"
       ],
       "description": "Bounded raw schedule/ledger rows plus presentation (schema v23): breaks covering/shifting with cancellation closure, postponements/decisions at or before the session date. Ledger writes stay adapter-side."
+    },
+    "catalogueRequest": {
+      "additionalProperties": false,
+      "description": "Optional exact load catalogue request (schema v26, issue #137): all-taxonomy static facts plus the all-exercise rows the plan document bounds to its pools. Decoded independently by the core; a malformed subdocument omits the catalogue with a typed error and never fails the plan.",
+      "properties": {
+        "exercises": {
+          "items": {
+            "$ref": "#/$defs/candidate"
+          },
+          "type": "array"
+        },
+        "equivalents": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "e1rm_applicable": {
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "type": "object"
+        },
+        "overrides": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "override_id": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "exercise_id": {
+                "type": "string"
+              },
+              "e1rm_kg": {
+                "type": "number"
+              },
+              "effective_from": {
+                "type": "string"
+              },
+              "expires_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "override_id",
+              "exercise_id",
+              "e1rm_kg",
+              "effective_from",
+              "expires_on",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "withdrawals": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "withdrawal_id": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "exercise_id": {
+                "type": "string"
+              },
+              "effective_from": {
+                "type": "string"
+              },
+              "created_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "withdrawal_id",
+              "exercise_id",
+              "effective_from",
+              "created_at"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "suitability_rows": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "exercise_id": {
+                "type": "string"
+              },
+              "rated_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "can_do": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "will_do": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "feels_bad": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "exercise_id",
+              "rated_on",
+              "can_do",
+              "will_do",
+              "feels_bad"
+            ]
+          }
+        },
+        "constraint_rows": {
+          "type": "array",
+          "items": {
+            "additionalProperties": false,
+            "type": "object",
+            "properties": {
+              "constraint_id": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "supersedes_constraint_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "retired": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "region": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "hard_exclude",
+                  "caution",
+                  "monitor"
+                ]
+              },
+              "forbidden_exercises": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "forbidden_patterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "since": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "settled_on": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "recorded_on": {
+                "type": "string",
+                "format": "date"
+              }
+            },
+            "required": [
+              "constraint_id",
+              "supersedes_constraint_id",
+              "retired",
+              "kind",
+              "region",
+              "severity",
+              "forbidden_exercises",
+              "forbidden_patterns",
+              "since",
+              "settled_on",
+              "recorded_on"
+            ]
+          }
+        },
+        "quality_stop": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exercises",
+        "equivalents",
+        "e1rm_applicable",
+        "overrides",
+        "withdrawals",
+        "suitability_rows",
+        "constraint_rows",
+        "quality_stop"
+      ],
+      "type": "object"
     }
   },
   "$id": "resolver-input.schema.json",
@@ -3339,7 +3567,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 25
+      "const": 26
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -3382,6 +3610,9 @@
     },
     "volume": {
       "$ref": "#/$defs/volume"
+    },
+    "catalogue": {
+      "$ref": "#/$defs/catalogueRequest"
     }
   },
   "required": [
@@ -3402,6 +3633,6 @@
     "history",
     "volume"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 25)",
+  "title": "Rust resolver input document (issue #80, schema_version 26)",
   "type": "object"
 }

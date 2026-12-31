@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 25,
+  "schema_version": 26,
   "assignment": [
     {
       "slot_id": "power",
@@ -1286,5 +1286,7 @@
       "message": "MOD-GAP-001: return-after-gap continuity amended synthetic_dumbbell_row (14-day short gap, x1.000); RIR +1",
       "slot_id": null
     }
-  ]
+  ],
+  "load_catalogue": null,
+  "load_catalogue_error": null
 }

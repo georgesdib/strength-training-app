@@ -211,7 +211,7 @@ def test_exporter_ships_raw_policy_and_rows():
                 presentation="issuance", issuance_id="i1",
             ),
         )
-    assert document["schema_version"] == 25
+    assert document["schema_version"] == 26
     assert "applied" not in document["deload"]
     assert "suggestion" not in document["deload"]
     assert document["deload"]["schedule"]["presentation"] == "issuance"

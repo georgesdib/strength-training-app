@@ -323,6 +323,19 @@ class Prescription:
     issues: tuple[str, ...] = ()
     calibration_ids: tuple[str, ...] = ()
     notes: Mapping[str, Any] = field(default_factory=dict)
+    # Exact load catalogue (issue #137), carried beside the
+    # prescription, never inside `notes` (notes serialise into
+    # the plan JSON; the catalogue is stored separately in
+    # `ios_issued_plan.load_catalogue_json`).
+    # `catalogue_via_resolver` marks that the Rust resolver was
+    # asked for the catalogue in the same call: the iOS worker
+    # then stores `load_catalogue` (or nothing, on the typed
+    # `load_catalogue_error`) and never falls back to the
+    # Python v1 builder. Flag-off builds leave all three unset
+    # and the worker builds v1 as before.
+    load_catalogue: Mapping[str, Any] | None = None
+    load_catalogue_error: Mapping[str, Any] | None = None
+    catalogue_via_resolver: bool = False
 
     @property
     def decisions(self) -> Mapping[str, Any]:

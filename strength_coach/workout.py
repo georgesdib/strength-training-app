@@ -2215,6 +2215,8 @@ def _change_prefill(
         }
         if resolved.get("vbt_target"):
             result["vbt_target"] = resolved["vbt_target"]
+        if resolved.get("effective_rir") is not None:
+            result["effective_rir"] = int(resolved["effective_rir"])
         if expected is not None:
             result["prefill_expected_load_kg"] = float(expected)
         if not verified:
@@ -2229,7 +2231,7 @@ def _change_prefill(
             catalogue, exercise_id=exercise_id, essential=essential,
             reps_low=reps_low, rir=rir_target, sets=sets, groups=groups,
         )
-        return {
+        result = {
             "prefill_load_kg": None,
             "prefill_reason": resolved["reason"] or "no_catalogue_prefill",
             "prefill_source": resolved["prefill_source"],
@@ -2238,6 +2240,11 @@ def _change_prefill(
             "set_groups": resolved["set_groups"],
             "top_set": resolved["top_set"],
         }
+        if resolved.get("effective_rir") is not None:
+            result["effective_rir"] = int(resolved["effective_rir"])
+        if resolved.get("vbt_target"):
+            result["vbt_target"] = resolved["vbt_target"]
+        return result
     from strength_coach.prescribe import engine as prescribe_engine
 
     solved, warnings, _ = prescribe_engine.resolve_replacement(
