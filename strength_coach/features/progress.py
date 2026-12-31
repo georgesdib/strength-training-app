@@ -153,8 +153,11 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8,
     points = performance_points(conn, day)
     latest = points[-1] if points else None
     median = statistics.median([p["ratio"] for p in points]) if points else None
-    volume = volume_feature.compute(_sets(conn), on_date=day)
-    if ResolverSettings.load(conn, day).rust_enabled:
+    rust_enabled = ResolverSettings.load(conn, day).rust_enabled
+    volume = volume_feature.compute(
+        _sets(conn), on_date=day, judge_landmarks=not rust_enabled
+    )
+    if rust_enabled:
         core = rust_volume.read_only_volume_facts(
             conn, day, schedule_mod.next_session_type(conn, day)
         )
