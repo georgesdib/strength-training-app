@@ -164,6 +164,13 @@ def overview(
     completed = int(attendance.get("completed") or 0)
     points = int(performance.get("n") or 0)
 
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+    volume_method = (
+        "strength_coach.prescribe.rust_volume.read_only_volume_facts"
+        if ResolverSettings.load(conn, day).rust_enabled
+        else "strength_coach.features.volume.compute"
+    )
+
     facts = {
         "attendance": FactBlock(
             value=_attendance_value(attendance),
@@ -200,7 +207,7 @@ def overview(
         "volume": FactBlock(
             value=list(volume),
             basis="derived",
-            method="strength_coach.features.volume.compute",
+            method=volume_method,
             n=len(volume),
             note="Per-pattern weekly average against the configured landmarks.",
         ),
