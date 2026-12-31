@@ -730,9 +730,7 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "settings-defaults.v1.yaml", "prescription_policy",
            "Generate prescriptions with the Rust resolver instead of the "
            "Python resolver, and derive the programme header's read-only "
-           "deload state in the Rust core through a warm daemon process "
-           "(warmed daily at 01:30 Europe/London by the deload cache-warm "
-           "scheduler job, before plan pre-generation). "
+           "deload state in the Rust core through the same one-shot CLI. "
            "If the Rust CLI is missing or stale, times out, returns "
            "invalid output or reports infeasible, the prescribe (or "
            "header) fails — there is no Python fallback."),
@@ -749,16 +747,15 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "settings-defaults.v1.yaml", "prescription_policy",
            "Path to the resolver-cli binary (cargo build --release in "
            "rust/). A relative path resolves against the server working "
-           "directory. The same binary serves prescription (one-shot) "
-           "and the read-only deload daemon. Only read when the Rust "
-           "resolver is enabled."),
+           "directory. The same binary serves the prescription and the "
+           "read-only deload preview. Only read when the Rust resolver "
+           "is enabled."),
         _d("rust_resolver.timeout_seconds", "Rust resolver", "CLI timeout (seconds)",
            "int", _profile_default("rust_resolver.timeout_seconds"),
            "settings-defaults.v1.yaml", "prescription_policy",
-           "Hard bound on one Rust CLI run or daemon request. A "
-           "timeout fails the prescribe or header derivation (the "
-           "daemon restarts once first); it never falls back to the "
-           "Python resolver.",
+           "Hard bound on one Rust CLI run. A timeout fails the "
+           "prescribe or header derivation; it never falls back to "
+           "the Python resolver.",
            minimum=1, maximum=300),
         _d("rust_resolver.seed_override", "Resolver", "Resolver seed override (-1 = entropy)",
            "int", _profile_default("rust_resolver.seed_override"),

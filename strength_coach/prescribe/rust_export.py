@@ -32,8 +32,8 @@ would see:
   (`build_deload_document`, issue #126 item 1) instead: only the
   raw schedule/symptom/set rows and resolved policy the core's
   deload derivation reads, relevance-bounded as that function
-  states, for the long-running daemon shell
-  (`prescribe.rust_daemon`). No candidate pool or other
+  states, for the one-shot `resolver-cli --deload-only` call
+  (`prescribe.rust_deload`). No candidate pool or other
   derivation's history list is built;
 * volume/exposure/spinal history travels as raw bounded rows plus
   resolved policy in the `volume` block (schema v22, issue #98 PR 4),

@@ -342,7 +342,6 @@ name = "resolver-cli"
 version = "0.1.0"
 dependencies = [
  "resolver-core",
- "serde",
  "serde_json",
 ]
 

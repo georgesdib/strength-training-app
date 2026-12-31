@@ -11,7 +11,6 @@ from strength_coach.scheduling.store import (
     ALL_JOBS,
     JOB_ANALYTICS,
     JOB_CARDIO_LINK,
-    JOB_DELOAD_CACHE_WARM,
     JOB_PLAN_PREGENERATION,
     trigger,
 )
@@ -20,7 +19,6 @@ __all__ = [
     "ALL_JOBS",
     "JOB_ANALYTICS",
     "JOB_CARDIO_LINK",
-    "JOB_DELOAD_CACHE_WARM",
     "JOB_PLAN_PREGENERATION",
     "trigger",
 ]

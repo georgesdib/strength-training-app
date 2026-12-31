@@ -17,13 +17,7 @@ from strength_coach.store import db
 JOB_ANALYTICS = "analytics.core"
 JOB_CARDIO_LINK = "cardio.link"
 JOB_PLAN_PREGENERATION = "plan.pregenerate"
-JOB_DELOAD_CACHE_WARM = "deload.cache_warm"
-ALL_JOBS = (
-    JOB_ANALYTICS,
-    JOB_CARDIO_LINK,
-    JOB_PLAN_PREGENERATION,
-    JOB_DELOAD_CACHE_WARM,
-)
+ALL_JOBS = (JOB_ANALYTICS, JOB_CARDIO_LINK, JOB_PLAN_PREGENERATION)
 
 Waker = Callable[[], None]
 _waker: Waker | None = None

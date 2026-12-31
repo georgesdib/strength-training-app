@@ -1,4 +1,4 @@
-"""Browser administration for the app-owned background jobs."""
+"""Browser administration for the three app-owned background jobs."""
 
 from __future__ import annotations
 
@@ -42,18 +42,6 @@ JOB_METADATA: dict[str, dict[str, str]] = {
         ),
         "triggers": (
             "Runs only on its daily calendar; a later start catches up the same London day."
-        ),
-    },
-    scheduling_store.JOB_DELOAD_CACHE_WARM: {
-        "label": "Deload cache warm",
-        "description": (
-            "Derives today's narrow deload document through the warm Rust daemon so the "
-            "programme header's deload state is already cached; a no-op while the Rust "
-            "resolver is off. Any input change misses the input-hash cache and re-derives."
-        ),
-        "triggers": (
-            "Runs only on its daily calendar, half an hour before plan pre-generation; "
-            "a later start catches up the same London day."
         ),
     },
 }

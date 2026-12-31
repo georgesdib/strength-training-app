@@ -39,7 +39,7 @@ def _row(conn, key):
     ).fetchone())
 
 
-def test_migration_seeds_the_four_jobs_without_a_due_time():
+def test_migration_seeds_the_three_jobs_without_a_due_time():
     with db.Store(":memory:") as opened:
         rows = opened.connection.execute(
             "SELECT job_key, calendar_at, pending_at FROM scheduled_job ORDER BY job_key"
@@ -373,43 +373,6 @@ def test_pregen_calendar_uses_london_wall_clock_across_dst():
     assert jobs.next_pregen_calendar(before) == dt.datetime(2026, 3, 29, 1, 0, tzinfo=dt.UTC)
     after = dt.datetime(2026, 3, 29, 1, 30, tzinfo=dt.UTC)  # 02:30 BST
     assert jobs.next_pregen_calendar(after) == dt.datetime(2026, 3, 30, 1, 0, tzinfo=dt.UTC)
-
-
-def test_deload_cache_warm_is_registered_at_0130_before_pregeneration(store):
-    key = job_store.JOB_DELOAD_CACHE_WARM
-    assert key == "deload.cache_warm"
-    assert key in job_store.ALL_JOBS
-    spec = jobs.JOB_SPECS[key]
-    assert spec.handler is jobs.run_deload_cache_warm
-    # Cheap and time-critical like the pre-generation enqueue: it must
-    # not queue behind a CPU-heavy turn and miss its pre-02:00 slot.
-    assert spec.uses_cpu_slot is False
-    assert schedule_settings.DEFAULT_TIMES[key] == "01:30"
-    assert schedule_settings.configured_time(store.connection, key) == "01:30"
-    # Winter (GMT): 01:30 London is 01:30 UTC, half an hour before pregen.
-    before = dt.datetime(2026, 12, 20, 0, 0, tzinfo=dt.UTC)
-    warm = jobs.next_deload_cache_warm_calendar(before)
-    assert warm == dt.datetime(2026, 12, 20, 1, 30, tzinfo=dt.UTC)
-    assert warm < jobs.next_pregen_calendar(before)
-    # Strictly after now: at 01:30 the next occurrence is tomorrow.
-    assert jobs.next_deload_cache_warm_calendar(warm) == dt.datetime(
-        2026, 12, 21, 1, 30, tzinfo=dt.UTC
-    )
-    # Summer (BST): 01:30 London is 00:30 UTC, still before 02:00 London.
-    summer = dt.datetime(2026, 6, 20, 23, 0, tzinfo=dt.UTC)  # 00:00 BST next day
-    warm_summer = jobs.next_deload_cache_warm_calendar(summer)
-    assert warm_summer == dt.datetime(2026, 6, 21, 0, 30, tzinfo=dt.UTC)
-    assert warm_summer < jobs.next_pregen_calendar(summer)
-    # The configured-time path the worker reschedules from agrees.
-    assert jobs.next_calendar_for(store.connection, key, before) == warm
-    # Spring-forward day: 01:30 London does not exist, so the shared
-    # daily mechanism fires it once at the shifted instant (02:30 BST),
-    # after that day's pre-generation. The header then derives on
-    # demand; the input-hash cache means nothing stale can be served.
-    spring = dt.datetime(2026, 3, 29, 0, 30, tzinfo=dt.UTC)  # 00:30 GMT
-    assert jobs.next_deload_cache_warm_calendar(spring) == dt.datetime(
-        2026, 3, 29, 1, 30, tzinfo=dt.UTC
-    )
 
 
 def test_a_nonexistent_dst_daily_time_fires_at_the_shifted_instant():

@@ -13,15 +13,13 @@ training data, is safe to clear, and can be inspected without starting work. Mig
 `0101_scheduler_settings.sql` stores optional per-job daily wall-clock overrides in
 `scheduler_setting`; absent rows use the defaults below. Migration
 `0103_scheduler_enabled.sql` adds the per-row `enabled` switch (default 1, so absent
-rows are enabled). Migration `0104_deload_cache_warm_job.sql` seeds the fourth job,
-`deload.cache_warm`.
+rows are enabled).
 
 | Job | Primary trigger | Safety pass | Work |
 |---|---|---|---|
 | `analytics.core` | Every source mutation (via the analytics revision row) and dependency change | Daily, default 03:15 Europe/London (configurable) | One bounded `derived_core.build` batch; readers fall back to on-demand when the family is not verified |
 | `cardio.link` | New external workout, visibility change, and session mutations (via the analytics revision hook) | Daily, default 03:30 Europe/London (configurable) | Idempotent `evaluate` / `write_links` pass; per-workout backoff is preserved |
 | `plan.pregenerate` | Calendar only | Daily, default 02:00 Europe/London (configurable, must be at least one hour before 22:00), with same-day catch-up | `ensure_todays_plans` queues today's plan per active pairing and wakes the iOS plan dispatcher |
-| `deload.cache_warm` | Calendar only | Daily, default 01:30 Europe/London (configurable), half an hour before plan pre-generation, with same-day catch-up | Flag-on, derives today's narrow deload-only document through the warm Rust daemon so the programme header's deload state is already in the input-hash cache; flag-off, a no-op success |
 
 The scheduler is a second background thread; the existing iOS plan dispatcher remains the
 consumer of `ios_issued_plan` and is not replaced. Both threads share the server's CPU-job
@@ -47,7 +45,7 @@ Daily times are London wall-clock; a 01:xx setting is accepted. On the spring-fo
 fires once at the shifted valid instant (for example 01:30 becomes 02:30 local), and on the
 autumn fold at the first occurrence.
 
-The **Administration → Scheduler** page shows the four jobs, their triggers and next/last
+The **Administration → Scheduler** page shows the three jobs, their triggers and next/last
 run state. Each job has a daily Europe/London time; saving it stores `scheduler_setting` and
 moves that job's `calendar_at` to the next occurrence of the new time, without touching a
 pending event trigger. Plan pre-generation must be at least one hour before 22:00 London so
@@ -101,23 +99,6 @@ work. Check `systemctl status strength-coach-web` and
 The 02:00 job targets only the current Europe/London date; if the server was down, a later
 start runs it once for that day. A pairing that needs the athlete's illness/deload/drop
 decision is skipped and reported, never answered by the job.
-
-The 01:30 `deload.cache_warm` job likewise targets only the current Europe/London date.
-Flag-on it derives exactly the narrow deload-only document the programme header derives
-(never the full prescription document) and caches the result by hash of the exact
-document bytes, so it populates the cache only for the current input: any symptom,
-history, profile, settings, config or date change afterwards builds a different
-document, misses the cache and re-derives — a warmed result is never served stale.
-Flag-off it is a no-op success: no daemon is spawned and no Python derivation runs.
-Flag-on a warm failure (missing/stale binary, daemon crash or timeout after its one
-restart, core rejection) is recorded on the job row with the usual bounded
-backoff/quarantine; the scheduler loop and the 02:00 pre-generation carry on, and the
-header itself still fails clear on demand — there is no Python or one-shot-CLI
-fallback. On the spring-forward day 01:30 London does not exist, so the warm fires
-once at the shifted instant (02:30 local), after that day's pre-generation; the header
-then derives on demand as usual. Like pre-generation it does not take the CPU slot, so
-a CPU-heavy analytics/cardio turn cannot make it miss its slot. See `rust/README.md`
-("Read-only deload daemon").
 
 ## Cutover from the old timers on an existing host
 

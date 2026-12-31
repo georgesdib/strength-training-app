@@ -4,22 +4,16 @@
 
 ### Added
 
-- **Read-only deload daemon (Rust resolver flag-on).** The programme
-  header now derives its deload state in the Rust core through a warm
-  `resolver-cli daemon` process over a narrow deload-only document
-  (only the raw rows and resolved policy the derivation reads), with
-  results cached by input hash and one restart on daemon
-  crash/timeout. A missing or stale binary fails clear; flag-off
-  display is unchanged and prescription stays on the one-shot CLI
-  path. A `deload.cache_warm` scheduler job now derives today's
-  narrow document daily at 01:30 Europe/London (configurable in
-  Administration → Scheduler), before the 02:00 plan
-  pre-generation, so the first header render is a cache hit; any
-  input change afterwards misses the input-hash cache and
-  re-derives, flag-off the job is a no-op, and a flag-on warm
-  failure is recorded on the job row without breaking the
-  scheduler. See `rust/README.md` ("Read-only deload daemon")
-  and `docs/operations/BACKGROUND-JOBS.md`.
+- **Read-only deload in the Rust core (Rust resolver flag-on).** The
+  programme header now derives its deload state in the Rust core from a
+  narrow deload-only document (only the raw rows and resolved policy the
+  derivation reads), run through the existing one-shot `resolver-cli`
+  (`--deload-only`) with no selection search, no daemon and no cache.
+  The core runs the identical derivation `prepare` runs in a session
+  document, corpus-checked for exact equality. A missing binary, timeout
+  or core rejection fails clear; flag-off display is unchanged and
+  prescription stays on the full one-shot document. See `rust/README.md`
+  ("Read-only deload (issue #126 item 1)").
 
 - **Web deployment script.** `tools/deploy_web.sh` requires a clean service
   checkout, fast-forwards its current branch to its upstream (unless

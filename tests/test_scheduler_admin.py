@@ -63,12 +63,12 @@ def _job(body: dict, key: str) -> dict:
     return next(job for job in body["jobs"] if job["job_key"] == key)
 
 
-def test_scheduler_page_and_api_explain_the_four_jobs(server):
+def test_scheduler_page_and_api_explain_the_three_jobs(server):
     status, body = _get(server, "/api/scheduler/jobs")
     assert status == 200
     data = json.loads(body)
     assert [job["job_key"] for job in data["jobs"]] == [
-        "analytics.core", "cardio.link", "plan.pregenerate", "deload.cache_warm",
+        "analytics.core", "cardio.link", "plan.pregenerate",
     ]
     analytics = _job(data, "analytics.core")
     assert analytics["label"] == "Analytics maintenance"
@@ -78,12 +78,6 @@ def test_scheduler_page_and_api_explain_the_four_jobs(server):
     pregen = _job(data, "plan.pregenerate")
     assert pregen["time_of_day"] == "02:00"
     assert pregen["triggers"].startswith("Runs only on its daily calendar")
-    warm = _job(data, "deload.cache_warm")
-    assert warm["label"] == "Deload cache warm"
-    assert warm["time_of_day"] == "01:30"
-    assert warm["default_time"] == "01:30"
-    assert "before plan pre-generation" in warm["triggers"]
-    assert "no-op while the Rust resolver is off" in warm["description"]
 
     status, page = _get(server, "/")
     assert 'data-view="scheduler"' in page

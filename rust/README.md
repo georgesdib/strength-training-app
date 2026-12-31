@@ -172,11 +172,11 @@ Three layers, one dependency direction:
    `input`/`output` document types. Eventually intended to compile
    unchanged for on-device (static lib / XCFramework) and server (sidecar).
    Dependencies: `serde` / `serde_json` only (`proptest` is dev-only).
-2. **`resolver-cli`** — thin binary, two modes: one-shot (JSON on stdin,
-   one JSON document on stdout, typed error documents and documented
-   exit codes below) for prescription and the corpus harness, and
-   `daemon` (newline-delimited JSON, warm process) for read-only
-   deload derivation at display latency (below).
+2. **`resolver-cli`** — thin binary, one-shot modes: full session
+   document, `--vbt-only` (VBT calibration) and `--deload-only`
+   (read-only deload facts; below), each JSON on stdin -> one JSON
+   document on stdout with typed error documents and documented exit
+   codes below.
 3. **Python adapter (flagged prescriber)** —
    `strength_coach/prescribe/rust_prescriber.py`: export → CLI
    subprocess → conversion to the existing prescription format. The core
@@ -957,101 +957,71 @@ session input as before.
 | 2 | Input rejected. | Error document |
 | 1 | I/O failure (stdin/stdout/serialisation). | Nothing guaranteed; stderr message |
 
-## Read-only deload daemon (issue #126 item 1)
+## Read-only deload (issue #126 item 1)
 
 Read-only surfaces that report standing deload state do not build a
 prescription document. The exporter builds a **narrow deload-only
-document** (`rust_export.build_deload_document`): only the raw rows
-and resolved policy the core's deload derivation reads — date and
-block anchor, the `deload` config/policy/schedule block, symptom
-rows for deload-enabled regions (local lookback window through the
-next morning, plus the latest carry-in per region), injury-region
-deload policy and load weights, relevance-bounded working sets,
-the e1RM-applicable projection and usable-reps cap, the taxonomy
-projection for high-fatigue/region-linked/performed exercises, and
-the spinal cap/factors/costs/excluded patterns. No candidate
-pools, session template or other derivation's history lists, and
-no prescription prerequisite (session-time target included).
+document** (`rust_export.build_deload_document`): only the raw rows and
+resolved policy the core's deload derivation reads — date and block
+anchor, the `deload` config/policy/schedule block, symptom rows for
+deload-enabled regions (local lookback window through the next morning,
+plus the latest carry-in per region), injury-region deload policy and
+load weights, relevance-bounded working sets, the e1RM-applicable
+projection and usable-reps cap, the taxonomy projection for
+high-fatigue/region-linked/performed exercises, and the spinal
+cap/factors/costs/excluded patterns. No candidate pools, session
+template or other derivation's history lists, and no prescription
+prerequisite (session-time target included).
 
 The set bound is by exercise relevance, not date, for the spinal
-trigger: its evaluation counts every costed week in the history,
-so every working set of a high-fatigue-spinal or unprojected
-exercise travels (slim columns only); region-linked sets travel
-inside the local lookback window, the only window the local
-trigger reads. The core runs the identical derivation over these
-facts as `prepare` runs inside a session document — one code path,
-corpus-checked for exact equality against the full document
-(`tests/test_rust_daemon.py`, core unit tests) — and returns
-structured facts (`applied`/`suggestion`/`scheduled`/`evaluation`,
-no human copy, no selection search). `scheduled` carries the
-due/deferred scheduled event whether or not the presentation
-applies or suggests it, so standing-state surfaces can report a
-dismissed/deferred event and its owner decision.
+trigger: its evaluation counts every costed week in the history, so
+every working set of a high-fatigue-spinal or unprojected exercise
+travels (slim columns only); region-linked sets travel inside the local
+lookback window, the only window the local trigger reads. The core runs
+the identical derivation over these facts as `prepare` runs inside a
+session document — one code path, corpus-checked for exact equality
+against the full document (`tests/test_rust_deload.py`, core unit
+tests) — and returns structured facts
+(`applied`/`suggestion`/`scheduled`/`evaluation`, no human copy, no
+selection search). `scheduled` carries the due/deferred scheduled event
+whether or not the presentation applies or suggests it, so
+standing-state surfaces can report a dismissed/deferred event and its
+owner decision.
 
-The shell is the same `resolver-cli` binary in `daemon` mode: a
-long-running process speaking newline-delimited JSON
-(`{"id":N,"op":"hello"}` handshake stating protocol and document
-schema versions, then `{"id":N,"op":"deload","document":{...}}`
-per derivation; full protocol in `resolver-cli/src/main.rs`). The
-Python manager/adapter is
-`strength_coach/prescribe/rust_daemon.py`: it spawns the daemon
-once from the existing `rust_resolver.cli_path`, bounds each
-request by the existing `rust_resolver.timeout_seconds`, caches
-derived facts by hash of the exact narrow document (any input
-change is a new key; invalidation is automatic), and restarts the
-daemon exactly once on a crash/timeout/desync before failing
-clear. Prescription stays on the separate one-shot CLI path, so a
+The shell is the same `resolver-cli` binary in one-shot `--deload-only`
+mode: one narrow deload document on stdin, one structured facts document
+on stdout, then exit. The Python adapter is
+`strength_coach/prescribe/rust_deload.py`: it runs the narrow export
+through the existing `rust_resolver.cli_path` and
+`rust_resolver.timeout_seconds`; there is no daemon, cache or scheduler
+job. Prescription stays on the separate full one-shot document, so a
 long selection search never blocks a header derivation.
 
-With `rust_resolver.enabled` on, the programme header (and
-therefore the nudge, intelligence and weekly-review readers of
-the header) derives its deload state through the daemon; a
-missing binary, a stale binary (handshake protocol/schema
-mismatch), a second daemon failure or a core rejection **fails
-clear** with the rebuild step named — no one-shot-CLI or
-Python-helper fallback. Flag off, display paths keep using the
-Python helpers unchanged. Remaining read-only surfaces still on
-the Python helpers flag-on: CLI `deload status` and the web
-local-deload cards (both print per-region local detail even when
-the spinal trigger pre-empts it, a shape the derived facts do not
-carry), the web decision/preview endpoints, the programme
-forecast (it builds projected prescriptions, not a standing-state
-preview) and the plan-request/plan-worker decision gates (they
-record and freeze owner decisions, not just display them).
-Issue #126 item 1 stays open for them; the daemon adapter above
-is the shared entry they move to where the shape fits.
-
-The `deload.cache_warm` scheduler job derives today's narrow
-document through the same adapter daily at 01:30 Europe/London
-(configurable in Administration → Scheduler), half an hour
-before the 02:00 plan pre-generation, so the day's first header
-render is a cache hit. It warms only the exact current
-document: the cache key is the hash of the document bytes, so
-any symptom, history, profile, settings, config or date change
-afterwards misses and re-derives — nothing warmed is ever
-served stale, and no full prescription document is built.
-Flag-off the job is a no-op success (no daemon spawned);
-flag-on a warm failure is recorded on the job row with the
-scheduler's bounded backoff/quarantine, the scheduler loop and
-the 02:00 pre-generation carry on, and the header still fails
-clear on demand. On the spring-forward day 01:30 does not
-exist and the warm fires at the shifted instant (02:30 local),
-after that day's pre-generation. See
-`docs/operations/BACKGROUND-JOBS.md`.
+With `rust_resolver.enabled` on, the programme header (and therefore the
+nudge, intelligence and weekly-review readers of the header) derives its
+deload state through this adapter; a missing binary, a timeout, a
+non-zero exit or a core rejection **fails clear** with the rebuild step
+named — no Python-helper fallback. Flag off, display paths keep using the
+Python helpers unchanged. Remaining read-only surfaces still on the
+Python helpers flag-on: CLI `deload status` and the web local-deload
+cards (both print per-region local detail even when the spinal trigger
+pre-empts it, a shape the derived facts do not carry), the web
+decision/preview endpoints, the programme forecast (it builds projected
+prescriptions, not a standing-state preview) and the plan-request/
+plan-worker decision gates (they record and freeze owner decisions, not
+just display them). Issue #126 item 1 stays open for them; the adapter
+above is the shared entry they move to where the shape fits.
 
 ### Build and deploy (odroid)
 
-Nothing extra to build or install: the daemon is the
-`resolver-cli` binary the prescription path already uses, so the
-existing deploy (`cargo build --manifest-path rust/Cargo.toml
---release --locked -p resolver-cli`, `tools/deploy_web.sh`)
-covers it, and a Python or Rust upgrade needs no separate native
-module rebuild. The handshake compares the binary's document
-schema version against the exporter's before the first
-derivation, so a stale binary left behind by an upgrade fails
-clear instead of misreading documents; the next header render
-after a rebuild spawns afresh. The daemon exits when the server
-process closes its stdin, so it cannot outlive the server.
+Nothing extra to build or install: the narrow mode is the `resolver-cli`
+binary the prescription path already uses, so the existing deploy
+(`cargo build --manifest-path rust/Cargo.toml --release --locked -p
+resolver-cli`, `tools/deploy_web.sh`) covers it. The one-shot invocation
+closes stdin, so an older binary that predates `--deload-only` fails
+clear instead of waiting. The web service does not build the CLI: after
+any Rust change, rebuild it in the service checkout and restart the unit.
+
 
 ## Fixtures
 
@@ -1152,8 +1122,8 @@ Settings → Resolver → **Rust resolver** (`rust_resolver.*`):
 - `rust_resolver.cli_path` (default `rust/target/release/resolver-cli`,
   relative to the server working directory) and
   `rust_resolver.timeout_seconds` (default 30). The same binary and
-  timeout serve the read-only deload daemon (below); there is no
-  separate daemon configuration.
+  timeout serve the read-only deload preview (below); there is no
+  separate configuration.
 - `rust_resolver.seed_override` (default -1 = entropy; pins both
   resolver paths since issue #113 stage 3, key name historical) and the
   existing `rust_resolver.node_budget`.
@@ -1162,8 +1132,8 @@ Deployment on odroid-1: `cargo build --release` in `rust/` (or
 `cargo build --manifest-path rust/Cargo.toml --release -p resolver-cli`
 from the repo root), confirm the CLI path setting points at the built
 binary, then enable the flag. Nothing else to install; the server
-spawns the CLI per prescribe and keeps one warm daemon process
-for read-only deload derivation. The web service does not build the CLI:
+spawns the CLI per prescribe and per read-only deload preview.
+The web service does not build the CLI:
 after any Rust change, rebuild it in the service checkout and restart
 the unit; restarting the service alone leaves the previous binary in
 use.

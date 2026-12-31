@@ -2,8 +2,7 @@
 
 Each job has one handler and one calendar function. The calendar is the safety pass that
 catches missed triggers; event triggers and retries live in the job's pending time. The
-daily plan pre-generation and the deload cache warm before it are the jobs whose schedule
-is the product feature itself.
+daily plan pre-generation is the only job whose schedule is the product feature itself.
 """
 
 from __future__ import annotations
@@ -83,15 +82,6 @@ def next_pregen_calendar(now: dt.datetime) -> dt.datetime:
     )
 
 
-def next_deload_cache_warm_calendar(now: dt.datetime) -> dt.datetime:
-    """The 01:30 Europe/London deload cache-warm occurrence, before pre-generation."""
-    return _next_daily(
-        now, *schedule_settings.parse_time_of_day(
-            schedule_settings.DEFAULT_TIMES[store.JOB_DELOAD_CACHE_WARM]
-        ),
-    )
-
-
 def next_calendar_for(conn, job_key: str, now: dt.datetime) -> dt.datetime:
     """The next configured daily occurrence for one built-in job."""
     hour, minute = schedule_settings.parse_time_of_day(
@@ -148,38 +138,6 @@ def run_plan_pregeneration(conn: sqlite3.Connection, now: dt.datetime) -> JobOut
     return JobOutcome(detail=f"pairings={len(results)} created={created}")
 
 
-def run_deload_cache_warm(conn: sqlite3.Connection, now: dt.datetime) -> JobOutcome:
-    """Warm today's narrow deload derivation in the daemon cache (01:30 job).
-
-    Flag-on only: with the Rust resolver off this is a no-op success — no daemon is
-    spawned and the Python helpers are not run for display state nobody asked for.
-    Flag-on it derives exactly what the programme header derives for today's
-    Europe/London date through ``rust_daemon.deload_preview``: the narrow
-    deload-only document (never the full prescription document), cached by hash of
-    the exact document bytes. The warm therefore populates the cache only for the
-    current input; any symptom, history, profile, settings, config or date change
-    afterwards builds a different document, misses the cache and re-derives, so a
-    warmed result can never be served stale.
-
-    A failure (missing/stale binary, daemon crash or timeout after its one
-    restart, core rejection) propagates like any other job failure: the worker
-    records it on the job row and applies the bounded backoff/quarantine, the
-    scheduler loop and the 02:00 pre-generation carry on, and the header itself
-    still fails clear on demand. There is no Python or one-shot-CLI fallback.
-    """
-    from strength_coach.prescribe.resolver_settings import ResolverSettings
-
-    today = now.astimezone(LONDON).date().isoformat()
-    if not ResolverSettings.load(conn, today).rust_enabled:
-        return JobOutcome(detail=f"date={today} skipped: rust resolver disabled")
-    from strength_coach.prescribe import rust_daemon
-
-    preview = rust_daemon.deload_preview(conn, today)
-    return JobOutcome(
-        detail=f"date={today} warmed status={preview.evaluation.get('status')}"
-    )
-
-
 def reset_domain_state(conn: sqlite3.Connection, job_key: str) -> None:
     """Clear the domain-specific retry/quarantine state for an operator retry.
 
@@ -219,17 +177,6 @@ JOB_SPECS: dict[str, JobSpec] = {
         key=store.JOB_PLAN_PREGENERATION,
         handler=run_plan_pregeneration,
         next_calendar=next_pregen_calendar,
-        uses_cpu_slot=False,
-    ),
-    # Cheap like the pre-generation enqueue (a narrow export plus a
-    # millisecond-scale daemon derivation, bounded by the existing
-    # rust_resolver.timeout_seconds), and it must not queue behind a
-    # CPU-heavy analytics/cardio turn or it could miss its slot
-    # before the 02:00 pre-generation.
-    store.JOB_DELOAD_CACHE_WARM: JobSpec(
-        key=store.JOB_DELOAD_CACHE_WARM,
-        handler=run_deload_cache_warm,
-        next_calendar=next_deload_cache_warm_calendar,
         uses_cpu_slot=False,
     ),
 }
