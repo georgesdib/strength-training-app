@@ -70,7 +70,6 @@ mod tests {
             .expect_err("unknown schema must fail closed");
         assert_eq!(error.error.code(), "unsupported_schema_version");
     }
-}
 
     #[test]
     fn derives_volume_facts_from_the_canonical_session_fixture() {
@@ -78,7 +77,12 @@ mod tests {
             .expect("fixture input must parse");
         let output = super::derive(&input).expect("volume facts must derive");
         assert_eq!(output.schema_version, crate::SUPPORTED_SCHEMA_VERSION);
-        assert!(output.weekly_volume.get("groups").is_some_and(serde_json::Value::is_array));
+        assert!(
+            output.weekly_volume.get("groups").is_some_and(serde_json::Value::is_array)
+        );
         assert!(output.under_mev.is_array());
-        assert!(output.exposure.get("groups").is_some_and(serde_json::Value::is_array));
+        assert!(
+            output.exposure.get("groups").is_some_and(serde_json::Value::is_array)
+        );
     }
+}
