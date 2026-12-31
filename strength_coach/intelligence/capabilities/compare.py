@@ -203,15 +203,16 @@ def _side(conn, request: CompareRequest, start: dt.date, end: dt.date) -> dict[s
                 if fact is not None:
                     row["status"] = fact.get("status", row.get("status"))
                     row["core_average"] = fact.get("average_sets")
-        patterns = [
-            {
+        patterns = []
+        for row in report.get("patterns") or []:
+            item = {
                 "pattern": row.get("pattern"),
                 "average": row.get("average"),
                 "status": row.get("status"),
-                "core_average": row.get("core_average"),
             }
-            for row in (report.get("patterns") or [])
-        ]
+            if "core_average" in row:
+                item["core_average"] = row["core_average"]
+            patterns.append(item)
         total = sum(float(row["average"]) for row in patterns if row.get("average") is not None)
         return {
             "primary": round(total, 2),
