@@ -21,6 +21,7 @@ use std::process::ExitCode;
 
 enum Mode {
     Full,
+    PrepareOnly,
     VbtOnly,
     DeloadOnly,
 }
@@ -29,10 +30,11 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mode = match args.as_slice() {
         [] => Mode::Full,
+        [arg] if arg == "--prepare-only" => Mode::PrepareOnly,
         [arg] if arg == "--vbt-only" => Mode::VbtOnly,
         [arg] if arg == "--deload-only" => Mode::DeloadOnly,
         _ => {
-            eprintln!("usage: resolver-cli [--vbt-only | --deload-only]");
+            eprintln!("usage: resolver-cli [--prepare-only | --vbt-only | --deload-only]");
             return ExitCode::from(2);
         }
     };
@@ -43,6 +45,10 @@ fn main() -> ExitCode {
     }
     let (document, code) = match mode {
         Mode::Full => match resolver_core::run_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::PrepareOnly => match resolver_core::run_prepare_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
         },

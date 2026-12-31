@@ -214,6 +214,20 @@ fn parse_versioned<T: DeserializeOwned>(json: &str) -> Result<T, ResolveError> {
     })
 }
 
+/// Derive all core-owned preparation facts without running candidate selection.
+///
+/// This is the read-only counterpart to the first half of resolve. It
+/// returns the validated input document with the fields owned by prepare
+/// populated, allowing read-only adapters to consume the same core
+/// derivations as prescription without executing the search/evaluator.
+///
+/// # Errors
+/// Returns the typed error document used by the CLI shell.
+pub fn run_prepare_json(json: &str) -> Result<ResolverInput, ErrorDocument> {
+    let input = parse_input(json).map_err(ErrorDocument::from)?;
+    prepare::prepare(&input).map_err(ErrorDocument::from)
+}
+
 /// Resolve one session: eligibility, dwell, exhaustive search and
 /// the lexicographic evaluator (P1 selection core; loads stubbed
 /// until P2). See [`resolve::resolve_document`] for the pipeline and
@@ -482,6 +496,23 @@ mod tests {
         value["surprise"] = serde_json::json!(true);
         let err = parse_input(&value.to_string()).unwrap_err();
         assert_eq!(err.code(), "invalid_input");
+    }
+
+    #[test]
+    fn prepare_json_returns_core_derived_input_without_resolving() {
+        let input = minimal_input();
+        let json = serde_json::to_string(&input).unwrap();
+        let actual = run_prepare_json(&json).unwrap();
+        let expected = prepare::prepare(&input).unwrap();
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn prepare_json_rejects_unsupported_schema_version() {
+        let mut input = minimal_input();
+        input.schema_version = 999;
+        let error = run_prepare_json(&serde_json::to_string(&input).unwrap()).unwrap_err();
+        assert_eq!(error.error.code(), "unsupported_schema_version");
     }
 
     #[test]
