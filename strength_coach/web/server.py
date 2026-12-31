@@ -8954,9 +8954,12 @@ class Handler(BaseHTTPRequestHandler):
         cfg = replace(cfg, window_weeks=weeks)
         if accounting is not None:
             cfg = replace(cfg, set_accounting=accounting)
-        report = volume_feature.compute(context.sets, on_date=on_date, config=cfg)
         from strength_coach.prescribe.resolver_settings import ResolverSettings
-        if ResolverSettings.load(conn, on_date).rust_enabled:
+        rust_enabled = ResolverSettings.load(conn, on_date).rust_enabled
+        report = volume_feature.compute(
+            context.sets, on_date=on_date, config=cfg, judge_landmarks=not rust_enabled
+        )
+        if rust_enabled:
             from strength_coach.prescribe import rust_volume
 
             session_type = schedule_mod.next_session_type(conn, on_date)
