@@ -99,6 +99,22 @@ export (adapter) → input document (JSON, schema v25)
   fails clearly. Turning the flag off is the way back.
 - Loads are computed once, for the winning assignment only, never
   inside search. Search compares assignments; it does not price loads.
+- Read-only deload state flag-on comes from the core through a
+  one-shot `resolver-cli --deload-only` call over a narrow
+  deload-only document (issue #126 item 1): the programme header
+  exports only the raw rows and resolved policy the deload
+  derivation reads (relevance-bounded sets/symptoms/projection, no
+  candidate pools or prescription prerequisites) and the core runs
+  the identical derivation `prepare` runs in a session document,
+  corpus-checked for exact equality. A missing binary, timeout or
+  core rejection fails clear; flag-off display is unchanged, and
+  prescription stays on the separate full one-shot document so a
+  long search never blocks the header. There is no daemon, cache or
+  scheduler job. Other read-only surfaces (CLI status, web
+  decision/preview and local cards, forecast, plan gates) remain on
+  the Python helpers until they move to the same adapter.
+  Build/deploy: `rust/README.md` ("Read-only deload (issue #126 item
+  1)") — the same binary, nothing extra to install.
 
 ## 2. YAML config authority
 

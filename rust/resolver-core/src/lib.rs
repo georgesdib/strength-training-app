@@ -45,6 +45,10 @@
 //! runs `prepare` and then the selection pipeline;
 //! [`resolve::resolve_document`] expects already prepared input. Unknown
 //! schema versions and unknown fields are rejected, never guessed.
+//! A read-only surface that will not issue a session supplies a
+//! narrow [`DeloadDocument`] instead — only the raw rows and
+//! resolved policy the deload derivation reads — and
+//! [`derive_deload_document`] runs that one derivation over it.
 //! Output ([`output::ResolverOutput`]) is a resolved assignment or a typed
 //! infeasibility naming the hard constraint and slot. Diagnostics — exclusions with reasons,
 //! dwell ordering, search statistics, quality-key breakdown — are
@@ -92,6 +96,7 @@ mod test_support;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub use deload::{DeloadDocument, DerivedDeload};
 pub use input::{ResolverInput, SetFlag, VbtInput, SUPPORTED_SCHEMA_VERSION};
 pub use output::ResolverOutput;
 pub use rir::{Rir, WorkingRir};
@@ -222,6 +227,78 @@ fn parse_versioned<T: DeserializeOwned>(json: &str) -> Result<T, ResolveError> {
 pub fn resolve(input: &ResolverInput) -> Result<ResolverOutput, ResolveError> {
     let prepared = prepare::prepare(input)?;
     resolve::resolve_document(&prepared)
+}
+
+/// Derive only the deload decision/preview facts for one full
+/// session document: `prepare` derivation, no selection search.
+///
+/// Read-only surfaces that report standing deload state supply a
+/// narrow [`DeloadDocument`] instead ([`derive_deload_document`]);
+/// this entry remains the full-document reference the narrow
+/// derivation is corpus-checked against.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
+/// [`ResolveError::InvalidInput`] for a structurally malformed
+/// document or malformed raw facts/policy.
+pub fn derive_deload(input: &ResolverInput) -> Result<DerivedDeload, ResolveError> {
+    let prepared = prepare::prepare(input)?;
+    prepared
+        .deload
+        .derived
+        .ok_or_else(|| ResolveError::InvalidInput {
+            message: "deload derivation produced no facts".to_string(),
+        })
+}
+
+/// Parse a narrow deload-only document from JSON text. The schema
+/// version is checked before the rest of the document is decoded,
+/// exactly as for a session document.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
+/// [`ResolveError::InvalidInput`] for anything else malformed.
+pub fn parse_deload_document(json: &str) -> Result<DeloadDocument, ResolveError> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| ResolveError::InvalidInput {
+            message: e.to_string(),
+        })?;
+    let found = value
+        .get("schema_version")
+        .cloned()
+        .ok_or_else(|| ResolveError::InvalidInput {
+            message: "missing schema_version".to_string(),
+        })?;
+    if found.as_u64() != Some(u64::from(SUPPORTED_SCHEMA_VERSION)) {
+        return Err(ResolveError::UnsupportedSchemaVersion {
+            found,
+            supported: vec![SUPPORTED_SCHEMA_VERSION],
+        });
+    }
+    serde_json::from_value(value).map_err(|e| ResolveError::InvalidInput {
+        message: e.to_string(),
+    })
+}
+
+/// Derive the deload facts from a narrow document: the same
+/// derivation `prepare` runs inside a session document, over only
+/// the rows and policy it reads. No selection search runs.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown version,
+/// [`ResolveError::InvalidInput`] for malformed raw facts/policy.
+pub fn derive_deload_document(document: &DeloadDocument) -> Result<DerivedDeload, ResolveError> {
+    deload::derive_deload_document(document)
+}
+
+/// Convenience for shells: narrow-document JSON text in, deload
+/// facts or the typed error document out. No selection search runs.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_deload_document_json(json: &str) -> Result<DerivedDeload, ErrorDocument> {
+    let document = parse_deload_document(json).map_err(ErrorDocument::from)?;
+    derive_deload_document(&document).map_err(ErrorDocument::from)
 }
 
 /// Convenience for shells: JSON text in, output-or-error document out.

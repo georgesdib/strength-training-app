@@ -116,20 +116,48 @@ pub(crate) fn set_e1rm(
     applicable: bool,
     policy: &E1rmPolicy,
 ) -> Option<(f64, E1rmQuality)> {
+    let kg = set_e1rm_kg(
+        set.load_kg,
+        set.reps,
+        set.rir,
+        applicable,
+        policy.max_usable_reps,
+    )?;
+    let reps = set.reps.expect("a stated e1RM implies stated reps");
+    let quality = if reps <= f64::from(policy.max_reliable_reps) {
+        E1rmQuality::Ok
+    } else {
+        E1rmQuality::Degraded
+    };
+    Some((kg, quality))
+}
+
+/// The e1RM one set supports, without its quality class: the
+/// spinal-intensity derivations judge load against this estimate
+/// and read no quality, so they take the usable-reps cap alone
+/// rather than the whole basis policy. One Epley definition:
+/// [`set_e1rm`] is this plus the reliable-reps classification.
+pub(crate) fn set_e1rm_kg(
+    load_kg: Option<f64>,
+    reps: Option<f64>,
+    rir: Option<f64>,
+    applicable: bool,
+    max_usable_reps: u32,
+) -> Option<f64> {
     if !applicable {
         return None;
     }
-    let load = set.load_kg?;
-    let reps = set.reps?;
+    let load = load_kg?;
+    let reps = reps?;
     if !load.is_finite()
         || load <= 0.0
         || !reps.is_finite()
         || reps <= 0.0
-        || reps > f64::from(policy.max_usable_reps)
+        || reps > f64::from(max_usable_reps)
     {
         return None;
     }
-    let rir = match set.rir {
+    let rir = match rir {
         Some(value)
             if effort_rir(Some(value)).is_some()
                 && (0.0..=f64::from(WorkingRir::MAX.get())).contains(&value) =>
@@ -138,13 +166,7 @@ pub(crate) fn set_e1rm(
         }
         _ => 0.0,
     };
-    let kg = load * crate::loads::epley_denominator_f64(reps, rir);
-    let quality = if reps <= f64::from(policy.max_reliable_reps) {
-        E1rmQuality::Ok
-    } else {
-        E1rmQuality::Degraded
-    };
-    Some((kg, quality))
+    Some(load * crate::loads::epley_denominator_f64(reps, rir))
 }
 
 /// The VBT calibration's view of a history document. The full and narrow
