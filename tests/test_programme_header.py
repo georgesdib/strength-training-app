@@ -149,7 +149,14 @@ def test_header_reports_competition_days_and_window() -> None:
     assert past["competition"]["window"] == "none"
 
 
-def test_programme_resource_exposes_the_header_facts() -> None:
+def test_programme_resource_exposes_the_header_facts(monkeypatch) -> None:
+    monkeypatch.setattr(
+        deload,
+        "decision",
+        lambda *args, **kwargs: pytest.fail(
+            "programme resource must consume the header, not call deload.decision"
+        ),
+    )
     with store_with(competition_date="2024-02-01") as store:
         envelope = resources.programme_current(
             store.connection,
@@ -163,7 +170,14 @@ def test_programme_resource_exposes_the_header_facts() -> None:
     assert envelope.facts["trained_week"].method in methods.METHODS
 
 
-def test_weekly_review_programme_section_carries_the_header() -> None:
+def test_weekly_review_programme_section_carries_the_header(monkeypatch) -> None:
+    monkeypatch.setattr(
+        deload,
+        "decision",
+        lambda *args, **kwargs: pytest.fail(
+            "weekly review must consume the header, not call deload.decision"
+        ),
+    )
     with store_with() as store:
         section, _coverage = weekly_review._programme_section(store.connection, "2024-01-15")
     assert section.value["trained_week"] == 3

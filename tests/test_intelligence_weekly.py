@@ -348,6 +348,9 @@ def test_programme_surfaces_a_failed_deload_evaluation(conn, monkeypatch):
     def broken(*args, **kwargs):
         raise RuleDocumentError("missing rule document")
 
+    monkeypatch.setattr(deload, "decision", lambda *args, **kwargs: pytest.fail(
+        "weekly review must consume the programme header, not call deload.decision"
+    ))
     monkeypatch.setattr(deload, "evaluate", broken)
     result = _run(conn, week_end=WEEK_END)
     assert result.ok, result.error
