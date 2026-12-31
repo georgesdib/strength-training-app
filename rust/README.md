@@ -168,7 +168,7 @@ Three layers, one dependency direction:
    expects prepared input). Modules: `prepare`, `history`, `volume_history`, `deload`, `dates`, `eligibility`,
    `dwell`, `search`, `evaluator`, `role_quality`, `loads`, `modifiers`,
    `top_set`, `volume`, `warmup`, `session_fit`, `programme` (DUP final
-   scheme + under-MEV obligation, issue #96), `resolve` (pipeline), plus
+   scheme + under-MEV obligation, issue #96), `catalogue` (exact load table, schema v26), `resolve` (pipeline), plus
    `input`/`output` document types. Eventually intended to compile
    unchanged for on-device (static lib / XCFramework) and server (sidecar).
    Dependencies: `serde` / `serde_json` only (`proptest` is dev-only).
@@ -466,7 +466,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 25 (`schema_version: 25`). Unknown versions are rejected with
+Schema version 26 (`schema_version: 26`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -508,7 +508,7 @@ injury ceiling, because the back-flare stage owns that region's response.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `25`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `26`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `calendar` | object | Raw calendar facts: block anchor, last session, block-window session/measured-override dates, active break intervals, competition date and the long-break threshold. The core derives the block week and competition window from these (schema v18, issue #98 PR 1). |
 | `slots` | array | Slots in template order. |
@@ -524,6 +524,7 @@ injury ceiling, because the back-flare stage owns that region's response.
 | `trims` | object | Trim policy (schema v8, issue #96 PR B): `exposure` (opt-in + YAML guardrails), `mrv` (enabled + per-group MRV in landmark policy order), `spinal` (cap + YAML band factors). Signal/ratio/abstain/groups, prior-7-day sets and spinal week/prior cost/`prior_mix` are core-derived from the raw volume history (schema v22); the spinal cap/factors must state the same policy as `constraints.spinal`. |
 | `session_fit` | object | Technique/minimum/time-fit facts (schema v9, issue #96 PR C; accessory rescue schema v15): `technique` (requested, include-main, named patterns or null = main scope, note pattern shape, YAML multiplier/RIR floor/cap from `technique-throttle.v1.yaml`), `minimum` (requested, target, include-main), `time_fit` (enabled, required target; disabled only for forced substitution/addition), `accessory_fallback_enabled` (true for generation, false in forced prune), `config` (all `minimum-session.v1.yaml` values; no separate accessory-fallback length — rescue target is requested minimum/smallest YAML minimum target capped by time fit), `protect_top_set`, `e1rm_window_days`. The exporter always parses both YAML documents fail-fast, requested or not; no code default remains for those keys on either path. |
 | `settings` | object | Dwell, search budget, criteria order, eligibility, injury preference, modifiers, competition window policy, load adjustment, warm-up, time. |
+| `catalogue` | object, optional | Exact load catalogue request (schema v26, issue #137): all-taxonomy static candidate facts (`exercises[]`, the pool candidate shape), all-exercise `equivalents`/`e1rm_applicable`, `overrides`/`withdrawals` effective on or before the session, latest `suitability_rows` per exercise, `constraint_rows` matching any taxonomy exercise/pattern with supersession closure, and the registry `quality_stop` wording. Present only on iOS issuance; web/preview/what-if documents carry no `catalogue` key. Decoded and validated independently of the plan document: a malformed subdocument omits the catalogue with a typed `load_catalogue_error` and never fails a resolved plan. Working-set history is not duplicated — derivation reuses `history.continuity_sets` and the plan's VBT calibration. |
 
 ### `session`
 
@@ -649,7 +650,8 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `25`. |
+| `schema_version` | Output version, currently `26`. |
+| `load_catalogue` / `load_catalogue_error` | Exact load catalogue (schema v26, issue #137), resolved output only: `load_catalogue` is the `load-catalogue/v2` table (grid reps 1-20 x RIR 0-5; per exercise availability + typed refusal reason, essential/accessory load + effective-RIR cells — scalar broadcast or row-major table, accessory omitted when identical to essential — set cap/delta, erector dose, VBT targets by rep count) when the request asked for one and derivation succeeded, else null. `load_catalogue_error` is the typed best-effort failure (`catalogue_request_invalid`/`catalogue_derivation_failed`) beside a resolved plan, else null. Cells state exactly what the forced-substitution path prescribes (DUP/under-MEV/deload/per-lift/injury-ceiling/trims/technique/minimum/time-fit/top-set never apply to a forced pick, so they never apply to a cell; back-flare hold/dose, continuity and the load-stack floor do). |
 | `adapter` | Core-derived adapter facts (schema v25). `candidates[]` carries each slot candidate's `slot_id`, `exercise_id`, `suitability`, `vetoed`, `pattern_disabled`, `injury_excluded`, `e1rm_basis` and `load_fact` for conversion. `vbt` carries the core's VBT target calibration: `window_days`, `full` and optional `recent` frames (`targets`, `excluded`, `params`, `notes`). Python conversion and target stamping use these; they do not re-derive them. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
 | `omitted_required_patterns[]` | Structural list of required patterns relaxed because the surviving eligible units cannot cover them (empty when none): omitted slots, no eligible covering candidate in a surviving slot, or a distinct-unit conflict. Consumers must read this field, never parse the warnings. The validity checker excuses an uncovered occurrence only when the kept requirements stay matchable to distinct eligible units and the listed occurrence could not be added back. |
@@ -733,7 +735,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[25]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[26]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -746,7 +748,11 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `25`.
+- One integer `schema_version` for input and output; currently `26`.
+  Schema v26: optional `catalogue` request subdocument and resolved-output
+  `load_catalogue`/`load_catalogue_error` — the exact load catalogue
+  (`load-catalogue/v2`) derived in the same call for iOS issuance,
+  best effort (issue #137, owner option B).
   Schema v25: output `adapter` facts (conversion candidate facts and
   the full VBT target calibration); no input-field change beyond the
   version. The independent validity checker is offline test tooling,
@@ -946,7 +952,7 @@ One JSON document stdin → one JSON document stdout: real selection
 plus P2 loads/structure and programme shaping. Human diagnostics to stderr; stdout always
 machine-readable. `--vbt-only` takes the narrow VBT input
 (`schema/vbt-input.schema.json`: session date plus VBT rows and the
-e1RM/VBT policies) and prints `{"schema_version": 25, "vbt": ...}`
+e1RM/VBT policies) and prints `{"schema_version": 26, "vbt": ...}`
 (the calibration-only document). `--deload-only` takes the narrow
 deload document and prints the structured deload facts (read-only, no
 selection search). `--context-only` takes the narrow programme/injury

@@ -65,6 +65,7 @@
 //! Full reference: `rust/README.md` in the repository. Principles:
 //! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; tracking issue #80.
 
+pub mod catalogue;
 pub mod dates;
 pub mod deload;
 pub mod dwell;
@@ -228,7 +229,26 @@ fn parse_versioned<T: DeserializeOwned>(json: &str) -> Result<T, ResolveError> {
 /// variant, not an error.
 pub fn resolve(input: &ResolverInput) -> Result<ResolverOutput, ResolveError> {
     let prepared = prepare::prepare(input)?;
-    resolve::resolve_document(&prepared)
+    let mut output = resolve::resolve_document(&prepared)?;
+    // Load catalogue (schema v26, issue #137): same call, only
+    // when requested (iOS issuance), best effort — derivation
+    // failure omits the catalogue with a typed error and never
+    // fails a resolved plan. An infeasible plan issues nothing,
+    // so no catalogue is derived for it.
+    if prepared.catalogue.is_some() {
+        if let ResolverOutput::Resolved {
+            load_catalogue,
+            load_catalogue_error,
+            ..
+        } = &mut output
+        {
+            match catalogue::derive_catalogue(&prepared) {
+                Ok(derived) => *load_catalogue = Some(Box::new(derived)),
+                Err(error) => *load_catalogue_error = Some(error),
+            }
+        }
+    }
+    Ok(output)
 }
 
 /// Derive only the deload decision/preview facts for one full
@@ -595,6 +615,8 @@ mod tests {
                 surplus_sets: 0.0,
             }],
             time_estimate_minutes: 62.5,
+            load_catalogue: None,
+            load_catalogue_error: None,
             diagnostics: Diagnostics {
                 exclusions: vec![Exclusion {
                     slot_id: "squat_main".to_string(),

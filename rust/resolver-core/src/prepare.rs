@@ -258,7 +258,7 @@ fn final_reps_low(power: bool, dup: Option<&DupSlot>, default: u32, exercise_id:
     }
 }
 
-fn continuity_anchor(
+pub(crate) fn continuity_anchor(
     session_date: &str,
     last_choice_date: Option<&str>,
     basis: Option<&E1rmBasis>,
@@ -501,33 +501,157 @@ pub(crate) fn validate_safety(
     Ok(day)
 }
 
-/// Derive every safety fact from the raw rows and resolved
-/// policy (schema v19, issue #98 PR 2).
+/// The session-level safety state derived once from the raw
+/// rows: active injury regions, the latest suitability rating
+/// per exercise, the constraints in force and whether a dated
+/// back flare is live. Per-candidate facts are applied from
+/// this state by [`SafetyDerivation::apply`], so the plan pools
+/// and the load catalogue (issue #137) derive identical safety
+/// facts through one implementation.
+pub(crate) struct SafetyDerivation {
+    active: Vec<(crate::input::InjuryRegionPolicy, FlareSeverity)>,
+    suitability: BTreeMap<String, Suitability>,
+    in_force: Vec<crate::input::ConstraintRow>,
+    dated_flare: bool,
+}
+
+impl SafetyDerivation {
+    /// Active region ids in configured order (injury preference).
+    pub(crate) fn active_region_ids(&self) -> Vec<String> {
+        self.active
+            .iter()
+            .map(|(region, _)| region.region.clone())
+            .collect()
+    }
+
+    /// Derive one candidate's safety facts in one slot shape:
+    /// suitability, constraint veto, pattern disablement,
+    /// injury exclusion/regions, the per-lift injury ceiling
+    /// and the back-flare treatment for the shape's
+    /// essentiality and power classification.
+    pub(crate) fn apply(
+        &self,
+        safety: &SafetyInput,
+        candidate: &mut Candidate,
+        essential: bool,
+        slot_power: bool,
+        flare_override: Option<FlareOverride>,
+    ) {
+        candidate.suitability = self
+            .suitability
+            .get(candidate.exercise_id.as_str())
+            .copied();
+        let veto = self.in_force.iter().find(|row| {
+            row.severity == ConstraintSeverity::HardExclude
+                && (row
+                    .forbidden_exercises
+                    .iter()
+                    .any(|id| id == &candidate.exercise_id)
+                    || candidate.pattern.as_ref().is_some_and(|pattern| {
+                        row.forbidden_patterns.iter().any(|item| item == pattern)
+                    }))
+        });
+        candidate.vetoed = veto.is_some();
+        candidate.veto_reason = veto.map(|row| {
+            format!(
+                "hard_exclude constraint {} ({} {})",
+                row.constraint_id, row.kind, row.region
+            )
+        });
+        candidate.pattern_disabled = match &candidate.pattern {
+            None => true,
+            Some(pattern) => safety
+                .patterns
+                .get(pattern)
+                .is_none_or(|entry| !entry.enabled),
+        };
+        candidate.injury_excluded = self.active.iter().any(|(region, level)| {
+            region.irritants.matches(candidate)
+                || match level {
+                    FlareSeverity::Mild => region.direct.matches(candidate),
+                    _ => region.direct.matches(candidate) || region.indirect.matches(candidate),
+                }
+        });
+        let mut regions: Vec<String> = self
+            .active
+            .iter()
+            .filter(|(region, _)| {
+                region.direct.matches(candidate) || region.indirect.matches(candidate)
+            })
+            .map(|(region, _)| region.region.clone())
+            .collect();
+        regions.sort();
+        candidate.injury_regions = regions;
+        let mut ceiling = 1.0_f64;
+        for (region, _) in &self.active {
+            if region.region == safety.flare_policy.back_region {
+                continue;
+            }
+            if region.direct.matches(candidate) {
+                ceiling = ceiling.min(safety.load_ceiling.direct);
+            } else if region.indirect.matches(candidate) {
+                ceiling = ceiling.min(safety.load_ceiling.indirect);
+            }
+        }
+        candidate.load_adjustment.injury_ceiling = ceiling;
+        let power_exercise = slot_power
+            || candidate.pattern.as_ref().is_some_and(|pattern| {
+                safety
+                    .patterns
+                    .get(pattern)
+                    .is_some_and(|entry| entry.power)
+            });
+        candidate.back_flare_policy = if !self.dated_flare || power_exercise {
+            BackFlarePolicy::None
+        } else if flare_override == Some(FlareOverride::ErectorDose) || candidate.direct_erector {
+            BackFlarePolicy::Dose
+        } else if flare_override == Some(FlareOverride::HoldEffort)
+            || essential
+            || candidate
+                .taxonomy_flags
+                .iter()
+                .any(|flag| flag == "high_fatigue_spinal")
+        {
+            BackFlarePolicy::Hold
+        } else {
+            BackFlarePolicy::None
+        };
+    }
+}
+
+/// Derive the session safety state from the raw rows and
+/// resolved policy (schema v19, issue #98 PR 2), returning it
+/// with the modifier flare reading and the dated back-flare
+/// facts the session carries.
 ///
 /// Injury state: a region is active when its latest
 /// known-as-of reading is a flare no older than the region's
 /// entry-age limit; older or settled readings are not active
 /// (monitoring/review evidence is a display concern, not a
-/// prescription input). A mild active flare excludes direct
-/// links only, a full flare every linked lift, and irritants
-/// exclude at any active reading. The injury ceiling caps
-/// directly/indirectly linked lifts of active regions except
-/// the regions another stage owns. Suitability is the latest
-/// rating on or before the date with supplied defaults for
-/// absent flags. A hard-exclude constraint in force on the
-/// date vetoes by exercise or pattern; supersession and
-/// retirement chains resolve on declared dates. The modifier
-/// flare is the latest known-as-of back reading; the
-/// back-flare state and per-candidate treatment read the
-/// latest dated back reading.
+/// prescription input). Suitability is the latest rating on or
+/// before the date with supplied defaults for absent flags. A
+/// hard-exclude constraint in force on the date vetoes by
+/// exercise or pattern; supersession and retirement chains
+/// resolve on declared dates. The modifier flare is the latest
+/// known-as-of back reading; the back-flare state and
+/// per-candidate treatment read the latest dated back reading.
 #[allow(clippy::too_many_lines)] // one linear safety derivation, kept in reading order
-fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
-    let safety = out.safety.clone();
-    let day = validate_safety(&safety, &out.session.date)?;
+pub(crate) fn safety_derivation(
+    safety: &SafetyInput,
+    session_date: &str,
+) -> Result<
+    (
+        SafetyDerivation,
+        Option<FlareReading>,
+        Option<BackFlareFacts>,
+    ),
+    ResolveError,
+> {
+    let day = validate_safety(safety, session_date)?;
     let policy = &safety.flare_policy;
 
     // Active regions, in configured order, with their severity.
-    let mut active: Vec<(&crate::input::InjuryRegionPolicy, FlareSeverity)> = Vec::new();
+    let mut active: Vec<(crate::input::InjuryRegionPolicy, FlareSeverity)> = Vec::new();
     for region in &safety.injury_regions {
         if !region.signal_enabled {
             continue;
@@ -537,16 +661,12 @@ fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
         };
         let logged = Date::parse_prefix(&latest.logged_on).expect("validated above");
         if latest.level > 0 && day.days_between(logged) <= i64::from(region.max_entry_age_days) {
-            active.push((region, severity(latest.level, policy)));
+            active.push((region.clone(), severity(latest.level, policy)));
         }
     }
-    out.settings.injury_preference.active_regions = active
-        .iter()
-        .map(|(region, _)| region.region.clone())
-        .collect();
 
     // Modifier flare: latest known-as-of back reading.
-    out.modifiers.flare =
+    let modifier_flare =
         latest_symptom(&safety.symptom_rows, &policy.back_region, day, true).map(|row| {
             FlareReading {
                 level: row.level,
@@ -557,7 +677,7 @@ fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
     // Back-flare state: latest dated back reading.
     let dated_back = latest_symptom(&safety.symptom_rows, &policy.back_region, day, false);
     let dated_flare = dated_back.is_some_and(|row| row.level > 0);
-    out.back_flare = dated_back
+    let back_flare = dated_back
         .filter(|row| row.level > 0)
         .map(|row| BackFlareFacts {
             level: row.level,
@@ -568,10 +688,10 @@ fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
         });
 
     // Suitability: latest rating on or before the date.
-    let mut suitability: BTreeMap<&str, Suitability> = BTreeMap::new();
+    let mut suitability: BTreeMap<String, Suitability> = BTreeMap::new();
     let mut rated_on: BTreeMap<&str, &str> = BTreeMap::new();
     for row in &safety.suitability_rows {
-        if row.rated_on.as_str() > out.session.date.as_str() {
+        if row.rated_on.as_str() > session_date {
             continue;
         }
         if rated_on
@@ -583,7 +703,7 @@ fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
         rated_on.insert(row.exercise_id.as_str(), row.rated_on.as_str());
         let defaults = safety.suitability_defaults;
         suitability.insert(
-            row.exercise_id.as_str(),
+            row.exercise_id.clone(),
             Suitability {
                 can_do: row.can_do.unwrap_or(defaults.can_do),
                 will_do: row.will_do.unwrap_or(defaults.will_do),
@@ -602,14 +722,14 @@ fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
                 .map(|parent| (parent, constraint_start(row)))
         })
         .collect();
-    let mut in_force: Vec<&crate::input::ConstraintRow> = safety
+    let mut in_force: Vec<crate::input::ConstraintRow> = safety
         .constraint_rows
         .iter()
         .filter(|row| {
             if row.retired {
                 return false;
             }
-            if constraint_start(row).as_str() > out.session.date.as_str() {
+            if constraint_start(row).as_str() > session_date {
                 return false;
             }
             let mut end: Option<&str> = row.settled_on.as_deref();
@@ -619,92 +739,36 @@ fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
                     _ => successor.as_str(),
                 });
             }
-            end.is_none_or(|end| out.session.date.as_str() < end)
+            end.is_none_or(|end| session_date < end)
         })
+        .cloned()
         .collect();
     in_force.sort_by_key(|row| row.constraint_id);
 
+    Ok((
+        SafetyDerivation {
+            active,
+            suitability,
+            in_force,
+            dated_flare,
+        },
+        modifier_flare,
+        back_flare,
+    ))
+}
+
+fn prepare_safety(out: &mut ResolverInput) -> Result<(), ResolveError> {
+    let safety = out.safety.clone();
+    let (derivation, modifier_flare, back_flare) = safety_derivation(&safety, &out.session.date)?;
+    out.settings.injury_preference.active_regions = derivation.active_region_ids();
+    out.modifiers.flare = modifier_flare;
+    out.back_flare = back_flare;
     for slot in &mut out.slots {
         let essential = slot.essential;
         let slot_power = slot.scheme.power;
         let flare_override = slot.flare_override;
         for candidate in &mut slot.candidates {
-            candidate.suitability = suitability.get(candidate.exercise_id.as_str()).copied();
-            let veto = in_force.iter().find(|row| {
-                row.severity == ConstraintSeverity::HardExclude
-                    && (row
-                        .forbidden_exercises
-                        .iter()
-                        .any(|id| id == &candidate.exercise_id)
-                        || candidate.pattern.as_ref().is_some_and(|pattern| {
-                            row.forbidden_patterns.iter().any(|item| item == pattern)
-                        }))
-            });
-            candidate.vetoed = veto.is_some();
-            candidate.veto_reason = veto.map(|row| {
-                format!(
-                    "hard_exclude constraint {} ({} {})",
-                    row.constraint_id, row.kind, row.region
-                )
-            });
-            candidate.pattern_disabled = match &candidate.pattern {
-                None => true,
-                Some(pattern) => safety
-                    .patterns
-                    .get(pattern)
-                    .is_none_or(|entry| !entry.enabled),
-            };
-            candidate.injury_excluded = active.iter().any(|(region, level)| {
-                region.irritants.matches(candidate)
-                    || match level {
-                        FlareSeverity::Mild => region.direct.matches(candidate),
-                        _ => region.direct.matches(candidate) || region.indirect.matches(candidate),
-                    }
-            });
-            let mut regions: Vec<String> = active
-                .iter()
-                .filter(|(region, _)| {
-                    region.direct.matches(candidate) || region.indirect.matches(candidate)
-                })
-                .map(|(region, _)| region.region.clone())
-                .collect();
-            regions.sort();
-            candidate.injury_regions = regions;
-            let mut ceiling = 1.0_f64;
-            for (region, _) in &active {
-                if region.region == safety.flare_policy.back_region {
-                    continue;
-                }
-                if region.direct.matches(candidate) {
-                    ceiling = ceiling.min(safety.load_ceiling.direct);
-                } else if region.indirect.matches(candidate) {
-                    ceiling = ceiling.min(safety.load_ceiling.indirect);
-                }
-            }
-            candidate.load_adjustment.injury_ceiling = ceiling;
-            let power_exercise = slot_power
-                || candidate.pattern.as_ref().is_some_and(|pattern| {
-                    safety
-                        .patterns
-                        .get(pattern)
-                        .is_some_and(|entry| entry.power)
-                });
-            candidate.back_flare_policy = if !dated_flare || power_exercise {
-                BackFlarePolicy::None
-            } else if flare_override == Some(FlareOverride::ErectorDose) || candidate.direct_erector
-            {
-                BackFlarePolicy::Dose
-            } else if flare_override == Some(FlareOverride::HoldEffort)
-                || essential
-                || candidate
-                    .taxonomy_flags
-                    .iter()
-                    .any(|flag| flag == "high_fatigue_spinal")
-            {
-                BackFlarePolicy::Hold
-            } else {
-                BackFlarePolicy::None
-            };
+            derivation.apply(&safety, candidate, essential, slot_power, flare_override);
         }
     }
     Ok(())

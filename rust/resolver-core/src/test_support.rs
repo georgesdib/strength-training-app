@@ -622,6 +622,7 @@ pub fn input() -> ResolverInput {
         },
         resolved_undulation: None,
         derived_vbt: None,
+        catalogue: None,
         safety: safety(),
         history: history(),
         volume: volume(),

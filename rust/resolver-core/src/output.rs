@@ -35,6 +35,15 @@ pub enum ResolverOutput {
         omitted_required_patterns: Vec<String>,
         volume_ledger: Vec<VolumeLedgerEntry>,
         time_estimate_minutes: f64,
+        /// Exact load catalogue (schema v26, issue #137), present
+        /// only when the request asked for one and derivation
+        /// succeeded. Best effort: a catalogue failure leaves
+        /// this `None`, states `load_catalogue_error`, and never
+        /// fails the resolved plan.
+        load_catalogue: Option<Box<crate::catalogue::LoadCatalogueOut>>,
+        /// Typed catalogue failure when one was requested but
+        /// could not be derived; `None` otherwise.
+        load_catalogue_error: Option<crate::catalogue::CatalogueErrorOut>,
         diagnostics: Diagnostics,
         warnings: Vec<Warning>,
     },
@@ -1013,6 +1022,24 @@ pub enum ExclusionReason {
     FeelsBad,
     Unrated,
     DwellCap,
+}
+
+impl ExclusionReason {
+    /// Wire/output label, matching the serde name.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PatternNotPermitted => "pattern_not_permitted",
+            Self::PatternDisabled => "pattern_disabled",
+            Self::ConstraintVeto => "constraint_veto",
+            Self::InjuryExcluded => "injury_excluded",
+            Self::CannotDo => "cannot_do",
+            Self::WillDo => "will_do",
+            Self::FeelsBad => "feels_bad",
+            Self::Unrated => "unrated",
+            Self::DwellCap => "dwell_cap",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

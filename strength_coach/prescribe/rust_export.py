@@ -279,7 +279,7 @@ from strength_coach.utils import exercises as exercises_mod
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 25
+SCHEMA_VERSION = 26
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -2471,6 +2471,7 @@ def build_document(
     deload_context: deload_feature.DeloadContext | None = None,
     accessory_shape: minimum_session_mod.ResolverMinimumShape | None = None,
     accessory_target_minutes: int | None = None,
+    request_catalogue: bool = False,
 ) -> dict[str, Any]:
     """Resolve one input document from an open connection.
 
@@ -2491,6 +2492,14 @@ def build_document(
     when no template pool contains it, so none of its facts are stubs.
     The caller prunes the document to that slot before running the CLI;
     generation exports pass no forced slot and are unchanged.
+
+    With `request_catalogue` (schema v26, issue #137; iOS
+    issuance only) the document additionally carries the
+    `catalogue` subdocument: all-taxonomy static candidate
+    facts plus the all-exercise rows the plan blocks bound to
+    their pools, so the core returns the exact load catalogue
+    in the same call. Web/preview/what-if exports never set it
+    and carry no `catalogue` key.
     """
     accessory_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
     if session_type not in templates.SESSION_TYPES and session_type != accessory_type:
@@ -2727,7 +2736,7 @@ def build_document(
     injury_enabled = bool(settings.injury_preference_enabled)
     warmup = view.features.warmup
 
-    return {
+    document = {
         "schema_version": SCHEMA_VERSION,
         "session": {
             "date": for_date,
@@ -2940,6 +2949,106 @@ def build_document(
             # in the core.
             "load_adjustment": thresholds.load_adjustment.as_document(),
         },
+    }
+    if request_catalogue:
+        document["catalogue"] = _catalogue_document(
+            conn,
+            view,
+            taxonomy=taxonomy,
+            registry=registry,
+            tax_config=tax_config,
+            demand_catalogue=demand_catalogue,
+            thresholds=thresholds,
+            role_quality_config=role_quality_config,
+            spinal_costs=spinal_costs,
+            spinal_excluded_patterns=spinal_excluded_patterns,
+            injury_config=injury_config,
+            for_date=for_date,
+            history_frame=history_frame,
+        )
+    return document
+
+
+def _catalogue_document(
+    conn: sqlite3.Connection,
+    view: StoreView,
+    *,
+    taxonomy: Mapping[str, Any],
+    registry: Any,
+    tax_config: selection_tax.TaxConfig,
+    demand_catalogue: demands_feature.DemandCatalogue,
+    thresholds: Thresholds,
+    role_quality_config: Any,
+    spinal_costs: Mapping[str, float],
+    spinal_excluded_patterns: Any,
+    injury_config: Any,
+    for_date: str,
+    history_frame: Any | None = None,
+) -> dict[str, Any]:
+    """The catalogue request subdocument (schema v26, issue #137).
+
+    Only what the plan document bounds to its pools is added,
+    widened to the whole taxonomy through the same builders and
+    bounds the plan blocks use: static candidate facts per
+    exercise (`_candidate`), equivalents/e1RM-applicability and
+    override/withdrawal rows (`_history_document` bounded to
+    the taxonomy), and latest suitability plus matching
+    constraint rows (`_safety_document` bounded likewise).
+    Working-set history is not duplicated: the core reuses
+    `history.continuity_sets` and the plan's VBT calibration.
+    The plan blocks themselves are untouched, so requesting a
+    catalogue cannot move the plan.
+    """
+    exercise_ids = sorted(taxonomy)
+    rir_windows = _rir_windows(view, exercise_ids)
+    history = _history_document(
+        conn,
+        view,
+        taxonomy=taxonomy,
+        thresholds=thresholds,
+        exercise_ids=exercise_ids,
+        rir_windows=rir_windows,
+        for_date=for_date,
+        history_frame=history_frame,
+    )
+    safety = _safety_document(
+        conn,
+        for_date=for_date,
+        injury_config=injury_config,
+        registry=registry,
+        thresholds=thresholds,
+        candidates=exercise_ids,
+        taxonomy=taxonomy,
+        deload_lookback_days=int(view.features.deload.local_lookback_days),
+    )
+    return {
+        "exercises": [
+            _candidate(
+                exercise_id,
+                view=view,
+                registry=registry,
+                tax_config=tax_config,
+                demand_catalogue=demand_catalogue,
+                thresholds=thresholds,
+                stimulus_rating=role_quality.stimulus_rating(
+                    exercise_id,
+                    entities=taxonomy,
+                    demands=demand_catalogue,
+                    config=role_quality_config,
+                ),
+                spinal_costs=spinal_costs,
+                spinal_excluded_patterns=spinal_excluded_patterns,
+                rir_window=rir_windows.get(exercise_id),
+            )
+            for exercise_id in exercise_ids
+        ],
+        "equivalents": history["equivalents"],
+        "e1rm_applicable": history["e1rm_applicable"],
+        "overrides": history["overrides"],
+        "withdrawals": history["withdrawals"],
+        "suitability_rows": safety["suitability_rows"],
+        "constraint_rows": safety["constraint_rows"],
+        "quality_stop": registry.quality_stop_default,
     }
 
 

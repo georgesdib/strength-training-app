@@ -1,10 +1,10 @@
 # Rust resolver input ownership ledger
 
-**Status:** PR 0 reference and PR 1-5 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-31. PR 1 is implemented at input schema v18, PR 2 at schema v19; issue #113 stage 2 removes `lift_group_family` at schema v20, and the ceiling-ownership follow-up derives the exclusion from the back-flare region; PR 3 is implemented at schema v21, the dwell-counter follow-up supplies the adapter's mutable counter at schema v22, PR 4 is implemented at schema v22 and PR 5 at schema v23 (see implementation sections below); schema v25 (2026-12-30) adds the output adapter facts and full VBT target calibration and removes the runtime independent validity guard (the checker stays offline test tooling), and the read-only context follow-up (issue #145, 2026-12-31) adds a narrow `--context-only` document at the same schema version; the "Current derivation" column records the pre-PR-1 adapter behaviour. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
+**Status:** PR 0 reference and PR 1-5 implementation record for issue [#98](https://github.com/georgesdib/strength-training-app/issues/98), written 2026-12-28, updated 2026-12-31. PR 1 is implemented at input schema v18, PR 2 at schema v19; issue #113 stage 2 removes `lift_group_family` at schema v20, and the ceiling-ownership follow-up derives the exclusion from the back-flare region; PR 3 is implemented at schema v21, the dwell-counter follow-up supplies the adapter's mutable counter at schema v22, PR 4 is implemented at schema v22 and PR 5 at schema v23 (see implementation sections below); schema v25 (2026-12-30) adds the output adapter facts and full VBT target calibration and removes the runtime independent validity guard (the checker stays offline test tooling); schema v26 (issue #137) adds the optional exact load catalogue request/response (below); the read-only context follow-up (issue #145, 2026-12-31) adds a narrow `--context-only` document at the same schema version; the "Current derivation" column records the pre-PR-1 adapter behaviour. Owner decisions and the cross-repository contract are in [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
 
 This ledger is the field-by-field audit behind #98. It covers every input field that the
 Python adapter derived instead of copying a raw host fact, taxonomy/config projection or
-request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v25, which combines the issue #98 PR 1-5 moves with issue #113 stage 2, the ceiling-ownership follow-up and the dwell-counter follow-up. It exists so a derivation moves once: from the adapter to
+request setting at the pre-PR-1 schema (v16/v17); the current wire schema is v26, which combines the issue #98 PR 1-5 moves with issue #113 stage 2, the ceiling-ownership follow-up, the dwell-counter follow-up and the issue #137 catalogue request. It exists so a derivation moves once: from the adapter to
 the Rust core, or is explicitly kept as an adapter fact or permanent adapter step.
 
 ## Ownership rule
@@ -275,3 +275,24 @@ For each code PR:
 When an on-device adapter is scheduled, the same synthetic fixtures must run through the host
 adapter. No decision parity test may pass by both implementations calling the same decision
 code; an offline independent checker remains optional test tooling.
+
+
+## Load catalogue (schema v26, issue #137)
+
+The optional `catalogue` request subdocument is adapter-extracted
+raw facts only, widened from pool scope to the whole taxonomy
+through the same builders and bounds as the plan blocks: static
+candidate facts per exercise, equivalents/e1RM-applicability,
+override/withdrawal rows effective on or before the session,
+latest suitability per exercise, constraint rows matching any
+taxonomy exercise/pattern with supersession closure, and the
+registry quality-stop wording. No derived fact travels in it.
+Working-set history and VBT calibration are not duplicated: the
+core reuses `history.continuity_sets` and the plan's derived
+calibration. Every catalogue decision — basis/decay, load fact,
+safety/eligibility, flare/continuity response, dose, set
+cap/delta, VBT target selection — is core-derived in the forced
+shape; the adapter stores the returned `load-catalogue/v2`
+object verbatim and the client only looks cells up. The Python
+catalogue builder is flag-off only (`load-catalogue/v1`) and is
+not an oracle for the Rust table.

@@ -1067,7 +1067,7 @@ ios_issued_plan:
 | superseded_at | set when a newer issue replaces this live plan, the pairing is revoked, or a settings/config/generator change invalidates it; the row is never deleted |
 | workout_id | references workout_session after start |
 | execution_id | uuid4; the workout the plan will become, minted at issue (migration 0076) so an offline start can name it before it reaches the server |
-| load_catalogue_json | the resolver's own load output for every taxonomy exercise (migration 0077), shipped so an offline substitution applies a server decision; null on older rows |
+| load_catalogue_json | the resolver's own load output for every taxonomy exercise (migration 0077), shipped so an offline substitution applies a server decision: `load-catalogue/v2` exact table from the Rust resolver on flag-on issuance (issue #137), `load-catalogue/v1` scalar catalogue from the Python builder flag-off; null on older rows and when catalogue derivation failed best-effort |
 | error_details_json | structured recovery facts for a failed build (per-session `reasons` and `suggestions`), written by the worker (migration 0090) and returned inside the plan-state `error`; null when the failure has none |
 | validity_fingerprint | SHA-256 of the effective plan-affecting settings/config/generator inputs for `for_date` at issue (migration 0096); a later mismatch supersedes the live row without regenerating. NULL on pre-0096 rows, which are superseded on first comparison |
 | plan_origin | `requested` (athlete asked) or `pregenerated` (daily 02:00 Europe/London ensure job, migration 0096) |

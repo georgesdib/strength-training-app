@@ -273,7 +273,7 @@
       "type": "object"
     },
     "schema_version": {
-      "const": 25,
+      "const": 26,
       "type": "integer"
     },
     "session": {
@@ -295,6 +295,6 @@
     "session",
     "history"
   ],
-  "title": "Narrow VBT calibration input (schema v25)",
+  "title": "Narrow VBT calibration input (schema v26)",
   "type": "object"
 }

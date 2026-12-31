@@ -188,6 +188,11 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
         # MOD-TECH-001: a per-session request frozen into the plan at build time. The phone
         # sends the boolean only; the web UI's pattern scope is not exposed there.
         technique_throttle=bool(settings.get("technique_throttle", False)),
+        # Exact load catalogue (issue #137): iOS issuance is the
+        # only build that requests one. Flag-on the Rust resolver
+        # returns it in the same call; flag-off this is ignored
+        # and the Python v1 builder below runs as before.
+        request_load_catalogue=True,
     )
     mark("prescribe")
     if accessory_fallback:
@@ -235,17 +240,34 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     plan = _serialize_plan(prescription)
     resolved_type = str(plan["session_type"])
     mark("serialize")
-    try:
-        # The loads an offline substitution may need. Built from the same facts and the same
-        # resolver as the plan itself; a failure here must not cost the athlete the plan.
-        load_catalogue = catalogue.dumps(
-            catalogue.build_catalogue(
-                conn, for_date=for_date, session_type=resolved_type,
+    if prescription.catalogue_via_resolver:
+        # Flag-on (issue #137): the catalogue came from the same
+        # Rust call as the plan — or a typed error did. Best
+        # effort: store what arrived, log the error, and never
+        # fall back to the Python v1 builder, whose scalar tail
+        # is not the forced-substitution decision.
+        if prescription.load_catalogue is not None:
+            load_catalogue = catalogue.dumps(prescription.load_catalogue)
+        else:
+            LOGGER.warning(
+                "load catalogue omitted for %s: %s",
+                row["issued_plan_id"],
+                prescription.load_catalogue_error,
             )
-        )
-    except Exception:  # boundary: the plan is still valid without a catalogue
-        LOGGER.warning("load catalogue failed for %s", row["issued_plan_id"])
-        load_catalogue = None
+            load_catalogue = None
+    else:
+        try:
+            # Flag-off: the Python v1 catalogue, built from the
+            # same facts as the plan itself; a failure here must
+            # not cost the athlete the plan.
+            load_catalogue = catalogue.dumps(
+                catalogue.build_catalogue(
+                    conn, for_date=for_date, session_type=resolved_type,
+                )
+            )
+        except Exception:  # boundary: the plan is still valid without a catalogue
+            LOGGER.warning("load catalogue failed for %s", row["issued_plan_id"])
+            load_catalogue = None
     mark("catalogue")
     return (
         json.dumps(plan, separators=(",", ":"), default=str),

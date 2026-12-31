@@ -30,7 +30,8 @@ schedule/ledger rows and resolved trigger policy with core-derived
 scheduled/reactive/local trigger and scope, schema v23; explicit accessory-only/minimum
 session shape, schema v24; schema v25 adds the output adapter facts
 (conversion candidates and the full VBT target calibration) and takes
-the independent Python validity guard off the request path; the generic
+the independent Python validity guard off the request path; schema v26
+adds the optional exact load catalogue (issue #137, below); the generic
 injury ceiling skips the back-flare region and the independent exclusion
 field is removed). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
@@ -53,7 +54,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v25)
+export (adapter) → input document (JSON, schema v26)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -838,6 +839,68 @@ slots resolved by the core under the typed `accessories_only`
 request, with its own target and note provenance; §6.2 is
 rescue for an otherwise requested session whose main pool is
 empty.
+
+### 6.3 Exact load catalogue (schema v26, issue #137)
+
+The offline substitution decision ships with the issued plan. The
+v1 scalar contract (one base load plus a phone-side Epley tail)
+failed its exactness gate against the forced-substitution path
+(2026-12-31, full history: 963/2240 assigned cells mismatched,
+660 refused cells with no availability field, effective RIR
+differing in 2080 cells), so flag-on issuance carries the exact
+table instead (owner option B): `load-catalogue/v2` states, per
+taxonomy exercise, the solved load and effective RIR for
+essential and accessory shapes over reps 1-20 x RIR 0-5, plus
+the set cap/delta, the erector dose, availability with its typed
+refusal reason, and VBT targets by rep count. The phone is
+lookup only; outside the grid there is no cell and no
+extrapolation (a time-based shape above 20 s or a high-rep
+accessory shape gets no catalogue load and the server solves on
+sync).
+
+Owner decisions: same resolver call (optional `catalogue`
+request/response, no separate invocation); iOS issuance only
+(web/preview/what-if never request one); best effort (a
+malformed request subdocument or derivation failure omits the
+catalogue with a typed `load_catalogue_error` beside the
+resolved plan, never failing it; missing data is a null cell
+with its typed reason, never invented); no Python parity/oracle
+(the Python builder remains the flag-off v1 path only, and the
+app decodes both versions); no cross-plan caching.
+
+Derivation is a dedicated pass in `catalogue.rs`, not synthetic
+sessions through selection/search: each exercise's facts are
+derived with the forced path's own primitives (history
+basis/decay and load-fact derivation, safety derivation,
+eligibility, flare/continuity modifiers, `programme::reduce_slot`,
+`loads::solve`) in the forced shape — DUP, under-MEV, deload,
+per-lift/injury-ceiling reduction, trims,
+technique/minimum/time-fit and top-set structure never apply to
+a forced pick, so they never apply to a cell; back-flare
+hold/dose, continuity (including bodyweight set loss) and the
+load-stack floor do, exactly as online. Raw facts are reused,
+not duplicated: working-set history is
+`history.continuity_sets` (the basis/evidence derivations filter
+it by equivalents and window, so it is the exact row set they
+read for any exercise) and VBT targets come from the calibration
+the plan already derived. The request adds only what the plan
+document bounds to its pools, widened to the taxonomy through
+the same exporter builders: static candidate facts,
+equivalents/e1RM-applicability, override/withdrawal rows,
+latest suitability and matching constraint rows, and the
+registry quality-stop wording. The plan blocks are untouched,
+so requesting a catalogue cannot move the plan (pinned by
+test). Acceptance is Rust-to-Rust consistency with the forced
+path, not Python equivalence.
+
+Encoding: cells are row-major arrays (reps outer, RIR inner);
+a constant shape broadcasts as a scalar, and the accessory
+shape is omitted when identical to essential. The iOS worker
+stores the returned object verbatim in
+`ios_issued_plan.load_catalogue_json`; server verification of a
+client-applied replacement (`prescription_from_catalogue`)
+reads v2 exactly as the client does and returns the effective
+RIR with the load.
 
 ## 7. Volume management and undulation
 

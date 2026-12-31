@@ -59,7 +59,7 @@ pub fn eligible_candidates(slot: &SlotInput, settings: EligibilitySettings) -> S
 }
 
 /// The first hard reason `candidate` cannot fill `slot`, if any.
-fn exclusion(
+pub(crate) fn exclusion(
     slot: &SlotInput,
     candidate: &Candidate,
     settings: EligibilitySettings,
