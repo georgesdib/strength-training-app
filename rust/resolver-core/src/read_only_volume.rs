@@ -17,18 +17,31 @@ pub struct ReadOnlyVolumeOutput {
 
 pub fn derive(input: &ResolverInput) -> Result<ReadOnlyVolumeOutput, ResolveError> {
     let prepared = prepare::prepare(input)?;
-    let value = serde_json::to_value(&prepared).map_err(|error| ResolveError::InvalidInput {
-        message: format!("could not serialise prepared volume facts: {error}"),
-    })?;
-    let extract = |pointer: &str, label: &str| {
-        value.pointer(pointer).cloned().ok_or_else(|| ResolveError::InvalidInput {
-            message: format!("prepared input has no {label} facts"),
-        })
-    };
+    let weekly_volume = serde_json::json!({
+        "groups": prepared.constraints.volume.groups.iter().map(|group| {
+            serde_json::json!({
+                "group": group.group,
+                "target_sets": group.target_sets,
+                "done_sets": group.done_sets,
+            })
+        }).collect::<Vec<_>>(),
+        "band_low_total_sets": prepared.constraints.volume.band_low_total_sets,
+        "band_high_total_sets": prepared.constraints.volume.band_high_total_sets,
+    });
+    let under_mev = serde_json::to_value(&prepared.under_mev.groups)
+        .map_err(|error| ResolveError::InvalidInput {
+            message: format!("could not serialise under-MEV facts: {error}"),
+        })?;
+    let exposure = serde_json::json!({
+        "signal": prepared.trims.exposure.signal,
+        "ratio": prepared.trims.exposure.ratio,
+        "abstain": prepared.trims.exposure.abstain,
+        "groups": prepared.trims.exposure.groups,
+    });
     Ok(ReadOnlyVolumeOutput {
         schema_version: SUPPORTED_SCHEMA_VERSION,
-        weekly_volume: extract("/constraints/volume", "weekly volume")?,
-        under_mev: extract("/under_mev/groups", "under-MEV")?,
-        exposure: extract("/trims/exposure", "exposure")?,
+        weekly_volume,
+        under_mev,
+        exposure,
     })
 }
