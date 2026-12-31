@@ -174,8 +174,9 @@ Three layers, one dependency direction:
    Dependencies: `serde` / `serde_json` only (`proptest` is dev-only).
 2. **`resolver-cli`** — thin binary, one-shot modes: full session
    document, `--vbt-only` (VBT calibration), `--deload-only`
-   (read-only deload facts; below) and `--context-only` (read-only
-   programme and active-injury context; below), each JSON on stdin -> one JSON
+   (read-only deload facts; below), `--context-only` (read-only
+   programme and active-injury context; below) and `--volume-only`
+   (read-only volume landmark/exposure facts; below), each JSON on stdin -> one JSON
    document on stdout with typed error documents and documented exit
    codes below.
 3. **Python adapter (flagged prescriber)** —
