@@ -15,6 +15,9 @@ from strength_coach.domain import e1rm as e1rm_mod
 from strength_coach.domain import symptom_vocabulary
 from strength_coach.features import attendance as attendance_feature
 from strength_coach.features import volume as volume_feature
+from strength_coach.prescribe import schedule as schedule_mod
+from strength_coach.prescribe import rust_volume
+from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.store import queries
 
 SYMPTOM_LIST_LIMIT = 10
@@ -151,6 +154,21 @@ def dashboard(conn, on_date: str | None = None, *, weeks: int = 8,
     latest = points[-1] if points else None
     median = statistics.median([p["ratio"] for p in points]) if points else None
     volume = volume_feature.compute(_sets(conn), on_date=day)
+    if ResolverSettings.load(conn, day).rust_enabled:
+        core = rust_volume.read_only_volume_facts(
+            conn, day, schedule_mod.next_session_type(conn, day)
+        )
+        landmarks = {
+            str(row.get("group")): row
+            for row in core.get("under_mev") or []
+            if isinstance(row, dict)
+        }
+        for row in volume.get("patterns") or []:
+            fact = landmarks.get(str(row.get("group") or row.get("pattern")))
+            if fact is not None:
+                row["status"] = fact.get("status", row.get("status"))
+                row["group_average"] = fact.get("average_sets")
+                row["core_average"] = fact.get("average_sets")
     symptom = queries.latest_symptom(conn, day)
     end = dt.date.fromisoformat(day)
     attendance = attendance_feature.summary(
