@@ -87,6 +87,29 @@ def test_overview_surfaces_a_failed_deload_evaluation(monkeypatch):
         store.close()
 
 
+def test_programme_summary_uses_header_not_direct_deload_decision(monkeypatch):
+    from strength_coach.features import deload
+
+    monkeypatch.setattr(
+        deload,
+        "decision",
+        lambda *args, **kwargs: pytest.fail(
+            "programme summary must consume the programme header, not call deload.decision"
+        ),
+    )
+    store = seed_store()
+    try:
+        result = service(store.connection).execute(
+            INTERNAL_PRINCIPAL,
+            "get_programme_block_summary",
+            {"as_of": "2026-11-14", "block_weeks": 4},
+        )
+        assert result.ok, result.error
+        assert "deload" in result.envelope.facts
+    finally:
+        store.close()
+
+
 def test_overview_never_returns_health_or_note_fields():
     store = seed_store()
     try:

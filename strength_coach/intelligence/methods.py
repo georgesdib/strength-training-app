@@ -37,7 +37,7 @@ METHODS: dict[str, Callable[..., object]] = {
     "strength_coach.features.attendance.summary": attendance.summary,
     "strength_coach.store.queries.athlete_constraints": queries.athlete_constraints,
     "strength_coach.store.queries.athlete_profile": queries.athlete_profile,
-     "strength_coach.features.progress.dashboard": progress.dashboard,
+    "strength_coach.features.progress.dashboard": progress.dashboard,
     "strength_coach.features.volume.compute": volume.compute,
     "strength_coach.history.detail": history.detail,
     "strength_coach.history.list_sessions": history.list_sessions,
