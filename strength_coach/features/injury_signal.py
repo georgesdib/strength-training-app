@@ -691,6 +691,7 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
     )
     if ResolverSettings.load(conn, on_date).rust_enabled:
         from dataclasses import replace
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
         from strength_coach.prescribe import rust_context
 
         core_context = rust_context.read_only_context(conn, on_date)
