@@ -1173,9 +1173,12 @@ spinal cap/costs/factors apply), and `/api/continuity` and the CLI
 continuity report take the fit from `--continuity-only` (so the
 effective profile continuity settings apply; core statuses
 `applied`/`equals_fixed`/`relax_blocked` are reported as the existing
-`ok`). The Python `weekly_spinal_cap` rule predicate and prescription
-engine helpers still compute spinal cost and the continuity fit for the
-flag-off path, and retrospective model validation remains a Python
+`ok`). The Python `weekly_spinal_cap` rule predicate and the prescription
+engine's spinal-cost helpers remain in the Python path: they can still
+run flag-on for rule-policy outcomes and the final prescription's
+descriptive `spinal_cap`/validation notes, while the core's cap/trim
+decision stays authoritative. The Python continuity fit remains for the
+flag-off engine, and retrospective model validation remains a Python
 diagnostic. A missing binary, timeout, non-zero exit, incompatible schema
 version or malformed output fails closed; there is no Python fallback
 flag-on, and flag-off behaviour is unchanged.

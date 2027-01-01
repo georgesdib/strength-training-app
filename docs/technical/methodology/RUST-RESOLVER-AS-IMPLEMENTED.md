@@ -176,7 +176,11 @@ export (adapter) → input document (JSON, schema v26)
   `ok`, and the `save_allow_relax_fixed` write stays adapter-side. No candidate
   pools, slots, dwell, DUP, VBT, deload decision or other resolver state
   travel, the exporter never calls `build_document`, and malformed/incompatible
-  output or a missing binary fails clear; flag-off is unchanged. Build/deploy:
+  output or a missing binary fails clear; flag-off is unchanged. The Python
+  `weekly_spinal_cap` rule predicate and engine helpers remain in the Python
+  path (flag-on rule evaluation and the final prescription's descriptive spinal
+  and validation notes can still run them); the core owns the cap/trim
+  decision. Build/deploy:
   `rust/README.md` ("Read-only weekly spinal cost and continuity calibration
   (issue #145)") — the same binary, nothing extra to install.
 
