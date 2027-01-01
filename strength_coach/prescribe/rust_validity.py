@@ -82,7 +82,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 28
+SUPPORTED_SCHEMA_VERSION = 29
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -4852,6 +4852,67 @@ def _expected_load(
     return expected
 
 
+def _expected_shape(
+    slot: dict[str, Any],
+    candidate: dict[str, Any],
+    document: dict[str, Any],
+    adjusted: float | None,
+    *,
+    effective_sets: int | None,
+    reduction: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Expected groups of a kept shape (schema v29): a load per group, or none."""
+    shape = slot["group_shape"]
+    scheme = slot["scheme"]
+    sets = int(effective_sets if effective_sets is not None else scheme["sets"])
+    if scheme.get("power") or sum(int(group["sets"]) for group in shape) != sets:
+        return None
+    effective = reduction.get("effective_rir")
+    base = scheme.get("rir_low")
+    added = max(0, int(effective) - int(base)) if None not in (effective, base) else 0
+    floor = None
+    flare = document.get("back_flare")
+    if flare and candidate.get("back_flare_policy") == "hold":
+        modifiers = (document.get("settings") or {}).get("modifiers") or {}
+        floor = modifiers.get(
+            "mild_flare_rir_floor" if flare.get("severity") == "mild"
+            else "flare_rir_floor"
+        )
+    dose = reduction.get("dose")
+    fact = candidate.get("load_fact") or {}
+    ratio = float((reduction.get("load_reduction") or {}).get("supplied_load_ratio") or 1.0)
+    increment = _num(candidate.get("load_increment_kg"))
+    inc = increment if increment is not None and increment > 0 else UNKNOWN_INCREMENT_KG
+    groups: list[dict[str, Any]] = []
+    for group in shape:
+        rir = group.get("rir")
+        if rir is not None:
+            rir = min(MAX_WORKING_RIR, int(rir) + added)
+            if floor is not None:
+                rir = max(rir, int(floor))
+        if dose:
+            load = _num(dose.get("kg")) or 0.0
+        elif fact.get("kind") == "e1rm":
+            if adjusted is None:
+                return None
+            load = _round_down(
+                _epley_load(adjusted, int(group["reps_low"]), int(rir or 0)), inc
+            )
+        else:
+            supplied = _num(fact.get("base_load_kg"))
+            if supplied is None:
+                return None
+            load = _round_down(supplied * ratio, inc)
+        groups.append({
+            "sets": group["sets"], "reps_low": group["reps_low"],
+            "reps_high": group["reps_high"], "rir": rir, "load_kg": load,
+        })
+    return {
+        "status": "applied", "reason": None,
+        "top_set": groups[0], "back_offs": groups[1:],
+    }
+
+
 def _expected_top_set(
     slot: dict[str, Any],
     candidate: dict[str, Any],
@@ -4862,6 +4923,11 @@ def _expected_top_set(
     reduction: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Expected top-set block for a chosen slot (None for non-main)."""
+    if slot.get("group_shape"):
+        return _expected_shape(
+            slot, candidate, document, adjusted,
+            effective_sets=effective_sets, reduction=reduction or {},
+        )
     if slot.get("role") != "main":
         return None
     constraint = (document.get("constraints") or {}).get("top_set") or {}

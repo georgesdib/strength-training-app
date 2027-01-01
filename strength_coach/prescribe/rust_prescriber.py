@@ -67,7 +67,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -2311,6 +2311,7 @@ def resolve_forced_exercise(
     order_index: int,
     entity: Mapping[str, Any],
     deload_decision: Mapping[str, Any] | None = None,
+    group_shape: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[
     PrescriptionItem,
     tuple[str, ...],
@@ -2348,6 +2349,18 @@ def resolve_forced_exercise(
         rir_target=rir_target,
         rest_s=rest_s,
         essential=bool(essential),
+        group_shape=tuple(
+            {
+                "sets": int(group.get("sets") or 0),
+                "reps_low": int(group.get("reps_low") or 1),
+                "reps_high": int(group.get("reps_high") or group.get("reps_low") or 1),
+                "rir": (
+                    None if group.get("rir_target") is None
+                    else int(group["rir_target"])
+                ),
+            }
+            for group in group_shape
+        ),
     )
     document = export_document(
         conn,
@@ -2461,4 +2474,7 @@ def resolve_forced_exercise(
             )
     if updates:
         item = replace(item, **updates)
-    return item, converted.warnings, vbt_result_from_output(output)
+    warnings = converted.warnings
+    if group_shape and not item.set_groups and item.load_kg is not None:
+        warnings += ("set-group shape was dropped because the replacement set count changed",)
+    return item, warnings, vbt_result_from_output(output)

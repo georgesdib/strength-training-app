@@ -335,6 +335,7 @@ fn forced_slot(
         LoadSource::DoubleProgression
     };
     SlotInput {
+        group_shape: Vec::new(),
         id: format!(
             "catalogue-{}-{}",
             if essential { "essential" } else { "accessory" },
@@ -883,6 +884,7 @@ mod tests {
                 doc.history.e1rm_sets = sets.clone();
                 doc.history.load_sets = sets.clone();
                 doc.slots = vec![SlotInput {
+                    group_shape: Vec::new(),
                     id: "swap-0".to_string(),
                     role: if essential {
                         Role::Main

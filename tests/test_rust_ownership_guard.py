@@ -399,10 +399,8 @@ ITEM_PATHS: dict[str, tuple[str, ...]] = {
 
 # (item, path) pairs that fail today. Delete a row in the same change that fixes it.
 KNOWN_FAILURES: dict[str, tuple[str, ...]] = {
-    "A2-set-groups": ("web_swap", "phone_swap", "phone_add"),
     "A3-warmups": ("web_swap", "web_add", "web_edit"),
     "C3-builder-warmups": BUILD_PATHS,
-    "A4-top-set-resize": BUILD_PATHS,
     "B1-accessory-shape": (
         "web_accessory", "web_no_main", "worker_accessory", "worker_no_main",
         "cli_accessory", "cli_no_main",
@@ -586,6 +584,40 @@ def test_change_to_a_deload_plan_without_a_stored_decision_is_refused(world):
         rust_prescriber.plan_deload_decision(plan)
 
 
+def test_swap_to_a_lift_with_no_history_keeps_the_unknown_load(world):
+    """A2: an unknown replacement load drops the groups and says why (plan #158 step 2)."""
+    issued_plan_id, plan = _published(world)
+    target = next(item for item in plan["items"] if item["set_groups"])
+    swapped = _amend(world, issued_plan_id, {
+        "op": "substitute", "plan_item_index": _identity(target),
+        "exercise_id": "ssb_squat",
+    })
+    item = next(i for i in swapped["items"] if i["exercise_id"] == "ssb_squat")
+    assert item["load_kg"] is None and item["set_groups"] == []
+    assert "no_e1rm_basis" in item["unknown_load_reason"]
+
+
+def test_swap_of_a_top_set_lift_for_itself_keeps_its_groups(world):
+    """A2 parity: the core's group loads equal the ones generation prescribed."""
+    plan = _web_generate(world)
+    item = next(i for i in plan["items"] if i["set_groups"])
+    solved, _warnings, _vbt = engine.resolve_replacement(
+        world.conn, for_date=FOR_DATE, session_type=SESSION,
+        exercise_id=item["exercise_id"], sets=item["sets"], reps_low=item["reps_low"],
+        reps_high=item["reps_high"], rir_target=item["rir_target"], rest_s=item["rest_s"],
+        essential=item["essential"], order_index=item["order_index"], plan=plan,
+        groups=item["set_groups"],
+    )
+    # Whatever RIR the core's modifiers add to the slot (a return-to-training raise here)
+    # applies to every group, as it does to a straight-set swap.
+    added = solved.rir_target - item["rir_target"]
+    assert added >= 0
+    assert [(g.sets, g.reps_low, g.rir_target) for g in solved.set_groups] == [
+        (g["sets"], g["reps_low"], g["rir_target"] + added) for g in item["set_groups"]
+    ]
+    assert solved.load_kg == solved.set_groups[-1].load_kg
+
+
 def test_offline_catalogue_keeps_the_deload(world):
     """A1: the phone's substitution table is reduced on a deload plan."""
     deload = _deload_plan(world)
@@ -758,10 +790,7 @@ def test_cli_saved_prescription_equals_core_output(world, monkeypatch, path):
 
 
 @pytest.mark.parametrize("path", [
-    pytest.param("web_swap", marks=_xfail("A2")),
-    "web_add",
-    pytest.param("phone_swap", marks=_xfail("A2")),
-    "phone_add",
+    "web_swap", "web_add", "phone_swap", "phone_add",
 ])
 def test_changed_item_equals_core_output(world, monkeypatch, path):
     """D2: a swapped or added item carries the core's values unchanged."""

@@ -46,6 +46,74 @@ fn blocked_status(intent: TopSetIntent) -> TopSetStatus {
     }
 }
 
+/// Facts of the reduced forced pick that a kept group shape is solved from.
+pub struct ShapeLoad<'a> {
+    /// Modified e1RM, when the load is core-solved.
+    pub adjusted: Option<&'a Adjusted>,
+    /// The slot's final RIR, after every modifier.
+    pub effective_rir: Option<WorkingRir>,
+    /// Ratio applied to a supplied base load.
+    pub supplied_ratio: f64,
+    /// Back-flare effort floor, when this exercise is held.
+    pub hold_floor: Option<WorkingRir>,
+    /// Erector-dose ceiling load, which replaces every group load.
+    pub dose_load_kg: Option<f64>,
+    /// Final prescribed sets.
+    pub sets: u32,
+}
+
+/// Solve a load for each group of a kept shape (a swap of a structured
+/// item). Each group is solved like the slot itself, at its own reps and
+/// at its RIR plus whatever the modifiers added to the slot's. `None`
+/// (straight sets) when the set count changed or a load is unknown.
+#[must_use]
+pub fn shaped(
+    slot: &SlotInput,
+    candidate: &Candidate,
+    facts: &ShapeLoad<'_>,
+) -> Option<TopSetBlock> {
+    if slot.scheme.power || slot.group_shape.iter().map(|g| g.sets).sum::<u32>() != facts.sets {
+        return None;
+    }
+    let added = match (facts.effective_rir, slot.scheme.rir_low) {
+        (Some(effective), Some(base)) => effective.get().saturating_sub(base.get()),
+        _ => 0,
+    };
+    let mut groups = Vec::with_capacity(slot.group_shape.len());
+    for shape in &slot.group_shape {
+        let rir = shape.rir.map(|rir| {
+            let raised = rir.saturating_add(added);
+            facts.hold_floor.map_or(raised, |floor| raised.max(floor))
+        });
+        let mut at_group = slot.clone();
+        at_group.scheme.reps_low = shape.reps_low;
+        let load_kg = facts.dose_load_kg.or_else(|| {
+            crate::loads::solve(
+                &at_group,
+                candidate,
+                facts.adjusted.cloned(),
+                rir,
+                facts.supplied_ratio,
+            )
+            .load_kg
+        })?;
+        groups.push(SetGroup {
+            sets: shape.sets,
+            reps_low: shape.reps_low,
+            reps_high: shape.reps_high,
+            rir,
+            load_kg: Some(load_kg),
+        });
+    }
+    let mut groups = groups.into_iter();
+    Some(TopSetBlock {
+        status: TopSetStatus::Applied,
+        reason: None,
+        top_set: groups.next(),
+        back_offs: groups.collect(),
+    })
+}
+
 /// Decide top-set structure for the winning slot. `None` for non-main
 /// slots (structure only applies to the main lift). `slot` carries
 /// final sets/reps; `adjusted` is post-reduction; `rir_bump` and

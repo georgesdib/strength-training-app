@@ -441,6 +441,7 @@ pub fn slot(id: &str, role: Role, essential: bool, candidates: Vec<Candidate>) -
         patterns
     };
     SlotInput {
+        group_shape: Vec::new(),
         id: id.to_string(),
         role,
         essential,

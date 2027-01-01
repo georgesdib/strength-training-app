@@ -13,16 +13,17 @@ from typing import Any
 from strength_coach import plan_validity
 from strength_coach.domain.athlete_state import suitability_values
 from strength_coach.domain.plan_identity import item_identity
-from strength_coach.prescribe import catalogue, warmup
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import engine as prescribe_engine
 from strength_coach.prescribe import minimum_session as minimum_session_mod
+from strength_coach.prescribe import warmup
 from strength_coach.prescribe.models import (
     PrescriptionItem,
     SetGroup,
     plan_item_payload,
     validate_plan_items,
 )
+from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.store import ios_workflow, queries
 from strength_coach.utils import exercises
 
@@ -316,6 +317,7 @@ def _build_replacement_item(
             essential=essential,
             order_index=order_index,
             plan=plan,
+            groups=groups,
         )
     except ResolverBuildError as exc:
         raise PlanAmendmentError(
@@ -323,12 +325,10 @@ def _build_replacement_item(
         ) from exc
     payload = plan_item_payload(solved)
     payload["substitution_for"] = substitution_for
-    if groups:
-        shaped = catalogue.shape_from_base(
-            groups,
-            e1rm_kg=solved.e1rm_kg,
-            load_kg=solved.load_kg,
-            increment_kg=float(solved.rounding_increment_kg or 0),
+    # Flag-on the payload already carries the core's groups, loads and warm-ups.
+    if groups and not ResolverSettings.load(conn, for_date).rust_enabled:
+        shaped = prescribe_engine.replacement_set_groups(
+            conn, for_date=for_date, solved=solved, groups=groups,
         )
         if sum(int(group.get("sets") or 0) for group in shaped) == int(solved.sets):
             payload["set_groups"] = shaped

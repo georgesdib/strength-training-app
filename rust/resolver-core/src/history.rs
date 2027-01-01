@@ -1647,6 +1647,7 @@ pub fn prepare_history(out: &mut ResolverInput) -> Result<(), ResolveError> {
         // The slot shape the load fact judges, cloned so the
         // candidate loop can mutate candidates.
         let slot_shape = SlotInput {
+            group_shape: Vec::new(),
             id: slot.id.clone(),
             role: slot.role,
             essential: slot.essential,

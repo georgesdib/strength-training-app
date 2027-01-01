@@ -64,7 +64,12 @@ from strength_coach.prescribe.inputs import (
     override_in_force,
     unfreeze,
 )
-from strength_coach.prescribe.models import Prescription, PrescriptionItem, VbtTarget
+from strength_coach.prescribe.models import (
+    Prescription,
+    PrescriptionItem,
+    VbtTarget,
+    group_payload,
+)
 from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import History, RuleContext, evaluate, registry
 from strength_coach.rules import policy as policy_mod
@@ -2067,11 +2072,13 @@ def _finalize_prescription(
     )
     final_warnings: list[str] = []
     planned_minutes = required_minutes
-    resized_items, top_resize_warnings = _resize_top_set_groups(
-        tuple(items), protect=resolver_cfg.top_set_protect_top_set
-    )
-    items = list(resized_items)
-    final_warnings.extend(top_resize_warnings)
+    # Flag-on (`core_spinal_week` given) the core already kept the groups consistent.
+    if core_spinal_week is None:
+        resized_items, top_resize_warnings = _resize_top_set_groups(
+            tuple(items), protect=resolver_cfg.top_set_protect_top_set
+        )
+        items = list(resized_items)
+        final_warnings.extend(top_resize_warnings)
     # A structured item's summary load is the back-off load, so dividing it by e1RM
     # understates the session. The stored intensity is the set-weighted mean over the final
     # groups, computed after every load and set modifier and before validation and the
@@ -4872,6 +4879,7 @@ def _resolve_replacement_rust(
     order_index: int,
     props: Mapping[str, Any],
     plan: Mapping[str, Any],
+    groups: Sequence[Mapping[str, Any]],
 ) -> tuple[PrescriptionItem, tuple[str, ...], dict[str, Any]]:
     """Flag-on substitution/addition through the Rust core (issue #88 B).
 
@@ -4908,6 +4916,7 @@ def _resolve_replacement_rust(
         order_index=int(order_index),
         entity=entity,
         deload_decision=rust_prescriber.plan_deload_decision(plan),
+        group_shape=groups,
     )
     pending: list[Any] = []
     if vbt_result is None:
@@ -4941,6 +4950,7 @@ def resolve_replacement(
     essential: bool,
     order_index: int,
     plan: Mapping[str, Any],
+    groups: Sequence[Mapping[str, Any]] = (),
 ) -> tuple[PrescriptionItem, tuple[str, ...], dict[str, Any]]:
     """Re-solve one swapped exercise through the normal prescription solver.
 
@@ -4999,6 +5009,7 @@ def resolve_replacement(
             order_index=order_index,
             props=props,
             plan=plan,
+            groups=groups,
         )
     slot = templates.Slot(
         id=f"swap-{order_index}",
@@ -5043,6 +5054,31 @@ def resolve_replacement(
     for target in pending:
         persist_calibration(conn, target, for_date)
     return items[0], warnings, vbt_note
+
+
+def replacement_set_groups(
+    conn,
+    *,
+    for_date: str,
+    solved: PrescriptionItem,
+    groups: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """The set groups of a swapped item that had them.
+
+    Flag-on they are the core's, from `resolve_replacement(groups=...)`. Flag-off the
+    slot's shape is re-solved here, as before.
+    """
+    from strength_coach.prescribe import catalogue as catalogue_mod
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    if ResolverSettings.load(conn, for_date).rust_enabled:
+        return [group_payload(group, index) for index, group in enumerate(solved.set_groups)]
+    return catalogue_mod.shape_from_base(
+        [dict(group) for group in groups],
+        e1rm_kg=solved.e1rm_kg,
+        load_kg=solved.load_kg,
+        increment_kg=float(solved.rounding_increment_kg or 0),
+    )
 
 
 def _choose_exercise(slot: templates.Slot, context: RuleContext) -> tuple[str, bool]:
