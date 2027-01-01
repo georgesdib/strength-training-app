@@ -5,7 +5,8 @@ Detailed procedures for working in the Python server. The lean entry point is
 
 ## 1. Orientation
 
-This is a local-first strength-coaching tool with a fixed methodology. Python computes;
+This is a local-first strength-coaching tool with a fixed methodology. The server
+computes (the Rust resolver core when `rust_resolver.enabled` is on, Python when it is off);
 the LLM explains. If the LLM is unavailable, the system still emits a safe, valid
 prescription. The server is authoritative for prescriptions, loads, sets,
 progression and scoring.
@@ -27,7 +28,7 @@ happens.
 ### Non-negotiable invariants
 
 1. The constitution (docs/technical/reference/RULES-FORMAT.md, config/rules/) is the source of truth.
-2. The LLM never does arithmetic; every prescription number comes from Python.
+2. The LLM never does arithmetic; every prescription number comes from the server resolver (Rust core flag-on, Python flag-off).
 3. The policy engine may veto/downgrade the LLM; the reverse is forbidden.
 4. 0 is column-specific; never apply a global sentinel rule.
 5. Unknown thresholds go in config as an ASSUMPTION, never invented science.
@@ -181,7 +182,7 @@ when the suite grows materially.
 - docs/README.md is the human index; docs/manifest.yaml is the machine index.
 - tests/test_docs_manifest.py and tests/test_docs_consistency.py enforce coverage, links,
   DEC/LIM references and the public/private boundary.
-- The iOS client plan, iPhone user guide and device acceptance live in the sibling StrengthApp repository; do not add client-owned documents here. Server-owned iOS API contracts stay in `docs/design/` because the server is authoritative for the API. Link across repositories with absolute GitHub URLs; the portfolio placement policy is
+- The iOS client plan, iPhone user guide and device acceptance live in the sibling StrengthApp repository; do not add client-owned documents here. Shared iOS server/client contracts are canonical in the portfolio `docs/contracts/`; the `docs/design/IOS-*-CONTRACT.md` files here are compatibility pointers only. Link across repositories with absolute GitHub URLs; the portfolio placement policy is
   [docs/DOCUMENTATION.md](https://github.com/georgesdib/strength-app/blob/main/docs/DOCUMENTATION.md).
 
 Do not duplicate the full docs map here. The manifest and docs/README.md are the source.

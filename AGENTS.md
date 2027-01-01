@@ -82,7 +82,7 @@ The docs index is `docs/README.md` and `docs/manifest.yaml`. A new public docume
 directory matching its manifest category — `docs/guides/`, `docs/technical/<area>/`,
 `docs/operations/`, `docs/plans/`, `docs/agent/`, or `docs/archive/` for history — and
 `tests/test_docs_manifest.py` fails when a classified document sits somewhere else. Migration
-specifics are in `docs/agent/AGENT-MIGRATIONS.md`. Client-owned docs (plan, iPhone guide, device acceptance) live in the sibling StrengthApp repository; server-owned iOS API contracts live in `docs/design/`.
+specifics are in `docs/agent/AGENT-MIGRATIONS.md`. Client-owned docs (plan, iPhone guide, device acceptance) live in the sibling StrengthApp repository; shared iOS server/client contracts are canonical in the portfolio `docs/contracts/`, and the `docs/design/IOS-*-CONTRACT.md` files here are compatibility pointers only.
 
 
 ### 9.2 Shared documentation ownership

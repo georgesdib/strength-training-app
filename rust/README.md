@@ -24,8 +24,11 @@ automatic load-stack cap (issue #96 PR B), and
 the corpus harness (which retains an offline independent validity tester). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-  plus `needs_load_basis`, never invented. Schema version is **25**
-  (issue #98 PR 5: raw deload schedule/ledger rows and resolved policy
+  plus `needs_load_basis`, never invented. Schema version is **27**
+  (issue #153: core-owned final spinal week in the output diagnostics;
+  v26 optional exact load catalogue, issue #137; v25 output adapter
+  facts and VBT targets; v24 explicit accessory-only minimum shape;
+  v23, issue #98 PR 5: raw deload schedule/ledger rows and resolved policy
   with core-owned scheduled/reactive/local trigger and scope derivation;
   issue #98 PR 1: raw policy/calendar facts with core-owned hinge-day,
   block-week, DUP cycle/scheme, competition/top-set, exposure and
