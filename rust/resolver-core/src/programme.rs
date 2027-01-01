@@ -37,8 +37,9 @@
 
 use crate::evaluator::EPSILON;
 use crate::input::{
-    BackFlarePolicy, Candidate, ContinuityBand, ContinuityBandStatus, DoseCeiling, ExposureSignal,
-    FlareSeverity, LandmarkStatus, LoadFactKind, ResolverInput, SlotInput,
+    BackFlarePolicy, Candidate, ContinuityBand, ContinuityBandStatus, ContinuityCalibration,
+    DoseCeiling, ExposureSignal, FlareSeverity, LandmarkStatus, LoadFactKind, ResolverInput,
+    SlotInput,
 };
 use crate::loads::{epley_denominator, epley_fraction};
 use crate::output::{
@@ -1258,24 +1259,15 @@ pub fn load_stack_outcome(
     (LoadStackOutcome { floor, capped }, warning)
 }
 
-/// Continuity outcome + MOD-GAP-001 warning (schema v14): band
-/// rows from the calibration fact (effective factor = calibrated
-/// when applied, else fixed) and the winning items continuity
-/// amended, template order, judged before the trims. The warning
-/// names each amended item's band/gap/factor so a calibrated
-/// relaxation is as visible as a fixed reduction; no amended
-/// item, no warning.
-#[must_use]
-pub fn continuity_outcome(
-    input: &ResolverInput,
-    assignment: &[Chosen<'_>],
-    reduced: &[ReducedSlot],
-) -> (ContinuityOutcome, Option<Warning>) {
-    let calibration = &input.modifiers.continuity_calibration;
-    let settings = &input.settings.modifiers;
+/// The documented band rows for one calibration: the single shape
+/// the prescription note and the read-only report both render.
+pub(crate) fn continuity_band_outcomes(
+    calibration: &ContinuityCalibration,
+    fixed_factor: impl Fn(ContinuityBand) -> f64,
+) -> ContinuityBandOutcomes {
     let band_outcome = |band: ContinuityBand| {
         let estimate = calibration.bands.get(band);
-        let fixed = crate::modifiers::fixed_factor(band, settings);
+        let fixed = fixed_factor(band);
         let applied = estimate.status == ContinuityBandStatus::Applied;
         ContinuityBandOutcome {
             band,
@@ -1296,11 +1288,31 @@ pub fn continuity_outcome(
             reason: estimate.reason.clone(),
         }
     };
-    let bands = ContinuityBandOutcomes {
+    ContinuityBandOutcomes {
         short: band_outcome(ContinuityBand::Short),
         medium: band_outcome(ContinuityBand::Medium),
         long: band_outcome(ContinuityBand::Long),
-    };
+    }
+}
+
+/// Continuity outcome + MOD-GAP-001 warning (schema v14): band
+/// rows from the calibration fact (effective factor = calibrated
+/// when applied, else fixed) and the winning items continuity
+/// amended, template order, judged before the trims. The warning
+/// names each amended item's band/gap/factor so a calibrated
+/// relaxation is as visible as a fixed reduction; no amended
+/// item, no warning.
+#[must_use]
+pub fn continuity_outcome(
+    input: &ResolverInput,
+    assignment: &[Chosen<'_>],
+    reduced: &[ReducedSlot],
+) -> (ContinuityOutcome, Option<Warning>) {
+    let calibration = &input.modifiers.continuity_calibration;
+    let settings = &input.settings.modifiers;
+    let bands = continuity_band_outcomes(calibration, |band| {
+        crate::modifiers::fixed_factor(band, settings)
+    });
     let applied = bands.short.applied || bands.medium.applied || bands.long.applied;
     let items: Vec<ContinuityItemOutcome> = assignment
         .iter()

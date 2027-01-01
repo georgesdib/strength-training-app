@@ -71,12 +71,59 @@ fn adapter_facts(input: &ResolverInput) -> AdapterFacts {
     }
 }
 
+/// Spinal band-factor checks shared with the read-only spinal document.
+pub(crate) fn validate_spinal_bands(
+    set_factors: &[crate::input::BandFactor],
+    intensity_factors: &[crate::input::BandFactor],
+) -> Result<(), ResolveError> {
+    if set_factors.is_empty() || intensity_factors.is_empty() {
+        return Err(invalid(
+            "spinal set_factors/intensity_factors must be supplied (YAML policy, issue #105)"
+                .to_string(),
+        ));
+    }
+    for band in set_factors.iter().chain(intensity_factors.iter()) {
+        check_finite("spinal.band.max", band.max)?;
+        check_finite("spinal.band.factor", band.factor)?;
+        if band.factor < 0.0 {
+            return Err(invalid(
+                "spinal band factor must not be negative".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn check_finite(name: &str, value: f64) -> Result<(), ResolveError> {
     if value.is_finite() {
         Ok(())
     } else {
         Err(invalid(format!("{name} must be finite, got {value}")))
     }
+}
+
+/// Continuity tier checks shared by the session and read-only documents.
+pub(crate) fn validate_continuity_tiers(
+    short_gap_days: u32,
+    medium_gap_days: u32,
+    long_gap_days: u32,
+    medium_multiplier: f64,
+    long_multiplier: f64,
+) -> Result<(), ResolveError> {
+    if short_gap_days == 0 || short_gap_days >= medium_gap_days || medium_gap_days >= long_gap_days
+    {
+        return Err(invalid(
+            "continuity gap cut-points must satisfy 0 < short < medium < long".to_string(),
+        ));
+    }
+    for (name, value) in [("medium", medium_multiplier), ("long", long_multiplier)] {
+        if !value.is_finite() || value <= 0.0 || value > 1.0 {
+            return Err(invalid(format!(
+                "continuity {name} multiplier must be finite, positive and at most 1.0"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Structural validation beyond serde decoding: duplicate ids,
@@ -241,25 +288,7 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
     if spinal.cap < 0.0 || spinal.spent < 0.0 {
         return Err(invalid("spinal cap/spent must not be negative".to_string()));
     }
-    if spinal.set_factors.is_empty() || spinal.intensity_factors.is_empty() {
-        return Err(invalid(
-            "spinal set_factors/intensity_factors must be supplied (YAML policy, issue #105)"
-                .to_string(),
-        ));
-    }
-    for band in spinal
-        .set_factors
-        .iter()
-        .chain(spinal.intensity_factors.iter())
-    {
-        check_finite("spinal.band.max", band.max)?;
-        check_finite("spinal.band.factor", band.factor)?;
-        if band.factor < 0.0 {
-            return Err(invalid(
-                "spinal band factor must not be negative".to_string(),
-            ));
-        }
-    }
+    validate_spinal_bands(&spinal.set_factors, &spinal.intensity_factors)?;
     let volume = &input.constraints.volume;
     let mut groups: Vec<&str> = Vec::new();
     for group in &volume.groups {
@@ -397,29 +426,13 @@ fn validate_constraints(input: &ResolverInput) -> Result<(), ResolveError> {
     // order (insufficient, uncertain, disabled, report-only, then
     // relax-blocked / equals-fixed / applied). A fact that
     // disagrees with its own gates is malformed, never applied.
-    if m.continuity_short_gap_days == 0
-        || m.continuity_short_gap_days >= m.continuity_medium_gap_days
-        || m.continuity_medium_gap_days >= m.continuity_long_gap_days
-    {
-        return Err(invalid(
-            "modifiers continuity gap cut-points must satisfy 0 < short < medium < long"
-                .to_string(),
-        ));
-    }
-    for (name, value) in [
-        (
-            "modifiers.continuity_medium_multiplier",
-            m.continuity_medium_multiplier,
-        ),
-        (
-            "modifiers.continuity_long_multiplier",
-            m.continuity_long_multiplier,
-        ),
-    ] {
-        if value > 1.0 {
-            return Err(invalid(format!("{name} must not exceed 1.0")));
-        }
-    }
+    validate_continuity_tiers(
+        m.continuity_short_gap_days,
+        m.continuity_medium_gap_days,
+        m.continuity_long_gap_days,
+        m.continuity_medium_multiplier,
+        m.continuity_long_multiplier,
+    )?;
     check_finite(
         "modifiers.continuity_anchor_max_excess",
         m.continuity_anchor_max_excess,

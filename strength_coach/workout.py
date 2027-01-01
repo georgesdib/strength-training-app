@@ -698,6 +698,24 @@ def _summary_quality_stop(conn, workout_id: str) -> dict[str, Any]:
     }
 
 
+def _summary_spinal_week(
+    conn, for_date: str, context: RuleContext
+) -> tuple[str, Mapping[str, Any], float]:
+    """The session week's spinal cost and cap; core-owned when Rust is enabled."""
+    from strength_coach.prescribe import rust_spinal
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    if ResolverSettings.load(conn, for_date).rust_enabled:
+        facts = rust_spinal.read_only_spinal(conn, for_date)
+        return facts.week, facts.weekly_costs(), facts.cap
+    rule = load_document().rule("PRG-SPINE-001")
+    week = registry.iso_week(for_date)
+    weekly = registry.weekly_spinal_costs(rule, context).get(
+        week, {"cost": 0.0, "exercises": {}}
+    )
+    return week, weekly, float(registry.spinal_params(rule)["cap"])
+
+
 def _summary_special(
     conn,
     workout: Mapping[str, Any],
@@ -709,10 +727,7 @@ def _summary_special(
     context: RuleContext,
 ) -> dict[str, Any]:
     for_date = str(workout["for_date"])
-    rule = load_document().rule("PRG-SPINE-001")
-    costs = registry.weekly_spinal_costs(rule, context)
-    week = registry.iso_week(for_date)
-    weekly = costs.get(week, {"cost": 0.0, "exercises": {}})
+    week, weekly, weekly_cap = _summary_spinal_week(conn, for_date, context)
     heavy = heavy_spinal.compute(context.sets, on_date=for_date)
     demand_catalogue = demands_feature.load()
     power = monitoring.power_exposure(sets, entities, config)
@@ -724,7 +739,7 @@ def _summary_special(
             **monitoring.spinal_summary({week: weekly}, session_id),
             "week": week,
             "weekly_cost": float(weekly.get("cost", 0.0)),
-            "weekly_cap": float(registry.spinal_params(rule)["cap"]),
+            "weekly_cap": weekly_cap,
             "heavy_sets": heavy,
             "axial_demand": monitoring.axial_demand_counts(sets, demand_catalogue),
             "label": "ordinal exposure, not lumbar load",

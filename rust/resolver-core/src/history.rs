@@ -34,13 +34,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::dates::Date;
 use crate::input::{
     Candidate, ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands,
-    ContinuityCalibration, E1rmBasis, E1rmPolicy, E1rmQuality, E1rmSelector, HistoryInput,
-    HistorySet, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason, ProgressionDecision,
-    ResolverInput, SetFlag, SlotInput, VbtHistoryInput, VbtInput, VbtPolicy,
+    ContinuityCalibration, ContinuityPolicy, E1rmBasis, E1rmPolicy, E1rmQuality, E1rmSelector,
+    HistoryInput, HistorySet, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason,
+    ProgressionDecision, ResolverInput, SetFlag, SlotInput, VbtHistoryInput, VbtInput, VbtPolicy,
 };
 use crate::loads::round_down;
+use crate::read_only_history::ContinuityTiers;
 use crate::rir::WorkingRir;
 use crate::vbt_targets::{derive_vbt, VbtCalibration, VbtDerived};
+use crate::volume_history::HistoryCutoff;
 use crate::ResolveError;
 
 /// Median-absolute-deviation scale making MAD comparable to a
@@ -238,6 +240,28 @@ fn parse_date(value: &str, where_: &str) -> Result<Date, ResolveError> {
     })
 }
 
+/// Continuity policy range checks shared by both documents.
+pub(crate) fn validate_continuity_policy(
+    continuity: &ContinuityPolicy,
+) -> Result<(), ResolveError> {
+    if !continuity.confidence.is_finite()
+        || continuity.confidence <= 0.0
+        || continuity.confidence >= 1.0
+        || !continuity.max_ci_width.is_finite()
+        || continuity.max_ci_width < 0.0
+        || !continuity.factor_floor.is_finite()
+        || !(0.0..=1.0).contains(&continuity.factor_floor)
+        || !continuity.min_ratio.is_finite()
+        || !continuity.max_ratio.is_finite()
+        || continuity.min_ratio > continuity.max_ratio
+    {
+        return Err(invalid(
+            "history.continuity_policy is out of range".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_rows(rows: &[HistorySet], list: &str) -> Result<(), ResolveError> {
     let mut seen = BTreeSet::new();
     for row in rows {
@@ -342,22 +366,7 @@ fn validate(out: &ResolverInput) -> Result<Date, ResolveError> {
         ));
     }
     validate_vbt_policy(&history.vbt_policy)?;
-    let continuity = &history.continuity_policy;
-    if !continuity.confidence.is_finite()
-        || continuity.confidence <= 0.0
-        || continuity.confidence >= 1.0
-        || !continuity.max_ci_width.is_finite()
-        || continuity.max_ci_width < 0.0
-        || !continuity.factor_floor.is_finite()
-        || !(0.0..=1.0).contains(&continuity.factor_floor)
-        || !continuity.min_ratio.is_finite()
-        || !continuity.max_ratio.is_finite()
-        || continuity.min_ratio > continuity.max_ratio
-    {
-        return Err(invalid(
-            "history.continuity_policy is out of range".to_string(),
-        ));
-    }
+    validate_continuity_policy(&history.continuity_policy)?;
     let load_adjustment = &out.settings.load_adjustment;
     if !load_adjustment.lift_e1rm_tolerance.is_finite()
         || load_adjustment.lift_e1rm_tolerance <= 0.0
@@ -1385,32 +1394,68 @@ fn quantile(ordered: &[f64], q: f64) -> f64 {
 /// session (best working e1RM each day), banded by gap, with a
 /// bootstrap interval and the supplied gates. An under-powered
 /// band keeps the fixed multiplier with its reason stated.
-#[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
+/// The raw fields of one set the continuity fit reads.
+pub(crate) struct ContinuitySet<'a> {
+    pub exercise_id: &'a str,
+    pub date: &'a str,
+    pub load_kg: Option<f64>,
+    pub reps: Option<f64>,
+    pub rir: Option<f64>,
+    pub is_working_set: bool,
+}
+
+/// The canonical prescription fit, over the session document.
 fn derive_continuity(out: &ResolverInput, session_date: Date) -> ContinuityCalibration {
     let history = &out.history;
-    let policy = &history.continuity_policy;
-    let modifiers = &out.settings.modifiers;
+    fit_continuity(
+        history.continuity_sets.iter().map(|set| ContinuitySet {
+            exercise_id: &set.exercise_id,
+            date: &set.date,
+            load_kg: set.load_kg,
+            reps: set.reps,
+            rir: set.rir,
+            is_working_set: set.is_working_set,
+        }),
+        |exercise_id| applicable(history, exercise_id),
+        history.e1rm_policy.max_usable_reps,
+        &ContinuityTiers::from(&out.settings.modifiers),
+        &history.continuity_policy,
+        HistoryCutoff::ThroughDate(session_date),
+    )
+}
+
+#[allow(clippy::too_many_lines)] // one linear derivation, kept in reading order
+pub(crate) fn fit_continuity<'a>(
+    sets: impl Iterator<Item = ContinuitySet<'a>>,
+    e1rm_applicable: impl Fn(&str) -> bool,
+    max_usable_reps: u32,
+    tiers: &ContinuityTiers,
+    policy: &ContinuityPolicy,
+    cutoff: HistoryCutoff,
+) -> ContinuityCalibration {
     // Best working e1RM per (exercise, day).
     let mut days: BTreeMap<&str, BTreeMap<Date, f64>> = BTreeMap::new();
-    for set in &history.continuity_sets {
+    for set in sets {
         if !set.is_working_set {
             continue;
         }
-        let Some(date) = Date::parse_prefix(&set.date) else {
+        let Some(date) = Date::parse_prefix(set.date) else {
             continue;
         };
-        if date > session_date {
+        if !cutoff.includes(date) {
             continue;
         }
-        let Some((e1rm, _)) = set_e1rm(
-            set,
-            applicable(history, &set.exercise_id),
-            &history.e1rm_policy,
+        let Some(e1rm) = set_e1rm_kg(
+            set.load_kg,
+            set.reps,
+            set.rir,
+            e1rm_applicable(set.exercise_id),
+            max_usable_reps,
         ) else {
             continue;
         };
         let entry = days
-            .entry(set.exercise_id.as_str())
+            .entry(set.exercise_id)
             .or_default()
             .entry(date)
             .or_insert(e1rm);
@@ -1425,15 +1470,15 @@ fn derive_continuity(out: &ResolverInput, session_date: Date) -> ContinuityCalib
             let (previous_date, before) = pair[0];
             let (current_date, after) = pair[1];
             let gap = current_date.days_between(previous_date);
-            if gap < i64::from(modifiers.continuity_short_gap_days)
+            if gap < i64::from(tiers.short_gap_days)
                 || gap > i64::from(policy.max_gap_days)
                 || before <= 0.0
             {
                 continue;
             }
             let band = match gap {
-                gap if gap >= i64::from(modifiers.continuity_long_gap_days) => 2,
-                gap if gap >= i64::from(modifiers.continuity_medium_gap_days) => 1,
+                gap if gap >= i64::from(tiers.long_gap_days) => 2,
+                gap if gap >= i64::from(tiers.medium_gap_days) => 1,
                 _ => 0,
             };
             let ratio = after / before;
@@ -1450,11 +1495,7 @@ fn derive_continuity(out: &ResolverInput, session_date: Date) -> ContinuityCalib
     let mut rng = SplitMix64 {
         state: policy.seed as u64,
     };
-    let fixed = [
-        1.0,
-        modifiers.continuity_medium_multiplier,
-        modifiers.continuity_long_multiplier,
-    ];
+    let fixed = [1.0, tiers.medium_multiplier, tiers.long_multiplier];
     let mut bands: Vec<ContinuityBandEstimate> = Vec::new();
     for (band, values) in returns.iter().enumerate() {
         let n = values.len();

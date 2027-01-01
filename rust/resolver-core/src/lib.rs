@@ -84,6 +84,7 @@ pub mod output;
 pub mod prepare;
 pub mod programme;
 pub mod read_only_context;
+pub mod read_only_history;
 pub mod read_only_volume;
 pub mod resolve;
 pub mod rir;
@@ -331,6 +332,28 @@ pub fn derive_deload_document(document: &DeloadDocument) -> Result<DerivedDeload
 pub fn run_deload_document_json(json: &str) -> Result<DerivedDeload, ErrorDocument> {
     let document = parse_deload_document(json).map_err(ErrorDocument::from)?;
     derive_deload_document(&document).map_err(ErrorDocument::from)
+}
+
+/// Narrow weekly spinal-cost document in, facts or typed error out.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_read_only_spinal_json(
+    json: &str,
+) -> Result<read_only_history::ReadOnlySpinalOutput, ErrorDocument> {
+    let document = parse_versioned(json).map_err(ErrorDocument::from)?;
+    read_only_history::derive_spinal(&document).map_err(ErrorDocument::from)
+}
+
+/// Narrow continuity document in, calibration or typed error out.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_read_only_continuity_json(
+    json: &str,
+) -> Result<read_only_history::ReadOnlyContinuityOutput, ErrorDocument> {
+    let document = parse_versioned(json).map_err(ErrorDocument::from)?;
+    read_only_history::derive_continuity(&document).map_err(ErrorDocument::from)
 }
 
 /// Parse and derive the narrow read-only programme and injury context.

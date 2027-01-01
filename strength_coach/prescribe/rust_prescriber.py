@@ -309,6 +309,20 @@ def run_rust_volume_cli(
     return _run_rust_process(cli_path, timeout_seconds, document, "--volume-only")
 
 
+def run_rust_spinal_cli(
+    cli_path: str, timeout_seconds: int, document: Mapping[str, Any]
+) -> dict:
+    """Run the core weekly spinal-cost derivation only."""
+    return _run_rust_process(cli_path, timeout_seconds, document, "--spinal-only")
+
+
+def run_rust_continuity_cli(
+    cli_path: str, timeout_seconds: int, document: Mapping[str, Any]
+) -> dict:
+    """Run the core continuity calibration only."""
+    return _run_rust_process(cli_path, timeout_seconds, document, "--continuity-only")
+
+
 def _cli_error_detail(stdout: str) -> str | None:
     try:
         decoded = json.loads(stdout)

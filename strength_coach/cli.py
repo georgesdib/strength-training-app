@@ -2736,16 +2736,23 @@ def _cmd_continuity(args) -> int:
     try:
         conn = store.connection
         on_date = args.date or datetime.date.today().isoformat()
-        context = RuleContext.from_store(conn, end=on_date)
-        thresholds = prescribe_config.Thresholds.load()
-        report = continuity_calibration.compute(
-            context.sets,
-            short_days=thresholds.continuity_short_days,
-            medium_days=thresholds.continuity_medium_days,
-            long_days=thresholds.continuity_long_days,
-            medium_multiplier=thresholds.continuity_medium_multiplier,
-            long_multiplier=thresholds.continuity_long_multiplier,
-        )
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+        if ResolverSettings.load(conn, on_date).rust_enabled:
+            from strength_coach.prescribe import rust_continuity
+
+            report = rust_continuity.read_only_continuity(conn, on_date)
+        else:
+            context = RuleContext.from_store(conn, end=on_date)
+            thresholds = prescribe_config.Thresholds.load()
+            report = continuity_calibration.compute(
+                context.sets,
+                short_days=thresholds.continuity_short_days,
+                medium_days=thresholds.continuity_medium_days,
+                long_days=thresholds.continuity_long_days,
+                medium_multiplier=thresholds.continuity_medium_multiplier,
+                long_multiplier=thresholds.continuity_long_multiplier,
+            )
     finally:
         store.close()
     print(f"continuity calibration as of {on_date}: {report.n_total} returns; "

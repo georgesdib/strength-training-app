@@ -1,6 +1,6 @@
 //! `resolver-cli`: thin JSON stdin -> JSON stdout shell over `resolver-core`.
 //!
-//! Five modes, one binary (the server's `rust_resolver.cli_path` names it for all):
+//! Seven modes, one binary (the server's `rust_resolver.cli_path` names it for all):
 //!
 //! * **Full resolve** (no arguments): one session document on stdin, one output
 //!   document on stdout, then exit. This is the prescription path; a long selection
@@ -10,6 +10,8 @@
 //! * **`--context-only`**: the narrow programme/injury context document on stdin, the core-derived context on stdout.
 //! * **`--volume-only`**: the narrow read-only volume-history document on stdin,
 //!   the derived volume/under-MEV/exposure facts on stdout; no selection search runs.
+//! * **`--spinal-only`** / **`--continuity-only`** (issue #145): the narrow weekly
+//!   spinal-cost and continuity-calibration documents. Read-only.
 //! * **`--deload-only`**: the narrow deload-only document (issue #126 item 1) on stdin,
 //!   the structured deload facts on stdout. Read-only: no selection search runs. The
 //!   programme header uses this one-shot mode through the Python adapter.
@@ -28,6 +30,8 @@ enum Mode {
     DeloadOnly,
     ContextOnly,
     VolumeOnly,
+    SpinalOnly,
+    ContinuityOnly,
 }
 
 fn main() -> ExitCode {
@@ -38,9 +42,11 @@ fn main() -> ExitCode {
         [arg] if arg == "--deload-only" => Mode::DeloadOnly,
         [arg] if arg == "--context-only" => Mode::ContextOnly,
         [arg] if arg == "--volume-only" => Mode::VolumeOnly,
+        [arg] if arg == "--spinal-only" => Mode::SpinalOnly,
+        [arg] if arg == "--continuity-only" => Mode::ContinuityOnly,
         _ => {
             eprintln!(
-                "usage: resolver-cli [--vbt-only | --deload-only | --context-only | --volume-only]"
+                "usage: resolver-cli [--vbt-only | --deload-only | --context-only | --volume-only | --spinal-only | --continuity-only]"
             );
             return ExitCode::from(2);
         }
@@ -68,6 +74,14 @@ fn main() -> ExitCode {
             Err(error) => (serde_json::to_string(&error), 2),
         },
         Mode::VolumeOnly => match resolver_core::run_read_only_volume_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::SpinalOnly => match resolver_core::run_read_only_spinal_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::ContinuityOnly => match resolver_core::run_read_only_continuity_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
         },

@@ -134,9 +134,9 @@ export (adapter) → input document (JSON, schema v26)
   or volume), and the core returns typed facts with no selection search.
   Tolerated-session and monitoring/review analytics stay Python display
   output. A missing binary, timeout or core rejection fails clear;
-  flag-off is unchanged. Remaining #145 items (weekly spinal cost/cap
-  and continuity calibration) are the next
-  dependent stack; the review back-pattern prompt is a display-only
+  flag-off is unchanged. The weekly spinal cost/cap and
+  continuity-calibration follow-up is below; the review back-pattern
+  prompt is a display-only
   `latest_symptom` read, not a core-owned fact. Build/deploy:
   `rust/README.md`
   ("Read-only programme and injury context (issue #145)") — the same
@@ -158,6 +158,27 @@ export (adapter) → input document (JSON, schema v26)
   timeout, incompatible schema or malformed output fails clear; flag-off is
   unchanged. Build/deploy: `rust/README.md` ("Read-only volume, under-MEV and
   exposure facts (issue #145)") — the same binary, nothing extra to install.
+- Read-only weekly spinal cost/cap and continuity-calibration facts flag-on
+  come from the same binary through `resolver-cli --spinal-only` and
+  `--continuity-only` over narrow documents (issue #145): the spinal document
+  carries the current ISO week's clean working sets through the date, exercise
+  classification, resolved spinal policy and effective cap/factors; the core
+  runs the shared `volume_history::weekly_spinal` derivation and returns week,
+  cost, cap, per-(session, exercise) contributions and unknown-cost exercises.
+  The continuity document carries every clean working set through the date,
+  e1RM applicability, profile-resolved tiers and calibration policy; the core
+  runs the shared `history::fit_continuity` derivation and returns `n_total`,
+  `applied` and band outcomes. The spinal read-only cutoff includes the date
+  (the prescription path keeps before-date); continuity is inclusive on both.
+  Flag-on workout summary and critique facts use the core spinal week/cap and
+  flag-on `/api/continuity` and the CLI continuity report use the core fit;
+  effective profile settings apply there, core statuses report as the existing
+  `ok`, and the `save_allow_relax_fixed` write stays adapter-side. No candidate
+  pools, slots, dwell, DUP, VBT, deload decision or other resolver state
+  travel, the exporter never calls `build_document`, and malformed/incompatible
+  output or a missing binary fails clear; flag-off is unchanged. Build/deploy:
+  `rust/README.md` ("Read-only weekly spinal cost and continuity calibration
+  (issue #145)") — the same binary, nothing extra to install.
 
 ## 2. YAML config authority
 

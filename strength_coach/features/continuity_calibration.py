@@ -24,6 +24,11 @@ import pandas as pd
 
 from strength_coach.utils import config_io
 
+NOTE = (
+    "Fixed continuity remains the fallback; a calibrated factor is used only when "
+    "the band has enough returns and a tight bootstrap interval."
+)
+
 
 @dataclass(frozen=True)
 class CalibrationConfig:
@@ -337,8 +342,5 @@ def compute(
         bands=bands,
         n_total=n_total,
         applied=any(estimate.applied for estimate in bands.values()),
-        note=(
-            "Fixed continuity remains the fallback; a calibrated factor is used only when "
-            "the band has enough returns and a tight bootstrap interval."
-        ),
+        note=NOTE,
     )

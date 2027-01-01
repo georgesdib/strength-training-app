@@ -175,8 +175,10 @@ Three layers, one dependency direction:
 2. **`resolver-cli`** — thin binary, one-shot modes: full session
    document, `--vbt-only` (VBT calibration), `--deload-only`
    (read-only deload facts; below), `--context-only` (read-only
-   programme and active-injury context; below) and `--volume-only`
-   (read-only volume/under-MEV/exposure facts; below), each JSON on stdin -> one JSON
+   programme and active-injury context; below), `--volume-only`
+   (read-only volume/under-MEV/exposure facts; below), `--spinal-only`
+   and `--continuity-only` (read-only weekly spinal cost/cap and
+   continuity calibration; below), each JSON on stdin -> one JSON
    document on stdout with typed error documents and documented exit
    codes below.
 3. **Python adapter (flagged prescriber)** —
@@ -960,8 +962,12 @@ selection search). `--context-only` takes the narrow programme/injury
 context document and prints the core-derived context facts (read-only, no
 selection search). `--volume-only` takes the narrow read-only volume-history
 document and prints the core-derived weekly volume, under-MEV and exposure
-facts (read-only, no selection search). Without any option the CLI resolves the full
-session input as before.
+facts (read-only, no selection search). `--spinal-only` takes the narrow
+weekly spinal-cost document and prints the core-derived week cost, cap,
+contributions and unknown-cost exercises (read-only, no selection search).
+`--continuity-only` takes the narrow continuity document and prints the
+core-derived calibration bands (read-only, no selection search). Without any
+option the CLI resolves the full session input as before.
 
 | Exit | Meaning | Stdout |
 |---|---|---|
@@ -1121,6 +1127,58 @@ keeps descriptive analytics that are not part of that decision contract
 coverage/session diagnostics, advisories). A missing binary, timeout,
 non-zero exit, incompatible schema version or malformed output fails closed;
 there is no Python fallback flag-on, and flag-off behaviour is unchanged.
+
+
+## Read-only weekly spinal cost and continuity calibration (issue #145)
+
+Read-only surfaces that report weekly spinal cost/cap or the continuity
+calibration do not build a prescription document. Two narrow documents
+share the current schema version (v26) and introduce no new policy or
+owner: every field is a slimmed projection of a field the full session
+document already carries. The exporter never calls `build_document`.
+
+- **Weekly spinal cost** — `rust_export.build_read_only_spinal_document`
+  carries the current ISO week's clean working sets through the date
+  (set/session/exercise/date/load/reps/RIR/working flag), the
+  classification of the exercises in them (`pattern`,
+  `high_fatigue_spinal`, taxonomy `spinal_cost`, e1RM applicability),
+  `max_usable_reps`, the resolved spinal policy (rule costs merged with
+  profile overrides, excluded patterns) and the effective cap and band
+  factors. The core runs the shared `volume_history::weekly_spinal`
+  derivation — the one `prepare` uses — over it and returns the ISO
+  `week`, `cost`, `cap`, per-(session, exercise) `contributions` (sets,
+  intensity, base cost, factors and cost) and `unknown_cost_exercises`
+  (high-fatigue work left uncounted for lack of a base cost). The
+  read-only cutoff includes the as-of date; the prescription path keeps
+  its before-date cutoff, so work on the session date is counted by a
+  read-only report and replaced by a plan.
+- **Continuity calibration** —
+  `rust_export.build_read_only_continuity_document` carries every clean
+  working set through the date (returns are estimated from old gaps, so
+  no window bounds it), e1RM applicability, `max_usable_reps`, the
+  profile-resolved gap cut-points and fixed multipliers and the
+  calibration policy. The core runs the shared `history::fit_continuity`
+  derivation — the one `prepare` uses — and returns `n_total`, `applied`
+  and the short/medium/long band outcomes (`n`, median, bootstrap CI,
+  fixed and effective factor, status, applied, reason). The fit includes
+  the as-of date on both paths.
+
+The shells are `resolver-cli --spinal-only` and `--continuity-only` (one
+narrow document on stdin, one facts document on stdout, then exit); the
+Python adapters are `strength_coach/prescribe/rust_spinal.py` and
+`rust_continuity.py`, over the shared dispatch in `rust_read_only.py`.
+With `rust_resolver.enabled` on, the workout summary and critique facts
+take the week's cost/cap from `--spinal-only` (so the effective profile
+spinal cap/costs/factors apply), and `/api/continuity` and the CLI
+continuity report take the fit from `--continuity-only` (so the
+effective profile continuity settings apply; core statuses
+`applied`/`equals_fixed`/`relax_blocked` are reported as the existing
+`ok`). The Python `weekly_spinal_cap` rule predicate and prescription
+engine helpers still compute spinal cost and the continuity fit for the
+flag-off path, and retrospective model validation remains a Python
+diagnostic. A missing binary, timeout, non-zero exit, incompatible schema
+version or malformed output fails closed; there is no Python fallback
+flag-on, and flag-off behaviour is unchanged.
 
 
 ## Fixtures

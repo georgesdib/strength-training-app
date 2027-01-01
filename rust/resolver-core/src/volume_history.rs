@@ -36,10 +36,11 @@ use crate::history;
 use crate::input::{
     BandFactor, BreakRow, BudgetPolicy, ExemptionRow, ExposureGroupFact, ExposurePolicy,
     ExposureSignal, GroupSets, HistorySet, IndirectCredit, LandmarkPolicy, LandmarkStatus,
-    LedgerCoverage, ResolverInput, SetAccounting, UnderMevGroup, VolumeLedgerPolicy,
+    LedgerCoverage, ResolverInput, SetAccounting, SpinalPolicy, UnderMevGroup, VolumeLedgerPolicy,
     MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::prepare;
+use crate::read_only_history::SpinalContribution;
 use crate::read_only_volume::{
     ReadOnlyExposureFacts, ReadOnlyVolumeDocument, ReadOnlyVolumeGroupFact, ReadOnlyVolumeInjury,
     ReadOnlyVolumeInjuryRegion, ReadOnlyVolumeOutput, ReadOnlyVolumeProjection, ReadOnlyVolumeSet,
@@ -468,6 +469,22 @@ fn validate_derivation_policy(facts: &OwnedFacts) -> Result<Date, ResolveError> 
     Ok(day)
 }
 
+/// Spinal policy checks shared by the session and read-only documents.
+pub(crate) fn validate_spinal_policy(policy: &SpinalPolicy) -> Result<(), ResolveError> {
+    for (exercise_id, cost) in &policy.costs {
+        check_non_negative_finite(&format!("spinal.costs.{exercise_id}"), *cost)?;
+    }
+    let mut excluded = BTreeSet::new();
+    for pattern in &policy.excluded_patterns {
+        if pattern.is_empty() || !excluded.insert(pattern.as_str()) {
+            return Err(invalid(format!(
+                "volume policy spinal.excluded_patterns repeats or empties {pattern:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Full-document policy checks beyond the shared derivation facts: spinal
 /// policy, supplied constraint/MRV ordering and the two spinal policy readers.
 #[allow(clippy::too_many_lines)] // one exhaustive full-document validation table
@@ -478,17 +495,7 @@ fn validate_policy(out: &ResolverInput, facts: &OwnedFacts) -> Result<Date, Reso
     let policy = &volume.policy;
     let ledger = &policy.volume;
 
-    for (exercise_id, cost) in &policy.spinal.costs {
-        check_non_negative_finite(&format!("spinal.costs.{exercise_id}"), *cost)?;
-    }
-    let mut excluded = BTreeSet::new();
-    for pattern in &policy.spinal.excluded_patterns {
-        if pattern.is_empty() || !excluded.insert(pattern.as_str()) {
-            return Err(invalid(format!(
-                "volume policy spinal.excluded_patterns repeats or empties {pattern:?}"
-            )));
-        }
-    }
+    validate_spinal_policy(&policy.spinal)?;
     for (exercise_id, projection) in &volume.exercise_projection {
         if let Some(cost) = projection.spinal_cost {
             check_non_negative_finite(
@@ -1149,10 +1156,71 @@ fn band_factor(value: Option<f64>, bands: &[BandFactor]) -> f64 {
     1.0
 }
 
+/// Which sets of the current ISO week count.
+///
+/// Prescription runs before the session, so same-date work is what
+/// the plan replaces; a read-only surface reports completed work and
+/// counts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HistoryCutoff {
+    BeforeDate(Date),
+    ThroughDate(Date),
+}
+
+impl HistoryCutoff {
+    pub(crate) fn date(self) -> Date {
+        match self {
+            Self::BeforeDate(day) | Self::ThroughDate(day) => day,
+        }
+    }
+
+    pub(crate) fn includes(self, date: Date) -> bool {
+        match self {
+            Self::BeforeDate(day) => date < day,
+            Self::ThroughDate(day) => date <= day,
+        }
+    }
+}
+
+/// The raw fields of one working set the spinal derivation reads.
+pub(crate) struct SpinalSet<'a> {
+    pub session_id: &'a str,
+    pub exercise_id: &'a str,
+    pub date: Date,
+    pub load_kg: Option<f64>,
+    pub reps: Option<f64>,
+    pub rir: Option<f64>,
+}
+
+/// One exercise's spinal classification.
+pub(crate) struct SpinalClass<'a> {
+    pub pattern: Option<&'a str>,
+    pub high_fatigue_spinal: bool,
+    pub spinal_cost: Option<f64>,
+    pub e1rm_applicable: bool,
+}
+
+/// Resolved spinal policy, borrowed from whichever document supplied it.
+pub(crate) struct SpinalRules<'a> {
+    pub policy: &'a SpinalPolicy,
+    pub set_factors: &'a [BandFactor],
+    pub intensity_factors: &'a [BandFactor],
+    pub max_usable_reps: u32,
+}
+
+/// The weekly total with its (session, exercise) breakdown.
+pub(crate) struct WeeklySpinal {
+    pub cost: f64,
+    /// In (session, exercise) order, the order `cost` accumulates in.
+    pub contributions: Vec<SpinalContribution>,
+    /// High-fatigue work left uncounted because no base cost is known.
+    pub unknown_cost: BTreeSet<String>,
+}
+
 /// Spinal week, prior cost/mix and spent: one derivation.
 ///
-/// Prior exposures are this ISO week's working sets before the
-/// session date, grouped by (session, exercise). An exposure
+/// Exposures are this ISO week's working sets up to the
+/// cutoff, grouped by (session, exercise). An exposure
 /// counts only for high-fatigue-spinal work whose pattern is
 /// not excluded and whose base cost is known (policy cost
 /// first, taxonomy cost second); unknown cost never reads as
@@ -1163,25 +1231,36 @@ fn band_factor(value: Option<f64>, bands: &[BandFactor]) -> f64 {
 /// excluded from the mean and does not poison it. Per-set
 /// e1RM derives from the history e1RM policy/applicability.
 /// Mix counts exposures per exercise, sorted by exercise id.
-fn derive_spinal(out: &mut ResolverInput, frame: &[SpinalFrameSet], day: Date) {
-    let monday = day.monday();
+pub(crate) fn weekly_spinal<'a>(
+    sets: impl Iterator<Item = SpinalSet<'a>>,
+    class_of: impl Fn(&str) -> Option<SpinalClass<'a>>,
+    rules: &SpinalRules<'_>,
+    cutoff: HistoryCutoff,
+) -> WeeklySpinal {
+    let monday = cutoff.date().monday();
     // (session, exercise) -> (sets, intensity sum, intensity count, poisoned)
     let mut groups: BTreeMap<(&str, &str), (u32, f64, u32, bool)> = BTreeMap::new();
-    for row in frame {
-        if row.date < monday || row.date >= day {
+    for row in sets {
+        if row.date < monday || !cutoff.includes(row.date) {
             continue;
         }
         let entry = groups
-            .entry((row.set.session_id.as_str(), row.set.exercise_id.as_str()))
+            .entry((row.session_id, row.exercise_id))
             .or_insert((0, 0.0, 0, false));
         entry.0 += 1;
-        if row.set.load_kg == Some(0.0) {
+        if row.load_kg == Some(0.0) {
             continue;
         }
-        let applicable = history::applicable(&out.history, &row.set.exercise_id);
-        let e1rm = history::set_e1rm(&row.set, applicable, &out.history.e1rm_policy);
-        match (row.set.load_kg, e1rm) {
-            (Some(load), Some((kg, _))) if kg != 0.0 => {
+        let applicable = class_of(row.exercise_id).is_some_and(|class| class.e1rm_applicable);
+        let e1rm = history::set_e1rm_kg(
+            row.load_kg,
+            row.reps,
+            row.rir,
+            applicable,
+            rules.max_usable_reps,
+        );
+        match (row.load_kg, e1rm) {
+            (Some(load), Some(kg)) if kg != 0.0 => {
                 entry.1 += load / kg;
                 entry.2 += 1;
             }
@@ -1191,49 +1270,103 @@ fn derive_spinal(out: &mut ResolverInput, frame: &[SpinalFrameSet], day: Date) {
         }
     }
 
-    let spinal = &out.volume.policy.spinal;
-    let mut prior_cost = 0.0;
-    let mut mix: BTreeMap<&str, u32> = BTreeMap::new();
-    for ((_session, exercise_id), (sets, intensity_sum, intensity_count, poisoned)) in &groups {
-        let Some(projection) = out.volume.exercise_projection.get(*exercise_id) else {
+    let mut week = WeeklySpinal {
+        cost: 0.0,
+        contributions: Vec::new(),
+        unknown_cost: BTreeSet::new(),
+    };
+    for ((session_id, exercise_id), (sets, intensity_sum, intensity_count, poisoned)) in groups {
+        let Some(class) = class_of(exercise_id) else {
             continue;
         };
-        if !projection.high_fatigue_spinal {
+        if !class.high_fatigue_spinal {
             continue;
         }
-        if projection
-            .pattern
-            .as_ref()
-            .is_some_and(|pattern| spinal.excluded_patterns.contains(pattern))
-        {
+        if class.pattern.is_some_and(|pattern| {
+            rules
+                .policy
+                .excluded_patterns
+                .iter()
+                .any(|excluded| excluded == pattern)
+        }) {
             continue;
         }
-        let base = spinal
+        let base = rules
+            .policy
             .costs
-            .get(*exercise_id)
+            .get(exercise_id)
             .copied()
-            .or(projection.spinal_cost);
-        let Some(base) = base else {
+            .or(class.spinal_cost);
+        let Some(base_cost) = base else {
+            week.unknown_cost.insert(exercise_id.to_string());
             continue;
         };
-        let intensity = if *poisoned || *intensity_count == 0 {
+        let intensity = if poisoned || intensity_count == 0 {
             None
         } else {
-            Some(intensity_sum / f64::from(*intensity_count))
+            Some(intensity_sum / f64::from(intensity_count))
         };
-        let factor = band_factor(Some(f64::from(*sets)), &out.constraints.spinal.set_factors)
-            * band_factor(intensity, &out.constraints.spinal.intensity_factors);
-        prior_cost += base * factor;
-        *mix.entry(exercise_id).or_insert(0) += 1;
+        let set_factor = band_factor(Some(f64::from(sets)), rules.set_factors);
+        let intensity_factor = band_factor(intensity, rules.intensity_factors);
+        let cost = base_cost * (set_factor * intensity_factor);
+        week.cost += cost;
+        week.contributions.push(SpinalContribution {
+            session_id: session_id.to_string(),
+            exercise_id: exercise_id.to_string(),
+            sets,
+            intensity,
+            base_cost,
+            set_factor,
+            intensity_factor,
+            cost,
+        });
+    }
+    week
+}
+
+/// The prescription path's reading of [`weekly_spinal`]: work before
+/// the session date, written into both spinal readers.
+fn derive_spinal(out: &mut ResolverInput, frame: &[SpinalFrameSet], day: Date) {
+    let week = weekly_spinal(
+        frame.iter().map(|row| SpinalSet {
+            session_id: &row.set.session_id,
+            exercise_id: &row.set.exercise_id,
+            date: row.date,
+            load_kg: row.set.load_kg,
+            reps: row.set.reps,
+            rir: row.set.rir,
+        }),
+        |exercise_id| {
+            out.volume
+                .exercise_projection
+                .get(exercise_id)
+                .map(|projection| SpinalClass {
+                    pattern: projection.pattern.as_deref(),
+                    high_fatigue_spinal: projection.high_fatigue_spinal,
+                    spinal_cost: projection.spinal_cost,
+                    e1rm_applicable: history::applicable(&out.history, exercise_id),
+                })
+        },
+        &SpinalRules {
+            policy: &out.volume.policy.spinal,
+            set_factors: &out.constraints.spinal.set_factors,
+            intensity_factors: &out.constraints.spinal.intensity_factors,
+            max_usable_reps: out.history.e1rm_policy.max_usable_reps,
+        },
+        HistoryCutoff::BeforeDate(day),
+    );
+    let mut mix: BTreeMap<String, u32> = BTreeMap::new();
+    for contribution in week.contributions {
+        *mix.entry(contribution.exercise_id).or_insert(0) += 1;
     }
 
-    out.constraints.spinal.spent = prior_cost;
+    out.constraints.spinal.spent = week.cost;
     out.trims.spinal.week = day.iso_week_label();
-    out.trims.spinal.prior_cost = prior_cost;
+    out.trims.spinal.prior_cost = week.cost;
     out.trims.spinal.prior_mix = mix
         .into_iter()
         .map(|(exercise_id, exposures)| crate::input::SpinalMixEntry {
-            exercise_id: exercise_id.to_string(),
+            exercise_id,
             exposures,
         })
         .collect();
