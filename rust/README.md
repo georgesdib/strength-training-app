@@ -24,7 +24,7 @@ automatic load-stack cap (issue #96 PR B), and
 the corpus harness (which retains an offline independent validity tester). Loads
 are computed **once, for the winning assignment only** — never inside
 search evaluation (benchmark constraint). Unknown e1RM is a null load
-  plus `needs_load_basis`, never invented. Schema version is **27**
+  plus `needs_load_basis`, never invented. Schema version is **28**
   (issue #153: core-owned final spinal week in the output diagnostics;
   v26 optional exact load catalogue, issue #137; v25 output adapter
   facts and VBT targets; v24 explicit accessory-only minimum shape;
@@ -472,7 +472,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 27 (`schema_version: 27`). Unknown versions are rejected with
+Schema version 28 (`schema_version: 28`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -514,7 +514,7 @@ injury ceiling, because the back-flare stage owns that region's response.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `27`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `28`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `calendar` | object | Raw calendar facts: block anchor, last session, block-window session/measured-override dates, active break intervals, competition date and the long-break threshold. The core derives the block week and competition window from these (schema v18, issue #98 PR 1). |
 | `slots` | array | Slots in template order. |
@@ -656,7 +656,7 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `27`. |
+| `schema_version` | Output version, currently `28`. |
 | `load_catalogue` / `load_catalogue_error` | Exact load catalogue (schema v26, issue #137), resolved output only: `load_catalogue` is the `load-catalogue/v2` table (grid reps 1-20 x RIR 0-5; per exercise availability + typed refusal reason, essential/accessory load + effective-RIR cells — scalar broadcast or row-major table, accessory omitted when identical to essential — set cap/delta, erector dose, VBT targets by rep count) when the request asked for one and derivation succeeded, else null. `load_catalogue_error` is the typed best-effort failure (`catalogue_request_invalid`/`catalogue_derivation_failed`) beside a resolved plan, else null. Cells state exactly what the forced-substitution path prescribes (DUP/under-MEV/deload/per-lift/injury-ceiling/trims/technique/minimum/time-fit/top-set never apply to a forced pick, so they never apply to a cell; back-flare hold/dose, continuity and the load-stack floor do). |
 | `adapter` | Core-derived adapter facts (schema v25). `candidates[]` carries each slot candidate's `slot_id`, `exercise_id`, `suitability`, `vetoed`, `pattern_disabled`, `injury_excluded`, `e1rm_basis` and `load_fact` for conversion. `vbt` carries the core's VBT target calibration: `window_days`, `full` and optional `recent` frames (`targets`, `excluded`, `params`, `notes`). Python conversion and target stamping use these; they do not re-derive them. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
@@ -742,7 +742,7 @@ input document itself is not persisted; only its hash travels.
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[27]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[28]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -755,7 +755,13 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `27`.
+- One integer `schema_version` for input and output; currently `28`.
+  Schema v28: optional `deload.frozen_decision`, the decision an issued plan was
+  prescribed under (its `diagnostics.deload` without the run counts). The adapter
+  sends it only for a swap or addition to that plan, with `deload.schedule.presentation:
+  none`; any other presentation is invalid input. It reduces load only, because the
+  changed item's sets and RIR already include the deload or are the athlete's own.
+  The offline catalogue applies the build's decision the same way, per cell and scope.
   Schema v27: output `diagnostics.spinal_week` — the core's final
   weekly spinal exposure for the emitted session (week, scaled cost
   at final sets, cap, exposure mix), so flag-on finalisation and
@@ -969,7 +975,7 @@ One JSON document stdin → one JSON document stdout: real selection
 plus P2 loads/structure and programme shaping. Human diagnostics to stderr; stdout always
 machine-readable. `--vbt-only` takes the narrow VBT input
 (`schema/vbt-input.schema.json`: session date plus VBT rows and the
-e1RM/VBT policies) and prints `{"schema_version": 27, "vbt": ...}`
+e1RM/VBT policies) and prints `{"schema_version": 28, "vbt": ...}`
 (the calibration-only document). `--deload-only` takes the narrow
 deload document and prints the structured deload facts (read-only, no
 selection search). `--context-only` takes the narrow programme/injury

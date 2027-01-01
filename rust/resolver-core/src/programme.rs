@@ -851,15 +851,20 @@ pub fn reduce_slot(
     let mut deload_changed_load = false;
     let mut deload_rir_capped = false;
     let mut effective_rir = bumped_rir;
+    // A frozen or catalogue decision reduces load only: the sets
+    // and RIR it is asked to solve already carry the deload.
+    let shape_in_scope = in_scope && !input.deload.load_only;
     if in_scope {
-        // One-way floor: a 1-set item stays at 1 even when the
-        // configured floor is 2; the reduction never raises sets.
-        sets = continuity_sets.min(
-            deload_cfg
-                .minimum_sets
-                .max(continuity_sets.saturating_sub(deload_cfg.set_reduction)),
-        );
-        deload_changed_sets = sets != continuity_sets;
+        if shape_in_scope {
+            // One-way floor: a 1-set item stays at 1 even when the
+            // configured floor is 2; the reduction never raises sets.
+            sets = continuity_sets.min(
+                deload_cfg
+                    .minimum_sets
+                    .max(continuity_sets.saturating_sub(deload_cfg.set_reduction)),
+            );
+            deload_changed_sets = sets != continuity_sets;
+        }
         // Most restrictive single factor: compare the deload
         // multiplier with the cumulative factor already applied to
         // this item's load. On the e1RM path that is adjusted/basis
@@ -879,7 +884,7 @@ pub fn reduce_slot(
             deload_ratio = deload_cfg.load_multiplier / prior;
             deload_changed_load = candidate.loadable && !slot.scheme.power;
         }
-        if let Some(rir) = effective_rir {
+        if let Some(rir) = effective_rir.filter(|_| shape_in_scope) {
             // Saturating add: a deload raises headroom within
             // the working scale, never onto the warm-up
             // sentinel. The capped flag still judges the

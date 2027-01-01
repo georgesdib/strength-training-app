@@ -4871,6 +4871,7 @@ def _resolve_replacement_rust(
     essential: bool,
     order_index: int,
     props: Mapping[str, Any],
+    plan: Mapping[str, Any],
 ) -> tuple[PrescriptionItem, tuple[str, ...], dict[str, Any]]:
     """Flag-on substitution/addition through the Rust core (issue #88 B).
 
@@ -4891,28 +4892,6 @@ def _resolve_replacement_rust(
     entity = props
     if store.taxonomy is not None:
         entity = store.taxonomy.entities.get(exercise_id, props)
-    registry = pattern_registry.registry_from_config(
-        getattr(store.config, "patterns", None),
-        entities=(
-            store.taxonomy.entities if store.taxonomy is not None else None
-        ),
-    )
-    power = registry.is_power_pattern(
-        str(entity.get("pattern")) if entity.get("pattern") else None
-    )
-    slot = templates.Slot(
-        id=f"swap-{order_index}",
-        sets=int(sets),
-        reps_low=int(reps_low),
-        reps_high=int(reps_high),
-        rir_low=rir_target,
-        rir_high=rir_target,
-        rest_s=rest_s,
-        essential=bool(essential),
-        load_source="e1rm",
-        default_exercise=exercise_id, members=(exercise_id,),
-        power=power,
-    )
     item, warnings, vbt_result = rust_prescriber.resolve_forced_exercise(
         conn,
         store=store,
@@ -4928,7 +4907,7 @@ def _resolve_replacement_rust(
         essential=bool(essential),
         order_index=int(order_index),
         entity=entity,
-        flare_policy=_resolve_flare_policy(slot, entity, power, context),
+        deload_decision=rust_prescriber.plan_deload_decision(plan),
     )
     pending: list[Any] = []
     if vbt_result is None:
@@ -4961,6 +4940,7 @@ def resolve_replacement(
     rest_s: int | None,
     essential: bool,
     order_index: int,
+    plan: Mapping[str, Any],
 ) -> tuple[PrescriptionItem, tuple[str, ...], dict[str, Any]]:
     """Re-solve one swapped exercise through the normal prescription solver.
 
@@ -4970,7 +4950,8 @@ def resolve_replacement(
 
     With `rust_resolver.enabled` on, the forced exercise is load-solved
     by the Rust core instead (issue #88 part B) and any failure raises
-    `ResolverBuildError` — no Python fallback. Flag off, the Python
+    `ResolverBuildError` — no Python fallback. The core also applies the
+    load reduction of the deload `plan` was issued under. Flag off, the Python
     solver below is byte-identical to before.
     """
     resolved = settings_profile.feature_settings(conn, for_date)
@@ -5017,6 +4998,7 @@ def resolve_replacement(
             essential=essential,
             order_index=order_index,
             props=props,
+            plan=plan,
         )
     slot = templates.Slot(
         id=f"swap-{order_index}",

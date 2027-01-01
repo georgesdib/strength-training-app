@@ -230,13 +230,13 @@ def test_a_substitution_during_a_flare_takes_the_effort_hold():
         calm, _, _ = engine.resolve_replacement(
             store.connection, for_date="2024-01-02", session_type="squat",
             exercise_id="ssb_squat", sets=3, reps_low=5, reps_high=5,
-            rir_target=2, rest_s=180, essential=True, order_index=0,
+            rir_target=2, rest_s=180, essential=True, order_index=0, plan={},
         )
         log_flare(store.connection, "2024-01-02")
         flared, _, _ = engine.resolve_replacement(
             store.connection, for_date="2024-01-02", session_type="squat",
             exercise_id="ssb_squat", sets=3, reps_low=5, reps_high=5,
-            rir_target=2, rest_s=180, essential=True, order_index=0,
+            rir_target=2, rest_s=180, essential=True, order_index=0, plan={},
         )
 
     assert calm.rir_target == 2
@@ -255,7 +255,7 @@ def test_a_direct_erector_substitution_during_a_flare_takes_the_dose():
         item_, _, _ = engine.resolve_replacement(
             store.connection, for_date="2024-01-02", session_type="squat",
             exercise_id="back_extension", sets=5, reps_low=12, reps_high=12,
-            rir_target=2, rest_s=120, essential=False, order_index=19,
+            rir_target=2, rest_s=120, essential=False, order_index=19, plan={},
         )
 
     assert item_.flare == "dose"

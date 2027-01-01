@@ -344,6 +344,8 @@ pub fn trim_facts() -> TrimFacts {
 #[must_use]
 pub fn deload_input() -> DeloadInput {
     DeloadInput {
+        frozen_decision: None,
+        load_only: false,
         config: DeloadConfigFacts {
             set_reduction: 1,
             minimum_sets: 2,

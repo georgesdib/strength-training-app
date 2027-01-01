@@ -26,7 +26,7 @@ use crate::vbt::VbtCalibrationOut;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 27;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 28;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -615,10 +615,21 @@ pub struct DeloadInput {
     pub policy: DeloadPolicy,
     /// Raw schedule/ledger rows and the presentation facts.
     pub schedule: DeloadSchedule,
+    /// The decision an issued plan was prescribed under, supplied
+    /// only when one of its items is changed (swap or addition).
+    /// Requires `schedule.presentation: none`: nothing is derived
+    /// beside it. It reduces load only, because the changed item's
+    /// sets and RIR already carry the deload or are the athlete's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_decision: Option<crate::deload::DeloadDecisionFacts>,
     /// Core-derived decision/suggestion/evaluation, filled by
     /// `prepare`; not on the wire.
     #[serde(skip)]
     pub derived: Option<crate::deload::DerivedDeload>,
+    /// Core-set: the applied decision changes load only, never
+    /// sets or RIR (a frozen decision, or the offline catalogue).
+    #[serde(skip)]
+    pub load_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

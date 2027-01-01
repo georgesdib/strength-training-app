@@ -207,22 +207,43 @@ def _validate_exercise(value: Any) -> str:
     return exercise_id
 
 
+def _deload_identity(plan: Mapping[str, Any]) -> str:
+    """What a plan's deload changes about loads, for comparing two plans."""
+    notes = plan.get("notes")
+    note = notes.get("deload") if isinstance(notes, Mapping) else None
+    if not isinstance(note, Mapping):
+        return "none"
+    snapshot = plan.get("generated_session")
+    rust = snapshot.get("rust") if isinstance(snapshot, Mapping) else None
+    diagnostics = rust.get("diagnostics") if isinstance(rust, Mapping) else None
+    outcome = diagnostics.get("deload") if isinstance(diagnostics, Mapping) else None
+    exercise_ids = outcome.get("exercise_ids") if isinstance(outcome, Mapping) else None
+    return json.dumps(
+        [note.get("scope"), note.get("load_multiplier"), sorted(exercise_ids or [])]
+    )
+
+
 def _reusable_load_catalogue(
-    conn, *, for_date: str, session_type: str,
+    conn, *, for_date: str, session_type: str, plan: Mapping[str, Any],
 ) -> str | None:
     """A previously built catalogue for the same date/session, when one exists.
 
     Building the full offline-substitution catalogue is the 02:00 worker's expensive step. Web
     generation/amendment must stay interactive, so it reuses a matching catalogue rather than
-    rebuilding it synchronously; the phone still solves server-side when none is shipped.
+    rebuilding it synchronously; the phone still solves server-side when none is shipped. A
+    catalogue built under a different deload state carries other loads and is not reused.
     """
-    row = conn.execute(
-        "SELECT load_catalogue_json FROM ios_issued_plan "
+    rows = conn.execute(
+        "SELECT load_catalogue_json, plan_json FROM ios_issued_plan "
         "WHERE for_date = ? AND session_type = ? AND load_catalogue_json IS NOT NULL "
-        "ORDER BY created_at DESC LIMIT 1",
+        "ORDER BY created_at DESC",
         (for_date, session_type),
-    ).fetchone()
-    return str(row["load_catalogue_json"]) if row is not None else None
+    ).fetchall()
+    wanted = _deload_identity(plan)
+    for row in rows:
+        if _deload_identity(json.loads(str(row["plan_json"] or "{}"))) == wanted:
+            return str(row["load_catalogue_json"])
+    return None
 
 
 def _reject_unknown(raw: Mapping[str, Any], allowed: set[str], *, op: str) -> None:
@@ -270,6 +291,7 @@ def _build_replacement_item(
     order_index: int,
     groups: list[Mapping[str, Any]],
     substitution_for: str | None,
+    plan: Mapping[str, Any],
 ) -> tuple[dict[str, Any], list[str]]:
     """Resolve a substituted/added exercise through the shared prescription solver.
 
@@ -293,6 +315,7 @@ def _build_replacement_item(
             rest_s=rest_s,
             essential=essential,
             order_index=order_index,
+            plan=plan,
         )
     except ResolverBuildError as exc:
         raise PlanAmendmentError(
@@ -541,6 +564,7 @@ def _prepare_amendment(
                 order_index=identity,
                 groups=list(before.get("set_groups") or []),
                 substitution_for=old_exercise,
+                plan=plan,
             )
             items[position] = replacement
             touched_identities.add(identity)
@@ -593,6 +617,7 @@ def _prepare_amendment(
                 order_index=identity,
                 groups=[],
                 substitution_for=None,
+                plan=plan,
             )
             items.insert(anchor_position + 1, replacement)
             touched_identities.add(identity)
@@ -697,7 +722,7 @@ def publish_web_plan(
     session_type = str(plan.get("session_type") or requested_session_type)
     plan_json = json.dumps(dict(plan), separators=(",", ":"), default=str)
     load_catalogue = _reusable_load_catalogue(
-        conn, for_date=for_date, session_type=session_type,
+        conn, for_date=for_date, session_type=session_type, plan=plan,
     )
     ready = ios_workflow.now()
     ready_iso = ios_workflow.iso(ready)
@@ -830,7 +855,7 @@ def amend_plan(conn, body: Mapping[str, Any]) -> dict[str, Any]:
     plan_json = json.dumps(plan, separators=(",", ":"), default=str)
     resolved_type = str(plan.get("session_type") or row["session_type"] or "")
     load_catalogue = row.get("load_catalogue_json") or _reusable_load_catalogue(
-        conn, for_date=str(row["for_date"]), session_type=resolved_type,
+        conn, for_date=str(row["for_date"]), session_type=resolved_type, plan=plan,
     )
     ready = ios_workflow.now()
     ready_iso = ios_workflow.iso(ready)
