@@ -181,7 +181,8 @@ export (adapter) → input document (JSON, schema v27)
   pools, slots, dwell, DUP, VBT, deload decision or other resolver state
   travel, the exporter never calls `build_document`, and malformed/incompatible
   output or a missing binary fails clear; flag-off is unchanged. Issue
-  #153 (schema v27) removes the remaining flag-on re-derivation on the
+  #153 (schema v27; merged in #154, 2027-01-01, merge commit `14612330`)
+  removes the remaining flag-on re-derivation on the
   prescription path itself: rule evaluation there excludes the Python
   `weekly_spinal_cap` predicate (the adapter still consumes the other
   verdicts — double-progression decisions, unknown warnings, policy

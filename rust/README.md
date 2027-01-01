@@ -1186,7 +1186,8 @@ spinal cap/costs/factors apply), and `/api/continuity` and the CLI
 continuity report take the fit from `--continuity-only` (so the
 effective profile continuity settings apply; core statuses
 `applied`/`equals_fixed`/`relax_blocked` are reported as the existing
-`ok`). Issue #153 closed the remaining flag-on re-derivation: the
+`ok`). Issue #153 (merged in #154, 2027-01-01, merge commit `14612330`)
+removed the remaining flag-on re-derivation: the
 prescription build excludes the Python `weekly_spinal_cap` predicate
 from rule evaluation and renders its descriptive `spinal_cap` block
 and `SPINAL_CAP` validation issue from the core's final
