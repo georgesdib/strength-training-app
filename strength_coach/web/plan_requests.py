@@ -21,6 +21,7 @@ from strength_coach.features import illness as illness_feature
 from strength_coach.features import injury_signal
 from strength_coach.prescribe import rust_deload
 from strength_coach.prescribe import volume_budget as volume_budget_mod
+from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.store import db, ios_workflow, queries
 
 
@@ -42,9 +43,11 @@ def drop_confirmation_window(conn, day: str) -> dict:
     window = volume_budget_mod.drop_competition_window(
         profile, day, cfg.drop_competition_confirm_days
     )
-    applies = bool(active and window["in_window"])
+    rust = ResolverSettings.load(conn, day).rust_enabled
+    applies = bool(active and window["in_window"] and not rust)
     reason = (
         "confirmation required" if applies
+        else "the weekly volume drop is not applied with the Rust resolver" if rust
         else "drop mode is not active" if not active
         else window["reason"]
     )

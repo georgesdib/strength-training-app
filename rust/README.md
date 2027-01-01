@@ -1476,7 +1476,11 @@ and pre-trim notes judge the pre-trim winner, ledger/time the
 final trimmed session.
 Unsupported shapes fail clearly rather than silently
 using the other resolver: applying a stored selection,
-projected forecast items, and the weekly volume-drop shape. Internal
+and projected forecast items. The weekly volume drop is not applied
+flag-on (#157 B5): a drop profile gets the normal session, and
+`notes.drop` records that. An illness recovery choice travels as
+`session_fit.illness_recovery` (schema v31, #157 B4) and the core
+sets the minimum shape with the top set off. Internal
 builds that name a template or force `use_resolver=False` (evaluator
 candidates, forecast) stay Python by design. Amendment
 substitution/addition is not an internal build: flag on, it resolves

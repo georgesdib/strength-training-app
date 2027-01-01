@@ -91,10 +91,12 @@ export (adapter) → input document (JSON, schema v27)
   unparseable or invalid output, typed infeasibility: the prescribe
   fails with `ResolverBuildError`. There is no fallback to the other resolver and no
   shadow logging: a silent fallback would mask Rust gaps and break
-  seed/snapshot/diagnostics semantics. The weekly volume-drop /
-  volume-fill session shape is likewise an accepted unsupported
-  shape flag-on (item 3c.1): it fails clearly rather than being
-  approximated. No capability matrix/preflight contract will be
+  seed/snapshot/diagnostics semantics. The weekly volume drop is not
+  applied flag-on (issue #157 B5): the build proceeds normally,
+  `notes.drop` records it and no drop confirmation is asked. An
+  illness recovery choice is sent as a fact
+  (`session_fit.illness_recovery`, schema v31) and the core sets the
+  minimum shape with the top set off (MOD-ILL-001). No capability matrix/preflight contract will be
   built (item 3d accepted as-is for this single-user system); the
   transparency fix is the web UI labelling Python-only profile
   settings as such (PR #109). The one rescue is inside the Rust core: when no

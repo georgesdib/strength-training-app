@@ -1596,6 +1596,7 @@
         "accessory_fallback_enabled",
         "config",
         "protect_top_set",
+        "illness_recovery",
         "e1rm_window_days"
       ],
       "properties": {
@@ -1613,6 +1614,24 @@
         },
         "config": {
           "$ref": "#/$defs/sessionFitConfig"
+        },
+        "illness_recovery": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["target_minutes"],
+              "properties": {
+                "target_minutes": {
+                  "type": ["integer", "null"],
+                  "minimum": 1
+                }
+              }
+            }
+          ]
         },
         "protect_top_set": {
           "type": "boolean"
@@ -3617,7 +3636,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 30
+      "const": 31
     },
     "session": {
       "$ref": "#/$defs/session"

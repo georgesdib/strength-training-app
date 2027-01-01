@@ -3539,7 +3539,7 @@ function renderStateForms(data) {
           <select data-profile="main_lift_policy">
             <option value="preserve" ${(p.main_lift_policy || "preserve") === "preserve" ? "selected" : ""}>preserve</option>
             <option value="reduce" ${p.main_lift_policy === "reduce" ? "selected" : ""}>reduce</option>
-            <option value="drop" ${p.main_lift_policy === "drop" ? "selected" : ""}>drop</option>
+            <option value="drop" ${p.main_lift_policy === "drop" ? "selected" : ""}>drop (not applied with the Rust resolver)</option>
           </select>
         </label>
         <label>Exposure trim

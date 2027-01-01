@@ -8334,15 +8334,19 @@ class Handler(BaseHTTPRequestHandler):
             conn, for_date=for_date, session_type=session_type,
             apply_selection=apply_selection,
             selection_confirmed=selection_confirmed,
-            minimum_session=minimum_session,
+            # A recovery choice is stated as itself below, never as a minimum request.
+            minimum_session=(
+                _truth(body.get("minimum_session")) or accessory_fallback
+            ),
             minimum_target_minutes=target_minutes,
             minimum_include_main=minimum_include_main,
             minimum_accessories_only=minimum_accessories_only,
+            illness_recovery=illness_recovery,
             deload_context=deload_context,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
             drop_confirmed=_truth(body.get("drop_confirmed")),
-            top_set_intent="off" if illness_recovery else top_set_intent,
+            top_set_intent=top_set_intent,
         )
         if accessory_fallback:
             active = list(injury_signal.compute(conn, for_date).active_regions)

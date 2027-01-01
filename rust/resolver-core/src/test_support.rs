@@ -424,6 +424,7 @@ pub fn session_fit_facts() -> SessionFitFacts {
             accessory_max_sets: 4,
         },
         protect_top_set: true,
+        illness_recovery: None,
         e1rm_window_days: 90,
     }
 }

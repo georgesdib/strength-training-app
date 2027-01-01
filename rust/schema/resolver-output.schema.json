@@ -3195,7 +3195,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 30
+          "const": 31
         },
         "status": {
           "const": "resolved"
@@ -3293,7 +3293,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 30
+          "const": 31
         },
         "status": {
           "const": "infeasible"

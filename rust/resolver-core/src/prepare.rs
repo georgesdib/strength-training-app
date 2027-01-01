@@ -16,7 +16,7 @@ use crate::input::{
     BackFlareFacts, BackFlarePolicy, Candidate, CompetitionSettings, ConstraintSeverity,
     ContinuityAnchor, DupSlot, E1rmBasis, ExposureInputs, FlareOverride, FlarePolicy, FlareReading,
     FlareSeverity, LoadFactKind, ResolverInput, Role, SafetyInput, SlotInput, Suitability,
-    SymptomRow, TopSetBlockers, TopSetConstraint, UndulationFacts, UndulationInput,
+    SymptomRow, TopSetBlockers, TopSetConstraint, TopSetIntent, UndulationFacts, UndulationInput,
     MAX_FLARE_LEVEL,
 };
 use crate::loads::epley_denominator;
@@ -826,6 +826,26 @@ fn constraint_start(row: &crate::input::ConstraintRow) -> String {
     }
 }
 
+/// MOD-ILL-001: a recovery session is the minimum shape without a top set.
+fn prepare_illness_recovery(out: &mut ResolverInput) {
+    let Some(recovery) = out.session_fit.illness_recovery else {
+        return;
+    };
+    out.constraints.top_set.intent = TopSetIntent::Off;
+    let default_target = out.session_fit.config.default_target_minutes;
+    let minimum = &mut out.session_fit.minimum;
+    // An accessory-only request is already its own minimum shape.
+    if minimum.accessories_only {
+        return;
+    }
+    minimum.target_minutes = recovery
+        .target_minutes
+        .or(minimum.target_minutes)
+        .or(Some(default_target));
+    minimum.requested = true;
+    minimum.include_main = false;
+}
+
 /// Derive every core-owned fact from the raw document
 /// (schema v23: PR 1 selection, PR 2 safety, PR 3 history,
 /// PR 4 volume-history and PR 5 deload facts).
@@ -837,6 +857,7 @@ pub fn prepare(input: &ResolverInput) -> Result<ResolverInput, ResolveError> {
     let mut out = input.clone();
     // First: every later derivation sees the session's real slots.
     crate::accessory_shape::prepare_accessory_shape(&mut out)?;
+    prepare_illness_recovery(&mut out);
     crate::history::prepare_history(&mut out)?;
     prepare_safety(&mut out)?;
     // Volume history after safety: blocked under-MEV groups read
@@ -1362,5 +1383,27 @@ mod tests {
         let mut doc = input();
         doc.safety.flare_policy.back_region = "not_a_region".to_string();
         assert_eq!(prepare(&doc).unwrap_err().code(), "invalid_input");
+    }
+
+    #[test]
+    fn a_recovery_session_is_the_minimum_shape_without_a_top_set() {
+        let mut input = crate::test_support::input();
+        input.constraints.top_set.intent = TopSetIntent::Required;
+        input.session_fit.illness_recovery = Some(crate::input::IllnessRecovery {
+            target_minutes: None,
+        });
+        let mut out = input.clone();
+        prepare_illness_recovery(&mut out);
+        assert_eq!(out.constraints.top_set.intent, TopSetIntent::Off);
+        assert!(out.session_fit.minimum.requested);
+        assert!(!out.session_fit.minimum.include_main);
+        assert_eq!(
+            out.session_fit.minimum.target_minutes,
+            Some(out.session_fit.config.default_target_minutes)
+        );
+        input.session_fit.illness_recovery = None;
+        let mut untouched = input.clone();
+        prepare_illness_recovery(&mut untouched);
+        assert_eq!(untouched, input);
     }
 }
