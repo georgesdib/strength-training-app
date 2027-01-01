@@ -160,7 +160,8 @@ export (adapter) → input document (JSON, schema v26)
   exposure facts (issue #145)") — the same binary, nothing extra to install.
 - Read-only weekly spinal cost/cap and continuity-calibration facts flag-on
   come from the same binary through `resolver-cli --spinal-only` and
-  `--continuity-only` over narrow documents (issue #145): the spinal document
+  `--continuity-only` over narrow documents (issue #145; merged in #152,
+  2027-01-01, merge commit `2db86910`): the spinal document
   carries the current ISO week's clean working sets through the date, exercise
   classification, resolved spinal policy and effective cap/factors; the core
   runs the shared `volume_history::weekly_spinal` derivation and returns week,

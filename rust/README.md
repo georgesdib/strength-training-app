@@ -1131,6 +1131,8 @@ there is no Python fallback flag-on, and flag-off behaviour is unchanged.
 
 ## Read-only weekly spinal cost and continuity calibration (issue #145)
 
+Implemented in #152 (merged 2027-01-01, merge commit `2db86910`).
+
 Read-only surfaces that report weekly spinal cost/cap or the continuity
 calibration do not build a prescription document. Two narrow documents
 share the current schema version (v26) and introduce no new policy or
