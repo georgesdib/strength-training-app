@@ -898,6 +898,9 @@ pub struct Diagnostics {
     /// present, `applied` false on an ordinary session, so the
     /// omission/fill decision is reconstructible from output.
     pub accessory_only: AccessoryOnlyOutcome,
+    /// The shape of an explicit accessory-only session (schema v30),
+    /// or `None` for any other session (or infeasible).
+    pub accessory_shape: Option<AccessoryShapeOutcome>,
     /// Missing-data limitations that applied to the winning assignment
     /// (or, when infeasible, to the search as a whole), as
     /// `code:slot_id` strings. Missing data is neutral, and each
@@ -938,6 +941,7 @@ impl Diagnostics {
             time_fit: None,
             continuity: ContinuityOutcome::default(),
             accessory_only: AccessoryOnlyOutcome::default(),
+            accessory_shape: None,
             limitations: Vec::new(),
         }
     }
@@ -976,6 +980,27 @@ pub enum AccessoryOnlyStatus {
 /// Fill sets added to one slot by the accessory-only rescue.
 pub struct AccessoryFillEntry {
     pub slot_id: String,
+    pub added_sets: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// What the core kept of the accessory pool (schema v30).
+pub struct AccessoryShapeOutcome {
+    pub target_minutes: u32,
+    /// Estimate of the whole pool at its planned sets.
+    pub before_minutes: f64,
+    /// Estimate of the kept slots after the cap and fill, before any
+    /// reduction: what the note states when the minimum stage cannot
+    /// run.
+    pub after_minutes: f64,
+    /// Kept slot ids, template order.
+    pub retained_slot_ids: Vec<String>,
+    /// Dropped slot ids, template order.
+    pub omitted_slot_ids: Vec<String>,
+    /// Pool sets that did not make the session, net of the fill.
+    pub removed_sets: u32,
+    /// Sets the fill added to reach the target.
     pub added_sets: u32,
 }
 

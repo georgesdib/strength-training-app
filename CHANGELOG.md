@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The Rust core now shapes accessory-only sessions (issue #157 B1, plan #158
+  step 4; schema v30).** With the Rust resolver on, Python sends the whole
+  accessory pool and the dated pattern history; the core picks the slots and
+  fills them with its accessory fill rule. Sets can differ from before: fill
+  goes round-robin to accessory-role, non-power slots, after any under-MEV
+  addition, within the volume, MRV and spinal caps. Flag-off is unchanged.
+  Deploying needs a rebuilt `resolver-cli`.
+
 ### Fixed
 
 - **Changing a plan no longer lets Python re-decide the Rust core's prescription

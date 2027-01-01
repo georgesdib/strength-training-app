@@ -668,28 +668,8 @@ def _build_with_rust(
     minimum_accessories_only = request.minimum_accessories_only
     minimum_include_main = request.minimum_include_main
     minimum_target_minutes = request.minimum_target_minutes
-    accessory_shape = None
-    if session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE:
-        target_minutes = (
-            int(minimum_target_minutes)
-            if minimum_target_minutes is not None
-            else int(required_minutes)
-        )
-        try:
-            accessory_shape = minimum_session_mod.build_resolver_shape(
-                store,
-                for_date=for_date,
-                session_type=session_type,
-                target_minutes=target_minutes,
-                include_main=False,
-                accessories_only=True,
-            )
-        except Exception as exc:
-            raise ResolverBuildError(
-                "dispatch", f"minimum-session shape failed: {exc}", cause=exc,
-                details={"for_date": for_date, "session_type": session_type},
-            ) from exc
-    elif session_type not in templates.SESSION_TYPES:
+    is_accessory = session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE
+    if not is_accessory and session_type not in templates.SESSION_TYPES:
         raise unsupported(f"session type {session_type!r}")
     if apply_selection or selection_confirmed:
         raise unsupported("applying a stored selection")
@@ -724,7 +704,6 @@ def _build_with_rust(
         minimum_target_minutes=minimum_target_minutes,
         minimum_include_main=minimum_include_main,
         required_minutes=required_minutes,
-        accessory_shape=accessory_shape,
         history_frame=history.sets if history is not None else None,
         request_catalogue=request_load_catalogue,
     )
@@ -736,9 +715,14 @@ def _build_with_rust(
     # was built from: the shaped accessory template for an
     # explicit accessory-only session (there is no catalogue
     # template to load for it), the configured template otherwise.
+    entities = store.taxonomy.entities if store.taxonomy is not None else None
     template = (
-        accessory_shape.template
-        if accessory_shape is not None
+        minimum_session_mod.build_accessory_template(
+            body=config.session_types, entities=entities,
+            collections_document=config.collections,
+            patterns_document=config.patterns,
+        )
+        if is_accessory
         else templates.SessionTemplate.from_document(
             session_type, config.session_types,
             collections_document=config.collections,
@@ -950,7 +934,7 @@ def _build_with_rust(
         derived, [item.exercise_id for item in items], entities=context.entities
     )
     minimum_note = converted.minimum_note
-    if accessory_shape is not None:
+    if is_accessory:
         # Explicit accessory-only (schema v24): the note carries
         # both halves explicitly — the adapter shape provenance
         # (retained/omitted pool slots and patterns, fill sets)
@@ -965,9 +949,23 @@ def _build_with_rust(
             if core_note.get("status") == "unavailable"
             else None
         )
+        if converted.accessory_shape is None:
+            raise ResolverBuildError(
+                "final_integrity",
+                "rust resolver output has no accessory shape",
+                details={"rust_failure": "missing_accessory_shape"},
+            )
+        shape = minimum_session_mod.accessory_shape_from_core(
+            template=template,
+            slot_patterns={
+                row["slot_id"]: row["pattern"]
+                for row in document_in["accessory_shape"]["slot_patterns"]
+            },
+            outcome=converted.accessory_shape,
+        )
         minimum_note = {
             **minimum_session_mod.resolver_shape_note(
-                accessory_shape,
+                shape,
                 after_minutes=after_minutes,
                 unavailable_reason=unavailable_reason,
             ),
@@ -1011,7 +1009,7 @@ def _build_with_rust(
         else bool(getattr(budget, "enabled", True))
     )
     compensation_apply = bool(getattr(budget, "compensation_apply", False))
-    if accessory_shape is not None:
+    if is_accessory:
         # A synthetic accessory session has no catalogue template
         # for the weekly budget to reshape; its minimum-session
         # shape owns the volume (the flag-off derived reading).

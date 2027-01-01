@@ -352,7 +352,6 @@ def export_document(
     minimum_target_minutes: int | None = None,
     minimum_include_main: bool = False,
     required_minutes: int | None = None,
-    accessory_shape: Any | None = None,
     history_frame: Any | None = None,
     request_catalogue: bool = False,
 ) -> dict[str, Any]:
@@ -382,10 +381,7 @@ def export_document(
             history_frame=history_frame,
             forced_slot=forced_slot,
             deload_context=deload_context,
-            accessory_shape=accessory_shape,
-            accessory_target_minutes=(
-                minimum_target_minutes if accessory_shape is None else None
-            ),
+            accessory_target_minutes=minimum_target_minutes,
             request_catalogue=request_catalogue,
         )
     except SessionTargetRequired:
@@ -499,6 +495,7 @@ class ConvertedSession:
     omitted_slots: tuple[dict[str, Any], ...]
     omitted_required_patterns: tuple[str, ...]
     assignment_details: tuple[dict[str, Any], ...]
+    accessory_shape: dict[str, Any] | None
     top_set_note: dict[str, Any]
     pending_ratings: tuple[str, ...]
     candidate_pools: dict[str, list[str]]
@@ -726,10 +723,13 @@ def _omitted_slot_rows(
         if accessory.get("applied")
         else set()
     )
+    unshaped = set(
+        (diagnostics.get("accessory_shape") or {}).get("omitted_slot_ids") or []
+    )
     rows: list[dict[str, Any]] = []
     for slot in document.get("slots") or []:
         slot_id = str(slot["id"])
-        if slot_id in assigned:
+        if slot_id in assigned or slot_id in unshaped:
             continue
         if ordered.get(slot_id) and slot_id not in rescue_omitted:
             continue
@@ -1408,6 +1408,10 @@ def convert(
             for pattern in output.get("omitted_required_patterns") or []
         ),
         assignment_details=assignment_details,
+        accessory_shape=(
+            dict(diagnostics["accessory_shape"])
+            if diagnostics.get("accessory_shape") else None
+        ),
         top_set_note=top_set_note or _top_set_note(None),
         pending_ratings=tuple(sorted(set(pending))),
         candidate_pools=candidate_pools,

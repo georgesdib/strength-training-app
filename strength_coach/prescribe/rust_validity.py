@@ -82,7 +82,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 29
+SUPPORTED_SCHEMA_VERSION = 30
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -3712,6 +3712,99 @@ def _prepare_deload(prepared: dict[str, Any]) -> None:
     deload["applied"] = applied
 
 
+def _prepare_accessory_shape(prepared: dict[str, Any]) -> None:
+    """Accessory-only slot choice (schema v30), restated from rust/README.md.
+
+    Rank the supplied pool by least recently trained (power slots last,
+    template order on ties), keep each slot that still fits the target
+    at its planned sets, then cap the kept slots.
+    """
+    facts = prepared.get("accessory_shape")
+    fit = prepared.get("session_fit") or {}
+    minimum = fit.get("minimum") or {}
+    if facts is None:
+        if minimum.get("accessories_only"):
+            raise ValueError("accessories_only requires accessory_shape facts")
+        return
+    if not minimum.get("accessories_only"):
+        raise ValueError("accessory_shape requires accessories_only")
+    cfg = fit.get("config") or {}
+    slots = prepared.get("slots") or []
+    if any(slot.get("essential") or slot.get("role") == "main" for slot in slots):
+        raise ValueError("accessory pool carries essential/main slots")
+    patterns = {row["slot_id"]: row["pattern"] for row in facts["slot_patterns"]}
+    end = dt.date.fromisoformat(str((prepared.get("session") or {})["date"])[:10])
+    start = end - dt.timedelta(days=int(cfg["pattern_history_days"]))
+    latest: dict[str, dt.date] = {}
+    for row in facts["history"]:
+        day = dt.date.fromisoformat(str(row["date"])[:10])
+        if start <= day <= end:
+            latest[row["pattern"]] = max(day, latest.get(row["pattern"], day))
+
+    def minutes(indices: set[int]) -> float:
+        total = sum(
+            int(slots[i]["scheme"]["sets"])
+            * (int(cfg["set_seconds"]) + int(slots[i]["scheme"].get("rest_seconds") or 0))
+            for i in indices
+        )
+        return round(total / 60.0, 1)
+
+    ranked = sorted(
+        range(len(slots)),
+        key=lambda i: (
+            bool(slots[i]["scheme"].get("power")),
+            latest.get(patterns[slots[i]["id"]], dt.date.min),
+            i,
+        ),
+    )
+    kept: set[int] = set()
+    for index in ranked:
+        if minutes(kept | {index}) <= float(minimum["target_minutes"]):
+            kept.add(index)
+    if not kept:
+        raise ValueError("minimum session shape has no slots")
+    shape = {
+        "target_minutes": int(minimum["target_minutes"]),
+        "before_minutes": minutes(set(range(len(slots)))),
+        "pool_sets": sum(int(slot["scheme"]["sets"]) for slot in slots),
+        "retained_slot_ids": [s["id"] for i, s in enumerate(slots) if i in kept],
+        "omitted_slot_ids": [s["id"] for i, s in enumerate(slots) if i not in kept],
+    }
+    prepared["slots"] = [slot for i, slot in enumerate(slots) if i in kept]
+    for slot in prepared["slots"]:
+        slot["scheme"]["sets"] = min(
+            int(slot["scheme"]["sets"]), int(cfg["accessory_max_sets"])
+        )
+    shape["shaped_sets"] = sum(int(s["scheme"]["sets"]) for s in prepared["slots"])
+    prepared["resolved_accessory_shape"] = shape
+
+
+def _accessory_shape_outcome(
+    document: Mapping[str, Any],
+    chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
+    sets: list[int],
+    fill: list[int],
+) -> dict[str, Any] | None:
+    shape = document.get("resolved_accessory_shape")
+    if shape is None:
+        return None
+    added = sum(fill)
+    set_seconds = int(document["session_fit"]["config"]["set_seconds"])
+    seconds = sum(
+        count * (set_seconds + int(slot["scheme"].get("rest_seconds") or 0))
+        for (slot, _candidate, _entry), count in zip(chosen, sets, strict=True)
+    )
+    return {
+        "target_minutes": shape["target_minutes"],
+        "before_minutes": shape["before_minutes"],
+        "after_minutes": _round1(seconds / 60.0),
+        "retained_slot_ids": shape["retained_slot_ids"],
+        "omitted_slot_ids": shape["omitted_slot_ids"],
+        "removed_sets": max(0, shape["pool_sets"] - shape["shaped_sets"] - added),
+        "added_sets": added,
+    }
+
+
 def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
     """Re-derive the core-owned facts the rest of the checker consumes.
 
@@ -3739,6 +3832,7 @@ def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
             f"session.hinge_day_by_type has no boolean flag for {session_type!r}"
         )
     session["hinge_day"] = flag
+    _prepare_accessory_shape(prepared)
     settings = prepared.get("settings") or {}
     if not isinstance(settings, Mapping):
         raise ValueError("input settings must be an object")
@@ -4869,7 +4963,9 @@ def _expected_shape(
         return None
     effective = reduction.get("effective_rir")
     base = scheme.get("rir_low")
-    added = max(0, int(effective) - int(base)) if None not in (effective, base) else 0
+    added = 0
+    if effective is not None and base is not None:
+        added = max(0, int(effective) - int(base))
     floor = None
     flare = document.get("back_flare")
     if flare and candidate.get("back_flare_policy") == "hold":
@@ -6591,7 +6687,10 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             diagnostics.get("load_adjustment"), dict
         ):
             fail("diagnostics.load_adjustment is not a JSON object")
-        for field in ("back_flare", "trims", "spinal_week", "technique", "minimum", "time_fit"):
+        for field in (
+            "back_flare", "trims", "spinal_week", "technique", "minimum", "time_fit",
+            "accessory_shape",
+        ):
             if not is_dict_or_none(diagnostics.get(field)):
                 fail(f"diagnostics.{field} is not a JSON object or null")
         if diagnostics.get("load_stack") is not None and not isinstance(
@@ -7227,16 +7326,16 @@ def validate_output(
             _accessory_fill(document, accessory_plan, pretrim_chosen, under_added)
         )
     elif explicit_accessory:
-        # Explicit accessory-only session (issue #155): the under-MEV
-        # addition never lifts a slot above the per-slot cap.
-        cap = int(fit_document["config"]["accessory_max_sets"])
-        planned = [
-            int(slot["scheme"]["sets"]) + under_added[position]
-            for position, (slot, _candidate, _entry) in enumerate(pretrim_chosen)
-        ]
-        accessory_sets = [min(value, cap) for value in planned]
-        accessory_fill = [0] * len(pretrim_chosen)
-        accessory_capped = [max(0, value - cap) for value in planned]
+        # Explicit accessory-only session: the same fill toward the
+        # requested target; the rescue outcome stays unapplied.
+        explicit_plan = {
+            "main_slot_id": None,
+            "omitted_essential_slot_ids": [],
+            "target_minutes": fit_document["minimum"]["target_minutes"],
+        }
+        accessory_sets, accessory_fill, accessory_capped, _ = _accessory_fill(
+            document, explicit_plan, pretrim_chosen, under_added
+        )
         accessory_expected = _accessory_outcome(None, "not_applied")
     else:
         accessory_sets = [0] * len(pretrim_chosen)
@@ -8121,6 +8220,15 @@ def validate_output(
                 "session_fit_mismatch",
                 f"{code} warning count {got_count} != recomputed {want_count}",
             )
+    shape_expected = _accessory_shape_outcome(
+        document, pretrim_chosen, accessory_sets, accessory_fill
+    )
+    if not _deep_close(diagnostics.get("accessory_shape"), shape_expected):
+        fail(
+            "accessory_shape_mismatch",
+            f"diagnostics.accessory_shape {diagnostics.get('accessory_shape')!r} "
+            f"!= recomputed {shape_expected!r}",
+        )
     if not _deep_close(diagnostics.get("accessory_only"), accessory_expected):
         fail(
             "accessory_only_mismatch",

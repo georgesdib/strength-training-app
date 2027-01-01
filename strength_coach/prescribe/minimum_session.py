@@ -211,6 +211,41 @@ def explicit_accessory_target(*, requested: int | None, required_minutes: int) -
     return int(requested) if requested is not None else int(required_minutes)
 
 
+def accessory_shape_from_core(
+    *,
+    template: templates.SessionTemplate,
+    slot_patterns: Mapping[str, str],
+    outcome: Mapping[str, Any],
+) -> ResolverMinimumShape:
+    """The shape provenance the core reported (flag-on), as the note reads it."""
+    retained = [str(slot_id) for slot_id in outcome["retained_slot_ids"]]
+    omitted = [str(slot_id) for slot_id in outcome["omitted_slot_ids"]]
+    defaults = {slot.id: slot.default_exercise for slot in template.slots}
+    patterns = tuple(sorted({slot_patterns[slot_id] for slot_id in retained}))
+    return ResolverMinimumShape(
+        template=template,
+        note={
+            "requested": True,
+            "applied": True,
+            "target_minutes": int(outcome["target_minutes"]),
+            "include_main": False,
+            "accessories_only": True,
+            "before_minutes": float(outcome["before_minutes"]),
+            # The fallback when the core's minimum stage cannot run.
+            "after_minutes": float(outcome["after_minutes"]),
+            "added_sets": int(outcome["added_sets"]),
+            "removed_sets": int(outcome["removed_sets"]),
+            "removed_exercises": [defaults[i] for i in omitted if defaults.get(i)],
+            "retained_slots": retained,
+            "omitted_slots": omitted,
+            "retained_patterns": list(patterns),
+            "omitted_patterns": [slot_patterns[i] for i in omitted],
+            "omitted_required_patterns": [],
+        },
+        retained_patterns=patterns,
+    )
+
+
 def resolver_shape_note(
     shape: ResolverMinimumShape,
     *,
@@ -248,7 +283,7 @@ def resolver_shape_note(
     return note
 
 
-def _slot_pattern(slot: templates.Slot, taxonomy: Mapping[str, Mapping[str, Any]]) -> str:
+def slot_pattern(slot: templates.Slot, taxonomy: Mapping[str, Mapping[str, Any]]) -> str:
     ordered = ((slot.default_exercise,) if slot.default_exercise else ()) + slot.members
     for exercise_id in ordered:
         pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
@@ -278,7 +313,7 @@ def _least_trained(
         slots,
         key=lambda slot: (
             slot.power,
-            latest.get(_slot_pattern(slot, taxonomy), ""),
+            latest.get(slot_pattern(slot, taxonomy), ""),
             slots.index(slot),
         ),
     )
@@ -334,7 +369,7 @@ def build_accessory_template(
             if slot.essential:
                 continue
             key = (slot.collection,) if slot.collection else tuple(sorted(slot.members))
-            pattern = _slot_pattern(slot, taxonomy)
+            pattern = slot_pattern(slot, taxonomy)
             if key in seen or (not slot.power and pattern in seen_patterns):
                 continue
             seen.add(key)
@@ -489,7 +524,7 @@ def build_resolver_shape(
             added_sets += 1
     removed_slots = [slot.id for slot in template.slots if slot.id not in chosen_ids]
     retained_patterns = tuple(
-        dict.fromkeys(_slot_pattern(slot, taxonomy) for slot in resized)
+        dict.fromkeys(slot_pattern(slot, taxonomy) for slot in resized)
     )
     before = estimate_minutes(template.slots, cfg)
     after = estimate_minutes(resized, cfg)
@@ -523,7 +558,7 @@ def build_resolver_shape(
         "omitted_slots": removed_slots,
         "retained_patterns": list(retained_patterns),
         "omitted_patterns": [
-            _slot_pattern(slot, taxonomy)
+            slot_pattern(slot, taxonomy)
             for slot in template.slots if slot.id in removed_slots
         ],
     }

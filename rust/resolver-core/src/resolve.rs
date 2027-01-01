@@ -32,9 +32,9 @@ use crate::input::{
     ResolverInput, Role, MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::output::{
-    AccessoryFillEntry, AccessoryOnlyOutcome, AccessoryOnlyStatus, AdapterFacts, CandidateFact,
-    Diagnostics, DwellOrdering, Exclusion, Infeasibility, InfeasibleConstraint, ResolverOutput,
-    SearchStats, SlotAssignment, TopSetStatus, Warning,
+    AccessoryFillEntry, AccessoryOnlyOutcome, AccessoryOnlyStatus, AccessoryShapeOutcome,
+    AdapterFacts, CandidateFact, Diagnostics, DwellOrdering, Exclusion, Infeasibility,
+    InfeasibleConstraint, ResolverOutput, SearchStats, SlotAssignment, TopSetStatus, Warning,
 };
 use crate::role_quality::Chosen;
 use crate::search;
@@ -1303,34 +1303,11 @@ fn infeasible_output(
             time_fit: None,
             continuity: programme::continuity_outcome(input, &[], &[]).0,
             accessory_only,
+            accessory_shape: None,
             limitations: Vec::new(),
         },
         warnings,
     }
-}
-
-/// Explicit accessory-only session cap (issue #155): the adapter
-/// shapes every slot to the YAML per-slot accessory cap, but the
-/// under-MEV addition lands on top of it. Cap the winner before any
-/// reduction, exactly as the rescue does, so reductions, trims,
-/// session fit, volume, spinal and time facts all describe the sets
-/// prescribed. Returns final pre-reduction sets and the capped count
-/// per choice position; the caller checks the typed shape.
-fn explicit_accessory_cap(
-    input: &ResolverInput,
-    choices: &[search::Choice],
-    under_mev_added: &[u32],
-) -> (Vec<u32>, Vec<u32>) {
-    let cap = input.session_fit.config.accessory_max_sets;
-    choices
-        .iter()
-        .enumerate()
-        .map(|(position, choice)| {
-            let slot = &input.slots[choice.slot_index];
-            let planned = slot.scheme.sets + under_mev_added.get(position).copied().unwrap_or(0);
-            (planned.min(cap), planned.saturating_sub(cap))
-        })
-        .unzip()
 }
 
 /// Accessory-only fill (schema v15): cap every winning slot at
@@ -1830,6 +1807,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         time_fit,
         continuity,
         accessory_only,
+        accessory_shape: None,
         limitations,
     };
 
@@ -1914,15 +1892,18 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                         accessory_fill(input, plan, &choices, &evaluation.under_mev_added);
                     (Some(sets), fill, capped, outcome)
                 }
+                // Explicit accessory-only session: the same fill toward
+                // the requested target (issue #157 B1). Not the rescue,
+                // so the rescue outcome stays unapplied.
                 None if input.session_fit.minimum.accessories_only => {
-                    let (sets, capped) =
-                        explicit_accessory_cap(input, &choices, &evaluation.under_mev_added);
-                    (
-                        Some(sets),
-                        vec![0; choices.len()],
-                        capped,
-                        AccessoryOnlyOutcome::default(),
-                    )
+                    let explicit = AccessoryPlan {
+                        main_unit_id: String::new(),
+                        omitted_essential: Vec::new(),
+                        target_minutes: input.session_fit.minimum.target_minutes.unwrap_or(0),
+                    };
+                    let (sets, fill, capped, _) =
+                        accessory_fill(input, &explicit, &choices, &evaluation.under_mev_added);
+                    (Some(sets), fill, capped, AccessoryOnlyOutcome::default())
                 }
                 None => (
                     None,
@@ -2345,6 +2326,30 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         let volume_ledger = volume::ledger(input, &final_session_sets);
         let mut limitations = evaluation.breakdown.limitations.clone();
         limitations.extend(load_limitations);
+        let accessory_shape = input.resolved_accessory_shape.as_ref().map(|shape| {
+            let added_sets = accessory_fill_sets.iter().sum();
+            let seconds: f64 = choices
+                .iter()
+                .zip(accessory_sets.iter().flatten())
+                .map(|(choice, sets)| {
+                    let rest = input.slots[choice.slot_index].scheme.rest_seconds;
+                    f64::from(*sets)
+                        * (f64::from(input.session_fit.config.set_seconds)
+                            + f64::from(rest.unwrap_or(0)))
+                })
+                .sum();
+            AccessoryShapeOutcome {
+                target_minutes: input.session_fit.minimum.target_minutes.unwrap_or(0),
+                before_minutes: shape.before_minutes,
+                after_minutes: session_fit::round1(seconds / 60.0),
+                retained_slot_ids: shape.retained_slot_ids.clone(),
+                omitted_slot_ids: shape.omitted_slot_ids.clone(),
+                removed_sets: shape
+                    .pool_sets
+                    .saturating_sub(shape.shaped_sets + added_sets),
+                added_sets,
+            }
+        });
         Ok(ResolverOutput::Resolved {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             assignment,
@@ -2354,24 +2359,27 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             time_estimate_minutes: time_estimate,
             load_catalogue: None,
             load_catalogue_error: None,
-            diagnostics: diagnostics_base(
-                Some(evaluation.breakdown),
-                limitations,
-                undulation_outcome,
-                evaluation.under_mev.clone(),
-                deload_outcome,
-                deload_suggestion_outcome,
-                load_adjustment_outcome,
-                back_flare_outcome,
-                load_stack_outcome,
-                Some(trim_result.outcome),
-                Some(programme::spinal_week(input, &final_spinal_items)),
-                technique_outcome,
-                minimum_outcome,
-                time_fit_outcome,
-                continuity_outcome,
-                accessory_outcome.clone(),
-            ),
+            diagnostics: Diagnostics {
+                accessory_shape,
+                ..diagnostics_base(
+                    Some(evaluation.breakdown),
+                    limitations,
+                    undulation_outcome,
+                    evaluation.under_mev.clone(),
+                    deload_outcome,
+                    deload_suggestion_outcome,
+                    load_adjustment_outcome,
+                    back_flare_outcome,
+                    load_stack_outcome,
+                    Some(trim_result.outcome),
+                    Some(programme::spinal_week(input, &final_spinal_items)),
+                    technique_outcome,
+                    minimum_outcome,
+                    time_fit_outcome,
+                    continuity_outcome,
+                    accessory_outcome.clone(),
+                )
+            },
             warnings,
         })
     } else {
@@ -2532,7 +2540,31 @@ mod tests {
         doc.session_fit.minimum.requested = true;
         doc.session_fit.minimum.target_minutes = Some(75);
         doc.session_fit.minimum.accessories_only = true;
+        doc.accessory_shape = Some(shape_facts(&doc, &[]));
         doc
+    }
+
+    fn shape_facts(
+        doc: &crate::ResolverInput,
+        trained: &[(&str, &str)],
+    ) -> crate::input::AccessoryShapeFacts {
+        crate::input::AccessoryShapeFacts {
+            slot_patterns: doc
+                .slots
+                .iter()
+                .map(|slot| crate::input::AccessorySlotPattern {
+                    slot_id: slot.id.clone(),
+                    pattern: slot.candidates[0].pattern.clone().unwrap_or_default(),
+                })
+                .collect(),
+            history: trained
+                .iter()
+                .map(|(date, pattern)| crate::input::PatternTrained {
+                    date: (*date).to_string(),
+                    pattern: (*pattern).to_string(),
+                })
+                .collect(),
+        }
     }
 
     #[test]
@@ -2589,7 +2621,8 @@ mod tests {
         let (capped, ledger, minutes, diagnostics) = facts(&doc);
         assert_eq!(capped[0].under_mev_added_sets, 1);
         assert_eq!((capped[0].sets, capped[0].accessory_capped_sets), (4, 1));
-        assert_eq!((capped[1].sets, capped[1].accessory_capped_sets), (2, 0));
+        // The curl is filled toward the target, up to the cap.
+        assert_eq!((capped[1].sets, capped[1].accessory_fill_sets), (4, 2));
         // Not the rescue: its outcome stays unapplied.
         assert!(!diagnostics.accessory_only.applied);
         let (_, plain_ledger, plain_minutes, plain) = facts(&unchanged);
@@ -2601,6 +2634,89 @@ mod tests {
         doc.slots[0].scheme.sets = 3;
         let (added, ..) = facts(&doc);
         assert_eq!((added[0].sets, added[0].accessory_capped_sets), (4, 0));
+    }
+
+    /// The shaping pass alone: these synthetic documents state their
+    /// volume facts directly, so the whole `prepare` does not apply.
+    fn shape_of(doc: &crate::ResolverInput) -> Result<crate::ResolverInput, crate::ResolveError> {
+        let mut out = doc.clone();
+        crate::accessory_shape::prepare_accessory_shape(&mut out)?;
+        Ok(out)
+    }
+
+    /// The prepared shape of `doc`: kept ids and their sets.
+    fn shaped(doc: &crate::ResolverInput) -> Vec<(String, u32)> {
+        shape_of(doc)
+            .unwrap()
+            .slots
+            .iter()
+            .map(|slot| (slot.id.clone(), slot.scheme.sets))
+            .collect()
+    }
+
+    #[test]
+    fn accessory_shape_keeps_the_least_recently_trained_that_fit() {
+        let mut doc = explicit_accessory_doc();
+        for slot in &mut doc.slots {
+            slot.scheme.sets = 3;
+            slot.scheme.rest_seconds = Some(0);
+        }
+        doc.session_fit.config.set_seconds = 60;
+        doc.session_fit.config.pattern_history_days = 14;
+        // Room for one three-set slot only.
+        doc.session_fit.minimum.target_minutes = Some(4);
+        // Rows were just trained, curls never: curls win despite
+        // coming later in the template.
+        doc.accessory_shape = Some(shape_facts(&doc, &[("2027-01-03", "horizontal_pull")]));
+        doc.session.date = "2027-01-04".to_string();
+        assert_eq!(shaped(&doc), vec![("acc_curl".to_string(), 3)]);
+
+        // A row outside the history window does not count as
+        // trained, so template order decides.
+        doc.accessory_shape = Some(shape_facts(&doc, &[("2026-11-01", "horizontal_pull")]));
+        assert_eq!(shaped(&doc), vec![("acc_row".to_string(), 3)]);
+
+        // Power slots rank last whatever their history.
+        doc.slots[0].scheme.power = true;
+        assert_eq!(shaped(&doc), vec![("acc_curl".to_string(), 3)]);
+    }
+
+    #[test]
+    fn accessory_shape_caps_sets_and_refuses_an_impossible_target() {
+        let mut doc = explicit_accessory_doc();
+        doc.slots[0].scheme.sets = 6;
+        doc.slots[1].scheme.sets = 2;
+        let cap = doc.session_fit.config.accessory_max_sets;
+        assert_eq!(shaped(&doc)[0].1, cap);
+
+        doc.session_fit.config.set_seconds = 600;
+        doc.session_fit.minimum.target_minutes = Some(1);
+        assert!(shape_of(&doc).is_err());
+    }
+
+    #[test]
+    fn accessory_shape_and_its_request_travel_together() {
+        let mut doc = explicit_accessory_doc();
+        doc.accessory_shape = None;
+        assert!(shape_of(&doc).is_err());
+
+        let mut doc = explicit_accessory_doc();
+        doc.session_fit.minimum.accessories_only = false;
+        assert!(shape_of(&doc).is_err());
+    }
+
+    #[test]
+    fn accessory_shape_is_reported_with_its_fill() {
+        let mut doc = explicit_accessory_doc();
+        doc.slots[0].scheme.sets = 2;
+        doc.slots[1].scheme.sets = 2;
+        let output = resolve_document(&shape_of(&doc).unwrap()).unwrap();
+        let (_, diagnostics, _) = resolved(output);
+        let shape = diagnostics.accessory_shape.expect("shape outcome");
+        assert_eq!(shape.retained_slot_ids, vec!["acc_row", "acc_curl"]);
+        assert!(shape.omitted_slot_ids.is_empty());
+        assert!(shape.added_sets > 0);
+        assert_eq!(shape.removed_sets, 0);
     }
 
     #[test]

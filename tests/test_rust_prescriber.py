@@ -2243,8 +2243,8 @@ def test_flag_on_explicit_accessory_only_session(synthetic):
 
 
 @requires_cli
-def test_flag_on_accessory_cap_is_core_owned(synthetic, monkeypatch):
-    """The core, not finalisation, takes back a top-up above the set cap (#155)."""
+def test_flag_on_accessory_sets_are_core_owned(synthetic, monkeypatch):
+    """The core shapes, fills and caps; finalisation changes nothing (#155, #157 B1)."""
     from strength_coach.prescribe import rust_prescriber, rust_validity
 
     conn = synthetic.connection
@@ -2261,32 +2261,25 @@ def test_flag_on_accessory_cap_is_core_owned(synthetic, monkeypatch):
     prescription = build_prescription(
         conn, for_date="2026-07-20", session_type="accessory",
     )
-    capped = {
-        row["exercise_id"]: row for row in seen["output"]["assignment"]
-        if row["accessory_capped_sets"]
-    }
-    assert capped, "the synthetic top-up must reach a slot already at the cap"
-    assert all(row["under_mev_added_sets"] == 1 for row in capped.values())
-    # What the core emitted is what is prescribed.
-    assert [(item.exercise_id, item.sets) for item in prescription.items] == [
-        (row["exercise_id"], row["sets"]) for row in seen["output"]["assignment"]
-    ]
+    assignment = seen["output"]["assignment"]
+    assert any(row["under_mev_added_sets"] for row in assignment)
+    assert any(row["accessory_fill_sets"] for row in assignment)
+    # The fill runs after the top-up, so no slot ends above the cap.
     assert all(item.sets <= 4 for item in prescription.items)
-    for item in prescription.items:
-        if item.exercise_id in capped:
-            assert "MOD-MIN-001" in item.rationale_refs
-    warnings = [w for w in prescription.warnings if "accessory set cap" in w]
-    assert warnings == [
-        f"MOD-MIN-001: accessory set cap held {', '.join(capped)} at 4 set(s) "
-        "before any reduction"
+    assert [(item.exercise_id, item.sets) for item in prescription.items] == [
+        (row["exercise_id"], row["sets"]) for row in assignment
     ]
+    shape = seen["output"]["diagnostics"]["accessory_shape"]
+    note = prescription.notes["minimum_session"]
+    assert note["retained_slots"] == shape["retained_slot_ids"]
+    assert note["added_sets"] == shape["added_sets"]
+    # The note states an estimate even when the minimum stage cannot run.
+    assert note["after_minutes"] is not None
     assert rust_validity.validate_output(seen["document"], seen["output"]) == []
     tampered = copy.deepcopy(seen["output"])
-    row = next(r for r in tampered["assignment"] if r["accessory_capped_sets"])
-    row["sets"] += 1
-    row["accessory_capped_sets"] = 0
+    tampered["diagnostics"]["accessory_shape"]["added_sets"] += 1
     codes = {v.code for v in rust_validity.validate_output(seen["document"], tampered)}
-    assert "scheme_mismatch" in codes
+    assert "accessory_shape_mismatch" in codes
 
 
 @requires_cli
@@ -2335,8 +2328,8 @@ def test_flag_on_accessory_injury_emptied_slot_omitted():
             accessory_target_minutes=30,
         )
         # Exporter facts: typed shape, empty required patterns,
-        # non-hinge-day flag, shaped non-essential slots only.
-        assert document["schema_version"] == 29
+        # non-hinge-day flag, the whole non-essential pool.
+        assert document["schema_version"] == 30
         assert document["session"]["session_type"] == "accessory"
         assert document["session"]["hinge_day_by_type"]["accessory"] is False
         assert document["constraints"]["required_patterns"] == []
@@ -2350,7 +2343,12 @@ def test_flag_on_accessory_injury_emptied_slot_omitted():
             not slot["essential"] and slot["role"] != "main"
             for slot in document["slots"]
         )
-        emptied = document["slots"][0]
+        # Empty a slot the core keeps, not just one in the pool.
+        kept = build_prescription(
+            conn, for_date=FOR_DATE, session_type="accessory",
+            minimum_session=True, minimum_target_minutes=30,
+        ).notes["minimum_session"]["retained_slots"]
+        emptied = next(s for s in document["slots"] if s["id"] == kept[0])
         repositories.append_athlete_constraint(
             conn,
             kind="contraindication",

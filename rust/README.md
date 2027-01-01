@@ -763,7 +763,22 @@ fact, so none is sent. Items are read, never changed.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `29`.
+- One integer `schema_version` for input and output; currently `30`.
+  Schema v30: top-level `accessory_shape` (`slot_patterns[{slot_id, pattern}]`,
+  `history[{date, pattern}]`), present exactly when
+  `session_fit.minimum.accessories_only` is set, and output
+  `diagnostics.accessory_shape`. `slots` is then the whole accessory pool. Before
+  search the core ranks the slots (non-power first, then least recently trained
+  pattern over `pattern_history_days`, never trained first, then template order),
+  keeps each slot that still fits the target at its planned sets, caps kept slots
+  at `accessory_max_sets`, and refuses the input if none fits. After selection
+  and under-MEV additions the winner gets the accessory fill (as the rescue:
+  cap, then round-robin accessory-role non-power slots within the volume, MRV and
+  spinal caps) toward the target. The outcome is `target_minutes`,
+  `before_minutes` (whole pool), `after_minutes` (kept slots after cap and fill,
+  before reductions), `retained_slot_ids`, `omitted_slot_ids`,
+  `added_sets` (fill) and `removed_sets` (pool sets less kept capped sets and
+  fill, not below zero).
   Schema v29: optional `slots[].group_shape`, the set groups (sets, rep range, RIR,
   no load) of a plan item being swapped, on the forced slot only. The core solves a
   load per group from the same reduced facts as the slot, at the group's reps and at
@@ -1421,10 +1436,9 @@ Python stage: finalisation and reporting — trim/reduce only, never
 re-select. VBT targets are stamped from the core calibration. Technique/minimum/time-fit notes come from core
 diagnostics; no Python technique/minimum/time reducer runs
 flag-on. An explicitly requested accessory-only/minimum session
-(schema v24) is adapter-shaped (synthetic cross-template
-accessory pool, least-trained ranking, fill to the requested
-target within the accessory set cap) and supplied as shaped
-slots with the typed `session_fit.minimum.accessories_only`
+is shaped and filled by the core (schema v30, issue #157 B1):
+the adapter supplies the whole synthetic cross-template pool,
+with the typed `session_fit.minimum.accessories_only`
 request, empty required patterns and a non-hinge-day flag; the
 core searches them, omits emptied slots, fails typed-infeasible
 if all empty, and trims exercise-by-exercise over target.
@@ -1904,7 +1918,7 @@ rules.
   core before the ledger/time are assembled, so they describe the
   final prescribed session.
 - Explicit accessory-only minimum-session shaping is
-  adapter-owned and core-resolved flag-on (schema v24, typed
+  core-owned flag-on (schema v30, typed
   `accessories_only`); accessory-only rescue when no main lift
   is eligible is core-owned (schema v15). Minimum trimming is
   exercise by exercise in reverse order (sets concentrated on

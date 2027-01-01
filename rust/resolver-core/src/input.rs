@@ -26,7 +26,7 @@ use crate::vbt::VbtCalibrationOut;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 29;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 30;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -174,6 +174,13 @@ pub struct ResolverInput {
     /// thresholds/classes, modifier constants. The hierarchy shape is
     /// code; every number that can move a comparison is in the document.
     pub settings: Settings,
+    /// Accessory-only pool facts (schema v30, issue #157 B1), present
+    /// exactly when `session_fit.minimum.accessories_only` is set:
+    /// `slots` is then the whole pool and the core picks from it.
+    pub accessory_shape: Option<AccessoryShapeFacts>,
+    /// Core-derived shape, filled by `prepare`; not on the wire.
+    #[serde(skip)]
+    pub resolved_accessory_shape: Option<crate::accessory_shape::ResolvedAccessoryShape>,
     /// Core-derived DUP session facts, filled by `derive::prepare`;
     /// not on the wire.
     #[serde(skip)]
@@ -1173,6 +1180,33 @@ pub struct SessionFitFacts {
     /// e1RM window in days (thresholds YAML), for the minimum
     /// gate's unknown-load wording only.
     pub e1rm_window_days: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Facts for shaping an accessory-only session (schema v30).
+pub struct AccessoryShapeFacts {
+    /// Movement pattern of every slot in the pool.
+    pub slot_patterns: Vec<AccessorySlotPattern>,
+    /// Raw dated training rows over `pattern_history_days`, one per
+    /// logged set, reduced to date and pattern.
+    pub history: Vec<PatternTrained>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One pool slot's movement pattern.
+pub struct AccessorySlotPattern {
+    pub slot_id: String,
+    pub pattern: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One logged set's date and movement pattern.
+pub struct PatternTrained {
+    pub date: String,
+    pub pattern: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -287,7 +287,7 @@ from strength_coach.utils import exercises as exercises_mod
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 29
+SCHEMA_VERSION = 30
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -1798,6 +1798,36 @@ def _rir_windows(
     }
 
 
+def _accessory_shape_facts(
+    view: StoreView,
+    template: templates.SessionTemplate,
+    taxonomy: Mapping[str, Mapping[str, Any]],
+    *,
+    for_date: str,
+    window_days: int,
+) -> dict[str, Any]:
+    """Each pool slot's pattern and the raw dated pattern history.
+
+    The core ranks the pool by least recently trained from these rows
+    (schema v30); nothing is ranked or aggregated here.
+    """
+    start = (dt.date.fromisoformat(for_date) - dt.timedelta(days=window_days)).isoformat()
+    frame = view.clean_sets(start=start, end=for_date)
+    history = []
+    if not frame.empty:
+        for row in frame.itertuples(index=False):
+            pattern = (taxonomy.get(str(row.exercise_id)) or {}).get("pattern")
+            if pattern:
+                history.append({"date": str(row.date)[:10], "pattern": str(pattern)})
+    return {
+        "slot_patterns": [
+            {"slot_id": slot.id, "pattern": minimum_session_mod.slot_pattern(slot, taxonomy)}
+            for slot in template.slots
+        ],
+        "history": history,
+    }
+
+
 def _session_fit_facts(
     view: StoreView,
     *,
@@ -2765,7 +2795,6 @@ def build_document(
     history_frame: Any | None = None,
     forced_slot: ForcedSlot | None = None,
     deload_context: deload_feature.DeloadContext | None = None,
-    accessory_shape: minimum_session_mod.ResolverMinimumShape | None = None,
     accessory_target_minutes: int | None = None,
     request_catalogue: bool = False,
 ) -> dict[str, Any]:
@@ -2803,47 +2832,18 @@ def build_document(
             f"unknown session type {session_type!r}; expected one of "
             f"{templates.SESSION_TYPES + (accessory_type,)}"
         )
-    if accessory_shape is not None and session_type != accessory_type:
-        raise ValueError("accessory_shape requires the accessory session type")
     view = store if store is not None else StoreView.from_connection(conn, for_date)
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     if session_type == accessory_type:
-        # Explicit accessory-only/minimum shape (schema v24): the
-        # adapter owns shaping (synthetic cross-template pool,
-        # least-trained ranking, fill within the accessory cap —
-        # `minimum_session.build_resolver_shape`, the one shaping
-        # implementation), and supplies the shaped slots and their
-        # raw candidate facts. The caller may pass its already
-        # built shape so conversion and export share one shape;
-        # standalone export builds it here, defaulting the fill
-        # target to the profile maximum (the same target rule as
-        # the engine paths).
-        if accessory_shape is None and forced_slot is not None:
-            # Amendment load-solve against an accessory session:
-            # the document is pruned to the forced slot, so no
-            # minimum shape is built or stamped; the synthetic
-            # pool template only supplies slot/candidate facts.
-            template = minimum_session_mod.build_accessory_template(
-                body=view.config.session_types, entities=taxonomy,
-                collections_document=view.config.collections,
-                patterns_document=view.config.patterns,
-            )
-        elif accessory_shape is None:
-            target = minimum_session_mod.explicit_accessory_target(
-                requested=accessory_target_minutes,
-                required_minutes=int(view.required_target()),
-            )
-            accessory_shape = minimum_session_mod.build_resolver_shape(
-                view,
-                for_date=for_date,
-                session_type=accessory_type,
-                target_minutes=int(target),
-                include_main=False,
-                accessories_only=True,
-            )
-            template = accessory_shape.template
-        elif accessory_shape is not None:
-            template = accessory_shape.template
+        # Explicit accessory-only/minimum (schema v30, issue #157
+        # B1): the whole synthetic cross-template pool goes to the
+        # core, which picks and fills the slots. An amendment
+        # load-solve prunes the document to its forced slot.
+        template = minimum_session_mod.build_accessory_template(
+            body=view.config.session_types, entities=taxonomy,
+            collections_document=view.config.collections,
+            patterns_document=view.config.patterns,
+        )
     else:
         template = templates.SessionTemplate.from_document(
             session_type, view.config.session_types,
@@ -3015,15 +3015,28 @@ def build_document(
         thresholds=thresholds,
         required_minutes=required_minutes,
     )
-    if accessory_shape is not None:
-        # The shaped target is the requested minimum target,
+    accessory_facts = None
+    if session_type == accessory_type and forced_slot is None:
+        target = minimum_session_mod.explicit_accessory_target(
+            requested=accessory_target_minutes,
+            required_minutes=required_minutes,
+        )
+        if target <= 0:
+            raise ValueError("target_minutes must be positive")
+        accessory_facts = _accessory_shape_facts(
+            view, template, taxonomy, for_date=for_date,
+            window_days=session_fit["config"]["pattern_history_days"],
+        )
+        # The requested target, stated typed (schema v24): it may be
+        # the profile maximum rather than a YAML minimum target, which
+        # is exactly what `accessories_only` licenses in the core.
         # stated typed (schema v24): it may be the profile
         # maximum rather than a YAML minimum target, which is
         # exactly what `accessories_only` licenses in the core.
         session_fit["minimum"].update(
             {
                 "requested": True,
-                "target_minutes": int(accessory_shape.note["target_minutes"]),
+                "target_minutes": int(target),
                 "include_main": False,
                 "accessories_only": True,
             }
@@ -3054,6 +3067,7 @@ def build_document(
             },
         },
         "calendar": calendar,
+        "accessory_shape": accessory_facts,
         "slots": slots,
         "choose_one_groups": [
             {"id": group, "slot_ids": list(alternatives)}
