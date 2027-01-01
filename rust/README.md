@@ -1014,8 +1014,8 @@ the identical derivation over these facts as `prepare` runs inside a
 session document — one code path, corpus-checked for exact equality
 against the full document (`tests/test_rust_deload.py`, core unit
 tests) — and returns structured facts
-(`applied`/`suggestion`/`scheduled`/`evaluation`, no human copy, no
-selection search). `scheduled` carries the due/deferred scheduled event
+(`applied`/`suggestion`/`scheduled`/`evaluation`/`local_standing`, no
+human copy, no selection search). `scheduled` carries the due/deferred scheduled event
 whether or not the presentation applies or suggests it, so
 standing-state surfaces can report a dismissed/deferred event and its
 owner decision.
@@ -1046,12 +1046,17 @@ build itself. Recording the owner's answer stays an adapter ledger write.
 The CLI build always runs under a CLI presentation, so the pre-build
 question can never switch the core's own deload derivation off.
 
-Remaining surfaces still on the Python helpers flag-on: CLI `deload
-status` and the web local-deload cards (both print per-region local
-detail even when the spinal trigger pre-empts it, a shape the derived
-facts do not carry) and the programme forecast (it builds projected
-prescriptions, not a standing-state preview). Issue #126 item 1 stays
-open for them.
+CLI `deload status` and the web local-deload cards list the regions whose
+local deload qualifies from `local_standing`, through
+`rust_deload.local_state`. Those rows are returned even when an accepted
+scheduled event or the spinal trigger takes precedence, because the region
+is still flaring; they are evidence, not a decision. `local_standing` is
+part of the `--deload-only` output only, so the prescription document
+schema version is unchanged.
+
+The programme forecast stays on the Python path by owner decision
+(2027-01-01): it projects fixed-template sessions and is never a
+prescription.
 
 ### Build and deploy (odroid)
 

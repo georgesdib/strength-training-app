@@ -35,6 +35,13 @@
   core saw (for example under a lowered profile spinal cap) was skipped
   on the CLI while web and iOS applied it. Flag-off still uses the
   Python helpers.
+- **Local-deload cards and CLI `deload status` come from the Rust core
+  flag-on (issue #126).** `resolver-cli --deload-only` also returns
+  `local_standing`: the regions whose local deload qualifies, even when
+  the spinal trigger or an accepted scheduled deload takes precedence.
+  `deload status` now also reports an active spinal deload, which it
+  previously never printed. The programme forecast stays on the Python
+  path by owner decision.
 - **No Python spinal/continuity derivation on the flag-on prescription
   path (schema v27, issue #153).** The core now states the emitted
   session's final weekly spinal exposure (`diagnostics.spinal_week`:

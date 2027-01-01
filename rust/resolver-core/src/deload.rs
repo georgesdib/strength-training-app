@@ -313,6 +313,22 @@ pub struct LocalEvaluation {
     pub failures: Vec<DeloadFailure>,
 }
 
+/// The regional deloads that qualify on the date, whichever
+/// decision is in force. An accepted scheduled event or the spinal
+/// trigger takes precedence over the local decision, so `applied`
+/// alone cannot tell a standing-state surface that a region is
+/// still flaring. Evidence only: nothing here changes a session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LocalStanding {
+    /// One row per qualifying region, in configured region order.
+    pub regions: Vec<LocalRegionEvidence>,
+    /// The regional evaluation itself; unlike
+    /// `DeloadEvaluation::local` it is never `not_evaluated`
+    /// because another trigger took precedence.
+    pub evaluation: LocalEvaluation,
+}
+
 /// Scheduled evaluation outcome.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -357,6 +373,8 @@ pub struct DerivedDeload {
     /// a dismissed or deferred event from no event at all.
     pub scheduled: Option<DeloadSuggestionFacts>,
     pub evaluation: DeloadEvaluation,
+    /// Standing regional state for read-only surfaces.
+    pub local_standing: LocalStanding,
 }
 
 /// One raw symptom row as the deload derivation reads it: the
@@ -1684,6 +1702,22 @@ fn local_evaluation(input: &Facts, session: Date) -> (Vec<LocalRegionEvidence>, 
     (found, evaluation)
 }
 
+/// The local evaluation when it was not asked for or another
+/// trigger pre-empted it.
+fn local_not_evaluated(input: &Facts) -> LocalEvaluation {
+    LocalEvaluation {
+        status: "not_evaluated".to_string(),
+        regions: Vec::new(),
+        scope: match input.deload.policy.reactive.local.scope {
+            LocalDeloadScope::Attributed => "attributed",
+            LocalDeloadScope::Mapped => "mapped",
+        }
+        .to_string(),
+        attribution_notes: Vec::new(),
+        failures: Vec::new(),
+    }
+}
+
 fn scheduled_decision(event: &ScheduledEvent) -> DeloadDecisionFacts {
     DeloadDecisionFacts {
         trigger: DeloadTrigger::Scheduled,
@@ -1782,6 +1816,14 @@ fn derive(out: &Facts) -> Result<DerivedDeload, ResolveError> {
                 local: None,
                 scheduled: None,
             },
+            local_standing: LocalStanding {
+                regions: Vec::new(),
+                evaluation: if policy_enabled {
+                    local_not_evaluated(out)
+                } else {
+                    local_evaluation(out, session).1
+                },
+            },
         });
     }
     let include_deferred = matches!(
@@ -1789,6 +1831,8 @@ fn derive(out: &Facts) -> Result<DerivedDeload, ResolveError> {
         DeloadPresentation::Issuance | DeloadPresentation::Preview
     );
     let (scheduled, scheduled_eval) = scheduled_event(out, session, include_deferred);
+
+    let (regions, local_eval_standing) = local_evaluation(out, session);
 
     // Reactive: spinal first, pre-empting local. A failed spinal
     // evaluation does not suppress the local trigger.
@@ -1824,17 +1868,7 @@ fn derive(out: &Facts) -> Result<DerivedDeload, ResolveError> {
                 owner_decided_on: None,
                 owner_reconsider_after: None,
             };
-            let local = LocalEvaluation {
-                status: "not_evaluated".to_string(),
-                regions: Vec::new(),
-                scope: match out.deload.policy.reactive.local.scope {
-                    LocalDeloadScope::Attributed => "attributed",
-                    LocalDeloadScope::Mapped => "mapped",
-                }
-                .to_string(),
-                attribution_notes: Vec::new(),
-                failures: Vec::new(),
-            };
+            let local = local_not_evaluated(out);
             (Some(spinal), Some(decision), Some(local), Vec::new())
         } else {
             let failures = if spinal.status == "failed" {
@@ -1850,7 +1884,6 @@ fn derive(out: &Facts) -> Result<DerivedDeload, ResolveError> {
             } else {
                 Vec::new()
             };
-            let (regions, local) = local_evaluation(out, session);
             let decision = if regions.is_empty() {
                 None
             } else {
@@ -1893,7 +1926,9 @@ fn derive(out: &Facts) -> Result<DerivedDeload, ResolveError> {
                         .collect::<BTreeSet<_>>()
                         .into_iter()
                         .collect(),
-                    evidence: DeloadEvidence::Local(LocalEvidence { regions }),
+                    evidence: DeloadEvidence::Local(LocalEvidence {
+                        regions: regions.clone(),
+                    }),
                     policy: "reactive.local.v1".to_string(),
                     event_id: None,
                     schedule_anchor: None,
@@ -1905,11 +1940,15 @@ fn derive(out: &Facts) -> Result<DerivedDeload, ResolveError> {
                     owner_reconsider_after: None,
                 })
             };
-            (Some(spinal), decision, Some(local), failures)
+            (
+                Some(spinal),
+                decision,
+                Some(local_eval_standing.clone()),
+                failures,
+            )
         }
     } else {
-        let (_, local) = local_evaluation(out, session);
-        (None, None, Some(local), Vec::new())
+        (None, None, Some(local_eval_standing.clone()), Vec::new())
     };
 
     let status = if !reactive_enabled {
@@ -1997,6 +2036,10 @@ fn derive(out: &Facts) -> Result<DerivedDeload, ResolveError> {
             spinal: spinal_eval,
             local: local_eval,
             scheduled: Some(scheduled_eval),
+        },
+        local_standing: LocalStanding {
+            regions,
+            evaluation: local_eval_standing,
         },
     })
 }
@@ -2270,6 +2313,42 @@ mod tests {
         };
         doc.safety.symptom_rows = vec![symptom(1, "2026-12-28", 2), symptom(2, "2027-01-02", 3)];
         doc
+    }
+
+    #[test]
+    fn local_standing_survives_a_decision_that_takes_precedence() {
+        // In force: the standing rows are the decision's own evidence.
+        let result = derived(&local_doc());
+        let DeloadEvidence::Local(evidence) = result.applied.unwrap().evidence else {
+            panic!("local evidence expected");
+        };
+        assert_eq!(result.local_standing.regions, evidence.regions);
+
+        // The spinal trigger pre-empts local: the decision and its
+        // evaluation say so, the flaring region is still reported.
+        let mut doc = local_doc();
+        for projection in doc.volume.exercise_projection.values_mut() {
+            projection.high_fatigue_spinal = true;
+            projection.spinal_cost = Some(4.0);
+        }
+        doc.history.continuity_sets = vec![
+            set(1, "s1", "a", "2026-12-28"),
+            set(2, "s2", "a", "2027-01-04"),
+        ];
+        doc.safety.symptom_rows[1].logged_on = "2027-01-04".to_string();
+        doc.constraints.spinal.cap = 1.0;
+        let result = derived(&doc);
+        assert_eq!(result.applied.unwrap().trigger, DeloadTrigger::Reactive);
+        assert_eq!(result.evaluation.local.unwrap().status, "not_evaluated");
+        assert_eq!(result.local_standing.evaluation.status, "activated");
+        assert_eq!(result.local_standing.regions[0].region, "knee");
+
+        // Policy off: no rows, and the reason is stated.
+        let mut doc = local_doc();
+        doc.deload.policy.reactive.local.enabled = false;
+        let result = derived(&doc);
+        assert!(result.local_standing.regions.is_empty());
+        assert_eq!(result.local_standing.evaluation.status, "disabled");
     }
 
     #[test]

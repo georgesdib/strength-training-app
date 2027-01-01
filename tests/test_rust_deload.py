@@ -419,6 +419,88 @@ def test_decision_event_fails_clear_without_a_core_answer(monkeypatch) -> None:
             rust_deload.deload_state(conn, "2024-02-05", **policy)
 
 
+@contextmanager
+def _flaring_store(path: str = ":memory:"):
+    """Synthetic history with a knee flare on its last loaded exposures."""
+    store = build_synthetic_store(path, sessions=36)
+    try:
+        conn = store.connection
+        for logged_on in ("2026-07-04", "2026-07-07", "2026-07-10", "2026-07-13"):
+            conn.execute(
+                "INSERT INTO symptom_log "
+                "(logged_on, timing, region, level, created_at) "
+                "VALUES (?, 'post_session', 'knee', 2, ?)",
+                (logged_on, f"{logged_on}T20:00:00"),
+            )
+        conn.commit()
+        yield store
+    finally:
+        store.close()
+
+
+@requires_cli
+@pytest.mark.parametrize("cap", [None, 2.0])
+def test_local_rows_match_python_even_when_spinal_takes_precedence(
+    monkeypatch, cap,
+) -> None:
+    """Same regions, scope and evidence from either owner, pre-empted or not."""
+    with _flaring_store() as store:
+        conn = store.connection
+        policy = _policy(conn, CORE_ONLY_DATE)
+        python, python_evaluation = rust_deload.local_state(
+            conn, CORE_ONLY_DATE, **policy
+        )
+        assert [row["region"] for row in python] == ["knee"]
+        _enable_rust(
+            conn, **({} if cap is None else {"spinal.override": {"cap": cap}})
+        )
+        _forbid_python_deload(monkeypatch)
+        monkeypatch.setattr(deload_feature, "local_deloads", None)
+        core, evaluation = rust_deload.local_state(conn, CORE_ONLY_DATE, **policy)
+        applied = rust_deload.deload_preview(conn, CORE_ONLY_DATE).applied
+    assert applied is not None
+    assert applied.trigger == ("reactive_local" if cap is None else "reactive")
+    assert evaluation["status"] == python_evaluation["status"] == "activated"
+    for mine, theirs in zip(core, python, strict=True):
+        for key in ("region", "label", "latest", "scope_source", "stale"):
+            assert mine[key] == theirs[key], key
+        for key in ("exercise_ids", "patterns", "attribution", "attribution_notes"):
+            assert list(mine[key]) == list(theirs[key]), key
+        assert [
+            (row["exposure_on"], row["level"]) for row in mine["exposures"]
+        ] == [(row["exposure_on"], row["level"]) for row in theirs["exposures"]]
+
+
+@requires_cli
+def test_cli_status_reports_local_and_spinal_from_the_core(
+    tmp_path, monkeypatch, capsys,
+) -> None:
+    path = tmp_path / "coach.db"
+    with _flaring_store(str(path)) as store:
+        _enable_rust(store.connection, **{"spinal.override": {"cap": 2.0}})
+    _forbid_python_deload(monkeypatch)
+    monkeypatch.setattr(deload_feature, "local_deloads", None)
+    assert cli.main([
+        "--db", str(path), "deload", "status", "--date", CORE_ONLY_DATE,
+    ]) == 0
+    out = capsys.readouterr().out
+    assert "Knee: 2026-07-" in out
+    assert "reactive (spinal-loading lifts): 2 consecutive weeks" in out
+
+
+def test_local_rows_fail_clear_on_a_binary_without_them(monkeypatch) -> None:
+    monkeypatch.setattr(
+        rust_deload, "deload_preview", lambda conn, date: _preview()
+    )
+    with store_with() as store:
+        _enable_rust(store.connection)
+        with pytest.raises(ResolverBuildError, match="rebuild"):
+            rust_deload.local_state(
+                store.connection, "2024-02-05",
+                **_policy(store.connection, "2024-02-05"),
+            )
+
+
 @requires_cli
 def test_cli_run_never_switches_the_core_deload_off(
     tmp_path, monkeypatch, capsys,

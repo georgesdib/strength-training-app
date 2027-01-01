@@ -123,8 +123,9 @@ export (adapter) → input document (JSON, schema v27)
   iOS and pre-generation plan-request gate) use the same adapter flag-on,
   and the web preview reads the build's own suggestion; the CLI build
   always runs under a CLI presentation, so that question never switches
-  the core derivation off. CLI `deload status`, the web local-deload
-  cards and the forecast remain on the Python helpers.
+  the core derivation off. CLI `deload status` and the web local-deload
+  cards read the core's `local_standing` rows. The forecast stays on the
+  Python path by owner decision (2027-01-01).
   Build/deploy: `rust/README.md` ("Read-only deload (issue #126 item
   1)") — the same binary, nothing extra to install.
 - Read-only programme and active-injury context flag-on comes from the

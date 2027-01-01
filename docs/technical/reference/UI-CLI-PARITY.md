@@ -46,7 +46,7 @@ This is deliberate: the UI is a planning surface until the athlete starts the wo
 | e1RM set/list/withdraw | `e1rm set/list/withdraw` | Athlete page ledger and override form, Exercises → Exercise catalogue, post-workout panel | same overrides; withdrawal is the dated append-only tombstone, never a delete |
 | Symptom logging | `symptom` | Athlete → Symptoms & injury sub-page | same region, character and side validation; the form hides characters under *More details*, the CLI repeats `--char` |
 | Injury region policy and mappings | `injury [--region] [--show]` | Athlete → Overview (signal, policies) | same config; the CLI prints mapped-lift counts and ids, the UI shows the signal per region |
-| Deload state | `deload status` | Today card, Programme banner, prescription warnings | same decision objects: scheduled suggestion, full reactive, per-region local, with the narrowed attribution scope named where it applies |
+| Deload state | `deload status` | Today card, Programme banner, prescription warnings | same decision objects: scheduled suggestion, spinal reactive, per-region local, with the narrowed attribution scope named where it applies |
 | Recovery guard status | `exposure status` | Athlete page | same derived guard |
 | RIR distribution | `rir --window-days` | Athlete page table | same report |
 | Exercise selection | `select` | Workflow preview **Apply selection** (fixed-template only; disabled under resolver mode) | same selection engine; dry-run ranking is CLI-only |

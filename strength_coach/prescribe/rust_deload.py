@@ -4,7 +4,9 @@ Flag-on deload questions asked outside a build (the programme header,
 the CLI prompt, the web/iOS confirmation gates and decision routes)
 derive the decision/preview from the Rust core instead of the Python
 helpers in ``features.deload``. ``deload_state`` and ``scheduled_event``
-are the dispatching entries: core flag-on, Python helpers flag-off. The exporter builds the narrow
+are the dispatching entries: core flag-on, Python helpers flag-off;
+``local_state`` is the same for the regional rows the Today/Profile cards
+and CLI ``deload status`` list. The exporter builds the narrow
 deload-only document (``rust_export.build_deload_document``: only the
 raw rows and resolved policy the derivation reads); the same
 ``resolver-cli`` binary runs it in one-shot ``--deload-only`` mode,
@@ -32,6 +34,7 @@ Owner decisions this module encodes:
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,6 +61,9 @@ class DeloadPreview:
     suggestion: deload_feature.DeloadDecision | None
     scheduled: deload_feature.DeloadDecision | None
     evaluation: dict[str, Any]
+    #: Core-only standing regional state (``regions``/``evaluation``), present even
+    #: when another decision takes precedence. ``None`` flag-off; use ``local_state``.
+    local_standing: Mapping[str, Any] | None = None
 
     @property
     def reactive(self) -> deload_feature.DeloadDecision | None:
@@ -135,6 +141,7 @@ def deload_preview(
             deload_feature.evaluation_note_from_outcome(derived.get("evaluation"))
             or {"status": None, "failures": []}
         ),
+        local_standing=derived.get("local_standing"),
     )
 
 
@@ -177,6 +184,38 @@ def deload_state(
         ),
         evaluation=evaluation,
     )
+
+
+def local_state(
+    conn: sqlite3.Connection,
+    on_date: str,
+    *,
+    config: deload_feature.DeloadConfig,
+    injury_config: injury_signal.InjuryConfig,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Regions whose local deload qualifies on a date, and the evaluation.
+
+    Listed whether or not a spinal or accepted scheduled decision takes
+    precedence: a region is still flaring either way. Flag-on from the core,
+    fail-clear; flag-off from the Python helper.
+    """
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    if not ResolverSettings.load(conn, on_date).rust_enabled:
+        diagnostics: dict[str, Any] = {}
+        rows = deload_feature.local_deloads(
+            conn, on_date, config=config, injury_config=injury_config,
+            diagnostics=diagnostics,
+        )
+        return rows, diagnostics
+    standing = deload_preview(conn, on_date).local_standing
+    if standing is None:
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver CLI returned no local deload state; rebuild it "
+            "with cargo build --release in rust/ (tools/deploy_web.sh)",
+        )
+    return [dict(row) for row in standing["regions"]], dict(standing["evaluation"])
 
 
 def scheduled_event(

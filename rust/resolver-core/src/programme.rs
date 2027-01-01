@@ -1915,6 +1915,16 @@ mod reduction_tests {
                 local: None,
                 scheduled: None,
             },
+            local_standing: crate::deload::LocalStanding {
+                regions: Vec::new(),
+                evaluation: crate::deload::LocalEvaluation {
+                    status: "not_activated".to_string(),
+                    regions: Vec::new(),
+                    scope: "mapped".to_string(),
+                    attribution_notes: Vec::new(),
+                    failures: Vec::new(),
+                },
+            },
         }
     }
 

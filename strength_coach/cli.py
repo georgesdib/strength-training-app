@@ -1854,7 +1854,7 @@ def _cmd_deload(args) -> int:
 
         injury = resolved.injury_config(injury_signal_mod.InjuryConfig.load())
         enabled = [rule.label for rule in injury.regions.values() if rule.deload_enabled]
-        local = deload_feature.local_deloads(
+        local, _evaluation = rust_deload.local_state(
             conn, on_date, config=config, injury_config=injury
         )
         if local:
@@ -1892,12 +1892,15 @@ def _cmd_deload(args) -> int:
         else:
             print(f"  local reactive deloads: none ({len(enabled)} region(s) enabled)")
 
-        reactive = deload_feature.reactive_decision(
-            conn, on_date, config=config, injury_config=injury
+        # The CLI presentation: the scheduled event due on the date, without
+        # re-presenting a deferral from an earlier block.
+        state = rust_deload.deload_state(
+            conn, on_date, config=config, injury_config=injury,
+            presentation="cli_unconfirmed",
         )
-        if reactive is not None and reactive.scope == "full":
-            print(f"  reactive (full session): {reactive.reason}")
-        scheduled = deload_feature.scheduled_decision(conn, on_date, config=config)
+        if state.reactive is not None and state.reactive.scope == "spinal_cost":
+            print(f"  reactive (spinal-loading lifts): {state.reactive.reason}")
+        scheduled = state.scheduled
         if scheduled is not None:
             print(f"  scheduled: {scheduled.reason} (suggestion only)")
             print(f"    decision: {deload_feature.owner_decision_label(scheduled.owner_decision)}")

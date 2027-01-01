@@ -7217,6 +7217,10 @@ class Handler(BaseHTTPRequestHandler):
         cardio.update(cardio_metrics.dashboard_card(cardio))
         active = workout.active_workout(conn)
         resolved = settings_profile.feature_settings(conn, today)
+        local_deloads, local_deload_evaluation = rust_deload.local_state(
+            conn, today, config=resolved.deload,
+            injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+        )
         return {
             "today": today,
             "profile": dict(profile) if profile else None,
@@ -7228,13 +7232,8 @@ class Handler(BaseHTTPRequestHandler):
             "illness": illness_feature.state(conn, today),
             "cardio": cardio,
             "injury_signal": signal,
-            "local_deloads": deload_feature.local_deloads(
-                conn, today,
-                config=resolved.deload,
-                injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
-                diagnostics=(local_deload_diagnostics := {}),
-            ),
-            "local_deload_evaluation": local_deload_diagnostics,
+            "local_deloads": local_deloads,
+            "local_deload_evaluation": local_deload_evaluation,
             "sessions": _session_rows(conn, 12),
         }
 
@@ -8763,6 +8762,10 @@ class Handler(BaseHTTPRequestHandler):
         profile = dict(queries.athlete_profile(conn) or {}) or None
         symptoms = queries.symptom_entries(conn)
         resolved = settings_profile.feature_settings(conn, today)
+        local_deloads, local_deload_evaluation = rust_deload.local_state(
+            conn, today, config=resolved.deload,
+            injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+        )
         return {
             "profile": profile,
             "constraints": constraints,
@@ -8784,13 +8787,8 @@ class Handler(BaseHTTPRequestHandler):
             ).as_dict(),
             # Symptom-driven regional deloads that are active today. Dormant unless a region
             # sets policy.deload in config/injuries.v1.yaml (DEC-SYMPTOM-06).
-            "local_deloads": deload_feature.local_deloads(
-                conn, today,
-                config=resolved.deload,
-                injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
-                diagnostics=(local_deload_diagnostics := {}),
-            ),
-            "local_deload_evaluation": local_deload_diagnostics,
+            "local_deloads": local_deloads,
+            "local_deload_evaluation": local_deload_evaluation,
             # Canonical choices for the athlete forms. The browser must not own these lists.
             "options": options_mod.canonical_options(),
         }
