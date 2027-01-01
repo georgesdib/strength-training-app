@@ -925,6 +925,16 @@ pub fn resize_top_set_groups(items: &mut [FitItem], protect: bool) -> Vec<Warnin
         let Some(block) = item.top_set.as_mut() else {
             continue;
         };
+        let grouped: u32 = block
+            .top_set
+            .iter()
+            .chain(&block.back_offs)
+            .map(|group| group.sets)
+            .sum();
+        // Nothing was cut; a kept shape may hold several back-off groups.
+        if grouped == item.sets {
+            continue;
+        }
         if item.sets < 2 {
             if !protect {
                 block.status = TopSetStatus::Fallback;
@@ -990,6 +1000,41 @@ mod tests {
             technique_ratio: 1.0,
             technique_factor: None,
             rationale_refs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn cut_sets_keep_groups_consistent() {
+        let group = |sets| crate::output::SetGroup {
+            sets,
+            reps_low: 5,
+            reps_high: 5,
+            rir: Some(rir(2)),
+            load_kg: Some(100.0),
+        };
+        let structured = |sets| {
+            let mut item = fit_item("squat", true, sets);
+            item.top_set = Some(TopSetBlock {
+                status: TopSetStatus::Applied,
+                reason: None,
+                top_set: Some(group(1)),
+                back_offs: vec![group(3)],
+            });
+            item
+        };
+        let grouped = |item: &FitItem| {
+            let block = item.top_set.as_ref().expect("structured");
+            block
+                .top_set
+                .iter()
+                .chain(&block.back_offs)
+                .map(|g| g.sets)
+                .sum::<u32>()
+        };
+        for sets in [1, 2, 3] {
+            let mut items = vec![structured(sets)];
+            let _ = resize_top_set_groups(&mut items, true);
+            assert_eq!(grouped(&items[0]), sets);
         }
     }
 

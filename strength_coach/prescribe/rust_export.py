@@ -287,7 +287,7 @@ from strength_coach.utils import exercises as exercises_mod
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 28
+SCHEMA_VERSION = 29
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -327,6 +327,8 @@ class ForcedSlot:
     rir_target: int | None
     rest_s: int | None
     essential: bool
+    #: The replaced item's set groups (sets, reps, RIR), for the core to load.
+    group_shape: tuple[Mapping[str, Any], ...] = ()
 
     @property
     def slot_id(self) -> str:
@@ -1332,6 +1334,11 @@ def _forced_slot_document(
             "quality_stop": carrier.quality_stop,
         },
         "permitted_patterns": [pattern] if pattern else [],
+        # Only a swap of a structured item states a shape (schema v29).
+        **(
+            {"group_shape": [dict(group) for group in forced.group_shape]}
+            if forced.group_shape else {}
+        ),
         # Forced substitution keeps its amend shape: DUP, top-set and
         # main-candidate exposure never apply to it (issue #96, #98).
         "allow_top_set": False,

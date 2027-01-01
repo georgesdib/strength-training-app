@@ -2275,14 +2275,13 @@ def _change_prefill(
         essential=essential,
         order_index=order_index,
         plan=workout.get("plan") or {},
+        groups=groups or [],
     )
-    from strength_coach.prescribe import catalogue as catalogue_mod
-
-    shape = catalogue_mod.shape_from_base(
-        groups,
-        e1rm_kg=solved.e1rm_kg,
-        load_kg=solved.load_kg,
-        increment_kg=float(solved.rounding_increment_kg or 0),
+    shape = (
+        prescribe_engine.replacement_set_groups(
+            conn, for_date=str(workout["for_date"]), solved=solved, groups=groups,
+        )
+        if groups else []
     )
     if solved.load_kg is None:
         return {

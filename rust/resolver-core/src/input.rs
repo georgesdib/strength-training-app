@@ -26,7 +26,7 @@ use crate::vbt::VbtCalibrationOut;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 28;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 29;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -256,10 +256,28 @@ pub enum Role {
     Power,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One set group to keep: its sets, reps and base RIR, without a load.
+pub struct GroupShape {
+    /// Working sets.
+    pub sets: u32,
+    /// Rep range low.
+    pub reps_low: u32,
+    /// Rep range high.
+    pub reps_high: u32,
+    /// RIR target.
+    pub rir: Option<WorkingRir>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// One template slot with its finite explicit candidate pool.
 pub struct SlotInput {
+    /// Set-group shape of the plan item a swap replaces, on a
+    /// forced slot only. The core solves a load per group.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub group_shape: Vec<GroupShape>,
     /// Slot id, unique within the session.
     pub id: String,
     /// Role for quality comparison.

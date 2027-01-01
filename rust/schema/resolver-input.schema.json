@@ -956,6 +956,21 @@
         "scheme": {
           "$ref": "#/$defs/scheme"
         },
+        "group_shape": {
+          "type": "array",
+          "description": "Forced slots only (schema v29): the replaced item's set groups without loads.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sets": {"type": "integer", "minimum": 1},
+              "reps_low": {"type": "integer", "minimum": 1},
+              "reps_high": {"type": "integer", "minimum": 1},
+              "rir": {"type": ["integer", "null"], "minimum": 0}
+            },
+            "required": ["sets", "reps_low", "reps_high", "rir"]
+          }
+        },
         "allow_top_set": {
           "type": "boolean",
           "description": "Whether this slot may take top-set structure and main-candidate exposure inputs; false for forced amendment slots."
@@ -3571,7 +3586,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 28
+      "const": 29
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -3637,6 +3652,6 @@
     "history",
     "volume"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 28)",
+  "title": "Rust resolver input document (issue #80, schema_version 29)",
   "type": "object"
 }

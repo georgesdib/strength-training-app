@@ -920,6 +920,7 @@ fn document() -> impl Strategy<Value = ResolverInput> {
                             )
                             .collect();
                         SlotInput {
+                            group_shape: Vec::new(),
                             id: format!("slot_{slot_index}"),
                             role: roles[slot_index % roles.len()],
                             essential: *essential,
@@ -1356,6 +1357,7 @@ fn document_single_slot() -> ResolverInput {
             hinge_day: false,
         },
         slots: vec![SlotInput {
+            group_shape: Vec::new(),
             id: "main".to_string(),
             role: Role::Main,
             essential: true,

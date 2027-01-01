@@ -28,8 +28,8 @@
 use crate::eligibility;
 use crate::evaluator;
 use crate::input::{
-    Candidate, ContinuityBandStatus, DoseCeiling, ExposureSignal, FlareSeverity, ResolverInput,
-    Role, MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
+    BackFlarePolicy, Candidate, ContinuityBandStatus, DoseCeiling, ExposureSignal, FlareSeverity,
+    ResolverInput, Role, MAX_FLARE_LEVEL, SUPPORTED_SCHEMA_VERSION,
 };
 use crate::output::{
     AccessoryFillEntry, AccessoryOnlyOutcome, AccessoryOnlyStatus, AdapterFacts, CandidateFact,
@@ -2034,21 +2034,46 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             let mut effective_slot = effective_slots[position].clone();
             effective_slot.scheme.sets = trim_result.sets[position];
             let slot = &effective_slot;
-            let top = top_set::decide(
-                slot,
-                candidate,
-                &input.constraints.top_set,
-                &input.modifiers,
-                reduced.adjusted.as_ref(),
-                input
-                    .deload
-                    .derived
+            let top = if slot.group_shape.is_empty() {
+                top_set::decide(
+                    slot,
+                    candidate,
+                    &input.constraints.top_set,
+                    &input.modifiers,
+                    reduced.adjusted.as_ref(),
+                    input
+                        .deload
+                        .derived
+                        .as_ref()
+                        .is_some_and(|derived| derived.applied.is_some()),
+                    reduced.hold_raised,
+                    reduced.load_reduction.rir_bump,
+                    reduced.effective_rir,
+                )
+            } else {
+                let hold_floor = input
+                    .back_flare
                     .as_ref()
-                    .is_some_and(|derived| derived.applied.is_some()),
-                reduced.hold_raised,
-                reduced.load_reduction.rir_bump,
-                reduced.effective_rir,
-            );
+                    .filter(|_| candidate.back_flare_policy == BackFlarePolicy::Hold)
+                    .map(|flare| match flare.severity {
+                        FlareSeverity::Mild => input.settings.modifiers.mild_flare_rir_floor,
+                        FlareSeverity::Full | FlareSeverity::None => {
+                            input.settings.modifiers.flare_rir_floor
+                        }
+                    });
+                top_set::shaped(
+                    slot,
+                    candidate,
+                    &top_set::ShapeLoad {
+                        adjusted: reduced.adjusted.as_ref(),
+                        effective_rir: reduced.effective_rir,
+                        supplied_ratio: reduced.load_reduction.supplied_load_ratio,
+                        hold_floor,
+                        dose_load_kg: reduced.dose.map(|dose| dose.load_kg()),
+                        sets: slot.scheme.sets,
+                    },
+                )
+            };
             let mut solved = loads::solve(
                 slot,
                 candidate,
@@ -2121,8 +2146,14 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             let heaviest = item
                 .top_set
                 .as_ref()
-                .and_then(|block| block.top_set.as_ref())
-                .and_then(|group| group.load_kg)
+                .and_then(|block| {
+                    block
+                        .top_set
+                        .iter()
+                        .chain(&block.back_offs)
+                        .filter_map(|group| group.load_kg)
+                        .reduce(f64::max)
+                })
                 .or(item.load_kg);
             winner.warmups =
                 warmup::ramp(&winner.slot, candidate, heaviest, &input.settings.warmup);
