@@ -16,7 +16,7 @@ from strength_coach.domain.plan_identity import item_identity
 from strength_coach.prescribe import constraints as constraints_mod
 from strength_coach.prescribe import engine as prescribe_engine
 from strength_coach.prescribe import minimum_session as minimum_session_mod
-from strength_coach.prescribe import warmup
+from strength_coach.prescribe import rust_prescriber, warmup
 from strength_coach.prescribe.models import (
     PrescriptionItem,
     SetGroup,
@@ -150,6 +150,24 @@ def _refresh_item_warmup(item: dict[str, Any]) -> None:
         {"percent": ramp.percent, "reps": ramp.reps, "load_kg": ramp.load_kg}
         for ramp in ramps
     ]
+
+
+def _refresh_warmups(conn, for_date: str, items: list[dict[str, Any]]) -> None:
+    """Rebuild the ramps of edited items: from the core when it is on, else here."""
+    if not items:
+        return
+    if not ResolverSettings.load(conn, for_date).rust_enabled:
+        for item in items:
+            _refresh_item_warmup(item)
+        return
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    try:
+        warmups = rust_prescriber.plan_item_warmups(conn, for_date=for_date, items=items)
+    except ResolverBuildError as exc:
+        raise PlanAmendmentError(409, str(exc), code="rust_warmups_failed") from exc
+    for item, ramp in zip(items, warmups, strict=True):
+        item["warmup"] = ramp
 
 
 def _load_effect_changed(before: Mapping[str, Any], after: Mapping[str, Any]) -> bool:
@@ -640,9 +658,10 @@ def _prepare_amendment(
         validate_plan_items(items)
     except ValueError as exc:
         raise PlanAmendmentError(400, str(exc), code="validation_failed") from exc
-    for position, item in enumerate(items):
-        if item_identity(item, position) in touched_identities:
-            _refresh_item_warmup(item)
+    _refresh_warmups(conn, str(row["for_date"]), [
+        item for position, item in enumerate(items)
+        if item_identity(item, position) in touched_identities
+    ])
     final_exercises = sorted({
         str(item.get("exercise_id")) for item in items if item.get("exercise_id")
     })
