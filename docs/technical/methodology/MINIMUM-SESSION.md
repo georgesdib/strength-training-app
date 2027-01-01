@@ -83,8 +83,9 @@ their planned count up to `accessory_max_sets`);
    permits;
 5. freeze that shape, then let the resolver choose exercises inside it;
 6. never remove an assigned exercise after the resolver search;
-7. after volume/top-up modifiers and the injury ceiling, apply the final `accessory_max_sets`
-   cap before validation.
+7. apply the final `accessory_max_sets` cap. With the Rust resolver on, the core caps straight
+   after the under-MEV top-up and before any reduction (issue #155); with it off, Python caps
+   after volume/top-up modifiers and the injury ceiling, before validation.
 
 The operation is deterministic and cites `MOD-MIN-001`. Optional patterns are ordered by
 last-trained date within `pattern_history_days` (default 84); ties keep template order. Required
