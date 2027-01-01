@@ -46,9 +46,13 @@ The three buckets of #98 map as follows: `Core` is core derivation from exported
 | PR 5 | Deload decision trigger/scope; acceptance/deferral/issuance stays adapter state. **Implemented 2026-12-30, schema v23 (issue #125).** |
 
 On-device adapter implementation and conformance is tracked separately in
-[StrengthApp#71](https://github.com/georgesdib/StrengthApp/issues/71); remaining
-server-side adapter work after PR 5 is tracked in
-[strength-training-app#126](https://github.com/georgesdib/strength-training-app/issues/126).
+[StrengthApp#71](https://github.com/georgesdib/StrengthApp/issues/71); the
+server-side follow-up tracker
+[strength-training-app#126](https://github.com/georgesdib/strength-training-app/issues/126) is closed
+(2027-01-01). Two items outlive it: moving the explicit accessory-session set cap into the core
+([#155](https://github.com/georgesdib/strength-training-app/issues/155)) and deciding when to
+retire the flag-off Python resolver
+([#156](https://github.com/georgesdib/strength-training-app/issues/156)), which is kept for now.
 
 Each code PR carries a clean-slate schema bump, resolved-YAML fail-fast configuration,
 core-owned derivation, independent checker re-derivation, synthetic tests, documentation
@@ -215,6 +219,10 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
 | `settings.injury_preference.active_regions` | Active injury signal | Core | PR2 |
 
 ### Adapter-only work outside the input document
+
+The owner accepted this list as permanent adapter work on 2027-01-01, together with the
+template/pool and catalogue projections described below, with one exception: the
+accessory-session set cap in finalisation changes sets and moves to the core (issue #155).
 
 - **Snapshot/seed lookup, stored-seed reuse and entropy:** permanent adapter.
 - **Output conversion (`convert`, `_apply_rust_entry`, snapshot metadata and preview/diagnostic

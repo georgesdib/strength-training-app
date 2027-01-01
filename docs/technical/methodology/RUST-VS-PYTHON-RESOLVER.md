@@ -60,8 +60,9 @@ scheduled/reactive/local trigger, scope, precedence and
 presentation composition — into the core from raw schedule/ledger
 rows, symptom attribution and resolved policy (schema v23);
 acceptance/deferral/issuance ledger writes and all deload copy
-stay adapter-side, and read-only decision surfaces stay on the
-Python helpers until the read-only core call (#126).
+stay adapter-side. Flag-on, read-only decision surfaces use the
+core's `--deload-only` call (#126); only the programme forecast stays
+on the Python path, by owner decision.
 The field-by-field ownership ledger is
 [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md) and the
 cross-repository host-adapter contract is
