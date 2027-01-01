@@ -9078,6 +9078,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _continuity(self, conn, day: str | None = None) -> dict:
         on_date = day or datetime.date.today().isoformat()
+        from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+        if ResolverSettings.load(conn, on_date).rust_enabled:
+            from strength_coach.prescribe import rust_continuity
+
+            effective = settings_profile.feature_settings(conn, on_date).continuity
+            return {
+                "on_date": on_date,
+                "allow_relax_fixed": effective.allow_relax_fixed,
+                "calibration": rust_continuity.read_only_continuity(conn, on_date).as_dict(),
+            }
         context = RuleContext.from_store(conn, end=on_date)
         thresholds = Thresholds.load()
         cfg = continuity_calibration.CalibrationConfig.load()

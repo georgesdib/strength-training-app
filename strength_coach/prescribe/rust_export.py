@@ -845,6 +845,36 @@ def build_vbt_document(
     }
 
 
+def _continuity_policy_document(continuity: Any) -> dict[str, Any]:
+    """The profile-resolved continuity fit policy, for every document that fits."""
+    return {
+        "enabled": bool(continuity.enabled),
+        "apply": bool(continuity.apply),
+        "min_returns_per_band": int(continuity.min_returns_per_band),
+        "min_total_returns": int(continuity.min_total_returns),
+        "max_gap_days": int(continuity.max_gap_days),
+        "min_ratio": float(continuity.min_ratio),
+        "max_ratio": float(continuity.max_ratio),
+        "bootstrap_samples": int(continuity.bootstrap_samples),
+        "confidence": float(continuity.confidence),
+        "max_ci_width": float(continuity.max_ci_width),
+        "factor_floor": float(continuity.factor_floor),
+        "allow_relax_fixed": bool(continuity.allow_relax_fixed),
+        "seed": int(continuity.seed),
+    }
+
+
+def _continuity_tiers_document(thresholds: Thresholds) -> dict[str, Any]:
+    """Gap cut-points and fixed multipliers, profile-resolved."""
+    return {
+        "short_gap_days": int(thresholds.continuity_short_days),
+        "medium_gap_days": int(thresholds.continuity_medium_days),
+        "long_gap_days": int(thresholds.continuity_long_days),
+        "medium_multiplier": float(thresholds.continuity_medium_multiplier),
+        "long_multiplier": float(thresholds.continuity_long_multiplier),
+    }
+
+
 def _history_document(
     conn: sqlite3.Connection,
     view: StoreView,
@@ -1147,21 +1177,7 @@ def _history_document(
             taxonomy,
             {row["exercise_id"] for row in vbt_sets} | set(exercise_ids),
         ),
-        "continuity_policy": {
-            "enabled": bool(continuity.enabled),
-            "apply": bool(continuity.apply),
-            "min_returns_per_band": int(continuity.min_returns_per_band),
-            "min_total_returns": int(continuity.min_total_returns),
-            "max_gap_days": int(continuity.max_gap_days),
-            "min_ratio": float(continuity.min_ratio),
-            "max_ratio": float(continuity.max_ratio),
-            "bootstrap_samples": int(continuity.bootstrap_samples),
-            "confidence": float(continuity.confidence),
-            "max_ci_width": float(continuity.max_ci_width),
-            "factor_floor": float(continuity.factor_floor),
-            "allow_relax_fixed": bool(continuity.allow_relax_fixed),
-            "seed": int(continuity.seed),
-        },
+        "continuity_policy": _continuity_policy_document(continuity),
     }
 
 
@@ -1895,38 +1911,127 @@ def _exercise_link_document(clause: Any) -> dict[str, Any]:
     }
 
 
-def _volume_continuity_sets(
-    conn: sqlite3.Connection, for_date: str
+def _narrow_working_sets(
+    conn: sqlite3.Connection,
+    for_date: str,
+    *,
+    measures: tuple[str, ...],
+    start: str = "0000-01-01",
 ) -> list[dict[str, Any]]:
-    """Clean working sets at or before the session for volume derivations.
+    """Clean working sets in [start, for_date] for the narrow documents.
 
-    Only the columns those derivations read travel: set identity, session,
-    exercise, date, recorded RIR and the working-set flag. Warm-up rows are
-    never selected; voided, superseded and voided-session rows are excluded
-    exactly as the full history export excludes them.
+    Set identity, session, exercise, date and the working-set flag, plus
+    only the numeric `measures` the target derivation reads. Warm-up rows
+    are never selected; voided, superseded and voided-session rows are
+    excluded exactly as the full history export excludes them.
     """
+    if not set(measures) <= {"load_kg", "reps", "rir"}:
+        raise ValueError(f"unknown set measures {measures!r}")
+    columns = "".join(f", s.{name}" for name in measures)
     rows = []
     for row in conn.execute(
-        "SELECT s.set_id, s.session_id, s.occurred_on, s.exercise_id, s.rir, "
+        f"SELECT s.set_id, s.session_id, s.occurred_on, s.exercise_id{columns}, "
         "s.is_working_set FROM clean_set s "
         "JOIN raw_row r ON r.raw_id = s.raw_id "
         "JOIN session sess ON sess.session_id = s.session_id "
         "WHERE s.voided = 0 AND sess.voided = 0 "
         "AND NOT EXISTS (SELECT 1 FROM clean_set child "
         "WHERE child.supersedes_id = s.set_id) "
-        "AND s.occurred_on <= ? AND s.is_working_set = 1 "
+        "AND s.occurred_on >= ? AND s.occurred_on <= ? AND s.is_working_set = 1 "
         "ORDER BY s.occurred_on, s.set_id",
-        (for_date,),
+        (start, for_date),
     ):
         rows.append({
             "set_id": int(row["set_id"]),
             "session_id": str(row["session_id"]),
             "exercise_id": str(row["exercise_id"]),
             "date": str(row["occurred_on"])[:10],
-            "rir": None if row["rir"] is None else float(row["rir"]),
+            **{
+                name: None if row[name] is None else float(row[name])
+                for name in measures
+            },
             "is_working_set": bool(row["is_working_set"]),
         })
     return rows
+
+
+def build_read_only_spinal_document(
+    conn: sqlite3.Connection, *, for_date: str, store: StoreView | None = None
+) -> dict[str, Any]:
+    """The narrow weekly spinal-cost input (issue #145).
+
+    This ISO week's working sets through `for_date`, the classification of
+    the exercises in them, and the effective spinal policy. Never calls
+    `build_document`; the core applies every gate and factor.
+    """
+    view = store if store is not None else StoreView.from_connection(conn, for_date)
+    taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
+    day = dt.date.fromisoformat(for_date)
+    sets = _narrow_working_sets(
+        conn,
+        day.isoformat(),
+        measures=("load_kg", "reps", "rir"),
+        start=(day - dt.timedelta(days=day.weekday())).isoformat(),
+    )
+    costs, excluded = _spinal_policy(view)
+    exercises: dict[str, Any] = {}
+    for exercise_id in sorted({row["exercise_id"] for row in sets}):
+        entity = dict(taxonomy.get(exercise_id) or {})
+        entry = _projection_entry(exercise_id, entity)
+        exercises[exercise_id] = {
+            "pattern": entry["pattern"],
+            "high_fatigue_spinal": entry["high_fatigue_spinal"],
+            "spinal_cost": entry["spinal_cost"],
+            "e1rm_applicable": bool(derived_feature.e1rm_applicable(entity)),
+        }
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "date": day.isoformat(),
+        "sets": sets,
+        "exercises": exercises,
+        "max_usable_reps": int(view.features.thresholds.e1rm_max_usable_reps),
+        "policy": {
+            "costs": {key: float(value) for key, value in sorted(costs.items())},
+            "excluded_patterns": sorted(excluded),
+        },
+        "cap": float(view.features.spinal_cap),
+        "set_factors": [dict(band) for band in view.features.spinal_set_factors],
+        "intensity_factors": [
+            dict(band) for band in view.features.spinal_intensity_factors
+        ],
+    }
+
+
+def build_read_only_continuity_document(
+    conn: sqlite3.Connection, *, for_date: str, store: StoreView | None = None
+) -> dict[str, Any]:
+    """The narrow continuity-calibration input (issue #145).
+
+    Every working set through `for_date` (returns are estimated from old
+    gaps, so no window bounds it) and the effective fit policy. Never calls
+    `build_document`.
+    """
+    view = store if store is not None else StoreView.from_connection(conn, for_date)
+    taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
+    day = dt.date.fromisoformat(for_date).isoformat()
+    sets = _narrow_working_sets(conn, day, measures=("load_kg", "reps", "rir"))
+    thresholds = view.features.thresholds
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "date": day,
+        "sets": sets,
+        "e1rm_applicable": {
+            exercise_id: bool(
+                derived_feature.e1rm_applicable(
+                    dict(taxonomy.get(exercise_id) or {})
+                )
+            )
+            for exercise_id in sorted({row["exercise_id"] for row in sets})
+        },
+        "max_usable_reps": int(thresholds.e1rm_max_usable_reps),
+        "tiers": _continuity_tiers_document(thresholds),
+        "policy": _continuity_policy_document(view.features.continuity),
+    }
 
 
 def _volume_injury_facts(
@@ -2011,7 +2116,7 @@ def build_read_only_volume_document(
     return {
         "schema_version": SCHEMA_VERSION,
         "date": day,
-        "continuity_sets": _volume_continuity_sets(conn, day),
+        "continuity_sets": _narrow_working_sets(conn, day, measures=("rir",)),
         "breaks": breaks,
         "deload_applied_dates": deload_dates,
         "exemptions": exemptions,
@@ -3112,11 +3217,10 @@ def build_document(
                 "mild_flare_rir_floor": _working_rir(
                     thresholds.back_flare_mild_main_rir, "mild_flare_rir_floor"
                 ),
-                "continuity_short_gap_days": int(thresholds.continuity_short_days),
-                "continuity_medium_gap_days": int(thresholds.continuity_medium_days),
-                "continuity_long_gap_days": int(thresholds.continuity_long_days),
-                "continuity_medium_multiplier": float(thresholds.continuity_medium_multiplier),
-                "continuity_long_multiplier": float(thresholds.continuity_long_multiplier),
+                **{
+                    f"continuity_{key}": value
+                    for key, value in _continuity_tiers_document(thresholds).items()
+                },
                 "continuity_rir_bump": int(thresholds.continuity_rir_bump),
                 "continuity_anchor_max_excess": float(
                     thresholds.continuity_anchor_max_excess

@@ -478,6 +478,9 @@ def test_shared_input_contract_matches_build_signature() -> None:
             # Rust dispatch control (issue #80): seed for the Rust prescriber,
             # not an athlete input the evaluator supplies.
             "rust_seed",
+            # Exact load catalogue (issue #137): only iOS issuance requests one;
+            # evaluator candidate builds are what-if and must not request it.
+            "request_load_catalogue",
             # Deload presentation control (issue #125): candidate builds
             # receive the already-derived outcome, not a new presentation
             # that would re-derive it per candidate.

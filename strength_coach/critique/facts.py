@@ -150,10 +150,18 @@ def build_facts(
     ).fetchall()
     form_ratings = {str(row["exercise_id"]): int(row["rating"]) for row in form_rows}
 
-    spine_rule = document.rule("PRG-SPINE-001")
-    costs = registry.weekly_spinal_costs(spine_rule, context)
-    week = registry.iso_week(occurred_on)
-    week_cost = float(costs.get(week, {}).get("cost", 0.0))
+    from strength_coach.prescribe import rust_spinal
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    if ResolverSettings.load(conn, occurred_on).rust_enabled:
+        spinal = rust_spinal.read_only_spinal(conn, occurred_on)
+        week, week_cost, spine_cap = spinal.week, spinal.cost, spinal.cap
+    else:
+        spine_rule = document.rule("PRG-SPINE-001")
+        costs = registry.weekly_spinal_costs(spine_rule, context)
+        week = registry.iso_week(occurred_on)
+        week_cost = float(costs.get(week, {}).get("cost", 0.0))
+        spine_cap = float(registry.spinal_params(spine_rule)["cap"])
 
     essential: list[tuple[str, tuple[str, ...]]] = []
     accessories: dict[str, tuple[int, int]] = {}
@@ -198,7 +206,7 @@ def build_facts(
         sessions=sessions,
         week=week,
         week_cost=week_cost,
-        spine_cap=float(registry.spinal_params(spine_rule)["cap"]),
+        spine_cap=spine_cap,
         essential_slots=tuple(essential),
         rep_ranges=rep_ranges,
         accessory_ranges=accessories,

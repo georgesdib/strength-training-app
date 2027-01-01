@@ -105,11 +105,7 @@ impl ContinuityDecision {
 /// carries it. Medium/long are supplied YAML policy.
 #[must_use]
 pub fn fixed_factor(band: ContinuityBand, settings: &ModifierSettings) -> f64 {
-    match band {
-        ContinuityBand::Short => 1.0,
-        ContinuityBand::Medium => settings.continuity_medium_multiplier,
-        ContinuityBand::Long => settings.continuity_long_multiplier,
-    }
+    crate::read_only_history::ContinuityTiers::from(settings).fixed_factor(band)
 }
 
 /// Band for a gap under the supplied cut-points, or `None` below
