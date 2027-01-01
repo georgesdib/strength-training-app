@@ -1,7 +1,7 @@
 //! Narrow read-only spinal and continuity contracts (issue #145).
 //!
-//! Both run the same functions `prepare` runs ([`weekly_spinal`] and
-//! [`fit_continuity`]) over only the rows and policy those read.
+//! Both run the same functions `prepare` runs (`weekly_spinal` and
+//! `fit_continuity`) over only the rows and policy those read.
 //! No session document, candidate pools or selection search.
 
 use std::collections::{BTreeMap, BTreeSet};
