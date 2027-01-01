@@ -753,6 +753,28 @@ Input rejection, emitted by CLI shell / returned by `run_json`:
 
 Infeasibility is not an error and never uses this shape.
 
+## Session choice (`--schedule-only`)
+
+The session type selects the template, so it is chosen before the resolver input is
+exported (issue #157 B2/B3). The input is `{schema_version, date,
+recent_session_types, pool_aware, session_types, safety, eligibility, dwell,
+fallback}`: the planned type of each training day up to the date, and for each of the
+four identities its slots, choose-one groups, required patterns and candidates with
+only the facts eligibility reads. The output is `{schema_version, session_type,
+reasons, target_minutes}`.
+
+The core keeps a six-session target of two squat, two hinge and two bench sessions,
+over the families that are currently available. `pool_aware` (`resolver.enabled`)
+availability needs every slot and required pattern to be fillable; otherwise only a
+constraint or a cannot-do rating on a default main lift blocks. If nothing is
+available, any family with an eligible main lift may still be chosen. If there is
+none, `session_type` is `accessory`, with the reasons and the fill target (the
+smallest configured minimum target, capped by the athlete's maximum).
+
+A bench pick that cannot be trained gives way to the other bench identity. The
+programme forecast keeps the host scheduler; `tests/test_rust_schedule.py` compares the
+two. A core failure refuses the build.
+
 ## Edited-item warm-ups (`--plan-only`)
 
 An amendment changes loads after resolution. The input is

@@ -35,6 +35,7 @@ enum Mode {
     SpinalOnly,
     ContinuityOnly,
     PlanOnly,
+    ScheduleOnly,
 }
 
 fn main() -> ExitCode {
@@ -48,9 +49,10 @@ fn main() -> ExitCode {
         [arg] if arg == "--spinal-only" => Mode::SpinalOnly,
         [arg] if arg == "--continuity-only" => Mode::ContinuityOnly,
         [arg] if arg == "--plan-only" => Mode::PlanOnly,
+        [arg] if arg == "--schedule-only" => Mode::ScheduleOnly,
         _ => {
             eprintln!(
-                "usage: resolver-cli [--vbt-only | --deload-only | --context-only | --volume-only | --spinal-only | --continuity-only | --plan-only]"
+                "usage: resolver-cli [--vbt-only | --deload-only | --context-only | --volume-only | --spinal-only | --continuity-only | --plan-only | --schedule-only]"
             );
             return ExitCode::from(2);
         }
@@ -86,6 +88,10 @@ fn main() -> ExitCode {
             Err(error) => (serde_json::to_string(&error), 2),
         },
         Mode::ContinuityOnly => match resolver_core::run_read_only_continuity_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::ScheduleOnly => match resolver_core::run_schedule_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
         },

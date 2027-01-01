@@ -67,15 +67,13 @@ from strength_coach.prescribe import (
     resolver_admin,
     resolver_policy,
     rust_deload,
+    session_choice,
     session_identity,
     templates,
 )
 from strength_coach.prescribe import config as prescribe_config
-from strength_coach.prescribe import minimum_session as minimum_session_mod
-from strength_coach.prescribe import schedule as schedule_mod
 from strength_coach.prescribe import selection as selection_mod
 from strength_coach.prescribe import shadow as shadow_feature
-from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.evaluator import EvaluationInputs
 from strength_coach.rules import RuleContext
@@ -728,19 +726,15 @@ def _cmd_run(args) -> int:
         if args.selection_confirm and not args.apply_selection:
             print("--selection-confirm requires --apply-selection")
             return 2
+        session_type = args.session_type
         accessory_fallback = False
-        try:
-            session_type = (
-                schedule_mod.next_session_type(conn, args.date)
-                if args.session_type == "auto" else args.session_type
-            )
-        except schedule_mod.NoSessionAvailable:
-            session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
-            accessory_fallback = True
-            args.minimum_session = True
-            args.target_minutes = minimum_session_mod.fallback_target_minutes(
-                required_minutes=time_fit_mod.required_target(conn, args.date),
-            )
+        if session_type == "auto":
+            choice = session_choice.choose(conn, args.date)
+            session_type = choice.session_type
+            accessory_fallback = choice.accessory_fallback
+            if accessory_fallback:
+                args.minimum_session = True
+                args.target_minutes = choice.target_minutes
         # The build derives the deload from raw facts/policy (issue #125);
         # this check only decides whether to prompt the owner. It never
         # switches the build's own derivation off: the build always runs
@@ -920,16 +914,16 @@ def _cmd_resolver(args) -> int:
                 else:
                     print(f"resolver preview failed [date]: {message}")
                 return 2
-            session_type = (
-                schedule_mod.next_session_type(conn, for_date)
-                if args.session_type == "auto" else args.session_type
-            )
             rust_enabled = bool(
                 (settings_profile.state(conn, for_date).get("resolved") or {}).get(
                     "rust_resolver.enabled"
                 )
             )
             try:
+                session_type = (
+                    session_choice.choose(conn, for_date, accessory_fallback=False).session_type
+                    if args.session_type == "auto" else args.session_type
+                )
                 if rust_enabled:
                     from strength_coach.prescribe import rust_prescriber
 

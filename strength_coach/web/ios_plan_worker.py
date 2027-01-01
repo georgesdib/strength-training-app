@@ -23,13 +23,12 @@ import threading
 import time
 from typing import Any
 
-from strength_coach import plan_validity, settings_profile
+from strength_coach import plan_validity
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import injury_signal
-from strength_coach.prescribe import build_prescription, catalogue
-from strength_coach.prescribe import minimum_session as minimum_session_mod
+from strength_coach.prescribe import build_prescription, catalogue, session_choice
 from strength_coach.prescribe import schedule as schedule_mod
-from strength_coach.prescribe.time_fit import SessionTargetRequired, required_target
+from strength_coach.prescribe.time_fit import SessionTargetRequired
 from strength_coach.store import db, ios_workflow
 
 LOGGER = logging.getLogger(__name__)
@@ -120,17 +119,15 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     for_date = str(row["for_date"])
     requested = str(row["requested_session_type"] or "auto")
     mark("inputs")
-    accessory_fallback = False
-    try:
-        session_type = (
-            schedule_mod.next_session_type(conn, for_date)
-            if requested in ("", "auto") else requested
-        )
-    except schedule_mod.NoSessionAvailable:
-        # No main lift is eligible at all; keep a safe accessory-only session instead of
-        # failing the request (DEC-RESOLVER-41).
-        session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
-        accessory_fallback = True
+    # With no eligible main lift the choice is the safe accessory-only session rather than
+    # a failed request (DEC-RESOLVER-41).
+    choice = (
+        session_choice.choose(conn, for_date)
+        if requested in ("", "auto")
+        else session_choice.SessionChoice(requested)
+    )
+    session_type = choice.session_type
+    accessory_fallback = choice.accessory_fallback
     mark("schedule")
 
     # The build derives the deload (issue #125): reactive triggers are
@@ -139,8 +136,6 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     # cannot change a plan already being built. An accepted scheduled
     # decision applies the full deload, which subsumes a local reactive
     # scope; only one decision reaches the reducer.
-    resolved = settings_profile.feature_settings(conn, for_date)
-    mark("settings")
     frozen_schedule = inputs.get("deload_schedule")
     if isinstance(frozen_schedule, dict):
         deload_context = deload_feature.DeloadContext(
@@ -163,10 +158,7 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
     mark("deload")
 
     target_minutes = (
-        minimum_session_mod.fallback_target_minutes(
-            resolved.minimum_session,
-            required_minutes=required_target(conn, for_date),
-        )
+        choice.target_minutes
         if accessory_fallback else settings.get("minimum_target_minutes")
     )
     # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete

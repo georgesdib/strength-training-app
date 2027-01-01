@@ -116,6 +116,7 @@ from strength_coach.prescribe import (
     resolver_admin,
     resolver_policy,
     rust_deload,
+    session_choice,
     session_identity,
     templates,
     volume_settings,
@@ -7900,10 +7901,14 @@ class Handler(BaseHTTPRequestHandler):
         """Build a read-only resolver preview with choices and structured failures."""
         for_date = _parse_date(str(body.get("date") or datetime.date.today().isoformat()))
         requested_type = body.get("session_type")
-        session_type = (
-            schedule_mod.next_session_type(conn, for_date)
-            if requested_type in (None, "", "auto") else str(requested_type)
-        )
+        try:
+            session_type = (
+                session_choice.choose(conn, for_date, accessory_fallback=False).session_type
+                if requested_type in (None, "", "auto") else str(requested_type)
+            )
+        except resolver.ResolverBuildError as exc:
+            return {"ok": False, "code": exc.code, "stage": exc.stage, "message": str(exc),
+                    "details": exc.details}
         if _truth(body.get("apply_selection")) or (
             _truth(body.get("selection_confirmed"))
         ):
@@ -8219,17 +8224,15 @@ class Handler(BaseHTTPRequestHandler):
                 "accessories-only minimum session requires an explicit session type",
                 {"session_type": "choose a session type for accessory-only minimum"},
             )
-        accessory_fallback = False
-        try:
-            session_type = (
-                schedule_mod.next_session_type(conn, for_date)
-                if requested_type in (None, "", "auto") else str(requested_type)
-            )
-        except schedule_mod.NoSessionAvailable:
-            # No main lift is eligible at all. Keep the athlete training with the safe
-            # accessory slots instead of returning a dead end (DEC-RESOLVER-41).
-            session_type = minimum_session_mod.ACCESSORY_SESSION_TYPE
-            accessory_fallback = True
+        # With no eligible main lift the choice is the safe accessory slots rather than a
+        # dead end (DEC-RESOLVER-41).
+        choice = (
+            session_choice.choose(conn, for_date)
+            if requested_type in (None, "", "auto")
+            else session_choice.SessionChoice(str(requested_type))
+        )
+        session_type = choice.session_type
+        accessory_fallback = choice.accessory_fallback
         illness_state = illness_feature.state(conn, for_date)
         illness_recovery = _truth(body.get("illness_recovery"))
         illness_ack = _truth(body.get("illness_ack"))
@@ -8273,9 +8276,7 @@ class Handler(BaseHTTPRequestHandler):
         if accessory_fallback:
             minimum_session = True
             minimum_accessories_only = True
-            target_minutes = minimum_session_mod.fallback_target_minutes(
-                required_minutes=time_fit_mod.required_target(conn, for_date),
-            )
+            target_minutes = choice.target_minutes
         top_set_raw = body.get("top_set_intent")
         if top_set_raw in (None, ""):
             top_set_intent = None

@@ -91,6 +91,7 @@ pub mod read_only_volume;
 pub mod resolve;
 pub mod rir;
 pub mod role_quality;
+pub mod schedule;
 pub mod search;
 pub mod session_fit;
 pub mod time;
@@ -354,6 +355,15 @@ pub fn run_read_only_spinal_json(
 pub fn run_plan_warmups_json(json: &str) -> Result<plan_warmups::PlanWarmupOutput, ErrorDocument> {
     let document = parse_versioned(json).map_err(ErrorDocument::from)?;
     Ok(plan_warmups::derive(&document))
+}
+
+/// Narrow scheduling document in, the session choice or typed error out.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_schedule_json(json: &str) -> Result<schedule::ScheduleOutput, ErrorDocument> {
+    let document = parse_versioned(json).map_err(ErrorDocument::from)?;
+    schedule::derive(&document).map_err(ErrorDocument::from)
 }
 
 /// Narrow continuity document in, calibration or typed error out.
