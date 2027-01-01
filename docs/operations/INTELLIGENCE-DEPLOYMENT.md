@@ -126,6 +126,9 @@ The manual steps below are the equivalent for a host that matches the unit's `/o
     sudo systemctl restart strength-intelligence-mcp.service
     sudo systemctl stop strength-intelligence-mcp.service
 
+A routine deploy with `tools/deploy_web.sh` restarts this unit after the web service, so both run the
+same code and resolver CLI. It does not start a unit that is stopped.
+
 The process refuses to start (exit 2, visible in the journal) when the feature is disabled, the
 database is missing, or no active client token exists.
 

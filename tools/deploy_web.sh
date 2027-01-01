@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Deploy strength-coach-web: sync the checkout, rebuild the Rust resolver CLI,
-# restart the service, and verify it is healthy.
+# restart the web service and the intelligence MCP service, and verify both.
 set -euo pipefail
 
 SERVICE=strength-coach-web.service
+MCP_SERVICE=strength-intelligence-mcp.service
 HEALTH_URL=${WEB_HEALTH_URL:-http://127.0.0.1:8000/}
 SYNC=1
 INSTALL_DEPS=0
@@ -16,7 +17,10 @@ Deploy strength-coach-web from its checkout. By default the script:
   1. requires a clean tree and fast-forwards the current branch to its upstream;
   2. rebuilds rust/target/release/resolver-cli with --release --locked;
   3. restarts strength-coach-web.service;
-  4. waits for the web health endpoint and reports the commit, CLI hash and PID.
+  4. waits for the web health endpoint and reports the commit, CLI hash and PID;
+  5. restarts strength-intelligence-mcp.service, which runs from the same
+     checkout, and waits until its new process is listening. It is skipped when
+     the unit is not installed or was stopped on purpose (inactive).
 
 Set WEB_HEALTH_URL to check a different URL (default http://127.0.0.1:8000/).
 
@@ -62,6 +66,26 @@ SERVICE_USER="$(systemctl --no-ask-password show -p User --value "$SERVICE")"
 if [[ -n "$SERVICE_USER" && "$(id -un)" != "$SERVICE_USER" ]]; then
   echo "error: run this script as the service user ($SERVICE_USER), not $(id -un)" >&2
   exit 1
+fi
+
+# The MCP service is optional. Decide before touching anything whether it is
+# restarted: a unit the operator stopped (inactive) is not started by a deploy.
+RESTART_MCP=0
+if ! systemctl --no-ask-password cat "$MCP_SERVICE" >/dev/null 2>&1; then
+  echo "Note: $MCP_SERVICE is not installed; skipping it"
+elif [[ "$(systemctl --no-ask-password show -p ActiveState --value "$MCP_SERVICE")" == inactive ]]; then
+  echo "Note: $MCP_SERVICE is stopped; leaving it stopped"
+else
+  MCP_ROOT="$(systemctl --no-ask-password show -p WorkingDirectory --value "$MCP_SERVICE")"
+  if [[ -n "$MCP_ROOT" && "$MCP_ROOT" != "$ROOT" ]]; then
+    echo "error: $MCP_SERVICE runs from $MCP_ROOT, not $ROOT" >&2
+    exit 1
+  fi
+  if ! command -v ss >/dev/null 2>&1; then
+    echo "error: ss is required to check $MCP_SERVICE" >&2
+    exit 1
+  fi
+  RESTART_MCP=1
 fi
 
 cd "$ROOT"
@@ -153,3 +177,28 @@ fi
 pid="$(systemctl --no-ask-password show -p MainPID --value "$SERVICE")"
 echo "Deployed ${branch:-detached}@${commit}"
 echo "Service $SERVICE (PID $pid) is healthy at $HEALTH_URL"
+
+if ((RESTART_MCP)); then
+  echo "Restarting $MCP_SERVICE..."
+  systemctl --no-ask-password restart "$MCP_SERVICE"
+  # The unit never restarts itself, so a startup failure stays down. Its bind
+  # address is host configuration: check that the new process is listening.
+  mcp_healthy=0
+  for _ in $(seq 1 30); do
+    mcp_pid="$(systemctl --no-ask-password show -p MainPID --value "$MCP_SERVICE")"
+    if [[ "$mcp_pid" != 0 ]] &&
+       systemctl --no-ask-password is-active --quiet "$MCP_SERVICE" &&
+       [[ "$(ss -ltnpH)" == *"pid=$mcp_pid,"* ]]; then
+      mcp_healthy=1
+      break
+    fi
+    sleep 1
+  done
+  if ((mcp_healthy == 0)); then
+    echo "error: $MCP_SERVICE did not start listening (the web deploy succeeded)" >&2
+    systemctl --no-ask-password status --no-pager "$MCP_SERVICE" >&2 || true
+    echo "Check logs with: journalctl -u $MCP_SERVICE -n 50 --no-pager" >&2
+    exit 1
+  fi
+  echo "Service $MCP_SERVICE (PID $mcp_pid) is listening"
+fi

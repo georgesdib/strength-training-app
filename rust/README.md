@@ -1335,7 +1335,9 @@ use.
 
 `tools/deploy_web.sh` automates that routine deployment: it fast-forwards
 the service checkout's current branch to its upstream (unless `--no-sync`),
-rebuilds the locked release CLI, restarts the unit, and checks health.
+rebuilds the locked release CLI, restarts the web unit and checks health,
+then restarts `strength-intelligence-mcp.service` (same checkout and CLI;
+skipped when not installed or stopped) and checks that it is listening.
 Use `--install-deps` when the Python requirements or editable package changed.
 
 **Failure behaviour: fail, never fall back.** A missing or
