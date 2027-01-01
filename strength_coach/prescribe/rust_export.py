@@ -287,7 +287,7 @@ from strength_coach.utils import exercises as exercises_mod
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 27
+SCHEMA_VERSION = 28
 
 
 def _working_rir(value: Any, where: str) -> int:

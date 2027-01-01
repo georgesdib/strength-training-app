@@ -41,9 +41,11 @@ from strength_coach.prescribe import (
     minimum_session,
     rust_export,
     rust_prescriber,
+    rust_validity,
     schedule,
     warmup,
 )
+from strength_coach.prescribe.resolver import ResolverBuildError
 from strength_coach.store import db, ios_devices, ios_workflow, repositories
 from strength_coach.web import ios_plan_worker, plan_amendments
 from strength_coach.web.server import Handler, prescription_dict
@@ -397,7 +399,6 @@ ITEM_PATHS: dict[str, tuple[str, ...]] = {
 
 # (item, path) pairs that fail today. Delete a row in the same change that fixes it.
 KNOWN_FAILURES: dict[str, tuple[str, ...]] = {
-    "A1-flare-policy": ("web_swap", "web_add", "phone_swap", "phone_add"),
     "A2-set-groups": ("web_swap", "phone_swap", "phone_add"),
     "A3-warmups": ("web_swap", "web_add", "web_edit"),
     "C3-builder-warmups": BUILD_PATHS,
@@ -517,7 +518,6 @@ def _deload_plan(world: World, *, confirmed: bool = True) -> Any:
     )
 
 
-@_xfail("A1")
 @pytest.mark.parametrize("path", ["web_swap", "web_add", "phone_swap", "phone_add"])
 def test_change_during_a_deload_keeps_the_deload(world, monkeypatch, path):
     """A1: the core is told about the plan's deload when it solves a swap or addition."""
@@ -545,7 +545,47 @@ def test_change_during_a_deload_keeps_the_deload(world, monkeypatch, path):
         raise PythonDecided(f"{path}: solved with no deload")
 
 
-@_xfail("A1")
+def test_swap_of_the_same_lift_in_a_deload_returns_the_planned_load(world):
+    """A1 parity: the change path reduces load exactly as generation did, and only once."""
+    plan = prescription_dict(_deload_plan(world))
+    item = next(i for i in plan["items"] if i["essential"] and i.get("load_kg"))
+    solved, _warnings, _vbt = engine.resolve_replacement(
+        world.conn, for_date=FOR_DATE, session_type=SESSION,
+        exercise_id=item["exercise_id"], sets=item["sets"], reps_low=item["reps_low"],
+        reps_high=item["reps_high"], rir_target=item["rir_target"], rest_s=item["rest_s"],
+        essential=item["essential"], order_index=item["order_index"], plan=plan,
+    )
+    assert (solved.load_kg, solved.sets, solved.rir_target) == (
+        item["load_kg"], item["sets"], item["rir_target"]
+    )
+
+
+def test_offline_checker_accepts_a_frozen_decision(world, monkeypatch):
+    """A1: the independent checker restates the load-only reduction of a changed item."""
+    plan = prescription_dict(_deload_plan(world))
+    decision = rust_prescriber.plan_deload_decision(plan)
+    assert decision
+    calls = _record_core(monkeypatch)
+    item = next(i for i in plan["items"] if i["essential"] and i.get("load_kg"))
+    engine.resolve_replacement(
+        world.conn, for_date=FOR_DATE, session_type=SESSION,
+        exercise_id=item["exercise_id"], sets=item["sets"], reps_low=item["reps_low"],
+        reps_high=item["reps_high"], rir_target=item["rir_target"], rest_s=item["rest_s"],
+        essential=item["essential"], order_index=item["order_index"], plan=plan,
+    )
+    document, output = calls[-1]
+    assert document["deload"]["frozen_decision"] == decision
+    assert rust_validity.validate_output(document, output) == []
+
+
+def test_change_to_a_deload_plan_without_a_stored_decision_is_refused(world):
+    """A1: a deload the core cannot be told about stops the change, never a full load."""
+    plan = prescription_dict(_deload_plan(world))
+    del plan["generated_session"]
+    with pytest.raises(ResolverBuildError, match="generate the plan again"):
+        rust_prescriber.plan_deload_decision(plan)
+
+
 def test_offline_catalogue_keeps_the_deload(world):
     """A1: the phone's substitution table is reduced on a deload plan."""
     deload = _deload_plan(world)
@@ -555,7 +595,6 @@ def test_offline_catalogue_keeps_the_deload(world):
         raise PythonDecided("the deload catalogue equals the full-load catalogue")
 
 
-@_xfail("A1")
 def test_web_plan_does_not_reuse_a_catalogue_across_deload_states(world):
     """A1: a web-built deload plan must not carry an earlier full-load catalogue."""
     issued_plan_id, plan_json, earlier = _worker_build(world)

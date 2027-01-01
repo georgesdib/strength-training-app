@@ -180,6 +180,8 @@ fn deload_neutral() -> DeloadInput {
     // Presentation none (schema v23): the generated document
     // derives no deload state.
     DeloadInput {
+        frozen_decision: None,
+        load_only: false,
         config: DeloadConfigFacts {
             set_reduction: 1,
             minimum_sets: 2,

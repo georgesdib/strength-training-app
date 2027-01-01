@@ -542,13 +542,15 @@ pub fn derive_catalogue(input: &ResolverInput) -> Result<LoadCatalogueOut, Catal
     // the same raw history/safety/policy facts as the plan,
     // with the all-taxonomy rows the request adds, and the
     // stages a forced pick neutralises switched off — no
-    // deload decision, no per-lift components, no injury
+    // deload set or RIR change, no per-lift components, no injury
     // ceiling (applied per candidate below). DUP, under-MEV,
     // trims, technique/minimum/time-fit and top-set structure
     // are never invoked by this pass.
     let mut work = input.clone();
     work.catalogue = None;
-    work.deload.derived = None;
+    // The plan's own deload decision stays and reduces each cell's
+    // load; the RIR a cell is read at already carries the raise.
+    work.deload.load_only = true;
     work.history.lift_policy.enabled = false;
     work.history.equivalents.clone_from(&request.equivalents);
     work.history

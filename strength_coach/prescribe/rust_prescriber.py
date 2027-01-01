@@ -2060,11 +2060,10 @@ def _prune_to_forced_slot(
     under_mev = document.setdefault("under_mev", {})
     under_mev["enabled"] = False
     under_mev.pop("groups", None)
-    # Load reduction never applies to a forced amend shape either:
-    # the amended item keeps the shape/load basis it was given, so
-    # the deload presentation states no derivation (schema v23)
-    # and the candidate ceiling/components are neutralised exactly
-    # like DUP/under-MEV.
+    # No deload is derived for a forced amend shape (schema v23);
+    # the caller adds the issued plan's own decision (schema v28),
+    # which reduces load only. The candidate ceiling/components
+    # are neutralised exactly like DUP/under-MEV.
     deload = document.setdefault("deload", {})
     deload.setdefault("schedule", {})["presentation"] = "none"
     # Per-lift components are core-derived from the history rows
@@ -2135,6 +2134,13 @@ def _prune_to_forced_slot(
     # rescued away into an accessory session (schema v15).
     session_fit["accessory_fallback_enabled"] = False
     return document
+
+
+# Core deload outcome fields that describe the run, not the decision.
+_DELOAD_OUTCOME_ONLY = frozenset({
+    "set_reduction", "minimum_sets", "load_multiplier", "rir_add",
+    "items_changed_sets", "items_changed_loads", "rir_capped",
+})
 
 
 def _forced_item_builder(
@@ -2261,6 +2267,33 @@ def _forced_item_builder(
     return build
 
 
+def plan_deload_decision(plan: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The core deload decision an issued plan was prescribed under, if any.
+
+    Read from the plan's stored resolver snapshot, never re-derived, so a changed item is
+    solved under the same decision as the rest of the plan. A plan that states a deload but
+    carries no core decision cannot be changed safely and is refused.
+    """
+    snapshot = plan.get("generated_session")
+    rust = snapshot.get("rust") if isinstance(snapshot, Mapping) else None
+    diagnostics = rust.get("diagnostics") if isinstance(rust, Mapping) else None
+    outcome = diagnostics.get("deload") if isinstance(diagnostics, Mapping) else None
+    if isinstance(outcome, Mapping):
+        return {
+            key: value for key, value in outcome.items()
+            if key not in _DELOAD_OUTCOME_ONLY
+        }
+    notes = plan.get("notes")
+    if isinstance(notes, Mapping) and notes.get("deload"):
+        raise ResolverBuildError(
+            "dispatch",
+            "this deload plan was issued without a stored deload decision, so a changed "
+            "exercise cannot be reduced to match; generate the plan again",
+            details={"rust_failure": "unsupported", "unsupported": "deload_decision"},
+        )
+    return None
+
+
 def resolve_forced_exercise(
     conn: Any,
     *,
@@ -2277,7 +2310,7 @@ def resolve_forced_exercise(
     essential: bool,
     order_index: int,
     entity: Mapping[str, Any],
-    flare_policy: str = "none",
+    deload_decision: Mapping[str, Any] | None = None,
 ) -> tuple[
     PrescriptionItem,
     tuple[str, ...],
@@ -2295,7 +2328,8 @@ def resolve_forced_exercise(
 
     Back-flare effort hold/erector dose, the load-stack cap and
     continuity (incl. calibration, schema v14) are core-owned here, exactly as in
-    generation; injury/per-lift/deload reduction and the trims are
+    generation, as is the load reduction of the plan's deload `deload_decision`;
+    injury/per-lift reduction and the trims are
     neutralised for the amend shape (see `_prune_to_forced_slot`),
     so nothing applies twice and no Python reducer runs. No VBT target is
     attached here; the core calibration is returned with the item so the
@@ -2336,6 +2370,8 @@ def resolve_forced_exercise(
         )
     candidate = slot["candidates"][0]
     document = _prune_to_forced_slot(document, forced.slot_id)
+    if deload_decision is not None:
+        document["deload"]["frozen_decision"] = dict(deload_decision)
     try:
         output = run_rust_cli(
             settings.rust_cli_path, settings.rust_timeout_seconds, document
@@ -2368,7 +2404,8 @@ def resolve_forced_exercise(
             item_builder=_forced_item_builder(
                 entity,
                 order_index=int(order_index),
-                flare_policy=flare_policy,
+                # Overwritten by the core's flare state in conversion.
+                flare_policy="none",
                 quality_stop_default=registry.quality_stop_default,
             ),
             require_can_do=bool(settings.require_can_do),

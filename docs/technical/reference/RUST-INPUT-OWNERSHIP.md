@@ -196,6 +196,7 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
 | `deload.applied`, `deload.suggestion` | Adapter computes scheduled/reactive/local trigger, scope and suggestion copy; acceptance state comes from the ledger | Core for trigger/scope; acceptance and copy composition by adapter | PR5 (removed from the wire at v23) |
 | `deload.policy`, `deload.schedule` | Resolved trigger policy; presentation/issuance/pending overlay; bounded break/postponement/decision ledger rows | Adapter fact (resolved config + raw ledger rows) | PR5 |
 | `safety.symptom_rows[].attributed_*`, `safety.injury_regions[].label`/`deload_enabled`/`attribution_scope_enabled`/`min_session_load`, `safety.load_weights`, `volume.exercise_projection[].label` | Attribution facts, per-region deload policy, YAML exposure weights, display labels | Adapter fact (raw rows + resolved YAML) | PR5 |
+| `deload.frozen_decision` (v28) | The deload decision stored in the issued plan's resolver snapshot, sent only when one of its items is changed | Core derived it when the plan was built; the adapter returns it unchanged and the core applies the load reduction | #157 A1 |
 | `deload.config` | YAML prescription constants | Adapter fact | - |
 | `back_flare.level`, `severity`, `on` | Dated symptom state plus severity mapping | Core, from raw symptom rows | PR2 |
 | `back_flare.erector_sets`, `erector_dose` | YAML thresholds | Adapter fact | - |

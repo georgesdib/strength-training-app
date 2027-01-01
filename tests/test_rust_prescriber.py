@@ -999,6 +999,7 @@ def _replacement(conn, exercise_id, **overrides):
         "order_index": 1,
     }
     shape.update(overrides)
+    shape.setdefault("plan", {})
     return engine.resolve_replacement(
         conn,
         for_date=FOR_DATE,
@@ -1498,7 +1499,7 @@ def test_flag_on_veto_refuses_via_core_without_fallback(monkeypatch):
                 essential=True,
                 order_index=1,
                 groups=[],
-                substitution_for="ssb_squat",
+                substitution_for="ssb_squat", plan={},
             )
         assert amend_exc.value.code == "rust_substitution_failed"
         assert "cannot substitute bench_press" in amend_exc.value.message
@@ -1658,6 +1659,7 @@ def test_amend_payload_carries_rust_provenance_and_groups(synthetic):
         rest_s=180,
         essential=True,
         order_index=1,
+        plan={},
         groups=[
             {"sets": 1, "load_kg": 110.0, "reps_low": 3, "reps_high": 5,
              "rir_target": 1},
@@ -2157,7 +2159,7 @@ def test_invalid_load_fact_amendment_fails_409(synthetic, monkeypatch):
             essential=True,
             order_index=1,
             groups=[],
-            substitution_for="ssb_squat",
+            substitution_for="ssb_squat", plan={},
         )
     assert excinfo.value.status == 409
     assert excinfo.value.code == "rust_substitution_failed"
@@ -2334,7 +2336,7 @@ def test_flag_on_accessory_injury_emptied_slot_omitted():
         )
         # Exporter facts: typed shape, empty required patterns,
         # non-hinge-day flag, shaped non-essential slots only.
-        assert document["schema_version"] == 27
+        assert document["schema_version"] == 28
         assert document["session"]["session_type"] == "accessory"
         assert document["session"]["hinge_day_by_type"]["accessory"] is False
         assert document["constraints"]["required_patterns"] == []
@@ -2387,7 +2389,7 @@ def test_flag_off_accessory_session_amendment_uses_the_synthetic_template(synthe
     item, _warnings, _vbt = engine.resolve_replacement(
         conn, for_date=FOR_DATE, session_type="accessory",
         exercise_id="bent_over_row", sets=2, reps_low=8, reps_high=12,
-        rir_target=2, rest_s=120, essential=False, order_index=0,
+        rir_target=2, rest_s=120, essential=False, order_index=0, plan={},
     )
     assert item.exercise_id == "bent_over_row"
     assert item.essential is False
@@ -2403,7 +2405,7 @@ def test_flag_on_accessory_session_amendment_reaches_the_forced_slot_path(synthe
     item, _warnings, _vbt = engine.resolve_replacement(
         conn, for_date=FOR_DATE, session_type="accessory",
         exercise_id="bent_over_row", sets=2, reps_low=8, reps_high=12,
-        rir_target=2, rest_s=120, essential=False, order_index=0,
+        rir_target=2, rest_s=120, essential=False, order_index=0, plan={},
     )
     assert item.exercise_id == "bent_over_row"
     assert item.essential is False

@@ -82,7 +82,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 27
+SUPPORTED_SCHEMA_VERSION = 28
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -2913,9 +2913,17 @@ def _prepare_deload(prepared: dict[str, Any]) -> None:
         exact_date(row.get("window_ends_on"), "decision window_ends_on")
         exact_date(str(row.get("decided_at"))[:10], "decision decided_at")
 
+    frozen = deload.get("frozen_decision")
+    if frozen is not None:
+        if not isinstance(frozen, dict):
+            raise ValueError("deload frozen_decision must be an object")
+        if presentation != "none":
+            raise ValueError(
+                "deload.frozen_decision requires schedule.presentation none"
+            )
     if presentation == "none" or not enabled:
         deload["derived"] = {
-            "applied": None,
+            "applied": frozen,
             "suggestion": None,
             "evaluation": {
                 "status": "not_evaluated" if enabled else "disabled",
@@ -2926,7 +2934,7 @@ def _prepare_deload(prepared: dict[str, Any]) -> None:
                 "scheduled": None,
             },
         }
-        deload["applied"] = None
+        deload["applied"] = frozen
         return
 
     # --- scheduled occurrence ---
@@ -4599,15 +4607,18 @@ def _reduction(
     deload_ratio = 1.0
     changed_sets = changed_load = rir_capped = False
     effective_rir = bumped_rir
+    # A frozen decision reduces load only (schema v28).
+    shape_in_scope = in_scope and deload.get("frozen_decision") is None
     if in_scope:
-        sets = min(
-            continuity_sets,
-            max(
-                int(cfg.get("minimum_sets") or 0),
-                continuity_sets - int(cfg.get("set_reduction") or 0),
-            ),
-        )
-        changed_sets = sets != continuity_sets
+        if shape_in_scope:
+            sets = min(
+                continuity_sets,
+                max(
+                    int(cfg.get("minimum_sets") or 0),
+                    continuity_sets - int(cfg.get("set_reduction") or 0),
+                ),
+            )
+            changed_sets = sets != continuity_sets
         if core_solved and flare_adjusted is not None and basis and float(basis["kg"]) > 0:
             prior = flare_adjusted * factor / float(basis["kg"])
         else:
@@ -4616,7 +4627,7 @@ def _reduction(
         if float(cfg.get("load_multiplier") or 1.0) < prior:
             deload_ratio = float(cfg["load_multiplier"]) / prior
             changed_load = bool(candidate.get("loadable")) and not scheme.get("power")
-        if effective_rir is not None:
+        if shape_in_scope and effective_rir is not None:
             raised = int(effective_rir) + int(cfg.get("rir_add") or 0)
             if candidate.get("primary_compound"):
                 capped = min(int(cfg.get("primary_rir_cap") or 0), raised)

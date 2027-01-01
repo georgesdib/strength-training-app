@@ -273,7 +273,7 @@
       "type": "object"
     },
     "schema_version": {
-      "const": 27,
+      "const": 28,
       "type": "integer"
     },
     "session": {

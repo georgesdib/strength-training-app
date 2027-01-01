@@ -1768,7 +1768,16 @@ fn suggestion(event: &ScheduledEvent) -> DeloadSuggestionFacts {
 /// row is malformed.
 pub fn prepare_deload(out: &mut ResolverInput) -> Result<(), ResolveError> {
     let owned = OwnedFacts::from_full(out);
-    let derived = derive(&owned.facts(out))?;
+    let mut derived = derive(&owned.facts(out))?;
+    if let Some(frozen) = &out.deload.frozen_decision {
+        if out.deload.schedule.presentation != DeloadPresentation::None {
+            return Err(invalid(
+                "deload.frozen_decision requires schedule.presentation none",
+            ));
+        }
+        derived.applied = Some(frozen.clone());
+        out.deload.load_only = true;
+    }
     out.deload.derived = Some(derived);
     Ok(())
 }

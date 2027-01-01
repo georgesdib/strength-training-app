@@ -63,7 +63,7 @@ def _compare(conn, built, item) -> None:
         rir_target=item.rir_target,
         rest_s=item.rest_s,
         essential=item.essential,
-        order_index=item.order_index,
+        order_index=item.order_index, plan={},
     )
     expected = catalogue.prescription_from_catalogue(
         built,
@@ -143,7 +143,7 @@ def test_the_catalogue_caps_the_direct_erector_dose_like_the_resolver():
         resolved, _, _ = engine.resolve_replacement(
             conn, for_date=TODAY, session_type="squat",
             exercise_id="back_extension", sets=5, reps_low=12, reps_high=12,
-            rir_target=2, rest_s=120, essential=False, order_index=19,
+            rir_target=2, rest_s=120, essential=False, order_index=19, plan={},
         )
         expected = catalogue.prescription_from_catalogue(
             built, exercise_id="back_extension", essential=False,

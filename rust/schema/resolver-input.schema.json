@@ -1139,6 +1139,10 @@
         },
         "schedule": {
           "$ref": "#/$defs/deloadSchedule"
+        },
+        "frozen_decision": {
+          "type": "object",
+          "description": "The decision an issued plan was prescribed under (schema v28), supplied only when one of its items is changed. Requires schedule.presentation none; reduces load only."
         }
       },
       "required": [
@@ -1146,7 +1150,7 @@
         "policy",
         "schedule"
       ],
-      "description": "Raw deload facts and resolved policy (schema v23, issue #98 PR 5); the core derives trigger/scope. No supplied applied/suggestion decision."
+      "description": "Raw deload facts and resolved policy (schema v23, issue #98 PR 5); the core derives trigger/scope. No supplied applied/suggestion decision beside a derivation."
     },
     "deloadConfigFacts": {
       "additionalProperties": false,
@@ -3567,7 +3571,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 27
+      "const": 28
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -3633,6 +3637,6 @@
     "history",
     "volume"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 27)",
+  "title": "Rust resolver input document (issue #80, schema_version 28)",
   "type": "object"
 }

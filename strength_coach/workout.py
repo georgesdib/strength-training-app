@@ -2274,6 +2274,7 @@ def _change_prefill(
         rest_s=rest_s,
         essential=essential,
         order_index=order_index,
+        plan=workout.get("plan") or {},
     )
     from strength_coach.prescribe import catalogue as catalogue_mod
 
