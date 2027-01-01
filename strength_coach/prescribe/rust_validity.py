@@ -7141,10 +7141,26 @@ def validate_output(
                     slot["id"],
                 )
     under_added, under_outcome = _under_mev_plan(document, pretrim_chosen)
+    fit_document = document.get("session_fit") or {}
+    explicit_accessory = bool(
+        (fit_document.get("minimum") or {}).get("accessories_only")
+    )
     if accessory_plan is not None:
         accessory_sets, accessory_fill, accessory_capped, accessory_expected = (
             _accessory_fill(document, accessory_plan, pretrim_chosen, under_added)
         )
+    elif explicit_accessory:
+        # Explicit accessory-only session (issue #155): the under-MEV
+        # addition never lifts a slot above the per-slot cap.
+        cap = int(fit_document["config"]["accessory_max_sets"])
+        planned = [
+            int(slot["scheme"]["sets"]) + under_added[position]
+            for position, (slot, _candidate, _entry) in enumerate(pretrim_chosen)
+        ]
+        accessory_sets = [min(value, cap) for value in planned]
+        accessory_fill = [0] * len(pretrim_chosen)
+        accessory_capped = [max(0, value - cap) for value in planned]
+        accessory_expected = _accessory_outcome(None, "not_applied")
     else:
         accessory_sets = [0] * len(pretrim_chosen)
         accessory_fill = [0] * len(pretrim_chosen)
@@ -7157,7 +7173,7 @@ def validate_output(
     for position, (slot, candidate, _entry) in enumerate(pretrim_chosen):
         pre_sets = (
             accessory_sets[position]
-            if accessory_plan is not None
+            if accessory_plan is not None or explicit_accessory
             else int(slot["scheme"]["sets"]) + under_added[position]
         )
         expected = _expected_load(slot, candidate, document, pre_sets=pre_sets)

@@ -148,8 +148,9 @@ pub struct SlotAssignment {
     /// (schema v15; 0 outside the rescue). `sets` above is final:
     /// template + under-MEV + fill - capped, then reductions.
     pub accessory_fill_sets: u32,
-    /// Sets the accessory per-slot cap removed from this slot in
-    /// the rescue (template + under-MEV above the cap).
+    /// Sets the accessory per-slot cap removed from this slot, in
+    /// the rescue or an explicit accessory-only session (template +
+    /// under-MEV above the cap).
     pub accessory_capped_sets: u32,
     /// Injury-ceiling / per-lift / deload load reduction applied to
     /// this slot (schema v7, issue #96 PR A).

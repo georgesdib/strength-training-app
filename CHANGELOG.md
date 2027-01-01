@@ -26,6 +26,13 @@
 
 ### Changed
 
+- **The accessory-session set cap is applied in the Rust core flag-on
+  (issue #155).** An accessory session fills slots to the per-slot cap and
+  the under-MEV top-up could then add a set above it, which Python cut
+  after the core had already counted it in volume, spinal cost and time.
+  The core now caps first, so those facts match the prescription and a
+  deload or other reduction starts from the capped count. No schema
+  change; flag-off is unchanged.
 - **Pre-build deload questions come from the Rust core flag-on
   (issue #126).** The CLI `run` prompt, the web prescribe, decision and
   postpone routes and the iOS/pre-generation plan-request gate no longer

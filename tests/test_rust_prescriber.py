@@ -2241,6 +2241,53 @@ def test_flag_on_explicit_accessory_only_session(synthetic):
 
 
 @requires_cli
+def test_flag_on_accessory_cap_is_core_owned(synthetic, monkeypatch):
+    """The core, not finalisation, takes back a top-up above the set cap (#155)."""
+    from strength_coach.prescribe import rust_prescriber, rust_validity
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    seen = {}
+    convert = rust_prescriber.convert
+
+    def spy(document, output, **kwargs):
+        seen.update(document=document, output=output)
+        return convert(document, output, **kwargs)
+
+    monkeypatch.setattr(rust_prescriber, "convert", spy)
+    # Training is recent here, so under-MEV groups are judged and topped up.
+    prescription = build_prescription(
+        conn, for_date="2026-07-20", session_type="accessory",
+    )
+    capped = {
+        row["exercise_id"]: row for row in seen["output"]["assignment"]
+        if row["accessory_capped_sets"]
+    }
+    assert capped, "the synthetic top-up must reach a slot already at the cap"
+    assert all(row["under_mev_added_sets"] == 1 for row in capped.values())
+    # What the core emitted is what is prescribed.
+    assert [(item.exercise_id, item.sets) for item in prescription.items] == [
+        (row["exercise_id"], row["sets"]) for row in seen["output"]["assignment"]
+    ]
+    assert all(item.sets <= 4 for item in prescription.items)
+    for item in prescription.items:
+        if item.exercise_id in capped:
+            assert "MOD-MIN-001" in item.rationale_refs
+    warnings = [w for w in prescription.warnings if "accessory set cap" in w]
+    assert warnings == [
+        f"MOD-MIN-001: accessory set cap held {', '.join(capped)} at 4 set(s) "
+        "before any reduction"
+    ]
+    assert rust_validity.validate_output(seen["document"], seen["output"]) == []
+    tampered = copy.deepcopy(seen["output"])
+    row = next(r for r in tampered["assignment"] if r["accessory_capped_sets"])
+    row["sets"] += 1
+    row["accessory_capped_sets"] = 0
+    codes = {v.code for v in rust_validity.validate_output(seen["document"], tampered)}
+    assert "scheme_mismatch" in codes
+
+
+@requires_cli
 def test_flag_on_minimum_accessories_only_on_normal_type(synthetic):
     """Accessories-only on a normal type is the same accessory
     session flag-on, including the profile-maximum fill target

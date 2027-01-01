@@ -560,6 +560,10 @@ class ConvertedSession:
     #: Accessory-only rescue outcome (schema v15): the core
     #: diagnostics row verbatim when applied, else None.
     accessory_only: dict[str, Any] | None = None
+    #: Exercises the core held at the per-slot accessory cap in an
+    #: explicitly requested accessory session (issue #155). The
+    #: rescue reports its capped sets in `accessory_only` instead.
+    accessory_capped: tuple[str, ...] = ()
 
 
 def _top_set_note(entry: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -1118,6 +1122,12 @@ def convert(
     facts_by_candidate = _candidate_facts(output)
     warnings: list[str] = []
     items: list[PrescriptionItem] = []
+    accessory_capped: list[str] = []
+    explicit_accessory = bool(
+        ((document.get("session_fit") or {}).get("minimum") or {}).get(
+            "accessories_only"
+        )
+    )
     assignment: list[tuple[str, str]] = []
     top_set_note: dict[str, Any] | None = None
     pending: list[str] = []
@@ -1166,6 +1176,12 @@ def convert(
                 or 0.0
             ),
         )
+        if explicit_accessory and int(entry.get("accessory_capped_sets") or 0) > 0:
+            accessory_capped.append(item.exercise_id)
+            if "MOD-MIN-001" not in item.rationale_refs:
+                item = replace(
+                    item, rationale_refs=(*item.rationale_refs, "MOD-MIN-001"),
+                )
         items.append(item)
         if slot.get("role") == "main":
             top_set_note = _top_set_note(entry.get("top_set"))
@@ -1455,6 +1471,7 @@ def convert(
             and diagnostics["accessory_only"].get("applied")
             else None
         ),
+        accessory_capped=tuple(accessory_capped),
     )
 
 

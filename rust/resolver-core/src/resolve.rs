@@ -1309,6 +1309,30 @@ fn infeasible_output(
     }
 }
 
+/// Explicit accessory-only session cap (issue #155): the adapter
+/// shapes every slot to the YAML per-slot accessory cap, but the
+/// under-MEV addition lands on top of it. Cap the winner before any
+/// reduction, exactly as the rescue does, so reductions, trims,
+/// session fit, volume, spinal and time facts all describe the sets
+/// prescribed. Returns final pre-reduction sets and the capped count
+/// per choice position; the caller checks the typed shape.
+fn explicit_accessory_cap(
+    input: &ResolverInput,
+    choices: &[search::Choice],
+    under_mev_added: &[u32],
+) -> (Vec<u32>, Vec<u32>) {
+    let cap = input.session_fit.config.accessory_max_sets;
+    choices
+        .iter()
+        .enumerate()
+        .map(|(position, choice)| {
+            let slot = &input.slots[choice.slot_index];
+            let planned = slot.scheme.sets + under_mev_added.get(position).copied().unwrap_or(0);
+            (planned.min(cap), planned.saturating_sub(cap))
+        })
+        .unzip()
+}
+
 /// Accessory-only fill (schema v15): cap every winning slot at
 /// the YAML per-slot accessory cap, then add sets round-robin in
 /// template order to accessory-role slots only — power/quality
@@ -1889,6 +1913,16 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     let (sets, fill, capped, outcome) =
                         accessory_fill(input, plan, &choices, &evaluation.under_mev_added);
                     (Some(sets), fill, capped, outcome)
+                }
+                None if input.session_fit.minimum.accessories_only => {
+                    let (sets, capped) =
+                        explicit_accessory_cap(input, &choices, &evaluation.under_mev_added);
+                    (
+                        Some(sets),
+                        vec![0; choices.len()],
+                        capped,
+                        AccessoryOnlyOutcome::default(),
+                    )
                 }
                 None => (
                     None,
@@ -2484,6 +2518,58 @@ mod tests {
         assert_eq!(minimum.status, "already_short");
         assert!(!warnings.iter().any(|w| w.code == "minimum_session"));
         assert!(!diagnostics.accessory_only.applied);
+    }
+
+    #[test]
+    fn explicit_accessory_only_caps_the_under_mev_addition() {
+        // The row arrives shaped to the cap (4) and is under MEV,
+        // so the obligation adds a fifth set; the cap takes it back
+        // before the ledger, spinal week and time are derived.
+        let mut doc = explicit_accessory_doc();
+        doc.slots[0].scheme.sets = 4;
+        doc.slots[1].scheme.sets = 2;
+        let mut unchanged = doc.clone();
+        unchanged.under_mev.enabled = false;
+        doc.under_mev.enabled = true;
+        doc.under_mev.add_sets = 1;
+        doc.under_mev.groups = vec![crate::input::UnderMevGroup {
+            group: "horizontal_pull".to_string(),
+            mev: 4.0,
+            average_sets: 1.0,
+            weeks: 3,
+            status: crate::input::LandmarkStatus::Under,
+            blocked_region: None,
+        }];
+        let facts = |doc: &crate::ResolverInput| match resolve_document(doc).unwrap() {
+            ResolverOutput::Resolved {
+                assignment,
+                volume_ledger,
+                time_estimate_minutes,
+                diagnostics,
+                ..
+            } => (
+                assignment,
+                volume_ledger,
+                time_estimate_minutes,
+                diagnostics,
+            ),
+            other => panic!("expected resolved, got {other:?}"),
+        };
+        let (capped, ledger, minutes, diagnostics) = facts(&doc);
+        assert_eq!(capped[0].under_mev_added_sets, 1);
+        assert_eq!((capped[0].sets, capped[0].accessory_capped_sets), (4, 1));
+        assert_eq!((capped[1].sets, capped[1].accessory_capped_sets), (2, 0));
+        // Not the rescue: its outcome stays unapplied.
+        assert!(!diagnostics.accessory_only.applied);
+        let (_, plain_ledger, plain_minutes, plain) = facts(&unchanged);
+        assert_eq!(ledger, plain_ledger);
+        assert_eq!(diagnostics.spinal_week, plain.spinal_week);
+        assert!((minutes - plain_minutes).abs() < f64::EPSILON);
+
+        // Below the cap the addition stands.
+        doc.slots[0].scheme.sets = 3;
+        let (added, ..) = facts(&doc);
+        assert_eq!((added[0].sets, added[0].accessory_capped_sets), (4, 0));
     }
 
     #[test]

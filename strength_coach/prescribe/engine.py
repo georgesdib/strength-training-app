@@ -1052,6 +1052,7 @@ def _build_with_rust(
         config=config,
         load_stack_floor=resolved_thresholds.automatic_load_stack_floor,
         core_spinal_week=converted.spinal_week,
+        core_accessory_capped=converted.accessory_capped,
     )
     warnings.extend(final_warnings)
     for exercise_id, reason in constraint_report.vetoes:
@@ -2044,6 +2045,7 @@ def _finalize_prescription(
     config: ConfigBundle | None = None,
     load_stack_floor: float,
     core_spinal_week: CoreSpinalWeek | None = None,
+    core_accessory_capped: tuple[str, ...] | None = None,
 ):
     """Apply final provenance work and compute the read-only session panels.
 
@@ -2053,7 +2055,9 @@ def _finalize_prescription(
     projections for the UI and audit trail. Flag-on, `core_spinal_week` carries the core's
     final weekly spinal exposure (schema v27, issue #153) and both the descriptive block
     and the validation issue render from it; the Python week derivation below is the
-    flag-off path only.
+    flag-off path only. Flag-on, `core_accessory_capped` names the exercises the core held
+    at the accessory set cap (issue #155): only the warning is rendered here, and the set
+    cut below is the flag-off path only.
     """
     minimum_document = config.minimum_session if config is not None else None
     minimum_cfg = (
@@ -2110,7 +2114,13 @@ def _finalize_prescription(
         )
         capped = []
         capped_ids = []
-        for item in items:
+        if core_accessory_capped:
+            final_warnings.append(
+                "MOD-MIN-001: accessory set cap held "
+                f"{', '.join(core_accessory_capped)} at {cap_cfg.accessory_max_sets} "
+                "set(s) before any reduction"
+            )
+        for item in items if core_accessory_capped is None else ():
             if not item.essential and int(item.sets) > cap_cfg.accessory_max_sets:
                 capped.append(replace(
                     item,
