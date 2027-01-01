@@ -263,6 +263,65 @@ def test_flag_on_real_cli_all_session_types(synthetic, session_type):
 
 
 @requires_cli
+def test_flag_on_build_runs_no_python_spinal_or_continuity(synthetic, monkeypatch):
+    """Issue #153: a flag-on build makes no Python weekly-spinal or
+    continuity-calibration calculation. Every Python helper that
+    could re-derive either fact is replaced with a bomb; the build
+    must still succeed from core facts alone, and the descriptive
+    spinal block must be the core's final week."""
+    from strength_coach.features import continuity_calibration
+    from strength_coach.prescribe import engine, generator
+    from strength_coach.rules import registry
+
+    def bomb(name):
+        def fail(*args, **kwargs):
+            raise AssertionError(f"Python {name} ran on a flag-on build")
+        return fail
+
+    monkeypatch.setattr(registry, "weekly_spinal_costs", bomb("weekly_spinal_costs"))
+    monkeypatch.setattr(registry, "spinal_exposures", bomb("spinal_exposures"))
+    monkeypatch.setitem(
+        registry._REGISTRY, registry.WEEKLY_SPINAL_CAP,
+        bomb("weekly_spinal_cap predicate"),
+    )
+    monkeypatch.setattr(engine, "_week_spinal", bomb("_week_spinal"))
+    monkeypatch.setattr(engine, "_apply_spinal_trim", bomb("_apply_spinal_trim"))
+    monkeypatch.setattr(
+        engine, "_apply_continuity_stage", bomb("_apply_continuity_stage")
+    )
+    monkeypatch.setattr(
+        continuity_calibration, "compute", bomb("continuity_calibration.compute")
+    )
+    monkeypatch.setattr(
+        generator, "_weekly_spinal_cost", bomb("generator._weekly_spinal_cost")
+    )
+
+    conn = synthetic.connection
+    _enable(conn, RUST_CLI)
+    prescription = build_prescription(conn, for_date=FOR_DATE, session_type="hinge")
+
+    assert prescription.items
+    spinal = prescription.notes["spinal_cap"]
+    diagnostics = prescription.notes["resolver"]["generated_session"]["rust"][
+        "diagnostics"
+    ]
+    core_week = diagnostics["spinal_week"]
+    assert spinal["week"] == core_week["week"]
+    assert spinal["cost"] == core_week["cost"]
+    assert spinal["cap"] == core_week["cap"]
+    assert spinal["over_cap"] is (core_week["cost"] > core_week["cap"])
+    if core_week["cost"] > core_week["cap"]:
+        assert any(
+            issue.startswith(f"SPINAL_CAP:{core_week['week']}:")
+            for issue in prescription.issues
+        )
+    else:
+        assert not any(
+            issue.startswith("SPINAL_CAP:") for issue in prescription.issues
+        )
+
+
+@requires_cli
 def test_flag_on_top_set_groups_ordered(synthetic):
     conn = synthetic.connection
     _enable(conn, RUST_CLI, **{"resolver.top_set.mode": "preferred",
@@ -2228,7 +2287,7 @@ def test_flag_on_accessory_injury_emptied_slot_omitted():
         )
         # Exporter facts: typed shape, empty required patterns,
         # non-hinge-day flag, shaped non-essential slots only.
-        assert document["schema_version"] == 26
+        assert document["schema_version"] == 27
         assert document["session"]["session_type"] == "accessory"
         assert document["session"]["hinge_day_by_type"]["accessory"] is False
         assert document["constraints"]["required_patterns"] == []

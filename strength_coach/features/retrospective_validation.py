@@ -5,6 +5,15 @@ data strictly before that date; the report labels the method and never changes a
 
 Volume is reported as descriptive only: there is no predictive volume model to validate.
 Selection is excluded because the counterfactual is unobserved.
+
+Ownership (issue #153): this diagnostic deliberately stays Python.
+It re-fits the continuity calibration on strictly-before prefixes
+under a reduced bootstrap (200 draws) and judges the fit against
+observed returns; the core's narrow continuity contract states the
+profile-resolved policy fit through a date, which is a different
+question, and routing this report through it would change the
+diagnostic's numbers without changing any decision. Nothing here
+feeds a prescription, flag-on or flag-off.
 """
 
 from __future__ import annotations

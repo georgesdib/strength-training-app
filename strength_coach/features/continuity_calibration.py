@@ -8,6 +8,13 @@ A "return" is the first session for one lift after a gap of at least `short_days
 the first return session's best working e1RM divided by the last pre-gap session's best working
 e1RM. That normalises reps/RIR as far as the e1RM formula allows, while still comparing the
 same lift.
+
+Ownership (issues #145/#153): flag-on, the core fits this calibration
+from raw history rows (prescription path) and through the narrow
+`--continuity-only` contract (read-only surfaces); this Python fit
+serves only the flag-off engine and the retrospective diagnostic,
+which re-fits walk-forward prefixes under a reduced bootstrap and
+never changes a prescription. It must not run on a flag-on build.
 """
 
 from __future__ import annotations

@@ -469,7 +469,7 @@ such a candidate is pruned.
 
 ## Input document reference
 
-Schema version 26 (`schema_version: 26`). Unknown versions are rejected with
+Schema version 27 (`schema_version: 27`). Unknown versions are rejected with
 a typed error, never guessed. Unknown fields are rejected everywhere
 (`deny_unknown_fields`): a field the core does not understand is a schema
 mismatch, not something to silently ignore.
@@ -511,7 +511,7 @@ injury ceiling, because the back-flare stage owns that region's response.
 
 | Field | Type | Semantics |
 |---|---|---|
-| `schema_version` | integer | Must be `26`. Checked before the rest of the document is decoded. |
+| `schema_version` | integer | Must be `27`. Checked before the rest of the document is decoded. |
 | `session` | object | Which session is being resolved. |
 | `calendar` | object | Raw calendar facts: block anchor, last session, block-window session/measured-override dates, active break intervals, competition date and the long-break threshold. The core derives the block week and competition window from these (schema v18, issue #98 PR 1). |
 | `slots` | array | Slots in template order. |
@@ -653,7 +653,7 @@ Tagged by `status`: `resolved` or `infeasible`. (The P0
 
 | Field | Semantics |
 |---|---|
-| `schema_version` | Output version, currently `26`. |
+| `schema_version` | Output version, currently `27`. |
 | `load_catalogue` / `load_catalogue_error` | Exact load catalogue (schema v26, issue #137), resolved output only: `load_catalogue` is the `load-catalogue/v2` table (grid reps 1-20 x RIR 0-5; per exercise availability + typed refusal reason, essential/accessory load + effective-RIR cells — scalar broadcast or row-major table, accessory omitted when identical to essential — set cap/delta, erector dose, VBT targets by rep count) when the request asked for one and derivation succeeded, else null. `load_catalogue_error` is the typed best-effort failure (`catalogue_request_invalid`/`catalogue_derivation_failed`) beside a resolved plan, else null. Cells state exactly what the forced-substitution path prescribes (DUP/under-MEV/deload/per-lift/injury-ceiling/trims/technique/minimum/time-fit/top-set never apply to a forced pick, so they never apply to a cell; back-flare hold/dose, continuity and the load-stack floor do). |
 | `adapter` | Core-derived adapter facts (schema v25). `candidates[]` carries each slot candidate's `slot_id`, `exercise_id`, `suitability`, `vetoed`, `pattern_disabled`, `injury_excluded`, `e1rm_basis` and `load_fact` for conversion. `vbt` carries the core's VBT target calibration: `window_days`, `full` and optional `recent` frames (`targets`, `excluded`, `params`, `notes`). Python conversion and target stamping use these; they do not re-derive them. |
 | `assignment[]` | Per emitted slot, template order: `slot_id`, `exercise_id`, final `sets` (template + under-MEV + accessory fill/cap when rescued, deload/dose reduction, exposure/MRV trims, minimum/time-fit cuts; spinal/minimum/time-removed slots absent) and final `reps_low/high` (DUP scheme reps), `dup_scheme_name` (null for power/no plan), `under_mev_added_sets`, `accessory_fill_sets`, `accessory_capped_sets`, `load_reduction` (ceiling, factor, RIR bump, lift adjustment/trigger, deload applied/ratio, `supplied_load_ratio` for supplied-base load facts (core modifiers folded in; technique ratio recorded separately), `technique_ratio`/`technique_factor`, `continuity_band`/`continuity_factor`/`continuity_calibrated`, rationale refs incl. `MOD-GAP-001`/`MOD-TECH-001`/`MOD-MIN-001`/`MOD-TIME-001`), `rir_low/high`, `load_kg` solved at final reps-low and final effective RIR (null + `load_unknown_reason` + `needs_load_basis` when unknown), `adjusted_e1rm_kg` (post-reduction), `effective_rir` (working RIR 0..=5 or null; raises saturate at 5), `modifier_reasons[]`, `warmups[]` (each rung `{load_kg, reps, rir: "warm_up"}`, schema v11), `top_set` (main slot; status/reason/groups at final reps/RIR/sets), `flare_state`, typed `dose` ceiling (bodyweight \| added-kg \| null, schema v10), `load_stack_capped`. |
@@ -732,13 +732,14 @@ input document itself is not persisted; only its hash travels.
 | `back_flare` | Back-flare outcome or `null`: `held`/`reviewed_unchanged`/`dose` ids, pre-trim. |
 | `load_stack` | YAML `floor` + `capped` ids, pre-trim. |
 | `trims` | Trim outcome or `null` (infeasible): exposure/mrv/spinal documented note shapes; spinal carries `removed_slots` for checker reconstruction. |
+| `spinal_week` | Final weekly spinal exposure of the emitted session (schema v27, issue #153) or `null` (infeasible): ISO `week`, scaled `cost` including the session's final sets (prior work plus one exposure per distinct counting exercise, set/intensity band factors at planned Epley intensity — the same derivation the spinal trim and minimum gate judge), effective `cap`, and the exposure `mix`. Conversion requires it on a resolved output; the host renders its descriptive `spinal_cap` block and `SPINAL_CAP` validation issue from these facts and never re-derives the week. The fact describes the core-emitted session; Python finalisation's accessory-session set cap (`MOD-MIN-001`) can only lower sets after conversion, so where that cap binds beyond the core's own cap the reported cost is a conservative upper bound. |
 
 ### Error document
 
 Input rejection, emitted by CLI shell / returned by `run_json`:
 
 ```json
-{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[26]}}
+{"status":"error","error":{"code":"unsupported_schema_version","found":99,"supported":[27]}}
 {"status":"error","error":{"code":"invalid_input","message":"..."}}
 ```
 
@@ -751,7 +752,17 @@ Infeasibility is not an error and never uses this shape.
 
 ## Schema versioning policy
 
-- One integer `schema_version` for input and output; currently `26`.
+- One integer `schema_version` for input and output; currently `27`.
+  Schema v27: output `diagnostics.spinal_week` — the core's final
+  weekly spinal exposure for the emitted session (week, scaled cost
+  at final sets, cap, exposure mix), so flag-on finalisation and
+  validation render the descriptive spinal block and `SPINAL_CAP`
+  issue from core facts and no Python weekly-spinal derivation runs
+  on a flag-on prescription build (issue #153); no input-field
+  change beyond the version. The flag-on rule evaluation likewise
+  excludes the Python `weekly_spinal_cap` predicate (the other
+  verdicts the adapter consumes still evaluate), so the policy
+  outcome no longer counts a Python spinal verdict.
   Schema v26: optional `catalogue` request subdocument and resolved-output
   `load_catalogue`/`load_catalogue_error` — the exact load catalogue
   (`load-catalogue/v2`) derived in the same call for iOS issuance,
@@ -955,7 +966,7 @@ One JSON document stdin → one JSON document stdout: real selection
 plus P2 loads/structure and programme shaping. Human diagnostics to stderr; stdout always
 machine-readable. `--vbt-only` takes the narrow VBT input
 (`schema/vbt-input.schema.json`: session date plus VBT rows and the
-e1RM/VBT policies) and prints `{"schema_version": 26, "vbt": ...}`
+e1RM/VBT policies) and prints `{"schema_version": 27, "vbt": ...}`
 (the calibration-only document). `--deload-only` takes the narrow
 deload document and prints the structured deload facts (read-only, no
 selection search). `--context-only` takes the narrow programme/injury
@@ -1080,7 +1091,7 @@ treatment remain in the full session derivation. A missing binary,
 timeout, non-zero exit or core rejection fails clear through the shared
 process runner, with no Python fallback; flag-off behaviour is unchanged.
 
-The narrow document shares the document schema version (v26) and introduces no
+The narrow document shares the document schema version (v27) and introduces no
 new policy or owner: every field is a slimmed projection of a field
 above. The review back-pattern
 prompt is a display-only `latest_symptom` read (not a prescription
@@ -1135,7 +1146,7 @@ Implemented in #152 (merged 2027-01-01, merge commit `2db86910`).
 
 Read-only surfaces that report weekly spinal cost/cap or the continuity
 calibration do not build a prescription document. Two narrow documents
-share the current schema version (v26) and introduce no new policy or
+share the current schema version (v27) and introduce no new policy or
 owner: every field is a slimmed projection of a field the full session
 document already carries. The exporter never calls `build_document`.
 
@@ -1175,13 +1186,19 @@ spinal cap/costs/factors apply), and `/api/continuity` and the CLI
 continuity report take the fit from `--continuity-only` (so the
 effective profile continuity settings apply; core statuses
 `applied`/`equals_fixed`/`relax_blocked` are reported as the existing
-`ok`). The Python `weekly_spinal_cap` rule predicate and the prescription
-engine's spinal-cost helpers remain in the Python path: they can still
-run flag-on for rule-policy outcomes and the final prescription's
-descriptive `spinal_cap`/validation notes, while the core's cap/trim
-decision stays authoritative. The Python continuity fit remains for the
-flag-off engine, and retrospective model validation remains a Python
-diagnostic. A missing binary, timeout, non-zero exit, incompatible schema
+`ok`). Issue #153 closed the remaining flag-on re-derivation: the
+prescription build excludes the Python `weekly_spinal_cap` predicate
+from rule evaluation and renders its descriptive `spinal_cap` block
+and `SPINAL_CAP` validation issue from the core's final
+`diagnostics.spinal_week` fact (schema v27), so no Python
+weekly-spinal calculation runs flag-on; the Python predicate and
+engine helpers remain for the flag-off path and the offline audit
+checker. The Python continuity fit likewise remains only for the
+flag-off engine, and retrospective model validation stays a Python
+diagnostic by decision: it re-fits strictly-before prefixes under a
+reduced bootstrap to judge the fit, a different question from the
+profile-resolved fit this contract states, and it never feeds a
+prescription. A missing binary, timeout, non-zero exit, incompatible schema
 version or malformed output fails closed; there is no Python fallback
 flag-on, and flag-off behaviour is unchanged.
 

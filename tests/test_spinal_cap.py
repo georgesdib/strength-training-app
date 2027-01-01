@@ -47,3 +47,49 @@ def test_prescription_exposes_spinal_cap_headroom():
     assert spinal["cost"] >= 0
     assert "headroom" in spinal
     assert "at_cap" in spinal
+
+
+def test_validate_renders_spinal_cap_issue_from_core_week(monkeypatch):
+    """Issue #153: with core facts, validation names the core's
+    over-cap week and never runs the Python week derivation."""
+    import pandas as pd
+
+    from strength_coach.prescribe import engine
+    from strength_coach.prescribe.models import PrescriptionItem
+    from strength_coach.prescribe.rust_prescriber import SpinalWeek
+    from strength_coach.rules import RuleContext
+    from strength_coach.rules.loader import load_document
+
+    monkeypatch.setattr(
+        engine, "_week_spinal",
+        lambda *a, **k: (_ for _ in ()).throw(
+            AssertionError("Python _week_spinal ran with core facts")
+        ),
+    )
+    item = PrescriptionItem(
+        order_index=0, exercise_id="trap_bar_deadlift", sets=3,
+        reps_low=5, reps_high=5, load_kg=150.0, load_basis="e1rm",
+        rounding_increment_kg=2.5, rir_target=2, rest_s=180, essential=True,
+    )
+    context = RuleContext(
+        sets=pd.DataFrame(), sessions=pd.DataFrame(), entities={},
+    )
+    issues = engine.validate_prescription(
+        (item,), context, load_document(), "hinge", "2024-01-15",
+        core_spinal_week=SpinalWeek(
+            week="2024-W03", cost=7.5, cap=6.0,
+            mix=(("trap_bar_deadlift", 2), ("sumo_deadlift", 1)),
+        ),
+    )
+    assert issues == [
+        "SPINAL_CAP:2024-W03:cost 7.5 exceeds cap 6 "
+        "(sumo_deadlift x1, trap_bar_deadlift x2)"
+    ]
+    # Within cap: no issue, still no Python derivation.
+    issues = engine.validate_prescription(
+        (item,), context, load_document(), "hinge", "2024-01-15",
+        core_spinal_week=SpinalWeek(
+            week="2024-W03", cost=6.0, cap=6.0, mix=(("trap_bar_deadlift", 1),),
+        ),
+    )
+    assert issues == []

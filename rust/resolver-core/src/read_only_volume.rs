@@ -1,4 +1,4 @@
-//! Narrow read-only volume-history contract (schema v26).
+//! Narrow read-only volume-history contract (schema v27).
 //!
 //! Read-only volume, under-MEV and exposure surfaces need the same
 //! derivations as `prepare`, but never a session document: no slots, no
@@ -195,11 +195,11 @@ mod tests {
     #[test]
     fn rejects_full_resolver_state_unknown_to_the_narrow_contract() {
         let error =
-            serde_json::from_str::<ReadOnlyVolumeDocument>(r#"{"schema_version":26,"slots":[]}"#)
+            serde_json::from_str::<ReadOnlyVolumeDocument>(r#"{"schema_version":27,"slots":[]}"#)
                 .expect_err("full resolver fields must not decode");
         assert!(error.to_string().contains("slots"), "{error}");
         let error = serde_json::from_str::<ReadOnlyVolumeDocument>(
-            r#"{"schema_version":26,"candidates":[]}"#,
+            r#"{"schema_version":27,"candidates":[]}"#,
         )
         .expect_err("candidate pools must not decode");
         assert!(error.to_string().contains("candidates"), "{error}");

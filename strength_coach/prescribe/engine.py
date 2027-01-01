@@ -22,7 +22,7 @@ import threading
 from collections import OrderedDict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import replace
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 import numpy as np
 import pandas as pd
@@ -69,12 +69,63 @@ from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import History, RuleContext, evaluate, registry
 from strength_coach.rules import policy as policy_mod
 from strength_coach.rules.loader import load_document_text
+from strength_coach.rules.registry import WEEKLY_SPINAL_CAP
 from strength_coach.store import queries, repositories
 from strength_coach.utils import exercise_collections, pattern_registry
 from strength_coach.utils import exercises as exercises_mod
 
 RULE_REF_RE = re.compile(r"^(PRG|MOD)(?:-[A-Z0-9]+)+-\d{3}$")
 # The only remaining load cap is the injury ceiling and the per-lift adjustment.
+
+
+class CoreSpinalWeek(Protocol):
+    """The core's final weekly spinal exposure (schema v27, #153).
+
+    Structural so the engine need not import the prescriber adapter:
+    `rust_prescriber.SpinalWeek` satisfies it. When present,
+    finalisation and validation render the descriptive block and
+    `SPINAL_CAP` issue from these facts and never re-derive the
+    week in Python."""
+
+    @property
+    def week(self) -> str: ...
+
+    @property
+    def cost(self) -> float: ...
+
+    @property
+    def cap(self) -> float: ...
+
+    @property
+    def mix(self) -> tuple[tuple[str, int], ...]: ...
+
+
+def _spinal_cap_block(week: str, cost: float, cap: float) -> dict[str, Any]:
+    """The descriptive `spinal_cap` note shape, from judged facts."""
+    return {
+        "week": week,
+        "cost": cost,
+        "cap": cap,
+        "headroom": round(cap - cost, 2),
+        "at_cap": abs(cost - cap) < 1e-9,
+        "over_cap": cost > cap,
+    }
+
+
+def _spinal_cap_issue(
+    week: str, cost: float, cap: float, mix: Mapping[str, int],
+) -> str | None:
+    """The `SPINAL_CAP` executability issue, or None within cap.
+
+    Names the exposures: "move one of these" is actionable, "over
+    the cap" is not."""
+    if cost <= cap:
+        return None
+    composition = ", ".join(f"{ex} x{n}" for ex, n in sorted(mix.items()))
+    return (
+        f"SPINAL_CAP:{week}:cost {cost:g} exceeds cap {cap:g}"
+        + (f" ({composition})" if composition else "")
+    )
 
 
 def _main_exercise(template) -> str | None:
@@ -695,8 +746,36 @@ def _build_with_rust(
         store, for_date=for_date, history=history, config=config, features=features
     )
     rule_document = document or load_document_text(config.rule_document)
+    # Issue #153: the core owns the weekly spinal exposure flag-on
+    # (selection constraint, trim and the final week fact), so the
+    # Python `weekly_spinal_cap` predicate never runs in this build.
+    # The adapter still consumes the other verdicts (double-
+    # progression decisions for item provenance, unknown warnings,
+    # the policy outcome note), so evaluate exactly those; the
+    # outcome therefore no longer counts a Python spinal verdict.
+    # A caller-supplied result is stripped the same way rather than
+    # trusted to have excluded it.
+    spinal_rule_ids = {
+        rule.id for rule in rule_document.rules
+        if rule.check_fn == WEEKLY_SPINAL_CAP
+    }
     if policy_result is None:
-        policy_result = evaluate(rule_document, context)
+        policy_result = evaluate(
+            rule_document, context,
+            rule_ids=[
+                rule.id for rule in rule_document.rules
+                if rule.id not in spinal_rule_ids
+            ],
+        )
+    elif spinal_rule_ids:
+        policy_result = policy_mod.PolicyResult(
+            document_id=policy_result.document_id,
+            document_version=policy_result.document_version,
+            verdicts=tuple(
+                verdict for verdict in policy_result.verdicts
+                if verdict.rule_id not in spinal_rule_ids
+            ),
+        )
     decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
     resolved_thresholds = thresholds or features.thresholds
     registry = pattern_registry.registry_from_config(
@@ -951,6 +1030,15 @@ def _build_with_rust(
                 else "budget or compensation apply is off"
             ),
         }
+    if converted.spinal_week is None:
+        # Conversion requires the fact; this keeps a future
+        # conversion change from silently re-deriving the week in
+        # Python finalisation (issue #153).
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver output has no final spinal week",
+            details={"rust_failure": "missing_spinal_week"},
+        )
     (
         items, issues, final_warnings, session_time, spinal_cap, volume_panel,
         load_stack, stress,
@@ -963,6 +1051,7 @@ def _build_with_rust(
         if deload_context.presentation != "none" else None,
         config=config,
         load_stack_floor=resolved_thresholds.automatic_load_stack_floor,
+        core_spinal_week=converted.spinal_week,
     )
     warnings.extend(final_warnings)
     for exercise_id, reason in constraint_report.vetoes:
@@ -1954,13 +2043,17 @@ def _finalize_prescription(
     *,
     config: ConfigBundle | None = None,
     load_stack_floor: float,
+    core_spinal_week: CoreSpinalWeek | None = None,
 ):
     """Apply final provenance work and compute the read-only session panels.
 
     Structured items store the set-weighted intensity so the summary is not understated
     (DEC-RESOLVER-18); the injury signals stay advisory (DEC-INJURY-01); unrecorded athlete
     state is reported, never read as permission; and the spinal/volume panels are read-only
-    projections for the UI and audit trail.
+    projections for the UI and audit trail. Flag-on, `core_spinal_week` carries the core's
+    final weekly spinal exposure (schema v27, issue #153) and both the descriptive block
+    and the validation issue render from it; the Python week derivation below is the
+    flag-off path only.
     """
     minimum_document = config.minimum_session if config is not None else None
     minimum_cfg = (
@@ -2037,6 +2130,7 @@ def _finalize_prescription(
     issues = validate_prescription(
         tuple(items), context, document, session_type, for_date,
         session_types_body=config.session_types if config is not None else None,
+        core_spinal_week=core_spinal_week,
     )
     for exercise_id, reason in constraint_report.vetoes:
         issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
@@ -2073,18 +2167,16 @@ def _finalize_prescription(
         "time_fit_status": time_fit_note["status"],
     }
 
-    spine_rule = document.rule("PRG-SPINE-001")
-    span_week, spine_cost, spine_cap, _spine_mix = _week_spinal(
-        spine_rule, context, tuple(items), for_date
-    )
-    spinal_cap = {
-        "week": span_week,
-        "cost": spine_cost,
-        "cap": spine_cap,
-        "headroom": round(spine_cap - spine_cost, 2),
-        "at_cap": abs(spine_cost - spine_cap) < 1e-9,
-        "over_cap": spine_cost > spine_cap,
-    }
+    if core_spinal_week is not None:
+        spinal_cap = _spinal_cap_block(
+            core_spinal_week.week, core_spinal_week.cost, core_spinal_week.cap
+        )
+    else:
+        spine_rule = document.rule("PRG-SPINE-001")
+        span_week, spine_cost, spine_cap, _spine_mix = _week_spinal(
+            spine_rule, context, tuple(items), for_date
+        )
+        spinal_cap = _spinal_cap_block(span_week, spine_cost, spine_cap)
 
     volume_panel = None
     if budget_note.get("enabled"):
@@ -5147,8 +5239,15 @@ def validate_prescription(
     for_date: str,
     *,
     session_types_body: str | None = None,
+    core_spinal_week: CoreSpinalWeek | None = None,
 ) -> list[str]:
-    """V0-SCOPE §4.4: a prescription must be executable before it is shown."""
+    """V0-SCOPE §4.4: a prescription must be executable before it is shown.
+
+    Flag-on, the spinal issue renders from the core's final week
+    fact (schema v27, issue #153); without it the Python week
+    derivation judges (flag-off builds and the offline audit in
+    `validity.validate_prescription_output`, an independent checker
+    that must not trust the build's own facts)."""
     issues: list[str] = []
     hinge_day = templates.hinge_day_for(session_type, session_types_body)
 
@@ -5191,15 +5290,17 @@ def validate_prescription(
                         f"not in {low}-{high}"
                     )
 
-    rule = document.rule("PRG-SPINE-001")
-    week, cost, cap, mix = _week_spinal(rule, context, items, for_date)
-    if cost > cap:
-        # Name the exposures: "move one of these" is actionable, "over the cap" is not.
-        composition = ", ".join(f"{ex} x{n}" for ex, n in sorted(mix.items()))
-        issues.append(
-            f"SPINAL_CAP:{week}:cost {cost:g} exceeds cap {cap:g}"
-            + (f" ({composition})" if composition else "")
+    if core_spinal_week is not None:
+        issue = _spinal_cap_issue(
+            core_spinal_week.week, core_spinal_week.cost,
+            core_spinal_week.cap, dict(core_spinal_week.mix),
         )
+    else:
+        rule = document.rule("PRG-SPINE-001")
+        week, cost, cap, mix = _week_spinal(rule, context, items, for_date)
+        issue = _spinal_cap_issue(week, cost, cap, mix)
+    if issue is not None:
+        issues.append(issue)
 
     return issues
 

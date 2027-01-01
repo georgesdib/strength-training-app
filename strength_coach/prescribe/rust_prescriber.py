@@ -474,6 +474,20 @@ def catalogue_from_output(
 
 
 @dataclass(frozen=True)
+class SpinalWeek:
+    """The core's final weekly spinal exposure for the emitted
+    session (schema v27, issue #153): week, scaled cost including
+    the session's final sets, effective cap and exposure mix.
+    Finalisation renders the descriptive block and validation
+    issue from these facts; Python never re-derives the week."""
+
+    week: str
+    cost: float
+    cap: float
+    mix: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True)
 class ConvertedSession:
     """A validated Rust result converted to prescription items + notes."""
 
@@ -521,6 +535,9 @@ class ConvertedSession:
     volume_warnings: tuple[str, ...] = ()
     spinal_note: dict[str, Any] | None = None
     spinal_warning: str | None = None
+    #: Final weekly spinal exposure of the emitted session
+    #: (schema v27); always present on a resolved conversion.
+    spinal_week: SpinalWeek | None = None
     #: Technique/minimum/time-fit outcomes (schema v9, #96 PR C):
     #: notes in the Python shapes, warnings separated so the
     #: engine inserts each at the pipeline position its Python
@@ -868,6 +885,52 @@ def _spinal_note(outcome: Mapping[str, Any]) -> dict[str, Any]:
     note["cost"] = outcome.get("cost")
     note["cap"] = outcome.get("cap")
     return note
+
+
+def _spinal_week(diagnostics: Mapping[str, Any]) -> SpinalWeek:
+    """The core's final spinal week, required on a resolved output.
+
+    Schema v27 states it in diagnostics; a missing or malformed
+    fact fails the build clear rather than letting finalisation
+    re-derive the week in Python (issue #153: no fallback, no
+    hybrid)."""
+    outcome = diagnostics.get("spinal_week")
+    if not isinstance(outcome, Mapping):
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver output has no final spinal week",
+            details={"rust_failure": "missing_spinal_week"},
+        )
+    week, cost, cap, mix = (
+        outcome.get("week"), outcome.get("cost"),
+        outcome.get("cap"), outcome.get("mix"),
+    )
+    if (
+        not isinstance(week, str)
+        or not isinstance(cost, (int, float)) or isinstance(cost, bool)
+        or not isinstance(cap, (int, float)) or isinstance(cap, bool)
+        or not isinstance(mix, list)
+        or any(
+            not isinstance(row, Mapping)
+            or not isinstance(row.get("exercise_id"), str)
+            or not isinstance(row.get("exposures"), int)
+            or isinstance(row.get("exposures"), bool)
+            for row in mix
+        )
+    ):
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver final spinal week is malformed",
+            details={"rust_failure": "malformed_spinal_week"},
+        )
+    return SpinalWeek(
+        week=week,
+        cost=float(cost),
+        cap=float(cap),
+        mix=tuple(
+            (str(row["exercise_id"]), int(row["exposures"])) for row in mix
+        ),
+    )
 
 
 def _minimum_note(outcome: Any) -> dict[str, Any] | None:
@@ -1368,6 +1431,7 @@ def convert(
             (diagnostics.get("trims") or {}).get("spinal") or {}
         ),
         spinal_warning=reduction_warnings.get("spinal_trim"),
+        spinal_week=_spinal_week(diagnostics),
         technique_note=(
             dict(diagnostics["technique"])
             if isinstance(diagnostics.get("technique"), Mapping)
@@ -1702,6 +1766,7 @@ def snapshot_and_metadata(
             "back_flare": converted.diagnostics.get("back_flare"),
             "load_stack": converted.diagnostics.get("load_stack"),
             "trims": converted.diagnostics.get("trims"),
+            "spinal_week": converted.diagnostics.get("spinal_week"),
             "technique": converted.diagnostics.get("technique"),
             "minimum": converted.diagnostics.get("minimum"),
             "time_fit": converted.diagnostics.get("time_fit"),

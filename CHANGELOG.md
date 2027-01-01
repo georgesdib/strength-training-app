@@ -24,6 +24,21 @@
 
 ### Changed
 
+- **No Python spinal/continuity derivation on the flag-on prescription
+  path (schema v27, issue #153).** The core now states the emitted
+  session's final weekly spinal exposure (`diagnostics.spinal_week`:
+  week, scaled cost at final sets, cap, exposure mix), and flag-on
+  finalisation renders the descriptive `spinal_cap` block and the
+  `SPINAL_CAP` validation issue from it; rule evaluation in the Rust
+  build excludes the Python `weekly_spinal_cap` predicate (other
+  verdicts the adapter consumes still evaluate, so the policy outcome
+  no longer counts a Python spinal verdict). A missing/malformed fact
+  fails clear — no Python fallback. Flag-off is unchanged: the Python
+  predicate/helpers remain its path (and the offline audit checker's),
+  the Python continuity fit remains flag-off-only, and retrospective
+  model validation stays a Python diagnostic by decision. See
+  `rust/README.md` and
+  `docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md`.
 - **Exact load catalogue (schema v26, issue #137).** Flag-on iOS
   issuance now requests the load catalogue in the same Rust resolver
   call and stores the returned `load-catalogue/v2` exact table
