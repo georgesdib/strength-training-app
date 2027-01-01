@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 29,
+  "schema_version": 30,
   "assignment": [
     {
       "slot_id": "power",
@@ -1271,6 +1271,7 @@
       "capped_sets": 0,
       "filled": []
     },
+    "accessory_shape": null,
     "limitations": [
       "stimulus_to_fatigue_missing_rating:core_anti_extension",
       "injury_region_weights_missing:synthetic_shoulder"

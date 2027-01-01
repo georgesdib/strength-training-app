@@ -1,5 +1,36 @@
 {
   "$defs": {
+    "accessoryShapeFacts": {
+      "additionalProperties": false,
+      "properties": {
+        "slot_patterns": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "slot_id": { "type": "string" },
+              "pattern": { "type": "string" }
+            },
+            "required": ["slot_id", "pattern"],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "history": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "date": { "type": "string" },
+              "pattern": { "type": "string" }
+            },
+            "required": ["date", "pattern"],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": ["slot_patterns", "history"],
+      "type": "object"
+    },
     "candidate": {
       "additionalProperties": false,
       "properties": {
@@ -3586,7 +3617,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 29
+      "const": 30
     },
     "session": {
       "$ref": "#/$defs/session"
@@ -3632,6 +3663,17 @@
     },
     "catalogue": {
       "$ref": "#/$defs/catalogueRequest"
+    },
+    "accessory_shape": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/accessoryShapeFacts"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Accessory-only pool facts (schema v30): present exactly when session_fit.minimum.accessories_only is set; the core picks the slots."
     }
   },
   "required": [
@@ -3652,6 +3694,6 @@
     "history",
     "volume"
   ],
-  "title": "Rust resolver input document (issue #80, schema_version 29)",
+  "title": "Rust resolver input document (issue #80, schema_version 30)",
   "type": "object"
 }

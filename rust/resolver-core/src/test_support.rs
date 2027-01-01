@@ -623,6 +623,8 @@ pub fn input() -> ResolverInput {
             },
             load_adjustment: load_adjustment_settings(),
         },
+        accessory_shape: None,
+        resolved_accessory_shape: None,
         resolved_undulation: None,
         derived_vbt: None,
         catalogue: None,

@@ -835,6 +835,8 @@ fn constraint_start(row: &crate::input::ConstraintRow) -> String {
 /// scheme is missing or malformed.
 pub fn prepare(input: &ResolverInput) -> Result<ResolverInput, ResolveError> {
     let mut out = input.clone();
+    // First: every later derivation sees the session's real slots.
+    crate::accessory_shape::prepare_accessory_shape(&mut out)?;
     crate::history::prepare_history(&mut out)?;
     prepare_safety(&mut out)?;
     // Volume history after safety: blocked under-MEV groups read

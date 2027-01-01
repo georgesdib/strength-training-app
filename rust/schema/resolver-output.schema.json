@@ -1,5 +1,19 @@
 {
   "$defs": {
+    "accessoryShapeOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "target_minutes": { "type": "integer", "minimum": 0 },
+        "before_minutes": { "type": "number" },
+        "after_minutes": { "type": "number" },
+        "retained_slot_ids": { "items": { "type": "string" }, "type": "array" },
+        "omitted_slot_ids": { "items": { "type": "string" }, "type": "array" },
+        "removed_sets": { "type": "integer", "minimum": 0 },
+        "added_sets": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["target_minutes", "before_minutes", "after_minutes", "retained_slot_ids", "omitted_slot_ids", "removed_sets", "added_sets"],
+      "type": "object"
+    },
     "diagnostics": {
       "additionalProperties": false,
       "properties": {
@@ -403,6 +417,16 @@
         "accessory_only": {
           "$ref": "#/$defs/accessoryOnlyOutcome"
         },
+        "accessory_shape": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/accessoryShapeOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "deload_evaluation": {
           "anyOf": [
             {
@@ -435,7 +459,8 @@
         "minimum",
         "time_fit",
         "continuity",
-        "accessory_only"
+        "accessory_only",
+        "accessory_shape"
       ],
       "type": "object"
     },
@@ -3170,7 +3195,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 29
+          "const": 30
         },
         "status": {
           "const": "resolved"
@@ -3268,7 +3293,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 29
+          "const": 30
         },
         "status": {
           "const": "infeasible"
@@ -3290,5 +3315,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 29)"
+  "title": "Rust resolver output document (issue #80, schema_version 30)"
 }

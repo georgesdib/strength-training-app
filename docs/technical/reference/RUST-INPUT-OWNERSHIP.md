@@ -209,6 +209,7 @@ agreed move target; PR 1 rows are implemented at schema v18, PR 2 rows at schema
 | `trims.mrv.groups[].prior_sets` | Working sets in the prior 7 days by volume-target key | Core | PR4 |
 | `trims.spinal.week`, `prior_cost`, `prior_mix` | ISO week, prior work and scaled cost from the rule | Core | PR4 |
 | `trims.spinal.cap`, `set_factors`, `intensity_factors` | Profile and YAML | Adapter fact | - |
+| `accessory_shape.slot_patterns`, `history` | Taxonomy patterns and raw dated sets over `pattern_history_days` | Adapter fact; the core picks and fills the accessory session (schema v30, #157 B1) | - |
 | `session_fit.technique.*`, `minimum.*`, `time_fit.*`, `accessory_fallback_enabled`, `config`, `protect_top_set`, `e1rm_window_days` | Request interpretation and resolved YAML/profile values | Adapter fact (request/config; no training decision) | - |
 
 ### Settings

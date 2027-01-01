@@ -610,15 +610,16 @@ One owner per stage; nothing runs twice. The full table is in
   spinal+minimum+time `removed_slots` and re-derives every
   outcome. No adapter technique/minimum/time reducer runs
   flag-on. An explicitly requested accessory-only/minimum
-  session (schema v24) is shaped adapter-side by the same
-  minimum-session shape logic as flag-off (synthetic
-  cross-template accessory pool, least-trained ranking, fill to
-  the requested target — explicit minimum target or profile
-  maximum — within the accessory set cap) and supplied as
-  shaped slots with raw candidate facts, empty required
-  patterns, a non-hinge-day flag and the typed
-  `session_fit.minimum.accessories_only` request; the core
-  searches those slots (no main/top-set structure; DUP applies
+  session is shaped by the core (schema v30, issue #157 B1): the
+  adapter supplies the whole synthetic cross-template accessory
+  pool with raw candidate facts, each slot's pattern, the dated
+  pattern history and the target (explicit minimum target or
+  profile maximum), empty required patterns, a non-hinge-day
+  flag and the typed
+  `session_fit.minimum.accessories_only` request. The core ranks
+  the pool (non-power first, least recently trained, template
+  order), keeps the slots that fit the target, searches them
+  and fills the winner as in §6.2; it (no main/top-set structure; DUP applies
   the accessory layer), omits slots whose pools injury/veto
   emptied, fails typed-infeasible if every shaped slot empties,
   and trims exercise-by-exercise if the winner exceeds the
@@ -904,8 +905,8 @@ explicit everywhere it matters:
   no fallback to the other resolver.
 
 An explicitly requested accessory-only/minimum session is a
-different shape (schema v24, §6.1): adapter-shaped accessory
-slots resolved by the core under the typed `accessories_only`
+different shape (§6.1): the core picks the slots from the
+accessory pool under the typed `accessories_only`
 request, with its own target and note provenance; §6.2 is
 rescue for an otherwise requested session whose main pool is
 empty.

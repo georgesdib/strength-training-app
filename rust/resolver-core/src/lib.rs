@@ -70,6 +70,7 @@
 //! Full reference: `rust/README.md` in the repository. Principles:
 //! `docs/technical/methodology/RESOLVER-ALGORITHM.md`; tracking issue #80.
 
+pub mod accessory_shape;
 pub mod catalogue;
 pub mod dates;
 pub mod deload;
@@ -764,6 +765,7 @@ mod tests {
                 time_fit: None,
                 continuity: crate::output::ContinuityOutcome::default(),
                 accessory_only: crate::output::AccessoryOnlyOutcome::default(),
+                accessory_shape: None,
                 limitations: Vec::new(),
             },
             warnings: Vec::new(),

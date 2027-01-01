@@ -166,7 +166,7 @@ def test_exporter_requests_catalogue_only_when_asked():
         plain = rust_export.build_document(
             conn, for_date=TODAY, session_type="squat", seed=42,
         )
-        assert plain["schema_version"] == 29
+        assert plain["schema_version"] == 30
         assert "catalogue" not in plain
 
         asked = rust_export.build_document(
