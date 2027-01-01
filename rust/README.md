@@ -1034,15 +1034,24 @@ nudge, intelligence and weekly-review readers of the header) derives its
 deload state through this adapter; a missing binary, a timeout, a
 non-zero exit or a core rejection **fails clear** with the rebuild step
 named — no Python-helper fallback. Flag off, display paths keep using the
-Python helpers unchanged. Remaining read-only surfaces still on the
-Python helpers flag-on: CLI `deload status` and the web local-deload
-cards (both print per-region local detail even when the spinal trigger
-pre-empts it, a shape the derived facts do not carry), the web
-decision/preview endpoints, the programme forecast (it builds projected
-prescriptions, not a standing-state preview) and the plan-request/
-plan-worker decision gates (they record and freeze owner decisions, not
-just display them). Issue #126 item 1 stays open for them; the adapter
-above is the shared entry they move to where the shape fits.
+Python helpers unchanged.
+
+Every deload question asked *before* a build uses the same adapter
+through `rust_deload.deload_state` / `rust_deload.scheduled_event` (core
+flag-on, Python helpers flag-off): the CLI `run` prompt, the web
+prescribe, decision and postpone routes, and the iOS/pre-generation
+plan-request gate, including whether an earlier deferral asks again for
+this issuance. The web resolver preview reads its suggestion from the
+build itself. Recording the owner's answer stays an adapter ledger write.
+The CLI build always runs under a CLI presentation, so the pre-build
+question can never switch the core's own deload derivation off.
+
+Remaining surfaces still on the Python helpers flag-on: CLI `deload
+status` and the web local-deload cards (both print per-region local
+detail even when the spinal trigger pre-empts it, a shape the derived
+facts do not carry) and the programme forecast (it builds projected
+prescriptions, not a standing-state preview). Issue #126 item 1 stays
+open for them.
 
 ### Build and deploy (odroid)
 

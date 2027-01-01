@@ -66,6 +66,7 @@ from strength_coach.prescribe import (
     resolver,
     resolver_admin,
     resolver_policy,
+    rust_deload,
     session_identity,
     templates,
 )
@@ -741,32 +742,30 @@ def _cmd_run(args) -> int:
                 required_minutes=time_fit_mod.required_target(conn, args.date),
             )
         # The build derives the deload from raw facts/policy (issue #125);
-        # this read-only check only decides whether to prompt the owner
-        # and which presentation the build derives under. A reactive
-        # safety trigger is always applied, so it is never prompted on.
+        # this check only decides whether to prompt the owner. It never
+        # switches the build's own derivation off: the build always runs
+        # under a CLI presentation, as the web and iOS builds always run
+        # under issuance (issue #126). A reactive safety trigger is always
+        # applied, so a suggestion exists only when there is none.
         resolved = settings_profile.feature_settings(conn, args.date)
-        deload_diagnostics: dict = {}
-        reactive = deload_feature.reactive_decision(
-            conn, args.date, config=resolved.deload,
-            injury_config=resolved.injury_config(injury_signal_mod.InjuryConfig.load()),
-            diagnostics=deload_diagnostics,
-        )
-        scheduled = deload_feature.scheduled_decision(conn, args.date, config=resolved.deload)
         confirmed = False
-        if reactive is None and scheduled is not None:
-            if args.deload == "yes":
-                confirmed = True
-            elif args.deload == "ask" and sys.stdin.isatty():
-                print(f"deload suggested: {scheduled.reason}")
+        if args.deload == "yes":
+            confirmed = True
+        elif args.deload == "ask" and sys.stdin.isatty():
+            suggestion = rust_deload.deload_state(
+                conn, args.date, config=resolved.deload,
+                injury_config=resolved.injury_config(
+                    injury_signal_mod.InjuryConfig.load()
+                ),
+                presentation="cli_unconfirmed",
+            ).suggestion
+            if suggestion is not None:
+                print(f"deload suggested: {suggestion.reason}")
                 answer = input("Apply deload for this workout? [y/N] ").strip().lower()
                 confirmed = answer in {"y", "yes"}
-        if reactive is None and scheduled is None \
-                and deload_diagnostics.get("status") != "failed":
-            deload_context = deload_feature.NO_DELOAD
-        else:
-            deload_context = deload_feature.DeloadContext(
-                presentation="cli_confirmed" if confirmed else "cli_unconfirmed",
-            )
+        deload_context = deload_feature.DeloadContext(
+            presentation="cli_confirmed" if confirmed else "cli_unconfirmed",
+        )
         prescription = build_prescription(
             conn, for_date=args.date, session_type=session_type,
             apply_selection=args.apply_selection,

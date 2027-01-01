@@ -115,6 +115,7 @@ from strength_coach.prescribe import (
     resolver,
     resolver_admin,
     resolver_policy,
+    rust_deload,
     session_identity,
     templates,
     volume_settings,
@@ -7941,33 +7942,21 @@ class Handler(BaseHTTPRequestHandler):
         preview_injury_config = resolved_settings.injury_config(
             injury_signal.InjuryConfig.load()
         )
-        # Read-only presentation state for the payload; the build itself
-        # derives the deload under the preview presentation (issue #125):
-        # an accepted scheduled decision applies the full deload and
-        # subsumes a local reactive scope (DEC-PROGRAMME-14), an
-        # undecided or deferred one is suggested.
-        reactive = deload_feature.reactive_decision(
-            conn, for_date, config=resolved_settings.deload,
-            injury_config=preview_injury_config,
-        )
-        scheduled = deload_feature.scheduled_decision(
-            conn, for_date, config=resolved_settings.deload,
-            include_deferred=True,
-        )
-        scheduled_suggestion = (
-            scheduled
-            if scheduled is not None
-            and scheduled.owner_decision in (None, "deferred")
-            else None
-        )
         preview_context = deload_feature.DeloadContext(presentation="preview")
+        rust_enabled = bool(
+            (settings_profile.state(conn, for_date).get("resolved") or {}).get(
+                "rust_resolver.enabled"
+            )
+        )
         options = EvaluationInputs(
             minimum_session=minimum_session,
             minimum_target_minutes=target_minutes,
             minimum_include_main=minimum_include_main,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_patterns,
-            deload_derived=deload_feature.compose_build_decision(
+            # Flag-on the build derives the deload in the core (issue #125);
+            # the Python composition is the flag-off path's only.
+            deload_derived=None if rust_enabled else deload_feature.compose_build_decision(
                 conn, for_date, preview_context,
                 config=resolved_settings.deload,
                 injury_config=preview_injury_config,
@@ -7976,11 +7965,6 @@ class Handler(BaseHTTPRequestHandler):
             top_set_intent=top_set_intent,
         )
         build_started = time.perf_counter()
-        rust_enabled = bool(
-            (settings_profile.state(conn, for_date).get("resolved") or {}).get(
-                "rust_resolver.enabled"
-            )
-        )
         try:
             if rust_enabled:
                 # Preview must show what generation will do: with the
@@ -8023,13 +8007,11 @@ class Handler(BaseHTTPRequestHandler):
                 payload["input_hash"] = parts["input_hash"]
                 payload["seed"] = parts.get("seed")
                 payload["seed_source"] = parts.get("seed_source")
+                # The build's own suggestion copy: the core derived the event
+                # under the preview presentation, so nothing is re-derived here.
                 payload["scheduled_suggestion"] = (
-                    deload_feature.suggestion_copy(
-                        scheduled_suggestion, reactive,
-                        config=resolved_settings.deload,
-                    )
-                    if scheduled_suggestion is not None else None
-                )
+                    prescription.notes.get("deload_suggestion") or {}
+                ).get("reason")
                 return payload
             from strength_coach.prescribe import rust_prescriber
 
@@ -8134,8 +8116,8 @@ class Handler(BaseHTTPRequestHandler):
                 code="validation_failed", status=400,
             )
         resolved = settings_profile.feature_settings(conn, day)
-        scheduled = deload_feature.scheduled_decision(
-            conn, day, config=resolved.deload, include_deferred=True
+        scheduled = rust_deload.scheduled_event(
+            conn, day, config=resolved.deload
         )
         if scheduled is None or scheduled.event_id != event_id:
             raise deload_feature.ScheduledDeloadDecisionError(
@@ -8181,8 +8163,8 @@ class Handler(BaseHTTPRequestHandler):
                 code="validation_failed", status=400,
             )
         resolved = settings_profile.feature_settings(conn, day)
-        scheduled = deload_feature.scheduled_decision(
-            conn, day, config=resolved.deload, include_deferred=True
+        scheduled = rust_deload.scheduled_event(
+            conn, day, config=resolved.deload
         )
         if scheduled is None or scheduled.event_id != event_id:
             raise deload_feature.ScheduledDeloadDecisionError(
@@ -8313,8 +8295,8 @@ class Handler(BaseHTTPRequestHandler):
         # trigger/scope itself under the issuance presentation, before
         # minimum session and final validation (issue #125).
         resolved = settings_profile.feature_settings(conn, for_date)
-        scheduled = deload_feature.scheduled_decision(
-            conn, for_date, config=resolved.deload, include_deferred=True
+        scheduled = rust_deload.scheduled_event(
+            conn, for_date, config=resolved.deload
         )
         decision_request = body.get("scheduled_deload_decision")
         decision_id = scheduled.owner_decision_id if scheduled is not None else None

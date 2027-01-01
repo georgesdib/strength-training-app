@@ -24,6 +24,15 @@
 
 ### Changed
 
+- **Pre-build deload questions come from the Rust core flag-on
+  (issue #126).** The CLI `run` prompt, the web prescribe, decision and
+  postpone routes and the iOS/pre-generation plan-request gate no longer
+  run the Python deload triggers when the Rust resolver is on, and fail
+  clear if the core cannot answer. CLI `run` also no longer selects a
+  no-deload build from the Python answer: previously a trigger only the
+  core saw (for example under a lowered profile spinal cap) was skipped
+  on the CLI while web and iOS applied it. Flag-off still uses the
+  Python helpers.
 - **No Python spinal/continuity derivation on the flag-on prescription
   path (schema v27, issue #153).** The core now states the emitted
   session's final weekly spinal exposure (`diagnostics.spinal_week`:

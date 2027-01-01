@@ -118,10 +118,13 @@ export (adapter) → input document (JSON, schema v27)
   overview, programme block summary, weekly review and the
   `strength://programme/current` resource) take their deload facts
   from this header, so they inherit the core derivation flag-on and
-  keep the Python helpers flag-off (issue #145, PR #147). Other read-only
-  surfaces (CLI status, web decision/preview and local cards,
-  forecast, plan gates) remain on the Python helpers until they move
-  to the same adapter.
+  keep the Python helpers flag-off (issue #145, PR #147). The questions
+  asked before a build (CLI `run` prompt, web prescribe/decision/postpone,
+  iOS and pre-generation plan-request gate) use the same adapter flag-on,
+  and the web preview reads the build's own suggestion; the CLI build
+  always runs under a CLI presentation, so that question never switches
+  the core derivation off. CLI `deload status`, the web local-deload
+  cards and the forecast remain on the Python helpers.
   Build/deploy: `rust/README.md` ("Read-only deload (issue #126 item
   1)") — the same binary, nothing extra to install.
 - Read-only programme and active-injury context flag-on comes from the

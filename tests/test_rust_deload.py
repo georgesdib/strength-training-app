@@ -14,6 +14,7 @@ Pins the contract the programme header relies on flag-on:
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 from contextlib import contextmanager
@@ -24,12 +25,14 @@ import pytest
 from conftest import make_training
 from test_rust_corpus import build_synthetic_store
 
-from strength_coach import settings_profile
+from strength_coach import cli, ios_config, settings_profile
 from strength_coach.features import deload as deload_feature
-from strength_coach.features import programme
+from strength_coach.features import injury_signal, programme
 from strength_coach.prescribe import rust_deload, rust_export, rust_prescriber
 from strength_coach.prescribe.resolver import ResolverBuildError
-from strength_coach.store import db, importer, repositories
+from strength_coach.store import db, importer, ios_workflow, repositories
+from strength_coach.web import plan_requests
+from strength_coach.web import server as web_server
 
 ROOT = Path(__file__).resolve().parents[1]
 RUST_CLI = ROOT / "rust" / "target" / "release" / "resolver-cli"
@@ -40,6 +43,10 @@ requires_cli = pytest.mark.skipif(
     not RUST_CLI.exists() and not REQUIRE_CLI,
     reason="release resolver-cli not built (cargo build --release in rust/)",
 )
+
+#: A synthetic-corpus date on which a lowered profile spinal cap activates the
+#: core's spinal trigger while the Python helper (rule-document cap) sees nothing.
+CORE_ONLY_DATE = "2026-07-20"
 
 ROWS = [
     {"Date": "2024-01-01", "Exercise": "Trap Bar Deadlift", "Weight_Used": "180",
@@ -232,6 +239,220 @@ def test_header_flag_off_never_touches_deload_adapter(monkeypatch) -> None:
     with store_with() as store:
         header = programme.header(store.connection, "2024-01-15")
     assert header["deload"]["status"] == "none"
+
+
+# ---------------------------------------------------------------------------
+# Questions asked before a build: one owner per flag state (issue #126)
+# ---------------------------------------------------------------------------
+
+
+def _forbid_python_deload(monkeypatch) -> None:
+    """Any Python deload derivation is a failure on a flag-on path."""
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("python deload helpers must not run flag-on")
+
+    for name in (
+        "reactive_decision", "scheduled_decision", "compose_build_decision",
+        "deferral_reconsiderable",
+    ):
+        monkeypatch.setattr(deload_feature, name, forbidden)
+
+
+def _enable_rust(conn, **extra) -> None:
+    settings_profile.save(
+        conn,
+        set_values={
+            "rust_resolver.enabled": True,
+            "rust_resolver.cli_path": str(RUST_CLI),
+            **extra,
+        },
+        effective_from="2000-01-01",
+        guard_confirmed=True,
+        reason="test policy",
+    )
+
+
+def _policy(conn, day):
+    """The resolved deload and injury policy a flag-off caller passes."""
+    resolved = settings_profile.feature_settings(conn, day)
+    return {
+        "config": resolved.deload,
+        "injury_config": resolved.injury_config(
+            injury_signal.InjuryConfig.load()
+        ),
+    }
+
+
+def _queue(conn, **extra):
+    return plan_requests.queue_plan_request(
+        conn, device_id="phone-1", pairing_device_id="phone-1",
+        config=ios_config.load_config(), today="2024-02-05", **extra,
+    )
+
+
+def test_reactive_is_hidden_only_by_an_accepted_scheduled_decision() -> None:
+    scheduled = deload_feature.DeloadDecision("s", "scheduled")
+    local = deload_feature.DeloadDecision("l", "reactive_local")
+
+    def preview(applied):
+        return rust_deload.DeloadPreview(applied, None, None, {})
+
+    assert preview(None).reactive is None
+    assert preview(scheduled).reactive is None
+    assert preview(local).reactive is local
+
+
+@requires_cli
+def test_core_and_python_answer_the_same_question(monkeypatch) -> None:
+    """Same policy, same answer: turning the flag on changes owner, not outcome."""
+    with store_with() as store:
+        conn = store.connection
+        for presentation in ("issuance", "preview", "cli_unconfirmed"):
+            python = rust_deload.deload_state(
+                conn, "2024-02-05", presentation=presentation,
+                issuance_id="issue-1", **_policy(conn, "2024-02-05"),
+            )
+            assert python.suggestion is not None
+            _enable_rust(conn)
+            with monkeypatch.context() as patch:
+                _forbid_python_deload(patch)
+                core = rust_deload.deload_state(
+                    conn, "2024-02-05", presentation=presentation,
+                    issuance_id="issue-1", **_policy(conn, "2024-02-05"),
+                )
+            settings_profile.save(
+                conn, set_values={"rust_resolver.enabled": False},
+                effective_from="2000-01-01", guard_confirmed=True,
+                reason="test policy",
+            )
+            assert (core.suggestion, core.scheduled, core.reactive) == (
+                python.suggestion, python.scheduled, python.reactive,
+            ), presentation
+
+
+@requires_cli
+def test_plan_request_gate_asks_the_core(monkeypatch) -> None:
+    """The phone's confirmation gate, including when a deferral asks again."""
+    with store_with() as store:
+        conn = store.connection
+        _enable_rust(conn)
+        conn.execute(
+            "INSERT INTO ios_device (device_id, label, token_hash, created_at, kind) "
+            "VALUES ('phone-1', 'iPhone', 'hash', '2024-01-01T00:00:00+00:00', 'phone')"
+        )
+        _forbid_python_deload(monkeypatch)
+        # The core reads only decisions recorded by the plan date.
+        monkeypatch.setattr(
+            ios_workflow, "now",
+            lambda: dt.datetime(2024, 2, 5, 9, tzinfo=dt.UTC),
+        )
+        with pytest.raises(ios_workflow.IOSWorkflowError) as refused:
+            _queue(conn)
+        pending = refused.value.details["scheduled_deload"]
+        assert pending["event_id"] == "scheduled:2024-01-01:2024-02-05"
+        assert "full deload" in pending["reason"]
+
+        queued = _queue(
+            conn,
+            decision_request={
+                "event_id": pending["event_id"],
+                "decision": "defer",
+                "expected_decision_id": None,
+            },
+            operation_id="defer-1",
+        )
+        assert queued["issued_plan_id"]
+        # A new issuance: the core says the earlier deferral asks again.
+        with pytest.raises(ios_workflow.IOSWorkflowError) as again:
+            _queue(conn)
+        assert again.value.details["scheduled_deload"]["decision_id"] is not None
+
+
+@requires_cli
+def test_web_deload_routes_use_the_core(monkeypatch) -> None:
+    """Record a decision, postpone, preview and prescribe without Python triggers."""
+    handler = web_server.Handler.__new__(web_server.Handler)
+    with store_with() as store:
+        conn = store.connection
+        repositories.append_athlete_profile(
+            conn, effective_from="2024-01-02", block_start_date="2024-01-01",
+            max_session_minutes=180,
+        )
+        _enable_rust(conn)
+        _forbid_python_deload(monkeypatch)
+        event_id = "scheduled:2024-01-01:2024-02-05"
+        body = {"date": "2024-02-05", "session_type": "squat"}
+
+        preview = handler._resolver_preview(conn, dict(body))
+        assert preview["ok"], preview
+        assert "full deload" in preview["scheduled_suggestion"]
+        issued = handler._prescribe(conn, dict(body))
+        assert issued["scheduled_deload"]["event_id"] == event_id
+
+        decided = handler._record_deload_decision(conn, {
+            "date": "2024-02-05", "event_id": event_id, "decision": "defer",
+            "expected_decision_id": None, "operation_id": "web-defer",
+        })
+        assert decided["decision"].startswith("deferred")
+        moved = handler._postpone_deload(conn, {
+            "date": "2024-02-05", "event_id": event_id,
+            "postponed_until": "2024-02-19",
+        })
+        assert moved
+
+
+def test_decision_event_fails_clear_without_a_core_answer(monkeypatch) -> None:
+    def missing(*_args, **_kwargs):
+        raise ResolverBuildError("dispatch", "rust resolver CLI not found")
+
+    monkeypatch.setattr(rust_deload, "deload_preview", missing)
+    _forbid_python_deload(monkeypatch)
+    with store_with() as store:
+        conn = store.connection
+        _enable_rust(conn)
+        policy = _policy(conn, "2024-02-05")
+        with pytest.raises(ResolverBuildError):
+            rust_deload.scheduled_event(
+                conn, "2024-02-05", config=policy["config"]
+            )
+        with pytest.raises(ResolverBuildError):
+            rust_deload.deload_state(conn, "2024-02-05", **policy)
+
+
+@requires_cli
+def test_cli_run_never_switches_the_core_deload_off(
+    tmp_path, monkeypatch, capsys,
+) -> None:
+    """A trigger only the core sees still reduces a CLI session.
+
+    The profile's spinal cap reaches the core's trigger but not the Python one.
+    The CLI used to let the Python answer choose a no-deload build, so this
+    session was prescribed unreduced while web and iOS reduced it.
+    """
+    path = tmp_path / "coach.db"
+    store = build_synthetic_store(str(path), sessions=36)
+    try:
+        _enable_rust(store.connection, **{"spinal.override": {"cap": 2.0}})
+        policy = _policy(store.connection, CORE_ONLY_DATE)
+        assert deload_feature.reactive_decision(
+            store.connection, CORE_ONLY_DATE, **policy
+        ) is None
+    finally:
+        store.close()
+    built = []
+    real_build = cli.build_prescription
+
+    def capture(*args, **kwargs):
+        built.append(real_build(*args, **kwargs))
+        return built[-1]
+
+    monkeypatch.setattr(cli, "build_prescription", capture)
+    cli.main([
+        "--db", str(path), "run", "--date", CORE_ONLY_DATE,
+        "--session-type", "squat",
+    ])
+    assert built, capsys.readouterr().out
+    assert built[0].notes["deload"]["trigger"] == "reactive"
 
 
 # ---------------------------------------------------------------------------

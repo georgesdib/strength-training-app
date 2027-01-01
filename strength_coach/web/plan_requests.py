@@ -19,6 +19,7 @@ from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import illness as illness_feature
 from strength_coach.features import injury_signal
+from strength_coach.prescribe import rust_deload
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.store import db, ios_workflow, queries
 
@@ -160,13 +161,16 @@ def queue_plan_request(
         )
 
     resolved = settings_profile.feature_settings(conn, today)
-    reactive = deload_feature.reactive_decision(
+    issued_plan_id = uuid.uuid4().hex
+    # This request is a new issuance, so a deferral from an earlier one asks again; the
+    # deferring issuance itself already answered. Flag-on the core decides that, and the
+    # event, from the same derivation the queued build runs (issue #126).
+    deload_state = rust_deload.deload_state(
         conn, today, config=resolved.deload,
         injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+        issuance_id=issued_plan_id,
     )
-    scheduled = deload_feature.scheduled_decision(
-        conn, today, config=resolved.deload, include_deferred=True
-    )
+    scheduled = deload_state.scheduled
     pending: dict[str, Any] = {}
     if scheduled is None and decision_request is not None:
         raise ios_workflow.IOSWorkflowError(
@@ -179,26 +183,14 @@ def queue_plan_request(
             409, "decision_already_final",
             "this scheduled deload already has a final decision",
         )
-    issued_plan_id = uuid.uuid4().hex
-    # This request is a new issuance, so a deferral from an earlier one asks again; the
-    # deferring issuance itself already answered. Same rule as the header and the nudge.
-    ask_again = (
-        scheduled is not None
-        and (
-            scheduled.owner_decision is None
-            or deload_feature.deferral_reconsiderable(
-                scheduled, issuance_id=issued_plan_id
-            )
-        )
-    )
-    if scheduled is not None and ask_again:
+    if scheduled is not None and deload_state.suggestion is not None:
         if decision_request is None:
             # A reactive local deload is narrower, not stricter: it reduces one region's
             # lifts at the same depth while the scheduled decision reduces every item.
             # Suppressing the question here silently skipped the block's deload.
             pending["scheduled_deload"] = {
                 "reason": deload_feature.suggestion_copy(
-                    scheduled, reactive, config=resolved.deload
+                    scheduled, deload_state.reactive, config=resolved.deload
                 ),
                 "event_id": scheduled.event_id,
                 "decision_id": scheduled.owner_decision_id,

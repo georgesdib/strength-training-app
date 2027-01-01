@@ -1,8 +1,10 @@
 """One-shot read-only deload adapter (#126).
 
-Flag-on read-only surfaces (the programme header first) derive the
-deload decision/preview from the Rust core instead of the Python
-helpers in ``features.deload``. The exporter builds the narrow
+Flag-on deload questions asked outside a build (the programme header,
+the CLI prompt, the web/iOS confirmation gates and decision routes)
+derive the decision/preview from the Rust core instead of the Python
+helpers in ``features.deload``. ``deload_state`` and ``scheduled_event``
+are the dispatching entries: core flag-on, Python helpers flag-off. The exporter builds the narrow
 deload-only document (``rust_export.build_deload_document``: only the
 raw rows and resolved policy the derivation reads); the same
 ``resolver-cli`` binary runs it in one-shot ``--deload-only`` mode,
@@ -34,6 +36,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from strength_coach.features import deload as deload_feature
+from strength_coach.features import injury_signal
 from strength_coach.prescribe.resolver import ResolverBuildError
 
 
@@ -56,12 +59,20 @@ class DeloadPreview:
     scheduled: deload_feature.DeloadDecision | None
     evaluation: dict[str, Any]
 
+    @property
+    def reactive(self) -> deload_feature.DeloadDecision | None:
+        """The automatic decision in force; ``None`` under an accepted scheduled one."""
+        if self.applied is None or self.applied.trigger == "scheduled":
+            return None
+        return self.applied
+
 
 def deload_preview(
     conn: sqlite3.Connection,
     on_date: str,
     *,
     presentation: str = "issuance",
+    issuance_id: str | None = None,
 ) -> DeloadPreview:
     """Derive the deload decision/preview for ``on_date`` in the core.
 
@@ -73,7 +84,9 @@ def deload_preview(
     and nothing is written. ``presentation`` is the adapter fact naming
     who asked (``features.deload.DELOAD_PRESENTATIONS``);
     standing-state surfaces use ``"issuance"`` without an issuance id,
-    so a deferral in force is reported but not re-suggested.
+    so a deferral in force is reported but not re-suggested. A request
+    gate passes its ``issuance_id`` so the core decides whether an
+    earlier deferral asks again.
 
     Every failure — missing binary, timeout, non-zero exit, exporter
     refusal, core rejection — raises ``ResolverBuildError``; there is
@@ -95,7 +108,9 @@ def deload_preview(
     document = rust_export.build_deload_document(
         conn,
         for_date=on_date,
-        context=deload_feature.DeloadContext(presentation=presentation),
+        context=deload_feature.DeloadContext(
+            presentation=presentation, issuance_id=issuance_id,
+        ),
     )
     derived = rust_prescriber.run_rust_deload_cli(
         cli_path, settings.rust_timeout_seconds, document
@@ -120,4 +135,65 @@ def deload_preview(
             deload_feature.evaluation_note_from_outcome(derived.get("evaluation"))
             or {"status": None, "failures": []}
         ),
+    )
+
+
+def deload_state(
+    conn: sqlite3.Connection,
+    on_date: str,
+    *,
+    config: deload_feature.DeloadConfig,
+    injury_config: injury_signal.InjuryConfig,
+    presentation: str = "issuance",
+    issuance_id: str | None = None,
+) -> DeloadPreview:
+    """Deload state for a question asked before a build, from one owner.
+
+    Flag-on the core answers (``deload_preview``) with no Python fallback, so
+    the question the athlete is asked and the build that follows come from the
+    same derivation. Flag-off the Python helpers answer under the same
+    presentation; ``config``/``injury_config`` are their resolved policy (the
+    exporter resolves the same policy itself flag-on).
+    """
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    if ResolverSettings.load(conn, on_date).rust_enabled:
+        return deload_preview(
+            conn, on_date, presentation=presentation, issuance_id=issuance_id,
+        )
+    applied, suggestion, evaluation = deload_feature.compose_build_decision(
+        conn, on_date,
+        deload_feature.DeloadContext(
+            presentation=presentation, issuance_id=issuance_id,
+        ),
+        config=config, injury_config=injury_config,
+    )
+    return DeloadPreview(
+        applied=applied,
+        suggestion=suggestion,
+        scheduled=deload_feature.scheduled_decision(
+            conn, on_date, config=config,
+            include_deferred=presentation in ("issuance", "preview"),
+        ),
+        evaluation=evaluation,
+    )
+
+
+def scheduled_event(
+    conn: sqlite3.Connection,
+    on_date: str,
+    *,
+    config: deload_feature.DeloadConfig,
+) -> deload_feature.DeloadDecision | None:
+    """The due or deferred scheduled event an owner decision is recorded against.
+
+    Flag-on from the core, fail-clear; flag-off from the Python helper. The
+    ledger write itself stays with the caller.
+    """
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    if ResolverSettings.load(conn, on_date).rust_enabled:
+        return deload_preview(conn, on_date).scheduled
+    return deload_feature.scheduled_decision(
+        conn, on_date, config=config, include_deferred=True
     )
