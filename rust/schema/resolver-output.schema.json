@@ -357,6 +357,16 @@
             }
           ]
         },
+        "spinal_week": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/spinalWeekOutcome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "technique": {
           "anyOf": [
             {
@@ -420,6 +430,7 @@
         "back_flare",
         "load_stack",
         "trims",
+        "spinal_week",
         "technique",
         "minimum",
         "time_fit",
@@ -1847,6 +1858,47 @@
       ],
       "type": "object"
     },
+    "spinalWeekOutcome": {
+      "additionalProperties": false,
+      "properties": {
+        "week": {
+          "type": "string"
+        },
+        "cost": {
+          "type": "number"
+        },
+        "cap": {
+          "type": "number"
+        },
+        "mix": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "exercise_id": {
+                "type": "string"
+              },
+              "exposures": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "exercise_id",
+              "exposures"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "week",
+        "cost",
+        "cap",
+        "mix"
+      ],
+      "type": "object"
+    },
     "trimOutcome": {
       "additionalProperties": false,
       "properties": {
@@ -3118,7 +3170,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 26
+          "const": 27
         },
         "status": {
           "const": "resolved"
@@ -3216,7 +3268,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 26
+          "const": 27
         },
         "status": {
           "const": "infeasible"
@@ -3238,5 +3290,5 @@
       "type": "object"
     }
   ],
-  "title": "Rust resolver output document (issue #80, schema_version 26)"
+  "title": "Rust resolver output document (issue #80, schema_version 27)"
 }

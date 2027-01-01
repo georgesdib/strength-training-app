@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::input::{
     ContinuityBand, ContinuityBandStatus, DoseCeiling, E1rmBasis, ExposureGroupFact,
-    ExposureSignal, LoadFact, Role, Suitability, UndulationLayer,
+    ExposureSignal, LoadFact, Role, SpinalMixEntry, Suitability, UndulationLayer,
 };
 use crate::rir::{Rir, WorkingRir};
 use crate::vbt::VbtCalibrationOut;
@@ -621,6 +621,26 @@ pub struct SpinalTrimOutcome {
     pub cost_after: Option<f64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// Final weekly spinal exposure for the emitted session
+/// (schema v27, issue #153): the scaled cost of the ISO week
+/// including this session's final sets, judged with the same
+/// set/intensity band factors as the trim. The host renders its
+/// descriptive spinal-cap block and `SPINAL_CAP` validation issue
+/// from these facts; it never re-derives the week itself.
+pub struct SpinalWeekOutcome {
+    /// ISO week label of the session date.
+    pub week: String,
+    /// Scaled weekly cost: prior work plus this session's final
+    /// exposures (one per distinct counting exercise).
+    pub cost: f64,
+    /// Effective weekly cap in force.
+    pub cap: f64,
+    /// Exposure composition of the week, exercise order.
+    pub mix: Vec<SpinalMixEntry>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 /// One assignment the spinal trim removed whole.
@@ -857,6 +877,9 @@ pub struct Diagnostics {
     /// session always states what the trims did, including
     /// disabled/no-op outcomes.
     pub trims: Option<TrimOutcome>,
+    /// Final weekly spinal exposure of the emitted session
+    /// (schema v27). `None` only when infeasible.
+    pub spinal_week: Option<SpinalWeekOutcome>,
     /// Technique-throttle outcome (schema v9), or `None` when
     /// not requested (or infeasible).
     pub technique: Option<TechniqueOutcome>,
@@ -908,6 +931,7 @@ impl Diagnostics {
             back_flare: None,
             load_stack: LoadStackOutcome::default(),
             trims: None,
+            spinal_week: None,
             technique: None,
             minimum: None,
             time_fit: None,

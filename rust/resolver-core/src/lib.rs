@@ -748,6 +748,7 @@ mod tests {
                     capped: Vec::new(),
                 },
                 trims: None,
+                spinal_week: None,
                 technique: None,
                 minimum: None,
                 time_fit: None,

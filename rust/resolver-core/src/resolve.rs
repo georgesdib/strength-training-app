@@ -1297,6 +1297,7 @@ fn infeasible_output(
                 capped: Vec::new(),
             },
             trims: None,
+            spinal_week: None,
             technique: None,
             minimum: None,
             time_fit: None,
@@ -1775,6 +1776,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                             back_flare,
                             load_stack,
                             trims,
+                            spinal_week,
                             technique,
                             minimum,
                             time_fit,
@@ -1798,6 +1800,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         back_flare,
         load_stack,
         trims,
+        spinal_week,
         technique,
         minimum,
         time_fit,
@@ -1824,6 +1827,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     floor: input.settings.modifiers.automatic_load_stack_floor,
                     capped: Vec::new(),
                 },
+                None,
                 None,
                 None,
                 None,
@@ -2105,6 +2109,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
         let mut main_assignment_index: Option<usize> = None;
         let mut main_candidate: Option<&Candidate> = None;
         let mut final_items: Vec<(&Candidate, f64)> = Vec::new();
+        let mut final_spinal_items: Vec<programme::SpinalWeekItem<'_>> = Vec::new();
         let mut emitted: Vec<(crate::input::SlotInput, u32, usize)> = Vec::new();
         let mut final_session_sets: std::collections::BTreeMap<String, f64> = input
             .constraints
@@ -2135,6 +2140,13 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 main_candidate = Some(candidate);
             }
             final_items.push((candidate, f64::from(item.sets)));
+            final_spinal_items.push(programme::SpinalWeekItem {
+                exercise_id: candidate.exercise_id.as_str(),
+                sets: item.sets,
+                reps_low: item.reps_low,
+                effective_rir: item.effective_rir,
+                spinal_cost: candidate.spinal_cost,
+            });
             if winner.solved.needs_load_basis {
                 warnings.push(Warning {
                     code: "needs_load_basis".to_string(),
@@ -2288,6 +2300,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 back_flare_outcome,
                 load_stack_outcome,
                 Some(trim_result.outcome),
+                Some(programme::spinal_week(input, &final_spinal_items)),
                 technique_outcome,
                 minimum_outcome,
                 time_fit_outcome,
@@ -2326,6 +2339,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     floor: input.settings.modifiers.automatic_load_stack_floor,
                     capped: Vec::new(),
                 },
+                None,
                 None,
                 None,
                 None,

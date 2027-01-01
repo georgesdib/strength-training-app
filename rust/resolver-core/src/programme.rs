@@ -45,7 +45,7 @@ use crate::loads::{epley_denominator, epley_fraction};
 use crate::output::{
     BackFlareOutcome, ContinuityBandOutcome, ContinuityBandOutcomes, ContinuityItemOutcome,
     ContinuityOutcome, DupApplied, ExposureTrimOutcome, FlareState, LoadStackOutcome, MrvReduction,
-    MrvTrimOutcome, RemovedSlot, SpinalTrimOutcome, TrimOutcome, UnderMevBlock,
+    MrvTrimOutcome, RemovedSlot, SpinalTrimOutcome, SpinalWeekOutcome, TrimOutcome, UnderMevBlock,
     UnderMevInjuryBlock, UnderMevOutcome, UndulationOutcome, Warning,
 };
 use crate::rir::WorkingRir;
@@ -1414,6 +1414,67 @@ pub(crate) fn band_factor(value: Option<f64>, bands: &[crate::input::BandFactor]
     crate::evaluator::band_factor(value, bands)
 }
 
+/// One proposed-session item as the weekly spinal accounting reads
+/// it: identity, final set count, planned intensity inputs and the
+/// per-exposure base cost (`None`/zero = does not count).
+#[derive(Debug, Clone, Copy)]
+pub struct SpinalWeekItem<'a> {
+    pub exercise_id: &'a str,
+    pub sets: u32,
+    pub reps_low: u32,
+    pub effective_rir: Option<WorkingRir>,
+    pub spinal_cost: Option<f64>,
+}
+
+/// Scaled weekly spinal exposure including a proposed session
+/// (MOD-SPINE-001): prior cost plus one exposure per distinct
+/// counting exercise, base cost scaled by the supplied set/intensity
+/// band factors; planned intensity is the Epley ratio at final
+/// reps/RIR. A later slot with the same exercise overwrites the
+/// earlier exposure, as the exposure map has always read. This one
+/// derivation judges the trim, the minimum-session executability
+/// gate and the emitted session's final week fact (schema v27), so
+/// the three can never disagree about what the week costs.
+#[must_use]
+pub fn spinal_week(input: &ResolverInput, items: &[SpinalWeekItem<'_>]) -> SpinalWeekOutcome {
+    let spinal = &input.trims.spinal;
+    let mut by_exercise: std::collections::BTreeMap<&str, f64> = std::collections::BTreeMap::new();
+    for item in items {
+        let contribution = match item.spinal_cost.filter(|cost| *cost > 0.0) {
+            Some(base) => {
+                let intensity = item
+                    .effective_rir
+                    .map(|rir| epley_fraction(item.reps_low, rir));
+                base * band_factor(Some(f64::from(item.sets)), &spinal.set_factors)
+                    * band_factor(intensity, &spinal.intensity_factors)
+            }
+            None => 0.0,
+        };
+        by_exercise.insert(item.exercise_id, contribution);
+    }
+    let mut mix: std::collections::BTreeMap<&str, u32> = std::collections::BTreeMap::new();
+    for entry in &spinal.prior_mix {
+        *mix.entry(entry.exercise_id.as_str()).or_insert(0) += entry.exposures;
+    }
+    for (exercise_id, contribution) in &by_exercise {
+        if *contribution > 0.0 {
+            *mix.entry(exercise_id).or_insert(0) += 1;
+        }
+    }
+    SpinalWeekOutcome {
+        week: spinal.week.clone(),
+        cost: spinal.prior_cost + by_exercise.values().sum::<f64>(),
+        cap: spinal.cap,
+        mix: mix
+            .into_iter()
+            .map(|(exercise_id, exposures)| crate::input::SpinalMixEntry {
+                exercise_id: exercise_id.to_string(),
+                exposures,
+            })
+            .collect(),
+    }
+}
+
 /// Apply the exposure, MRV and spinal trims to the winner, in the
 /// documented order (RESOLVER-ALGORITHM.md). One-directional: only non-essential
 /// sets/exposures are removed, never an essential lift, and the
@@ -1628,31 +1689,20 @@ pub fn apply_trims(input: &ResolverInput, items: &[TrimItem]) -> TrimResult {
     // Cheapest exposure first, then most sets: most work saved per
     // unit of spinal cost removed.
     let spinal_facts = &input.trims.spinal;
-    let contribution = |position: usize, sets_now: &[u32]| -> f64 {
-        let item = &items[position];
-        let Some(base) = item.spinal_cost.filter(|cost| *cost > 0.0) else {
-            return 0.0;
-        };
-        let intensity = item
-            .effective_rir
-            .map(|rir| epley_fraction(item.reps_low, rir));
-        base * band_factor(
-            Some(f64::from(sets_now[position])),
-            &spinal_facts.set_factors,
-        ) * band_factor(intensity, &spinal_facts.intensity_factors)
-    };
     let week_cost = |kept: &[bool], sets_now: &[u32]| -> f64 {
-        // One exposure per distinct exercise in the proposed
-        // session; a later slot with the same exercise overwrites
-        // the earlier, as the rule's exposure map did.
-        let mut by_exercise: std::collections::BTreeMap<&str, f64> =
-            std::collections::BTreeMap::new();
-        for (position, item) in items.iter().enumerate() {
-            if kept[position] {
-                by_exercise.insert(item.exercise_id.as_str(), contribution(position, sets_now));
-            }
-        }
-        spinal_facts.prior_cost + by_exercise.values().sum::<f64>()
+        let proposed: Vec<SpinalWeekItem<'_>> = items
+            .iter()
+            .enumerate()
+            .filter(|(position, _)| kept[*position])
+            .map(|(position, item)| SpinalWeekItem {
+                exercise_id: item.exercise_id.as_str(),
+                sets: sets_now[position],
+                reps_low: item.reps_low,
+                effective_rir: item.effective_rir,
+                spinal_cost: item.spinal_cost,
+            })
+            .collect();
+        spinal_week(input, &proposed).cost
     };
     let kept_all = vec![true; items.len()];
     let cost = week_cost(&kept_all, &sets);
@@ -2342,5 +2392,34 @@ mod reduction_tests {
             result.outcome.spinal.reason.as_deref(),
             Some("no_non_essential_spinal_work")
         );
+    }
+
+    #[test]
+    fn spinal_week_judges_final_sets_and_composition() {
+        // The emitted session's week fact (schema v27) reads the
+        // final set counts, so a later fit cut lowers the cost the
+        // host reports; prior exposures stay in the composition.
+        let mut doc = input();
+        doc.trims.spinal.cap = 6.0;
+        doc.trims.spinal.prior_cost = 4.0;
+        doc.trims.spinal.prior_mix = vec![crate::input::SpinalMixEntry {
+            exercise_id: "squat_main".to_string(),
+            exposures: 1,
+        }];
+        let item = |sets| SpinalWeekItem {
+            exercise_id: "squat_main",
+            sets,
+            reps_low: 5,
+            effective_rir: Some(rir(2)),
+            spinal_cost: Some(2.0),
+        };
+        let full = spinal_week(&doc, &[item(5)]);
+        let cut = spinal_week(&doc, &[item(3)]);
+        assert_eq!(full.week, "2027-W01");
+        assert_eq!(full.cap, 6.0);
+        assert!(cut.cost < full.cost, "{} !< {}", cut.cost, full.cost);
+        assert_eq!(cut.mix.len(), 1);
+        assert_eq!(cut.mix[0].exercise_id, "squat_main");
+        assert_eq!(cut.mix[0].exposures, 2);
     }
 }

@@ -31,7 +31,10 @@ scheduled/reactive/local trigger and scope, schema v23; explicit accessory-only/
 session shape, schema v24; schema v25 adds the output adapter facts
 (conversion candidates and the full VBT target calibration) and takes
 the independent Python validity guard off the request path; schema v26
-adds the optional exact load catalogue (issue #137, below); the generic
+adds the optional exact load catalogue (issue #137, below); schema v27
+adds the core's final weekly spinal exposure to diagnostics so no
+Python weekly-spinal derivation runs on a flag-on build (issue #153,
+below); the generic
 injury ceiling skips the back-flare region and the independent exclusion
 field is removed). It is the "what actually runs"
 companion to [`RESOLVER-ALGORITHM.md`](RESOLVER-ALGORITHM.md)
@@ -54,7 +57,7 @@ Sanity and principle-conformance are the bar (owner decision,
 ## 1. Shape of the system
 
 ```
-export (adapter) → input document (JSON, schema v26)
+export (adapter) → input document (JSON, schema v27)
   → resolver-cli (Rust: eligibility → dwell → search → evaluator
                   → accessory-only rescue decision (when enabled and
                     no eligible main lift) → DUP final scheme +
@@ -177,11 +180,27 @@ export (adapter) → input document (JSON, schema v26)
   `ok`, and the `save_allow_relax_fixed` write stays adapter-side. No candidate
   pools, slots, dwell, DUP, VBT, deload decision or other resolver state
   travel, the exporter never calls `build_document`, and malformed/incompatible
-  output or a missing binary fails clear; flag-off is unchanged. The Python
-  `weekly_spinal_cap` rule predicate and engine helpers remain in the Python
-  path (flag-on rule evaluation and the final prescription's descriptive spinal
-  and validation notes can still run them); the core owns the cap/trim
-  decision. Build/deploy:
+  output or a missing binary fails clear; flag-off is unchanged. Issue
+  #153 (schema v27) closed the remaining flag-on re-derivation on the
+  prescription path itself: rule evaluation there excludes the Python
+  `weekly_spinal_cap` predicate (the adapter still consumes the other
+  verdicts — double-progression decisions, unknown warnings, policy
+  outcome — so the outcome no longer counts a Python spinal verdict),
+  and finalisation renders the descriptive `spinal_cap` block and the
+  `SPINAL_CAP` validation issue from the core's final
+  `diagnostics.spinal_week` fact (week, scaled cost at the emitted
+  session's final sets, cap, exposure mix; the same derivation the
+  spinal trim and minimum gate judge, so a later fit cut is already
+  reflected). A missing/malformed fact fails the build clear; there
+  is no Python fallback. The Python predicate and engine helpers
+  remain for the flag-off path and the offline audit checker, and a
+  guard test bombs every Python spinal/continuity helper through a
+  flag-on build. Continuity decision (#153 item 3): the Python fit
+  stays flag-off-only and retrospective model validation stays a
+  Python diagnostic — it re-fits strictly-before prefixes under a
+  reduced bootstrap to judge the fit, which the narrow contract's
+  profile-resolved through-date fit does not answer, and it never
+  feeds a prescription. Build/deploy:
   `rust/README.md` ("Read-only weekly spinal cost and continuity calibration
   (issue #145)") — the same binary, nothing extra to install.
 

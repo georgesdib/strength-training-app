@@ -26,7 +26,7 @@ use crate::vbt::VbtCalibrationOut;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 26;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 27;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -34,13 +34,13 @@ pub const SUPPORTED_SCHEMA_VERSION: u32 = 26;
 /// supplied policy (`safety.flare_policy`), never compiled in.
 pub const MAX_FLARE_LEVEL: u8 = 3;
 
-/// Narrow VBT calibration input (schema v26).
+/// Narrow VBT calibration input (schema v27).
 ///
 /// Read-only status surfaces need the VBT target ladder, not slots,
 /// safety, volume, deload or session-fit facts. This document carries
 /// only the raw VBT rows and the policies the calibration reads, so
 /// the core can calibrate without preparing a full resolver request.
-/// It is a schema-v26 wire document like [`ResolverInput`], with its
+/// It is a schema-v27 wire document like [`ResolverInput`], with its
 /// own type and validation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

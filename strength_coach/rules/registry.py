@@ -28,6 +28,12 @@ PASS = "pass"
 FAIL = "fail"
 UNKNOWN = "unknown"
 
+#: The `check.fn` name of the weekly spinal-cap predicate, defined
+#: once so callers that must not run it (the flag-on prescription
+#: build, where the core owns the spinal week) name it by reference
+#: rather than by a copied string.
+WEEKLY_SPINAL_CAP = "weekly_spinal_cap"
+
 
 @dataclass(frozen=True)
 class Evidence:
@@ -253,7 +259,7 @@ def spinal_params(rule: Rule) -> dict[str, Any]:
     return dict(params)
 
 
-@predicate("weekly_spinal_cap")
+@predicate(WEEKLY_SPINAL_CAP)
 def weekly_spinal_cap(
     document: RuleDocument, rule: Rule, context: RuleContext
 ) -> Evaluation:

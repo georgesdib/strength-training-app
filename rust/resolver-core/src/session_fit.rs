@@ -23,12 +23,12 @@
 
 use crate::evaluator::EPSILON;
 use crate::input::{DoseCeiling, ResolverInput, RirWindow};
-use crate::loads::{epley_fraction, round_down};
+use crate::loads::round_down;
 use crate::output::{
     MinimumOutcome, RemovedSlot, TechniqueOutcome, TimeFitOutcome, TopSetBlock, TopSetStatus,
     Warning,
 };
-use crate::programme::{band_factor, trim_num};
+use crate::programme::{spinal_week, trim_num, SpinalWeekItem};
 use crate::rir::WorkingRir;
 
 /// Load state of one winning item as the fit stages judge it.
@@ -460,46 +460,29 @@ pub fn executability_issues(input: &ResolverInput, items: &[FitItem]) -> Vec<Str
     // Weekly spinal cap on the scaled cost the rule itself uses
     // (prior cost + this session's exposures, set/intensity band
     // factors), judged post-technique on the throttled items.
-    let spinal = &input.trims.spinal;
-    let mut by_exercise: std::collections::BTreeMap<&str, f64> = std::collections::BTreeMap::new();
-    let mut mix: std::collections::BTreeMap<&str, u32> = std::collections::BTreeMap::new();
-    for entry in &spinal.prior_mix {
-        *mix.entry(entry.exercise_id.as_str()).or_insert(0) += entry.exposures;
-    }
-    let mut proposed: Vec<&str> = Vec::new();
-    for item in items {
-        let contribution = match item.spinal_cost.filter(|cost| *cost > 0.0) {
-            Some(base) => {
-                let intensity = item
-                    .effective_rir
-                    .map(|rir| epley_fraction(item.reps_low, rir));
-                base * band_factor(Some(f64::from(item.sets)), &spinal.set_factors)
-                    * band_factor(intensity, &spinal.intensity_factors)
-            }
-            None => 0.0,
-        };
-        by_exercise.insert(item.exercise_id.as_str(), contribution);
-        if !proposed.contains(&item.exercise_id.as_str()) {
-            proposed.push(item.exercise_id.as_str());
-        }
-    }
-    for exercise_id in proposed {
-        if by_exercise.get(exercise_id).is_some_and(|cost| *cost > 0.0) {
-            *mix.entry(exercise_id).or_insert(0) += 1;
-        }
-    }
-    let cost = spinal.prior_cost + by_exercise.values().sum::<f64>();
-    if cost > spinal.cap {
-        let composition = mix
+    let proposed: Vec<SpinalWeekItem<'_>> = items
+        .iter()
+        .map(|item| SpinalWeekItem {
+            exercise_id: item.exercise_id.as_str(),
+            sets: item.sets,
+            reps_low: item.reps_low,
+            effective_rir: item.effective_rir,
+            spinal_cost: item.spinal_cost,
+        })
+        .collect();
+    let week = spinal_week(input, &proposed);
+    if week.cost > week.cap {
+        let composition = week
+            .mix
             .iter()
-            .map(|(exercise, count)| format!("{exercise} x{count}"))
+            .map(|entry| format!("{} x{}", entry.exercise_id, entry.exposures))
             .collect::<Vec<_>>()
             .join(", ");
         issues.push(format!(
             "SPINAL_CAP:{}:cost {} exceeds cap {}{}",
-            spinal.week,
-            trim_num(cost),
-            trim_num(spinal.cap),
+            week.week,
+            trim_num(week.cost),
+            trim_num(week.cap),
             if composition.is_empty() {
                 String::new()
             } else {

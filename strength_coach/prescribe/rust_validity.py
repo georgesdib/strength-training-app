@@ -82,7 +82,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 26
+SUPPORTED_SCHEMA_VERSION = 27
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -5007,6 +5007,53 @@ def _band_factor(value: float | None, bands: list[dict[str, Any]]) -> float:
     return float(bands[-1]["factor"]) if bands else 1.0
 
 
+def _spinal_week(
+    document: dict[str, Any], items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Re-derive the scaled weekly spinal exposure (schema v27).
+
+    Prior cost/mix from the prepared document plus one exposure per
+    distinct counting exercise in `items`, base cost scaled by the
+    supplied set/intensity band factors at planned Epley intensity.
+    Judges both the minimum-session gate (pre-fit items) and the
+    emitted session's `diagnostics.spinal_week` (final items)."""
+    spinal = (document.get("trims") or {}).get("spinal") or {}
+    by_exercise: dict[str, float] = {}
+    mix: dict[str, int] = {}
+    for row in spinal.get("prior_mix") or []:
+        mix[str(row["exercise_id"])] = mix.get(str(row["exercise_id"]), 0) + int(
+            row["exposures"]
+        )
+    for item in items:
+        base = item["spinal_cost"]
+        if base is not None and float(base) > 0:
+            intensity = (
+                1.0 / (1.0 + (item["reps_low"] + int(item["effective_rir"])) / 30.0)
+                if item["effective_rir"] is not None
+                else None
+            )
+            contribution = (
+                float(base)
+                * _band_factor(float(item["sets"]), spinal.get("set_factors") or [])
+                * _band_factor(intensity, spinal.get("intensity_factors") or [])
+            )
+        else:
+            contribution = 0.0
+        by_exercise[item["exercise_id"]] = contribution
+    for exercise_id, contribution in by_exercise.items():
+        if contribution > 0:
+            mix[exercise_id] = mix.get(exercise_id, 0) + 1
+    return {
+        "week": spinal.get("week"),
+        "cost": float(spinal.get("prior_cost") or 0.0) + sum(by_exercise.values()),
+        "cap": float(spinal.get("cap") or 0.0),
+        "mix": [
+            {"exercise_id": exercise_id, "exposures": mix[exercise_id]}
+            for exercise_id in sorted(mix)
+        ],
+    }
+
+
 def _trims(
     document: dict[str, Any],
     chosen: list[tuple[dict[str, Any], dict[str, Any], dict[str, Any]]],
@@ -5706,44 +5753,14 @@ def _session_fit(
                     f"RIR_OUTSIDE_WINDOW:{item['exercise_id']}:"
                     f"{item['effective_rir']} not in {window['min']}-{window['max']}"
                 )
-        spinal = (document.get("trims") or {}).get("spinal") or {}
-        by_exercise: dict[str, float] = {}
-        mix: dict[str, int] = {}
-        for row in spinal.get("prior_mix") or []:
-            mix[str(row["exercise_id"])] = mix.get(str(row["exercise_id"]), 0) + int(
-                row["exposures"]
-            )
-        proposed: list[str] = []
-        for item in items:
-            base = item["spinal_cost"]
-            if base is not None and float(base) > 0:
-                intensity = (
-                    1.0 / (1.0 + (item["reps_low"] + int(item["effective_rir"])) / 30.0)
-                    if item["effective_rir"] is not None
-                    else None
-                )
-                contribution = (
-                    float(base)
-                    * _band_factor(float(item["sets"]), spinal.get("set_factors") or [])
-                    * _band_factor(intensity, spinal.get("intensity_factors") or [])
-                )
-            else:
-                contribution = 0.0
-            by_exercise[item["exercise_id"]] = contribution
-            if item["exercise_id"] not in proposed:
-                proposed.append(item["exercise_id"])
-        for exercise_id in proposed:
-            if by_exercise.get(exercise_id, 0.0) > 0:
-                mix[exercise_id] = mix.get(exercise_id, 0) + 1
-        cost = float(spinal.get("prior_cost") or 0.0) + sum(by_exercise.values())
-        cap = float(spinal.get("cap") or 0.0)
-        if cost > cap:
+        week = _spinal_week(document, items)
+        if week["cost"] > week["cap"]:
             composition = ", ".join(
-                f"{exercise} x{count}" for exercise, count in sorted(mix.items())
+                f"{row['exercise_id']} x{row['exposures']}" for row in week["mix"]
             )
             issues.append(
-                f"SPINAL_CAP:{spinal.get('week')}:cost {cost:g} exceeds cap "
-                f"{cap:g}" + (f" ({composition})" if composition else "")
+                f"SPINAL_CAP:{week['week']}:cost {week['cost']:g} exceeds cap "
+                f"{week['cap']:g}" + (f" ({composition})" if composition else "")
             )
         if issues and not (accessories_only and estimate() <= target):
             reason = "prescription is not executable: " + "; ".join(issues)
@@ -6497,7 +6514,7 @@ def _structural_violations(output: dict[str, Any]) -> list[Violation]:
             diagnostics.get("load_adjustment"), dict
         ):
             fail("diagnostics.load_adjustment is not a JSON object")
-        for field in ("back_flare", "trims", "technique", "minimum", "time_fit"):
+        for field in ("back_flare", "trims", "spinal_week", "technique", "minimum", "time_fit"):
             if not is_dict_or_none(diagnostics.get(field)):
                 fail(f"diagnostics.{field} is not a JSON object or null")
         if diagnostics.get("load_stack") is not None and not isinstance(
@@ -6903,6 +6920,11 @@ def validate_output(
             fail(
                 "malformed_infeasible",
                 "infeasible output carries a trim outcome",
+            )
+        if diagnostics.get("spinal_week") is not None:
+            fail(
+                "malformed_infeasible",
+                "infeasible output carries a final spinal week",
             )
         for field in ("technique", "minimum", "time_fit"):
             if diagnostics.get(field) is not None:
@@ -7897,6 +7919,16 @@ def validate_output(
             "trim_mismatch",
             f"diagnostics.trims {diagnostics.get('trims')!r} != "
             f"recomputed {trim_outcome!r}",
+        )
+    expected_spinal_week = _spinal_week(
+        document,
+        [item for item in fit_items.values() if item["kept"]],
+    )
+    if not _deep_close(diagnostics.get("spinal_week"), expected_spinal_week):
+        fail(
+            "spinal_week_mismatch",
+            f"diagnostics.spinal_week {diagnostics.get('spinal_week')!r} != "
+            f"recomputed {expected_spinal_week!r}",
         )
     want_pairs: list[tuple[str, str]] = []
     if want_back_flare is not None:

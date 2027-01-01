@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 26,
+  "schema_version": 27,
   "assignment": [
     {
       "slot_id": "power",
@@ -1173,6 +1173,17 @@
         "cost_before": null,
         "cost_after": null
       }
+    },
+    "spinal_week": {
+      "week": "2027-W01",
+      "cost": 0.48874999999999996,
+      "cap": 6.0,
+      "mix": [
+        {
+          "exercise_id": "synthetic_ssb_squat",
+          "exposures": 1
+        }
+      ]
     },
     "technique": null,
     "minimum": null,
