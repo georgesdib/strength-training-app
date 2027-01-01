@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Changing a plan no longer lets Python re-decide the Rust core's prescription
+  (issue #157, plan #158 steps 0-3).** With the Rust resolver on:
+  - a swap, an addition and the offline load catalogue keep the plan's deload
+    (schema v28);
+  - a swapped top-set or back-off lift gets its group loads from the core, Python
+    no longer resizes groups after the core, and a web swap of such a lift to one
+    with no history is no longer refused (schema v29);
+  - web amendments take warm-ups from the core (`resolver-cli --plan-only`),
+    including after the athlete's own load change.
+
+  Guard tests in `tests/test_rust_ownership_guard.py` fail if these Python
+  decisions return; the rest of #157 is still listed there as expected failures.
+  Flag-off behaviour is unchanged. Deploying needs a rebuilt `resolver-cli`.
+
 ### Added
 
 - **Read-only deload in the Rust core (Rust resolver flag-on).** The
