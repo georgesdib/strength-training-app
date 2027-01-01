@@ -20,14 +20,29 @@ pub fn ramp(
     heaviest_load_kg: Option<f64>,
     settings: &WarmupSettings,
 ) -> Vec<WarmupSet> {
-    if !settings.enabled || (settings.apply_to_essential && !slot.essential) {
+    ramp_for(
+        slot.essential,
+        candidate.load_increment_kg,
+        heaviest_load_kg,
+        settings,
+    )
+}
+
+/// [`ramp`] from the two item facts it reads, for an edited plan item.
+#[must_use]
+pub fn ramp_for(
+    essential: bool,
+    load_increment_kg: Option<f64>,
+    heaviest_load_kg: Option<f64>,
+    settings: &WarmupSettings,
+) -> Vec<WarmupSet> {
+    if !settings.enabled || (settings.apply_to_essential && !essential) {
         return Vec::new();
     }
     let Some(working) = heaviest_load_kg.filter(|l| *l > 0.0) else {
         return Vec::new();
     };
-    let inc = candidate
-        .load_increment_kg
+    let inc = load_increment_kg
         .filter(|i| *i > 0.0)
         .unwrap_or(UNKNOWN_INCREMENT_KG);
     let mut rungs: Vec<WarmupSet> = settings

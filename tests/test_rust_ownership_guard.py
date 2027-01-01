@@ -399,7 +399,6 @@ ITEM_PATHS: dict[str, tuple[str, ...]] = {
 
 # (item, path) pairs that fail today. Delete a row in the same change that fixes it.
 KNOWN_FAILURES: dict[str, tuple[str, ...]] = {
-    "A3-warmups": ("web_swap", "web_add", "web_edit"),
     "C3-builder-warmups": BUILD_PATHS,
     "B1-accessory-shape": (
         "web_accessory", "web_no_main", "worker_accessory", "worker_no_main",
@@ -616,6 +615,22 @@ def test_swap_of_a_top_set_lift_for_itself_keeps_its_groups(world):
         (g["sets"], g["reps_low"], g["rir_target"] + added) for g in item["set_groups"]
     ]
     assert solved.load_kg == solved.set_groups[-1].load_kg
+
+
+def test_edited_load_gets_core_warmups_without_altering_the_edit(world):
+    """A3: the athlete's own load stands; the core rebuilds the ramp under it."""
+    issued_plan_id, plan = _published(world)
+    target = next(
+        item for item in plan["items"]
+        if item["essential"] and item["load_kg"] and not item["set_groups"]
+    )
+    edited = _amend(world, issued_plan_id, {
+        "op": "edit", "plan_item_index": _identity(target), "load_kg": 100.0,
+    })
+    item = next(i for i in edited["items"] if _identity(i) == _identity(target))
+    assert item["load_kg"] == 100.0
+    loads = [rung["load_kg"] for rung in item["warmup"]]
+    assert loads and loads == sorted(loads) and loads[-1] < 100.0
 
 
 def test_offline_catalogue_keeps_the_deload(world):

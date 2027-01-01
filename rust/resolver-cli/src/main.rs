@@ -1,6 +1,6 @@
 //! `resolver-cli`: thin JSON stdin -> JSON stdout shell over `resolver-core`.
 //!
-//! Seven modes, one binary (the server's `rust_resolver.cli_path` names it for all):
+//! Eight modes, one binary (the server's `rust_resolver.cli_path` names it for all):
 //!
 //! * **Full resolve** (no arguments): one session document on stdin, one output
 //!   document on stdout, then exit. This is the prescription path; a long selection
@@ -12,6 +12,8 @@
 //!   the derived volume/under-MEV/exposure facts on stdout; no selection search runs.
 //! * **`--spinal-only`** / **`--continuity-only`** (issue #145): the narrow weekly
 //!   spinal-cost and continuity-calibration documents. Read-only.
+//! * **`--plan-only`** (issue #157 A3): an issued plan's edited items on stdin,
+//!   their warm-up ramps on stdout.
 //! * **`--deload-only`**: the narrow deload-only document (issue #126 item 1) on stdin,
 //!   the structured deload facts on stdout. Read-only: no selection search runs. The
 //!   programme header uses this one-shot mode through the Python adapter.
@@ -32,6 +34,7 @@ enum Mode {
     VolumeOnly,
     SpinalOnly,
     ContinuityOnly,
+    PlanOnly,
 }
 
 fn main() -> ExitCode {
@@ -44,9 +47,10 @@ fn main() -> ExitCode {
         [arg] if arg == "--volume-only" => Mode::VolumeOnly,
         [arg] if arg == "--spinal-only" => Mode::SpinalOnly,
         [arg] if arg == "--continuity-only" => Mode::ContinuityOnly,
+        [arg] if arg == "--plan-only" => Mode::PlanOnly,
         _ => {
             eprintln!(
-                "usage: resolver-cli [--vbt-only | --deload-only | --context-only | --volume-only | --spinal-only | --continuity-only]"
+                "usage: resolver-cli [--vbt-only | --deload-only | --context-only | --volume-only | --spinal-only | --continuity-only | --plan-only]"
             );
             return ExitCode::from(2);
         }
@@ -82,6 +86,10 @@ fn main() -> ExitCode {
             Err(error) => (serde_json::to_string(&error), 2),
         },
         Mode::ContinuityOnly => match resolver_core::run_read_only_continuity_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::PlanOnly => match resolver_core::run_plan_warmups_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
         },

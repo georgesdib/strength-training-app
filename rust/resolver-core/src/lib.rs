@@ -81,6 +81,7 @@ pub mod input;
 pub mod loads;
 pub mod modifiers;
 pub mod output;
+pub mod plan_warmups;
 pub mod prepare;
 pub mod programme;
 pub mod read_only_context;
@@ -343,6 +344,15 @@ pub fn run_read_only_spinal_json(
 ) -> Result<read_only_history::ReadOnlySpinalOutput, ErrorDocument> {
     let document = parse_versioned(json).map_err(ErrorDocument::from)?;
     read_only_history::derive_spinal(&document).map_err(ErrorDocument::from)
+}
+
+/// Narrow edited-item document in, warm-up ramps or typed error out.
+///
+/// # Errors
+/// Returns the typed [`ErrorDocument`] the shell should emit.
+pub fn run_plan_warmups_json(json: &str) -> Result<plan_warmups::PlanWarmupOutput, ErrorDocument> {
+    let document = parse_versioned(json).map_err(ErrorDocument::from)?;
+    Ok(plan_warmups::derive(&document))
 }
 
 /// Narrow continuity document in, calibration or typed error out.

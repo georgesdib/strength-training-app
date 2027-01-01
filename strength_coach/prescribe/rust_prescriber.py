@@ -72,6 +72,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
+from strength_coach import settings_profile
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import vbt_calibration
 from strength_coach.prescribe import deload as prescribe_deload
@@ -81,6 +82,7 @@ from strength_coach.prescribe import seed as seed_mod
 from strength_coach.prescribe.canonical import canonical_json
 from strength_coach.prescribe.models import PrescriptionItem, SetGroup, WarmupSet
 from strength_coach.prescribe.resolver import ResolverBuildError
+from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.prescribe.top_set import BACK_OFF, TOP_SET
 
 #: Re-exported from the shared seed module (issue #113 stage 3).
@@ -1473,6 +1475,61 @@ def convert(
         ),
         accessory_capped=tuple(accessory_capped),
     )
+
+
+def plan_item_warmups(
+    conn, *, for_date: str, items: Sequence[Mapping[str, Any]]
+) -> list[list[dict[str, Any]]]:
+    """The core's warm-up payload for each edited plan item (`--plan-only`).
+
+    The items are read, never changed.
+    """
+    resolved = settings_profile.feature_settings(conn, for_date)
+    settings = ResolverSettings.load(conn, for_date)
+    ramp = resolved.warmup
+    facts = []
+    for item in items:
+        group_loads = [
+            float(group["load_kg"]) for group in item.get("set_groups") or []
+            if group.get("load_kg") is not None
+        ]
+        facts.append({
+            "essential": bool(item.get("essential")),
+            "load_increment_kg": item.get("rounding_increment_kg"),
+            "load_kg": item.get("load_kg"),
+            "group_loads": group_loads,
+        })
+    output = _run_rust_process(
+        settings.rust_cli_path,
+        settings.rust_timeout_seconds,
+        {
+            "schema_version": rust_export.SCHEMA_VERSION,
+            "warmup": {
+                "enabled": bool(ramp.enabled),
+                "percents": [float(p) for p in ramp.percents],
+                "reps": [int(r) for r in ramp.reps],
+                "bar_kg": float(ramp.bar_kg),
+                "bar_reps": int(ramp.bar_reps),
+                "apply_to_essential": bool(ramp.apply_to_essential),
+            },
+            "items": facts,
+        },
+        "--plan-only",
+    )
+    answers = output.get("warmups")
+    if not isinstance(answers, list) or len(answers) != len(facts):
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver CLI did not answer every edited item with warm-ups",
+        )
+    payloads = []
+    for fact, answer in zip(facts, answers, strict=True):
+        loads = fact["group_loads"] or [fact["load_kg"] or 0.0]
+        payloads.append([
+            {"percent": rung.percent, "reps": rung.reps, "load_kg": rung.load_kg}
+            for rung in _warmup_sets({"warmups": answer}, float(max(loads)))
+        ])
+    return payloads
 
 
 def _warmup_sets(entry: Mapping[str, Any], heaviest: float) -> tuple[WarmupSet, ...]:

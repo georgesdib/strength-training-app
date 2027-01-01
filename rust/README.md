@@ -753,6 +753,14 @@ Input rejection, emitted by CLI shell / returned by `run_json`:
 
 Infeasibility is not an error and never uses this shape.
 
+## Edited-item warm-ups (`--plan-only`)
+
+An amendment changes loads after resolution. The input is
+`{schema_version, warmup, items: [{essential, load_increment_kg, load_kg, group_loads}]}`
+and the output `{schema_version, warmups}`, one ramp per item in order, built by the
+same rule as a resolved session from the heaviest group load. Ramps depend on no safety
+fact, so none is sent. Items are read, never changed.
+
 ## Schema versioning policy
 
 - One integer `schema_version` for input and output; currently `29`.
