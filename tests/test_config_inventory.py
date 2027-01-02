@@ -7,6 +7,7 @@ import shutil
 import pytest
 import yaml
 
+from strength_coach.core_config import CoreConfigError
 from strength_coach.features import config_inventory, monitoring_analysis, relative_strength
 from strength_coach.utils import paths
 
@@ -171,8 +172,11 @@ def test_after_review_date_inventory_remains_locked():
 
 
 def _budget_rows(tmp_path, monkeypatch, mutate=None, local=None):
+    shutil.copytree(
+        config_inventory.paths.config_dir(), tmp_path, dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("*.local.yaml"),
+    )
     source = config_inventory.paths.config_dir("volume.v1.yaml")
-    shutil.copyfile(config_inventory.paths.thresholds_yaml(), tmp_path / "thresholds.v1.yaml")
     data = yaml.safe_load(source.read_text(encoding="utf-8"))
     if mutate is not None:
         mutate(data)
@@ -266,7 +270,7 @@ def test_effective_targets_are_required_not_defaulted(tmp_path, monkeypatch):
     def mutate(data):
         del data["budget"]["weekly_target_effective"]
 
-    with pytest.raises(ValueError, match="weekly_target_effective"):
+    with pytest.raises(CoreConfigError, match="weekly_target_effective"):
         _budget_rows(
             tmp_path,
             monkeypatch,

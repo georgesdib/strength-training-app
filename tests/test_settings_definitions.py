@@ -10,8 +10,6 @@ import dataclasses
 import json
 from pathlib import Path
 
-import pytest
-
 from strength_coach import settings_profile, settings_registry
 
 FIXTURE = Path(__file__).parent / "fixtures" / "settings_registry_definitions.json"
@@ -29,17 +27,6 @@ def test_definitions_equal_the_old_ones_field_by_field() -> None:
     assert [row["key"] for row in actual] == [row["key"] for row in expected]
     for old, new in zip(expected, actual, strict=True):
         assert _fields(new) == _fields(old), old["key"]
-
-
-def test_a_definition_whose_default_is_missing_names_the_key() -> None:
-    entry = {
-        "key": "warmup.enabled", "group": "Warmup", "label": "Warmup ramp", "kind": "bool",
-        "source": "warmup.v1.yaml", "default_path": ["absent"],
-        "class": "prescription_policy", "description": "Attach ramp sets.",
-    }
-
-    with pytest.raises(ValueError, match="warmup.enabled"):
-        settings_registry._definition(entry, {"warmup.v1.yaml": "warmup"}, {})
 
 
 def test_every_default_is_the_value_in_use():

@@ -24,7 +24,7 @@ from typing import Any, cast
 import pandas as pd
 import yaml
 
-from strength_coach import __version__, modalities, settings_profile, workout
+from strength_coach import __version__, core_config, modalities, settings_profile, workout
 from strength_coach.agents import (
     build_client,
     explain_prescription,
@@ -671,6 +671,9 @@ def _dispatch(args: argparse.Namespace) -> int:
     except UnknownSessionError as exc:
         print(f"session: {exc}")
         return 2
+    except core_config.CoreConfigError as exc:
+        print(f"configuration: {exc}")
+        return 2
 
 
 # --- commands --------------------------------------------------------------
@@ -748,9 +751,7 @@ def _cmd_run(args) -> int:
         elif args.deload == "ask" and sys.stdin.isatty():
             suggestion = rust_deload.deload_state(
                 conn, args.date, config=resolved.deload,
-                injury_config=resolved.injury_config(
-                    injury_signal_mod.InjuryConfig.load()
-                ),
+                injury_config=resolved.injuries,
                 presentation="cli_unconfirmed",
             ).suggestion
             if suggestion is not None:
@@ -1846,7 +1847,7 @@ def _cmd_deload(args) -> int:
             print("  deload policy is disabled (resolved settings)")
             return 0
 
-        injury = resolved.injury_config(injury_signal_mod.InjuryConfig.load())
+        injury = resolved.injuries
         enabled = [rule.label for rule in injury.regions.values() if rule.deload_enabled]
         local, _evaluation = rust_deload.local_state(
             conn, on_date, config=config, injury_config=injury

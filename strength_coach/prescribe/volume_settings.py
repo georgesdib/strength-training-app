@@ -19,7 +19,7 @@ def _locations(base_path: str | Path | None = None) -> tuple[Path, Path]:
 
 
 def load_drop(base_path: str | Path | None = None) -> dict[str, Any]:
-    base, overlay = _locations(base_path)
+    base, _overlay = _locations(base_path)
     cfg = volume_budget.BudgetConfig.load(base)
     return {
         "enabled": cfg.drop_enabled,
@@ -32,8 +32,14 @@ def load_drop(base_path: str | Path | None = None) -> dict[str, Any]:
             group: [dict(entry) for entry in entries]
             for group, entries in cfg.drop_slots.items()
         },
-        "source": str(overlay if overlay.is_file() else base),
+        "source": source(base),
     }
+
+
+def source(base_path: str | Path | None = None) -> str:
+    """The file the drop settings come from: the local overlay when there is one."""
+    base, overlay = _locations(base_path)
+    return str(overlay if overlay.is_file() else base)
 
 
 def _validated_slots(raw: Any, managed_keys) -> dict[str, list[dict[str, Any]]]:

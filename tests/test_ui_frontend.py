@@ -2776,7 +2776,7 @@ def test_budget_profile_keys_labelled_python_only_always() -> None:
 def test_policy_editors_show_what_each_setting_does() -> None:
     source = (STATIC / "settings.js").read_text(encoding="utf-8")
     assert "setting.description" in source
-    assert source.count("settingHelp(setting)") == 3  # the definition and both editors
+    assert source.count("settingHelp(setting)") == 4  # the definition and the three editors
 
 
 def test_an_unedited_vbt_list_setting_is_not_a_change() -> None:

@@ -188,9 +188,9 @@ def test_a_resolver_build_gathers_the_configuration_once(monkeypatch) -> None:
         counts["gather"] += 1
         return real_gather()
 
-    def counting_features(conn, on_date, *, config=None):
+    def counting_features(conn, on_date):
         counts["features"] += 1
-        return real_features(conn, on_date, config=config)
+        return real_features(conn, on_date)
 
     _without_required_patterns(monkeypatch)
     with store() as instance:

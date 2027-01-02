@@ -1425,19 +1425,11 @@ def append_settings_profile(
     return _lastrowid(cursor)
 
 
-def settings_profile_latest(
-    conn: sqlite3.Connection, on_date: str
-) -> dict[str, object] | None:
+def settings_profile_row(conn: sqlite3.Connection, profile_id: int) -> dict[str, object]:
     row = conn.execute(
-        """
-        SELECT * FROM settings_profile
-         WHERE effective_from <= ?
-         ORDER BY effective_from DESC, profile_id DESC
-         LIMIT 1
-        """,
-        (str(on_date),),
+        "SELECT * FROM settings_profile WHERE profile_id = ?", (int(profile_id),)
     ).fetchone()
-    return dict(row) if row else None
+    return dict(row)
 
 
 def settings_profile_history(conn: sqlite3.Connection) -> list[dict[str, object]]:

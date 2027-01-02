@@ -41,7 +41,7 @@ from strength_coach.prescribe.canonical import canonical_json, content_digest
 
 # Bumped when the document's shape changes in a way an older reader would misread. A stored
 # document carrying a different version is rejected, never coerced.
-SCHEMA_VERSION = "prescription-inputs-v11"
+SCHEMA_VERSION = "prescription-inputs-v12"
 
 
 class PrescriptionInputsError(ValueError):
@@ -196,9 +196,12 @@ class ProfileInputs:
     max_session_minutes: int | None
     values: Mapping[str, Any]
     overrides: Mapping[str, Any] = field(default_factory=dict)
+    #: The feature policies the core resolved for the same date (`core_config`).
+    policies: Mapping[str, Any] = field(kw_only=True)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "values", _freeze(self.values))
+        object.__setattr__(self, "policies", _freeze(self.policies))
         object.__setattr__(self, "overrides", _freeze(self.overrides))
 
 

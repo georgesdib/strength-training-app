@@ -522,9 +522,7 @@ function renderResolverSettings(registry, profile) {
     const badge = setting.classification === "guarded_safety"
       ? ' <span class="badge warn">guarded</span>' : "";
     return '<label class="grow">' + esc(setting.label) + badge +
-      resolverControl(setting, id) +
-      '<span class="muted">' + esc(setting.key) + " · " + esc(setting.source) +
-      "</span></label>";
+      resolverControl(setting, id) + settingHelp(setting) + "</label>";
   }).join("");
   box.innerHTML = renderFields(
     window.__resolverRegistry.filter((setting) => setting.group === "Resolver")
@@ -1875,6 +1873,29 @@ async function cancelDatabaseRestore(token) {
   }
 }
 
+/* One message above every settings page: the settings could not be read, or contradict each other. */
+function showSettingsFault(text) {
+  document.querySelectorAll("section[id^='view-settings'] > .subnav").forEach((nav) => {
+    let box = nav.nextElementSibling;
+    if (!box || !box.hasAttribute("data-settings-fault")) {
+      box = document.createElement("p");
+      box.className = "warnbox";
+      box.setAttribute("data-settings-fault", "");
+      box.setAttribute("role", "alert");
+      nav.after(box);
+    }
+    box.textContent = text;
+    box.hidden = !text;
+  });
+}
+
+function settingsProblemText(problems) {
+  if (!problems.length) return "";
+  return "Some saved settings contradict each other. No plan can be made until you correct and save them. " +
+    problems.map((problem) => problem.message.includes(problem.key)
+      ? problem.message : problem.key + ": " + problem.message).join(" ");
+}
+
 async function loadSettings() {
   let data;
   try {
@@ -1883,6 +1904,7 @@ async function loadSettings() {
   } catch (error) {
     $("#settings-llm-status").textContent = "error";
     $("#settings-llm-msg").textContent = error.message;
+    showSettingsFault("The settings could not be read. " + error.message);
     return;
   }
   // The profile and modality panels are secondary. A transient failure there must not leave
@@ -1891,6 +1913,7 @@ async function loadSettings() {
     const profile = await api("/api/settings/profile");
     renderProfileSettings(data.registry || [], profile);
     renderResolverSettings(data.registry || [], profile);
+    showSettingsFault(settingsProblemText(profile.problems || []));
   } catch (error) {
     $("#settings-profile-msg").textContent = "Profile settings failed: " + error.message;
     $("#settings-resolver-msg").textContent = "Resolver settings failed: " + error.message;

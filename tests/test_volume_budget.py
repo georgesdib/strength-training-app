@@ -9,6 +9,7 @@ import pytest
 from conftest import make_training
 
 from strength_coach import cli, settings_profile
+from strength_coach.core_config import CoreConfigError
 from strength_coach.features import programme
 from strength_coach.prescribe import build_prescription, volume_budget
 from strength_coach.store import db, importer, queries, repositories
@@ -142,7 +143,7 @@ def test_profile_target_override_is_preserved_and_the_total_is_derived():
 
 def test_profile_budget_cannot_add_a_ledger_group():
     """Ledger membership/order is structural YAML; a profile may only set values."""
-    with pytest.raises(ValueError, match="weekly_target keys"):
+    with pytest.raises(CoreConfigError, match="weekly_target"):
         volume_budget.BudgetConfig.load(
             profile_budget={"weekly_target": {"not_a_group": 3}}
         )

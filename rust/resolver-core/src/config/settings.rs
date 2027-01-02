@@ -347,8 +347,8 @@ fn definition(
             document,
             key,
             format!(
-                "missing required key for this setting: {}",
-                fields["default_path"]
+                "the default of this setting is missing: {}",
+                default_place(fields)
             ),
         );
         return None;
@@ -428,6 +428,30 @@ fn default_value(document: &Value, entry: &Map<String, Value>) -> Option<Value> 
         value = Value::Object(kept);
     }
     (!value.is_null()).then_some(value)
+}
+
+/// Where a default is read, as a reader of the document would write it.
+fn default_place(entry: &Map<String, Value>) -> String {
+    let word = |value: &Value| value.as_str().map_or(value.to_string(), str::to_string);
+    let listed = |name: &str| {
+        entry
+            .get(name)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+    };
+    let steps: Vec<String> = listed("default_path")
+        .map(|step| match step {
+            Value::Object(wanted) => wanted.values().map(word).collect::<Vec<_>>().join("/"),
+            other => word(other),
+        })
+        .collect();
+    let fields: Vec<String> = listed("fields").map(word).collect();
+    match (steps.is_empty(), fields.is_empty()) {
+        (_, true) => steps.join("."),
+        (true, false) => format!("one of {}", fields.join(", ")),
+        (false, false) => format!("{} or one of {}", steps.join("."), fields.join(", ")),
+    }
 }
 
 /// A whole number in a `float` setting reads as a float, so a saved plan always shows one form.

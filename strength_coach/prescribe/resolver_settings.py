@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from strength_coach import settings_profile
+from strength_coach import core_config
 
 
 @dataclass(frozen=True)
@@ -51,10 +51,7 @@ class ResolverSettings:
 
     @classmethod
     def load(cls, conn, on_date: str) -> ResolverSettings:
-        row = settings_profile.latest(conn, on_date)
-        overrides = row["overrides"] if row else {}
-        values = settings_profile.resolved_registry(overrides)
-        return cls.from_values(values)
+        return cls.from_values(core_config.for_connection(conn, on_date).values)
 
     @classmethod
     def from_values(cls, values: Mapping[str, Any]) -> ResolverSettings:

@@ -191,7 +191,10 @@ def test_a_core_failure_refuses_without_a_python_choice(base, tmp_path, monkeypa
     store = _copy(base, tmp_path, "broken")
     try:
         conn = store.connection
-        _save(conn, {"rust_resolver.cli_path": str(tmp_path / "missing")})
+        link = tmp_path / "resolver-cli"
+        link.symlink_to(RUST_CLI)
+        _save(conn, {"rust_resolver.cli_path": str(link)})
+        link.unlink()
         monkeypatch.setattr(
             schedule, "next_session_type",
             lambda *args, **kwargs: pytest.fail("Python scheduled flag-on"),

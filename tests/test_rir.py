@@ -7,8 +7,9 @@ DEC-RIR-01: the athlete confirmed `RIR = 6` marks a WARM-UP set. That is stronge
 import pytest
 import yaml
 
-from strength_coach import settings_profile
+from strength_coach import core_config, settings_profile
 from strength_coach.domain import rir
+from strength_coach.prescribe.volume_budget import BudgetConfig
 from strength_coach.utils import paths
 
 
@@ -142,12 +143,10 @@ def test_rule_document_and_code_agree():
 
 
 def test_a_saved_override_reaches_the_calibration_and_a_bad_band_is_refused():
-    values = settings_profile.resolved_registry(
-        {"vbt.target_rir_low": 1, "vbt.target_rir_high": 2}
+    changed = core_config.for_overrides({"vbt.target_rir_low": 1, "vbt.target_rir_high": 2})
+    features = settings_profile.features_from_policies(
+        changed.policies, budget=BudgetConfig.for_config(changed)
     )
-    params = settings_profile._vbt_settings(values).calibration_params()
-    assert params.target_band == (1, 2)
-    with pytest.raises(ValueError, match="vbt.target_rir"):
-        settings_profile._vbt_settings(
-            settings_profile.resolved_registry({"vbt.target_rir_low": 4})
-        )
+    assert features.vbt.calibration_params().target_band == (1, 2)
+    with pytest.raises(core_config.CoreConfigError, match="vbt.target_rir"):
+        assert core_config.for_overrides({"vbt.target_rir_low": 4}).policies

@@ -2189,19 +2189,6 @@ def _finalize_prescription(
     )
 
 
-def _budget_config(conn, for_date: str, config: ConfigBundle) -> volume_budget_mod.BudgetConfig:
-    """Build the volume budget from the gathered documents plus the stored profile overlay."""
-    from strength_coach import settings_profile
-
-    return volume_budget_mod.BudgetConfig.from_document(
-        config.volume,
-        config.volume_indirect,
-        profile_budget=settings_profile.budget_overrides(conn, for_date),
-        profile_top_up=settings_profile.top_up_overrides(conn, for_date),
-        patterns_document=config.patterns,
-    )
-
-
 def build_prescription(
     conn,
     *,
@@ -2664,21 +2651,7 @@ def _build_on_store(
     """Build the prescription from a resolved view. The shared body of both entry points."""
     config = store.config
     features = store.features
-    # Region/link table from the bundle document; ceiling values and
-    # excluded regions come from the resolved profile, so those
-    # overrides move the flag-off load guard. The structural injury
-    # policy (flare boundary, back-flare region) is Rust-core-only;
-    # flag-off keeps the YAML boundary and low_back semantics
-    # (issue #98 PR 2). A bundle without the injuries document (old
-    # saved inputs) falls back to the file the load guard itself
-    # would have read, still with the profile ceilings applied.
-    injury_config = features.injury_config(
-        injury_signal_mod.InjuryConfig.from_document(
-            config.injuries, taxonomy=store.taxonomy
-        )
-        if config.injuries is not None
-        else injury_signal_mod.InjuryConfig.load()
-    )
+    injury_config = features.injuries
     budget = store.budget
     pending = [] if pending is None else pending
     required_minutes = derived.required_minutes

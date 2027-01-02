@@ -18,7 +18,7 @@ from typing import Any
 
 from strength_coach import settings_profile
 from strength_coach.features import deload as deload_feature
-from strength_coach.features import injury_signal, vbt_calibration
+from strength_coach.features import vbt_calibration
 from strength_coach.prescribe import build_prescription, schedule, templates
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.models import Prescription
@@ -277,7 +277,7 @@ def header(
     else:
         reactive = deload_feature.reactive_decision(
             conn, on_date, config=resolved.deload,
-            injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+            injury_config=resolved.injuries,
             diagnostics=reactive_diagnostics,
         )
         scheduled = deload_feature.scheduled_decision(

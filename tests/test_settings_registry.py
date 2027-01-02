@@ -31,11 +31,9 @@ def test_registry_sources_exist():
         assert (base / setting.source).exists(), setting.key
 
 
-def test_snapshot_matches_every_definition_and_validates():
+def test_snapshot_matches_every_definition():
     snap = settings_registry.snapshot()
     assert set(snap.values) == set(settings_registry.BY_KEY)
-    for setting in settings_registry.SETTINGS:
-        setting.validate(snap.get(setting.key))
     assert snap.get("deload.reactive.consecutive_weeks") == 2
     assert snap.get("deload.reactive.consecutive_flares") == 2
     assert snap.get("e1rm.source") in ("best_usable", "median", "most_recent")

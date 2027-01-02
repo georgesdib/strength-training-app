@@ -259,7 +259,6 @@ from strength_coach.features import (
     exposure as exposure_feature,
 )
 from strength_coach.features import (
-    injury_signal,
     volume,
 )
 from strength_coach.prescribe import (
@@ -1439,23 +1438,6 @@ def _projection_entry(
     }
 
 
-def _resolved_injury_config(view: StoreView) -> Any:
-    """Profile-resolved injury region/link policy for the core.
-
-    The one resolution both document builders use, structural
-    overrides included: a read-only deload answer must judge from
-    the same region policy a prescription build would.
-    """
-    return view.features.injury_config(
-        injury_signal.InjuryConfig.from_document(
-            view.config.injuries, taxonomy=view.taxonomy
-        )
-        if view.config.injuries
-        else injury_signal.InjuryConfig.load(),
-        include_structural_overrides=True,
-    )
-
-
 def _spinal_policy(view: StoreView) -> tuple[dict[str, float], frozenset[str]]:
     """Resolved spinal base costs + excluded patterns.
 
@@ -1941,7 +1923,7 @@ def build_read_only_context_document(
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     registry = generator._registry_for(view, taxonomy)
     thresholds = view.features.thresholds
-    injury_config = _resolved_injury_config(view)
+    injury_config = view.features.injuries
     safety = _safety_document(
         conn,
         for_date=for_date,
@@ -2078,7 +2060,7 @@ def build_schedule_document(
             conn,
             for_date=for_date,
             settings_defaults=view.config.settings_defaults,
-            injury_config=_resolved_injury_config(view),
+            injury_config=view.features.injuries,
             registry=registry,
             thresholds=thresholds,
             candidates=candidates,
@@ -2302,7 +2284,7 @@ def build_read_only_volume_document(
     exposure_cfg = exposure_feature.ExposureConfig.from_document(
         view.config.exposure_ratio
     )
-    injury_config = _resolved_injury_config(view)
+    injury_config = view.features.injuries
     bounds = _volume_row_bounds(view, for_date, exposure_cfg)
     day = bounds["day"].isoformat()
     breaks, deload_dates, exemptions = _volume_history_rows(
@@ -2837,7 +2819,7 @@ def build_deload_document(
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     profile = view.athlete_profile(as_of=for_date) or {}
     thresholds = view.features.thresholds
-    injury_config = _resolved_injury_config(view)
+    injury_config = view.features.injuries
     if (
         injury_config.load_weight_direct is None
         or injury_config.load_weight_indirect is None
@@ -3150,7 +3132,7 @@ def build_document(
     # structural injury policy (flare boundary, back-flare region)
     # reach the Rust core. Flag-off deliberately keeps the YAML
     # boundary and low_back semantics (issue #98 PR 2).
-    injury_config = _resolved_injury_config(view)
+    injury_config = view.features.injuries
     role_quality_config = role_quality.RoleQualityConfig.from_document(
         view.config.role_quality
     )

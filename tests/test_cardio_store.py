@@ -203,7 +203,7 @@ def test_hiding_a_workout_removes_it_from_metrics_but_keeps_the_row(conn):
 
     workout, _ = _workout(conn, external_key=b"h" * 16, started_at="2026-02-02T18:00:00+00:00",
                           ended_at="2026-02-02T19:00:00+00:00", duration_s=3600, avg_mets=5.0)
-    cardio_metrics.rebuild_classification(conn)
+    cardio_metrics.rebuild_classification(conn, max_hr=200)
     assert cardio_metrics.activity_summary(conn)["years"]["2026"]["total_minutes"] == 60.0
 
     cardio.set_visibility(conn, external_workout_id=workout["external_workout_id"], hidden=True,

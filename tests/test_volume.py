@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pandas as pd
+import yaml
 
 from strength_coach.features import volume
 from strength_coach.prescribe.engine import _apply_under_mev, _apply_volume_cap
@@ -234,14 +235,20 @@ def test_unilateral_patterns_keep_the_documented_landmarks():
     # curl, so its sets must not fall outside the ledger.
     assert volume.volume_target_key("hamstring_eccentric") == "knee_flexion"
 
-def test_ledger_and_managed_groups_derive_from_required_yaml_maps():
+def test_ledger_and_managed_groups_derive_from_required_yaml_maps(tmp_path):
     """Issue #98 PR 4: ledger keys come from weekly_target, managed from landmarks."""
     import copy
 
     import pytest
 
+    from strength_coach.core_config import CoreConfigError
     from strength_coach.prescribe import volume_budget
     from strength_coach.utils import config_io
+
+    def budget_of(document):
+        path = tmp_path / "volume.v1.yaml"
+        path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+        return volume_budget.BudgetConfig.load(path)
 
     raw, _source = config_io.load_yaml("volume")
     config = volume.VolumeConfig.from_document(raw)
@@ -253,7 +260,7 @@ def test_ledger_and_managed_groups_derive_from_required_yaml_maps():
     assert set(config.ledger_keys) - set(config.managed_keys) == {
         "erector_extension", "power_jump",
     }
-    budget = volume_budget.BudgetConfig.from_document(raw)
+    budget = budget_of(raw)
     assert budget.ledger_keys == config.ledger_keys
     assert budget.managed_keys == config.managed_keys
 
@@ -269,16 +276,16 @@ def test_ledger_and_managed_groups_derive_from_required_yaml_maps():
         mutate(broken)
         with pytest.raises(ValueError, match="volume config|landmarks|weekly_target"):
             volume.VolumeConfig.from_document(broken)
-        with pytest.raises(ValueError, match="volume config|landmarks|weekly_target"):
-            volume_budget.BudgetConfig.from_document(broken)
+        with pytest.raises(CoreConfigError, match="landmarks|weekly_target"):
+            budget_of(broken)
 
     # A landmark must remain a ledger key.
     broken = copy.deepcopy(raw)
     broken["budget"]["weekly_target"].pop("core")
     with pytest.raises(ValueError, match="landmarks.*ledger keys"):
         volume.VolumeConfig.from_document(broken)
-    with pytest.raises(ValueError, match="landmarks.*ledger keys"):
-        volume_budget.BudgetConfig.from_document(broken)
+    with pytest.raises(CoreConfigError, match=r"landmarks.*not in budget\.weekly_target: core"):
+        budget_of(broken)
 
     # Session caps must cover exactly the managed groups; effective targets
     # and every budget map are required (no code fallback).
@@ -292,8 +299,8 @@ def test_ledger_and_managed_groups_derive_from_required_yaml_maps():
     ):
         broken = copy.deepcopy(raw)
         mutate(broken)
-        with pytest.raises(ValueError, match=match):
-            volume_budget.BudgetConfig.from_document(broken)
+        with pytest.raises((ValueError, CoreConfigError), match=match):
+            budget_of(broken)
 
 
 def test_descriptive_volume_mode_does_not_judge_landmarks():

@@ -74,6 +74,7 @@ def _inputs(**overrides) -> PrescriptionInputs:
             profile_id=1,
             max_session_minutes=120,
             values={"resolver.enabled": False},
+            policies={"volume": {"mode": "advisory"}},
         ),
         "dated": DatedStateInputs(),
         "config": _config(),
@@ -99,7 +100,7 @@ def test_fingerprint_changes_when_an_input_changes() -> None:
     assert base.fingerprint() != _inputs(session_type="hinge").fingerprint()
     assert base.fingerprint() != _inputs(apply_selection=True).fingerprint()
     assert base.fingerprint() != _inputs(
-        profile=ProfileInputs(profile_id=1, max_session_minutes=90, values={})
+        profile=ProfileInputs(profile_id=1, max_session_minutes=90, values={}, policies={})
     ).fingerprint()
 
 

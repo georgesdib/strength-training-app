@@ -1342,8 +1342,9 @@ settings:
     class: prescription_policy
     description: >-
       Path to the resolver-cli binary (cargo build --release in rust/). A relative path resolves
-      against the server working directory. The same binary serves the prescription and the
-      read-only deload preview. Only read when the Rust resolver is enabled.
+      against the server working directory. This program reads and checks every setting and makes
+      the plans, so it is needed even when the Rust resolver is off. A path that does not work is
+      refused when you save it.
   - key: rust_resolver.timeout_seconds
     group: Rust resolver
     label: CLI timeout (seconds)
@@ -1352,8 +1353,8 @@ settings:
     default_path: [defaults, rust_resolver.timeout_seconds]
     class: prescription_policy
     description: >-
-      Hard bound on one Rust CLI run. A timeout fails the prescribe or header derivation; it
-      never falls back to the Python resolver.
+      Longest time one run of that program may take, for a plan or for reading the settings. When
+      it takes longer you get an error and nothing is changed.
     minimum: 1
     maximum: 300
   - key: rust_resolver.seed_override

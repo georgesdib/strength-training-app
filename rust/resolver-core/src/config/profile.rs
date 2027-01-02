@@ -61,7 +61,7 @@ pub(crate) fn resolve(
             Map::new()
         }
     };
-    let mut overrides = bring_up_to_date(stored, problems);
+    let mut overrides = bring_up_to_date(stored, saving.is_some(), problems);
     let mut values: Map<String, Value> = definitions
         .iter()
         .map(|definition| (definition.key.clone(), value_in_use(definition)))
@@ -129,19 +129,23 @@ fn value_in_use(definition: &SettingDefinition) -> Value {
     value
 }
 
-/// Apply the rewrites that every read of an old saved row needs.
+/// Apply the rewrites that every read of an old saved row needs. A new save may not use a retired
+/// value or setting, so those stay for the checks to refuse.
 fn bring_up_to_date(
     mut overrides: Map<String, Value>,
+    saving: bool,
     problems: &mut Problems,
 ) -> Map<String, Value> {
-    if let Some(mode) = overrides.get_mut(TOP_SET_MODE) {
-        match mode.as_str() {
-            Some("ask") => *mode = "off".into(),
-            Some("on") => *mode = "required".into(),
-            _ => {}
+    if !saving {
+        if let Some(mode) = overrides.get_mut(TOP_SET_MODE) {
+            match mode.as_str() {
+                Some("ask") => *mode = "off".into(),
+                Some("on") => *mode = "required".into(),
+                _ => {}
+            }
         }
+        overrides.shift_remove(RETIRED);
     }
-    overrides.shift_remove(RETIRED);
     if let Some(Value::Object(guard)) = overrides.get_mut(GUARD) {
         days_from_hours(guard, problems);
     }

@@ -178,12 +178,8 @@ def test_template_with_a_typo_in_reps_is_rejected(tmp_path):
 
 def _gathered_settings(conn, for_date):
     """The settings a build gathers once and shares, without building a prescription."""
-    from strength_coach.prescribe import engine as engine_mod
-    from strength_coach.prescribe.gather import load_config_bundle
-
-    config = load_config_bundle()
-    features = settings_profile.feature_settings(conn, for_date, config=config)
-    return features, engine_mod._budget_config(conn, for_date, config)
+    features = settings_profile.feature_settings(conn, for_date)
+    return features, features.budget
 
 
 def _view(conn, for_date):

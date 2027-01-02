@@ -11,6 +11,7 @@ as the engine is threaded through in WP3.
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Mapping
 from typing import Any
 
@@ -53,6 +54,8 @@ def _volume_document() -> dict[str, Any]:
     raw = _read("volume")
     overlay = config_io.document_path("volume_local")
     if overlay.is_file():
+        # Copied: the parsed file is shared, and the core must read it without the overlay.
+        raw = copy.deepcopy(raw)
         _deep_merge(raw, config_io.load_yaml("volume_local", overlay)[0] or {})
     return raw
 
@@ -138,18 +141,17 @@ def dated_state_inputs(conn, as_of: str) -> DatedStateInputs:
 
 
 def profile_inputs(conn, as_of: str) -> ProfileInputs:
-    """The athlete profile row plus the settings registry resolved for one date."""
-    from strength_coach import settings_profile
-    from strength_coach.store import queries
+    """The athlete profile row plus the configuration the core resolved for one date."""
+    from strength_coach import core_config
 
     row = queries.athlete_profile(conn, as_of=as_of) or {}
-    version = settings_profile.latest(conn, as_of)
-    overrides = dict(version["overrides"]) if version else {}
+    config = core_config.for_connection(conn, as_of)
     return ProfileInputs(
-        profile_id=version["profile_id"] if version else None,
+        profile_id=config.profile_id,
         max_session_minutes=row.get("max_session_minutes"),
-        values=settings_profile.resolved_registry(overrides),
-        overrides=overrides,
+        values=config.values,
+        overrides=config.overrides,
+        policies=config.policies,
     )
 
 

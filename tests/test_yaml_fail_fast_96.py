@@ -8,11 +8,14 @@ key fails fast instead of defaulting. Synthetic documents only.
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
+import yaml
 
-from strength_coach import settings_profile, settings_registry
+from strength_coach import core_config, settings_registry
 from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import exposure as exposure_feature
@@ -23,6 +26,7 @@ from strength_coach.prescribe.gather import load_config_bundle
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import registry as rules_registry
 from strength_coach.store import db, repositories
+from strength_coach.utils import paths
 
 
 def _thaw(value):
@@ -36,20 +40,27 @@ def _thaw(value):
     return value
 
 
-def _bundle_with(field: str, mutate) -> object:
-    bundle = load_config_bundle()
-    document = _thaw(getattr(bundle, field))
-    mutate(document)
-    return replace(bundle, **{field: document})
-
-
-def _features(bundle) -> object:
-    return settings_profile.features_from_documents(
-        settings_profile.resolved_registry({}), {}, bundle
+@pytest.fixture
+def config_folder(tmp_path, monkeypatch):
+    """A copy of the shipped configuration that a test may break."""
+    shutil.copytree(
+        paths.config_dir(), tmp_path / "config",
+        ignore=shutil.ignore_patterns("*.local.yaml"),
     )
+    monkeypatch.setattr(paths, "config_dir", lambda *parts: (tmp_path / "config").joinpath(*parts))
+    return tmp_path / "config"
 
 
-def test_primary_rir_cap_missing_fails_both_paths() -> None:
+def _core_refuses(folder: Path, name: str, mutate, match: str) -> None:
+    """The core names the missing key, so no reader gets a policy without it."""
+    document = yaml.safe_load((folder / name).read_text(encoding="utf-8"))
+    mutate(document)
+    (folder / name).write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    with pytest.raises(core_config.CoreConfigError, match=match):
+        assert core_config.for_overrides().policies
+
+
+def test_primary_rir_cap_missing_fails_both_paths(config_folder) -> None:
     # Flag-off: the deload config document itself.
     document = _thaw(load_config_bundle().deload)
     del document["prescription"]["primary_rir_cap"]
@@ -57,20 +68,17 @@ def test_primary_rir_cap_missing_fails_both_paths() -> None:
         deload_feature.DeloadConfig.from_document(document)
     with pytest.raises(ValueError, match=r"prescription\."):
         deload_feature.DeloadConfig.from_document(None)
-    # Flag-on seam: feature resolution (which the exporter reads)
-    # fails before any document is emitted.
-    bundle = _bundle_with(
-        "deload", lambda doc: doc["prescription"].pop("primary_rir_cap")
-    )
-    with pytest.raises(ValueError, match=r"prescription\.primary_rir_cap"):
-        _features(bundle)
     # Registry default derives from YAML, not a literal.
     assert settings_registry.BY_KEY[
         "deload.prescription.primary_rir_cap"
     ].default == deload_feature.DeloadConfig.load().primary_rir_cap
+    _core_refuses(
+        config_folder, "deload.v1.yaml", lambda doc: doc["prescription"].pop("primary_rir_cap"),
+        r"prescription\.primary_rir_cap",
+    )
 
 
-def test_load_adjustment_weights_and_corroborating_fail_fast() -> None:
+def test_load_adjustment_weights_and_corroborating_fail_fast(config_folder) -> None:
     bundle = load_config_bundle()
     thresholds = _thaw(bundle.thresholds)
     del thresholds["load_adjustment"]["lift"]["weights"]["vbt"]
@@ -80,13 +88,10 @@ def test_load_adjustment_weights_and_corroborating_fail_fast() -> None:
     thresholds["load_adjustment"]["lift"]["corroborating"] = []
     with pytest.raises(ValueError, match="corroborating"):
         LoadAdjustmentConfig.from_document(thresholds)
-    # Flag-on seam: thresholds resolution inside feature settings.
-    bad = _bundle_with(
-        "thresholds",
-        lambda doc: doc["load_adjustment"]["lift"]["weights"].pop("e1rm"),
+    _core_refuses(
+        config_folder, "thresholds.v1.yaml",
+        lambda doc: doc["load_adjustment"]["lift"]["weights"].pop("e1rm"), r"weights\.e1rm",
     )
-    with pytest.raises(ValueError, match=r"weights\.e1rm"):
-        _features(bad)
 
 
 def test_load_ceiling_missing_fails_both_paths() -> None:
@@ -135,7 +140,7 @@ def test_exposure_trim_guardrails_missing_fail_both_paths() -> None:
         store.close()
 
 
-def test_volume_mrv_missing_fails_both_paths() -> None:
+def test_volume_mrv_missing_fails_both_paths(config_folder) -> None:
     bundle = load_config_bundle()
     volume = _thaw(bundle.volume)
     del volume["apply_mrv_cap"]
@@ -146,10 +151,6 @@ def test_volume_mrv_missing_fails_both_paths() -> None:
     del volume["landmarks"][first]["mrv"]
     with pytest.raises(ValueError, match=r"landmarks\..*\.mrv"):
         volume_feature.VolumeConfig.from_document(volume)
-    # Flag-on seam: feature resolution.
-    bad = _bundle_with("volume", lambda doc: doc.pop("apply_mrv_cap"))
-    with pytest.raises(ValueError, match="apply_mrv_cap"):
-        _features(bad)
     # Registry defaults derive from YAML.
     cfg = volume_feature.VolumeConfig.load()
     assert settings_registry.BY_KEY["volume.apply_mrv_cap"].default == (
@@ -158,9 +159,12 @@ def test_volume_mrv_missing_fails_both_paths() -> None:
     assert settings_registry.BY_KEY["volume.landmarks.squat.mrv"].default == (
         cfg.landmarks["squat"][3]
     )
+    _core_refuses(
+        config_folder, "volume.v1.yaml", lambda doc: doc.pop("apply_mrv_cap"), "apply_mrv_cap",
+    )
 
 
-def test_spinal_params_missing_fail_fast() -> None:
+def test_spinal_params_missing_fail_fast(config_folder) -> None:
     from strength_coach.rules import load_document
 
     rule = load_document().rule("PRG-SPINE-001")
@@ -170,13 +174,15 @@ def test_spinal_params_missing_fail_fast() -> None:
         broken = replace(rule, params=params)
         with pytest.raises(ValueError, match=rf"PRG-SPINE-001\.params\.{key}"):
             rules_registry.spinal_params(broken)
-    # Settings-registry spinal defaults fail fast too.
-    with pytest.raises(ValueError, match="PRG-SPINE-001"):
-        settings_registry.spinal_defaults_from_document({"rules": []})
-    with pytest.raises(ValueError, match=r"params\.cap"):
-        settings_registry.spinal_defaults_from_document(
-            {"rules": [{"id": "PRG-SPINE-001", "params": {"costs": {}}}]}
-        )
+    # The setting's default is the rule itself, so it fails too.
+    def spine(doc):
+        return next(row for row in doc["rules"] if row["id"] == "PRG-SPINE-001")
+
+    rules = "rules/programme.v1.yaml"
+    _core_refuses(config_folder, rules, lambda doc: spine(doc)["params"].pop("cap"), "cap")
+    _core_refuses(
+        config_folder, rules, lambda doc: doc["rules"].remove(spine(doc)), "PRG-SPINE-001",
+    )
 
 
 def test_technique_throttle_keys_missing_fail_both_paths() -> None:

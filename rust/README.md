@@ -217,9 +217,13 @@ Supporting pieces:
   harness and targeted tests run it; `../tools/rust_validity.py`
   re-exports it. It is not on the request path.
 
-The core never reads YAML, SQLite or the clock, and never interprets
-config. Everything arrives resolved in the input document — the seam a
-phone adapter would need as much as the server.
+The core never reads YAML, SQLite or the clock: documents, saved
+settings rows and the date arrive in the input — the seam a phone
+adapter would need as much as the server. It owns what configuration
+means: `--config-only` applies the defaults, the saved row in force and
+the local overlay, and runs every check. `strength_coach/core_config.py`
+is the only Python caller and keeps the answers in memory; Python has
+no second version of these rules.
 
 ## Algorithm (selection core + P2 loads + programme shaping)
 

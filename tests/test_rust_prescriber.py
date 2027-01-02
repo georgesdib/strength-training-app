@@ -74,12 +74,34 @@ def _enable(conn, cli_path, **extra):
     )
 
 
+def _link(tmp_path: Path) -> Path:
+    """Another working path of the core, which a test may take away after saving it."""
+    link = tmp_path / "linked-resolver-cli"
+    link.symlink_to(RUST_CLI)
+    return link
+
+
+def _no_prescription_call(monkeypatch) -> list:
+    """Fail on every core call except the one that resolves the configuration."""
+    calls: list = []
+    real = rust_prescriber.subprocess.run
+
+    def run(command, *args, **kwargs):
+        if "--config-only" in command:
+            return real(command, *args, **kwargs)
+        calls.append(command)
+        raise AssertionError(command)
+
+    monkeypatch.setattr(rust_prescriber.subprocess, "run", run)
+    return calls
+
+
 def _disable(conn):
     _save(conn, {"rust_resolver.enabled": False, "rust_resolver.seed_override": -1})
 
 
 def _stub(tmp_path: Path, mode: str) -> Path:
-    """A stub CLI: delegates to the real binary, then misbehaves per mode."""
+    """A stub CLI: resolves settings with the real binary, then misbehaves per mode."""
     script = tmp_path / f"stub-{mode}.py"
     script.write_text(
         "#!/usr/bin/env python3\n"
@@ -87,6 +109,10 @@ def _stub(tmp_path: Path, mode: str) -> Path:
         f"MODE = {mode!r}\n"
         "data = sys.stdin.read()\n"
         "args = sys.argv[1:]\n"
+        "if '--config-only' in args:\n"
+        f"    out = subprocess.run([{str(RUST_CLI)!r}, *args], input=data, capture_output=True, text=True)\n"
+        "    sys.stdout.write(out.stdout)\n"
+        "    sys.exit(out.returncode)\n"
         "if MODE == 'timeout':\n"
         "    time.sleep(10)\n"
         "elif MODE == 'exit':\n"
@@ -132,10 +158,9 @@ def _stub(tmp_path: Path, mode: str) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def test_rust_settings_registered_with_defaults_and_bounds(synthetic):
+def test_rust_settings_registered_with_defaults_and_bounds(synthetic, tmp_path):
     conn = synthetic.connection
-    state = settings_profile.state(conn, FOR_DATE)
-    resolved = state["resolved"]
+    resolved = settings_profile.resolved_registry()
     assert resolved["rust_resolver.enabled"] is True
     assert resolved["rust_resolver.cli_path"] == "rust/target/release/resolver-cli"
     assert resolved["rust_resolver.timeout_seconds"] == 30
@@ -150,20 +175,21 @@ def test_rust_settings_registered_with_defaults_and_bounds(synthetic):
         assert settings_registry.BY_KEY[key].group == "Rust resolver"
     assert settings_registry.BY_KEY["rust_resolver.seed_override"].group == "Resolver"
     # Round-trip through the profile store.
-    _enable(conn, "/tmp/resolver-cli", **{"rust_resolver.timeout_seconds": 45})
+    link = _link(tmp_path)
+    _enable(conn, link, **{"rust_resolver.timeout_seconds": 45})
     resolved = settings_profile.state(conn, FOR_DATE)["resolved"]
     assert resolved["rust_resolver.enabled"] is True
-    assert resolved["rust_resolver.cli_path"] == "/tmp/resolver-cli"
+    assert resolved["rust_resolver.cli_path"] == str(link)
     assert resolved["rust_resolver.timeout_seconds"] == 45
     assert resolved["rust_resolver.seed_override"] == 42
     _disable(conn)
     # Bounds are enforced by the registry definitions.
-    with pytest.raises(ValueError):
-        settings_registry.BY_KEY["rust_resolver.timeout_seconds"].validate(0)
-    with pytest.raises(ValueError):
-        settings_registry.BY_KEY["rust_resolver.seed_override"].validate(-2)
-    with pytest.raises(ValueError):
-        settings_registry.BY_KEY["rust_resolver.seed_override"].validate(2**53)
+    for key, value in (
+        ("rust_resolver.timeout_seconds", 0), ("rust_resolver.seed_override", -2),
+        ("rust_resolver.seed_override", 2**53),
+    ):
+        with pytest.raises(ValueError, match=key):
+            _save(conn, {key: value})
 
 
 def test_seed_resolution_precedence_and_bounds():
@@ -191,15 +217,10 @@ def test_seed_resolution_precedence_and_bounds():
 
 
 @pytest.mark.python_paths
-def test_flag_off_is_byte_identical_and_never_runs_cli(synthetic, monkeypatch):
+def test_flag_off_is_byte_identical_and_never_runs_cli(synthetic, monkeypatch, tmp_path):
     conn = synthetic.connection
     _disable(conn)
-    calls = []
-    monkeypatch.setattr(
-        rust_prescriber.subprocess,
-        "run",
-        lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError),
-    )
+    calls = _no_prescription_call(monkeypatch)
     first = build_prescription(conn, for_date=FOR_DATE, session_type="bench_squat")
     # Explicitly storing the other rust settings (still disabled) must
     # not change the prescription bytes either. The seed override is
@@ -208,7 +229,7 @@ def test_flag_off_is_byte_identical_and_never_runs_cli(synthetic, monkeypatch):
     _save(
         conn,
         {
-            "rust_resolver.cli_path": "/nonexistent/resolver-cli",
+            "rust_resolver.cli_path": str(_link(tmp_path)),
             "rust_resolver.timeout_seconds": 5,
         },
     )
@@ -387,9 +408,11 @@ def test_preview_uses_rust_when_flag_on(synthetic):
 # ---------------------------------------------------------------------------
 
 
-def test_missing_binary_fails_without_fallback(synthetic, monkeypatch):
+def test_missing_binary_fails_without_fallback(synthetic, monkeypatch, tmp_path):
     conn = synthetic.connection
-    _enable(conn, "/nonexistent/resolver-cli")
+    link = _link(tmp_path)
+    _enable(conn, link)
+    link.unlink()
     from strength_coach.prescribe import resolver as resolver_mod
 
     monkeypatch.setattr(
@@ -405,10 +428,11 @@ def test_missing_binary_fails_without_fallback(synthetic, monkeypatch):
 
 def test_non_executable_binary_fails(synthetic, tmp_path):
     conn = synthetic.connection
-    stub = tmp_path / "not-executable"
-    stub.write_text("#!/bin/sh\n")
-    stub.chmod(0o644)
-    _enable(conn, stub)
+    link = _link(tmp_path)
+    _enable(conn, link)
+    link.unlink()
+    link.write_text("#!/bin/sh\n")
+    link.chmod(0o644)
     with pytest.raises(ResolverBuildError) as excinfo:
         build_prescription(conn, for_date=FOR_DATE, session_type="squat")
     assert excinfo.value.details["rust_failure"] == "cli_not_executable"
@@ -1031,20 +1055,15 @@ def _replacement(conn, exercise_id, **overrides):
     )
 
 
-def test_flag_off_replacement_is_python_and_never_runs_cli(synthetic, monkeypatch):
+def test_flag_off_replacement_is_python_and_never_runs_cli(synthetic, monkeypatch, tmp_path):
     conn = synthetic.connection
     _disable(conn)
-    calls = []
-    monkeypatch.setattr(
-        rust_prescriber.subprocess,
-        "run",
-        lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(AssertionError),
-    )
+    calls = _no_prescription_call(monkeypatch)
     first, first_warnings, _ = _replacement(conn, "bench_press")
     _save(
         conn,
         {
-            "rust_resolver.cli_path": "/nonexistent/resolver-cli",
+            "rust_resolver.cli_path": str(_link(tmp_path)),
             "rust_resolver.seed_override": 123,
         },
     )
@@ -1576,11 +1595,13 @@ def test_flag_on_injury_and_suitability_refuse_without_fallback(monkeypatch):
         store.close()
 
 
-def test_flag_on_cli_failure_refuses_without_fallback(synthetic, monkeypatch):
+def test_flag_on_cli_failure_refuses_without_fallback(synthetic, monkeypatch, tmp_path):
     from strength_coach.prescribe import engine
 
     conn = synthetic.connection
-    _enable(conn, "/nonexistent/resolver-cli")
+    link = _link(tmp_path)
+    _enable(conn, link)
+    link.unlink()
     monkeypatch.setattr(
         engine,
         "build_item",

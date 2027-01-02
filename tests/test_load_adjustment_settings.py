@@ -4,10 +4,9 @@ The YAML blocks (`thresholds.v1.yaml` `load_adjustment`,
 `injuries.v1.yaml` `load_ceiling`) are registered in the settings
 registry so the web UI panel can override them per profile, and an
 override must reach both prescription paths: flag-off through
-`features_from_documents` (thresholds + injury ceilings) and flag-on
-through the Rust exporter's document. The issue #98 PR 2 structural
-injury overrides (flare boundary, back-flare region) are Rust-core-only;
-flag-off keeps the YAML structural values. Synthetic data only.
+the feature settings (thresholds + injury ceilings) and flag-on
+through the Rust exporter's document. Both read the one injury policy
+the core resolves, structural overrides included. Synthetic data only.
 """
 
 from __future__ import annotations
@@ -16,11 +15,11 @@ from pathlib import Path
 
 import pytest
 
-from strength_coach import settings_profile, settings_registry
+from strength_coach import core_config, settings_profile, settings_registry
 from strength_coach.domain.load_adjustment import LoadAdjustmentConfig
 from strength_coach.features import injury_signal
 from strength_coach.prescribe import load_guard, rust_export, rust_validity
-from strength_coach.prescribe.gather import load_config_bundle
+from strength_coach.prescribe.volume_budget import BudgetConfig
 from strength_coach.store import db, repositories
 
 FOR_DATE = "2026-11-02"
@@ -115,12 +114,16 @@ def test_panel_renders_group_and_list_kinds_generically() -> None:
     assert 'setting.kind === "table" || setting.kind === "list"' in js
 
 
-def test_override_changes_effective_config_flag_off() -> None:
-    """features_from_documents is the flag-off seam the engine reads."""
-    bundle = load_config_bundle()
-    features = settings_profile.features_from_documents(
-        settings_profile.resolved_registry(OVERRIDES), OVERRIDES, bundle
+def _features(overrides):
+    changed = core_config.for_overrides(overrides)
+    return settings_profile.features_from_policies(
+        changed.policies, budget=BudgetConfig.for_config(changed)
     )
+
+
+def test_override_changes_effective_config_flag_off() -> None:
+    """The feature settings are what the flag-off engine reads."""
+    features = _features(OVERRIDES)
     adjustment = features.thresholds.load_adjustment
     assert [(b.min_score, b.factor, b.rir_bump) for b in adjustment.factor_bands] == [
         (0.9, 1.0, 0),
@@ -137,11 +140,7 @@ def test_override_changes_effective_config_flag_off() -> None:
     assert adjustment.lift_corroborating == ("vbt",)
     # The band ladder the load guard applies is the overridden one.
     assert load_guard.factor_for(0.4, adjustment) == (0.8, 2)
-    # Ceilings: scalars on the features, applied onto the bundle's
-    # injury config exactly as engine/exporter do.
-    assert features.injury_ceiling_direct == 0.4
-    assert features.injury_ceiling_indirect == 0.55
-    config = features.injury_config(injury_signal.InjuryConfig.load())
+    config = features.injuries
     assert config.ceiling_direct == 0.4
     assert config.ceiling_indirect == 0.55
     signal = injury_signal.InjurySignal(
@@ -209,7 +208,7 @@ def test_save_requires_guard_and_validates_shape() -> None:
             reason="synthetic override",
         )
         features = settings_profile.feature_settings(conn, FOR_DATE)
-        assert features.injury_ceiling_direct == 0.4
+        assert features.injuries.ceiling_direct == 0.4
         assert features.thresholds.load_adjustment.rir_cap == 3
     finally:
         store.close()
@@ -298,32 +297,13 @@ def test_structural_injury_keys_registered_with_yaml_defaults() -> None:
     ) == set(injury.regions)
 
 
-def test_structural_injury_override_is_rust_core_only() -> None:
-    """The structural overrides reach the Rust core, not flag-off Python."""
-    bundle = load_config_bundle()
-    features = settings_profile.features_from_documents(
-        settings_profile.resolved_registry(STRUCTURAL_OVERRIDES),
-        STRUCTURAL_OVERRIDES,
-        bundle,
-    )
-    base = injury_signal.InjuryConfig.load()
-    flag_off = features.injury_config(base)
-    # The flare boundary and back-flare region stay at YAML values for
-    # the flag-off path; the generic ceiling derives its skip from that
-    # back-flare region.
-    assert flag_off.flare_mild_max_level == base.flare_mild_max_level
-    assert flag_off.flare_full_min_level == base.flare_full_min_level
-    assert flag_off.back_flare_region == base.back_flare_region
+def test_structural_injury_override_reaches_the_one_injury_policy() -> None:
+    config = _features(STRUCTURAL_OVERRIDES).injuries
+    assert config.flare_mild_max_level == 2
+    assert config.flare_full_min_level == 3
+    assert config.back_flare_region == "shoulder"
     assert [
-        name for name, rule in flag_off.regions.items() if rule.back_flare_enabled
-    ] == [base.back_flare_region]
-
-    core = features.injury_config(base, include_structural_overrides=True)
-    assert core.flare_mild_max_level == 2
-    assert core.flare_full_min_level == 3
-    assert core.back_flare_region == "shoulder"
-    assert [
-        name for name, rule in core.regions.items() if rule.back_flare_enabled
+        name for name, rule in config.regions.items() if rule.back_flare_enabled
     ] == ["shoulder"]
 
 
@@ -395,7 +375,7 @@ def test_structural_injury_save_validation() -> None:
             reason="synthetic structural override",
         )
         features = settings_profile.feature_settings(conn, FOR_DATE)
-        assert features.injury_back_flare_region == "shoulder"
-        assert features.injury_flare_mild_max_level == 2
+        assert features.injuries.back_flare_region == "shoulder"
+        assert features.injuries.flare_mild_max_level == 2
     finally:
         store.close()

@@ -118,14 +118,9 @@ def test_resolved_settings_match_the_engine_gather(store) -> None:
         effective_from="2026-11-01",
     )
     view = StoreView.from_connection(conn, "2026-11-10")
-    assert view.features == settings_profile.feature_settings(
-        conn, "2026-11-10", config=view.config
-    )
+    assert view.features == settings_profile.feature_settings(conn, "2026-11-10")
     assert view.resolver_settings == ResolverSettings.load(conn, "2026-11-10")
-    assert view.budget == replace(
-        volume_budget.BudgetConfig.load(conn=conn, on_date="2026-11-10"),
-        source_path=Path(),
-    )
+    assert view.budget == volume_budget.BudgetConfig.load(conn=conn, on_date="2026-11-10")
     assert view.budget.tolerance == 0.15
 
 

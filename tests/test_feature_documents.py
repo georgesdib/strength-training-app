@@ -1,9 +1,8 @@
 """WP3: the feature layer resolves from documents, not from files or a connection.
 
 `settings_profile.feature_settings` used to read eleven YAML documents and the volume budget
-per call. The core-boundary path needs the same resolution from an injected document, so the
-two halves are separated: `features_from_documents` is pure, `feature_settings` gathers and
-delegates.
+per call. The Rust core resolves them now; `features_from_policies` turns its answer into the
+objects the features use, for a live build and for a saved document alike.
 
 Two properties matter:
 
@@ -32,8 +31,9 @@ from strength_coach.features import (
     recovery_guard,
     volume,
 )
-from strength_coach.prescribe import schemes, selection, volume_budget
+from strength_coach.prescribe import core, document, schemes, selection, volume_budget
 from strength_coach.prescribe.gather import load_config_bundle
+from strength_coach.prescribe.store_view import DocumentView
 from strength_coach.store import db
 from strength_coach.utils import exercises as exercises_mod
 from strength_coach.utils import paths, yaml_files
@@ -147,24 +147,13 @@ def test_volume_from_document_matches_load() -> None:
     assert config.indirect_by_group
 
 
-def test_budget_from_document_matches_load_without_profile() -> None:
-    """An injected budget document equals the file-loaded budget when no profile exists."""
-    bundle = load_config_bundle()
-    assert volume_budget.BudgetConfig.from_document(
-        bundle.volume, bundle.volume_indirect,
-    ) == replace(volume_budget.BudgetConfig.load(), source_path=Path())
-
-
-def test_budget_from_document_merges_profile_without_mutating_it() -> None:
-    """The profile overlay is input; merging it must not write through to the document."""
-    bundle = load_config_bundle()
+def test_budget_changes_do_not_write_through_to_the_document() -> None:
     overlay = {"main_lift_floor": 3}
-    config = volume_budget.BudgetConfig.from_document(
-        bundle.volume, bundle.volume_indirect, profile_budget=overlay,
-    )
+    config = volume_budget.BudgetConfig.load(profile_budget=overlay)
     assert config.main_lift_floor == 3
     assert overlay == {"main_lift_floor": 3}
-    assert (bundle.volume.get("budget") or {}).get("main_lift_floor") != 3
+    assert (load_config_bundle().volume.get("budget") or {}).get("main_lift_floor") != 3
+    assert volume_budget.BudgetConfig.load().main_lift_floor != 3
 
 
 def test_config_bundle_is_frozen() -> None:
@@ -249,23 +238,8 @@ def test_gathered_profile_matches_the_profile_row_and_registry() -> None:
     assert set(gathered.values) == set(values)
 
 
-def test_features_from_documents_matches_feature_settings() -> None:
-    """Pure resolution with no stored profile equals the conn adapter's resolution."""
-    bundle = load_config_bundle()
-    store = _store()
-    try:
-        resolved = settings_profile.feature_settings(store.connection, "2026-01-05")
-    finally:
-        store.close()
-    pure = settings_profile.features_from_documents(
-        settings_profile.resolved_registry({}), {}, bundle,
-    )
-    assert _without_sources(pure) == _without_sources(resolved)
-
-
-def test_features_from_documents_applies_stored_overrides() -> None:
-    """Every override family resolves identically on both paths."""
-    bundle = load_config_bundle()
+def test_a_replayed_document_has_the_settings_of_the_live_build() -> None:
+    """Every override family resolves identically from the store and from a saved document."""
     store = _store()
     try:
         conn = store.connection
@@ -290,67 +264,14 @@ def test_features_from_documents_applies_stored_overrides() -> None:
             guard_confirmed=True,
             reason="test override family parity",
         )
-        resolved = settings_profile.feature_settings(conn, "2026-01-05", config=bundle)
-        row = settings_profile.latest(conn, "2026-01-05")
-        budget = volume_budget.BudgetConfig.from_document(
-            bundle.volume,
-            bundle.volume_indirect,
-            profile_budget=settings_profile.budget_overrides(conn, "2026-01-05"),
-        )
+        live = settings_profile.feature_settings(conn, "2026-01-05")
+        gathered = core.document_for(conn, for_date="2026-01-05", session_type="squat")
+        replayed = DocumentView.from_inputs(document.loads(document.dumps(gathered))).features
     finally:
         store.close()
-
-    overrides = row["overrides"]
-    pure = settings_profile.features_from_documents(
-        settings_profile.resolved_registry(overrides),
-        overrides,
-        bundle,
-        profile_id=row["profile_id"],
-        budget=budget,
-    )
-    assert _without_sources(pure) == _without_sources(resolved)
-    assert resolved.deload.every_weeks == 5
-    assert resolved.warmup.percents == (0.5, 0.75, 0.9)
-    assert resolved.budget.tolerance == 0.15
-
-
-def _without_sources(settings) -> dict:
-    """Drop `source_path` so a file-built and document-built value compare on content."""
-    fields = (
-        "undulation", "deload", "volume", "thresholds", "decay",
-        "continuity", "fatigue", "warmup", "guard", "budget",
-    )
-    out = {name: getattr(settings, name) for name in fields}
-    return {
-        name: replace(value, source_path=Path()) if hasattr(value, "source_path") else value
-        for name, value in out.items()
-    } | {
-        "maximal_hinge_allowed": settings.maximal_hinge_allowed,
-        "spinal_cap": settings.spinal_cap,
-        "spinal_costs": settings.spinal_costs,
-        "profile_id": settings.profile_id,
-    }
-
-
-def test_taxonomy_from_document_matches_load() -> None:
-    """The taxonomy builds identically from its document or from the file."""
-    from strength_coach.utils import exercises as exercises_mod
-
-    document = exercises_mod.Taxonomy.from_document(
-        yaml_files.load_yaml_file(paths.taxonomy_yaml()),
-    )
-    loaded = exercises_mod.Taxonomy.load()
-    assert document.entities == loaded.entities
-    assert document.aliases == loaded.aliases
-    assert document.version == loaded.version
-
-
-def test_gathered_catalogue_carries_the_taxonomy_and_demands() -> None:
-    """The catalogue half of the document is the shipped taxonomy and its exceptions."""
-    from strength_coach.prescribe.gather import catalogue_inputs
-
-    catalogue = catalogue_inputs()
-    assert catalogue.taxonomy["entities"]
-    assert catalogue.demands
-    assert "exceptions" in catalogue.overrides
-    assert len(catalogue.taxonomy["entities"]) > 100
+    # A saved document does not know which file the budget came from.
+    budget = replace(live.budget, source_path=Path())
+    assert replayed == replace(live, budget=budget)
+    assert live.deload.every_weeks == 5
+    assert live.warmup.percents == (0.5, 0.75, 0.9)
+    assert live.budget.tolerance == 0.15

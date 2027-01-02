@@ -55,15 +55,15 @@ def test_met_bands_follow_the_who_thresholds():
 
 
 def test_hr_fallback_uses_default_maximum():
-    assert metrics.classify_hr(127) == "light"        # 0.635 of 200
-    assert metrics.classify_hr(140) == "moderate"     # 0.70
-    assert metrics.classify_hr(170) == "vigorous"     # 0.85
-    assert metrics.classify_hr(None) is None
+    assert metrics.classify_hr(127, 200) == "light"        # 0.635 of 200
+    assert metrics.classify_hr(140, 200) == "moderate"     # 0.70
+    assert metrics.classify_hr(170, 200) == "vigorous"     # 0.85
+    assert metrics.classify_hr(None, 200) is None
 
 
 def test_default_maximum_matches_the_registry_definition():
     definition = settings_registry.BY_KEY["cardio.max_hr_bpm"]
-    assert metrics.DEFAULT_MAX_HR_BPM == definition.default == 200
+    assert definition.default == 200
     assert (definition.minimum, definition.maximum) == (120, 250)
 
 
@@ -194,7 +194,7 @@ def test_concurrent_stale_readers_rebuild_the_cache_once(tmp_path, monkeypatch):
     calls = []
     original = metrics.rebuild_classification
 
-    def counted(conn, *, max_hr=metrics.DEFAULT_MAX_HR_BPM):
+    def counted(conn, *, max_hr):
         calls.append(1)
         return original(conn, max_hr=max_hr)
 
@@ -206,7 +206,7 @@ def test_concurrent_stale_readers_rebuild_the_cache_once(tmp_path, monkeypatch):
         conn = db.connect(tmp_path / "coach.db")
         try:
             barrier.wait(timeout=5)
-            metrics.ensure_classification(conn)
+            metrics.ensure_classification(conn, max_hr=200)
         except Exception as exc:  # pragma: no cover - asserted below
             errors.append(exc)
         finally:
@@ -220,7 +220,7 @@ def test_concurrent_stale_readers_rebuild_the_cache_once(tmp_path, monkeypatch):
 
     assert not errors
     assert len(calls) == 1  # one rebuild, not one per reader
-    assert metrics.cache_is_stale(first) is False
+    assert metrics.cache_is_stale(first, max_hr=200) is False
     first.close()
 
 
@@ -459,7 +459,7 @@ def _hr_sample(conn, workout, offset_s, bpm, *, association="workout"):
 
 def _classification(conn, workout):
     return next(
-        row for row in metrics.classification_rows(conn)
+        row for row in metrics.classification_rows(conn, max_hr=200)
         if row["external_workout_id"] == workout["external_workout_id"]
     )
 
@@ -488,7 +488,7 @@ def test_new_heart_rate_samples_invalidate_the_cache_without_a_read_write(conn, 
     calls = []
     original = metrics.rebuild_classification
 
-    def counted(connection, *, max_hr=metrics.DEFAULT_MAX_HR_BPM):
+    def counted(connection, *, max_hr):
         calls.append(1)
         return original(connection, max_hr=max_hr)
 
@@ -602,14 +602,14 @@ def test_large_internal_gap_is_unobserved_and_not_allocated(conn):
         (start + 320, 150.0),
     ]
     integrated = metrics.integrate_zone_minutes(
-        points, started_at=workout["started_at"], ended_at=workout["ended_at"]
+        points, started_at=workout["started_at"], ended_at=workout["ended_at"], max_hr=200,
     )
     assert integrated is not None
     assert integrated.covered_seconds == 40.0  # 10 + 10 + 10 + 10; the 280 s hole is excluded
     assert integrated.minutes["moderate"] == pytest.approx(40 / 60)
     # The continuity gate also rejects the series as a whole, so it contributes to no product total.
     assert metrics.sample_zone_minutes(
-        points, started_at=workout["started_at"], ended_at=workout["ended_at"]
+        points, started_at=workout["started_at"], ended_at=workout["ended_at"], max_hr=200,
     ) is None
 
 
@@ -624,7 +624,7 @@ def test_samples_outside_the_workout_are_excluded_even_if_labelled_workout(conn)
         (start + 700, 170.0),
     ]
     integrated = metrics.integrate_zone_minutes(
-        points, started_at=workout["started_at"], ended_at=workout["ended_at"]
+        points, started_at=workout["started_at"], ended_at=workout["ended_at"], max_hr=200,
     )
     assert integrated is not None
     assert integrated.covered_seconds == 10.0
@@ -656,13 +656,13 @@ def test_mislabelled_workout_sample_outside_the_interval_is_not_time_in_zone(con
 def test_empty_and_single_sample_series_are_not_eligible(conn):
     workout = _workout(conn, "2026-11-10T08:00:00+00:00", 10)
     assert metrics.sample_zone_minutes(
-        [], started_at=workout["started_at"], ended_at=workout["ended_at"]
+        [], started_at=workout["started_at"], ended_at=workout["ended_at"], max_hr=200,
     ) is None
     _hr_sample(conn, workout, 0, 150)
     assert metrics.sample_zone_minutes(
         [(dt.datetime.fromisoformat(workout["started_at"]).timestamp(), 150.0)],
         started_at=workout["started_at"],
-        ended_at=workout["ended_at"],
+        ended_at=workout["ended_at"], max_hr=200,
     ) is None
     assert _tiz(conn)["eligible_workouts"] == 0
 

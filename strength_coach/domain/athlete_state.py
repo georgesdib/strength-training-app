@@ -60,11 +60,12 @@ def suitability_values(rating: Mapping[str, Any] | None) -> dict[str, bool]:
     as absent.
     """
     raw = rating or {}
-    out: dict[str, bool] = {}
-    for key, default in suitability_defaults().items():
-        value = raw.get(key)
-        out[key] = default if value is None else bool(value)
-    return out
+    given = {key: raw.get(key) for key in SUITABILITY_KEYS}
+    # A stored rating is always complete, so a replayed build never reads the configuration.
+    defaults = suitability_defaults() if None in given.values() else {}
+    return {
+        key: defaults[key] if value is None else bool(value) for key, value in given.items()
+    }
 
 
 def choices(values: tuple[str, ...], labels: dict[str, str]) -> list[dict[str, str]]:

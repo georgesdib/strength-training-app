@@ -111,6 +111,8 @@ def add_velocity_flags(frame: pd.DataFrame) -> pd.DataFrame:
 def add_effort_fields(
     frame: pd.DataFrame,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
+    *,
+    target_band: tuple[int, int] | None = None,
 ) -> pd.DataFrame:
     """Target-window membership per set, using the single RIR implementation.
 
@@ -118,7 +120,7 @@ def add_effort_fields(
     built without an athlete profile, and no prescription reads them.
     """
     out = frame.copy()
-    band = rir_mod.committed_target()
+    band = target_band or rir_mod.committed_target()
     out["rir_target_low"] = out["exercise_id"].map(
         lambda e: rir_mod.target_for(str(e), band)[0]
     )
@@ -154,6 +156,7 @@ def enrich(
     *,
     max_reliable_reps: int = e1rm_mod.MAX_RELIABLE_REPS,
     max_usable_reps: int = e1rm_mod.MAX_USABLE_REPS,
+    target_band: tuple[int, int] | None = None,
 ) -> pd.DataFrame:
     """Apply every per-set derived metric, in dependency order.
 
@@ -161,6 +164,7 @@ def enrich(
     (`domain.e1rm`); a prescription caller with profile-resolved
     thresholds passes its caps so a UI override judges the
     flag-off basis frame exactly as the Rust document states.
+    `target_band` is the shipped RIR band when the caller already holds its document.
     """
     out = add_e1rm(
         clean_sets,
@@ -169,7 +173,7 @@ def enrich(
         max_usable_reps=max_usable_reps,
     )
     out = add_velocity_flags(out)
-    out = add_effort_fields(out, entities)
+    out = add_effort_fields(out, entities, target_band=target_band)
     return out
 
 

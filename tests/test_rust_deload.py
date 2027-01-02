@@ -27,7 +27,7 @@ from test_rust_corpus import build_synthetic_store
 
 from strength_coach import cli, ios_config, settings_profile
 from strength_coach.features import deload as deload_feature
-from strength_coach.features import injury_signal, programme
+from strength_coach.features import programme
 from strength_coach.prescribe import rust_deload, rust_export, rust_prescriber
 from strength_coach.prescribe.resolver import ResolverBuildError
 from strength_coach.store import db, importer, ios_workflow, repositories
@@ -110,7 +110,7 @@ def _scheduled_facts(owner_decision=None):
     }
 
 
-def test_deload_preview_composes_copy_from_core_facts(monkeypatch) -> None:
+def test_deload_preview_composes_copy_from_core_facts(monkeypatch, tmp_path) -> None:
     payload = {
         "applied": None,
         "suggestion": _scheduled_facts(),
@@ -125,6 +125,8 @@ def test_deload_preview_composes_copy_from_core_facts(monkeypatch) -> None:
         },
     }
     seen: dict[str, Any] = {}
+    link = tmp_path / "resolver-cli"
+    link.symlink_to(RUST_CLI)
 
     def build_deload_document(conn, *, for_date, context):
         seen.update(for_date=for_date, presentation=context.presentation)
@@ -141,7 +143,7 @@ def test_deload_preview_composes_copy_from_core_facts(monkeypatch) -> None:
     with store_with() as store:
         settings_profile.save(
             store.connection,
-            set_values={"rust_resolver.cli_path": "/bin/resolver-cli"},
+            set_values={"rust_resolver.cli_path": str(link)},
             effective_from="2000-01-01",
         )
         preview = rust_deload.deload_preview(store.connection, "2024-02-05")
@@ -151,7 +153,7 @@ def test_deload_preview_composes_copy_from_core_facts(monkeypatch) -> None:
     assert seen == {
         "for_date": "2024-02-05",
         "presentation": "issuance",
-        "cli_path": "/bin/resolver-cli",
+        "cli_path": str(link),
         "timeout": expected_timeout,
     }
     assert preview.applied is None
@@ -278,9 +280,7 @@ def _policy(conn, day):
     resolved = settings_profile.feature_settings(conn, day)
     return {
         "config": resolved.deload,
-        "injury_config": resolved.injury_config(
-            injury_signal.InjuryConfig.load()
-        ),
+        "injury_config": resolved.injuries,
     }
 
 

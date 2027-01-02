@@ -23,7 +23,7 @@ import threading
 import time
 from typing import Any
 
-from strength_coach import plan_validity
+from strength_coach import core_config, plan_validity
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import injury_signal
 from strength_coach.prescribe import build_prescription, catalogue, session_choice
@@ -444,6 +444,8 @@ def _build_failure(exc: Exception) -> tuple[str, str]:
             stage = getattr(exc, "stage", None)
             detail = str(exc) or "resolver build failed"
             return "resolver_build_failed", (f"{stage}: {detail}" if stage else detail)
+        if isinstance(exc, core_config.CoreConfigError):
+            return "resolver_build_failed", str(exc)
     except Exception:  # pragma: no cover - import guard only
         pass
     return "build_failed", str(exc)[:200] or "prescription build failed"

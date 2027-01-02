@@ -43,7 +43,7 @@ Never make a comparison pass by loosening it, and never skip a test.
 | 1C | Move the last policy values into config | 1B | Cheaper | done |
 | 2A | Core resolves settings | 1C | Stronger | done |
 | 2B | Core resolves feature policies and the volume budget | 2A | Stronger | done |
-| 2C | Python uses the core for settings and policies | 2B | Stronger | open |
+| 2C | Python uses the core for settings and policies | 2B | Stronger | done |
 | 3A | Core resolves exercises and templates | 2C | Stronger | open |
 | 3B | Python uses the core for exercises and templates | 3A | Cheaper | open |
 | 4A | Switch the remaining readers in `features/` and `domain/` | 3B | Cheaper | open |
@@ -267,10 +267,10 @@ compared.
 
 - Add one Python client module for `--config-only`: bootstrap of path and timeout, cache, and one
   error type. Reuse `rust_prescriber._run_rust_process`.
-- Keep `resolved_registry`, `state`, `save`, `budget_overrides`, `top_up_overrides` and
-  `feature_settings` as the public functions, so callers in web, CLI, `workout.py`,
-  `modalities.py` and `features/cardio_metrics.py` do not change. `features_from_documents` only
-  fills dataclasses.
+- Keep `resolved_registry`, `state`, `save`, `budget_overrides` and `feature_settings` as the
+  public functions, so callers in web, CLI, `workout.py`, `modalities.py` and
+  `features/cardio_metrics.py` do not change. `features_from_policies` (it was
+  `features_from_documents`) only fills dataclasses.
 - Delete the Python merge and validation. Turn the 2A and 2B comparisons into fixtures first.
   `BudgetConfig` is the one exception: it stays as the Python reader of the budget fields that
   were not ported.

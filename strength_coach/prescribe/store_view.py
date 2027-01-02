@@ -90,7 +90,7 @@ class StoreView:
         resolved_features = (
             features
             if features is not None
-            else settings_profile.feature_settings(conn, for_date, config=bundle)
+            else settings_profile.feature_settings(conn, for_date)
         )
         return cls(
             conn=conn,
@@ -98,19 +98,7 @@ class StoreView:
             config=bundle,
             features=resolved_features,
             resolver_settings=ResolverSettings.load(conn, for_date),
-            budget=(
-                budget
-                if budget is not None
-                else volume_budget_mod.BudgetConfig.from_document(
-                    bundle.volume,
-                    bundle.volume_indirect,
-                    profile_budget=settings_profile.budget_overrides(conn, for_date),
-                    profile_top_up={
-                        "allow_main_top_up": resolved_features.volume.top_up_allow_main,
-                    },
-                    patterns_document=bundle.patterns,
-                )
-            ),
+            budget=budget if budget is not None else resolved_features.budget,
             taxonomy=taxonomy if taxonomy is not None else exercises.taxonomy(),
         )
 
@@ -383,27 +371,19 @@ class DocumentView:
                 inputs.catalogue.overrides.get("taxonomy") or {},
             )
         profile = inputs.profile
-        features = settings_profile.features_from_documents(
-            profile.values,
-            profile.overrides,
-            inputs.config,
-            profile_id=profile.profile_id,
+        budget = volume_budget_mod.BudgetConfig.from_document(
+            inputs.config.volume, profile.policies,
+            profile_budget=settings_profile.budget_changes(profile.overrides),
         )
         return cls(
             conn=None,
             for_date=inputs.for_date,
             config=inputs.config,
-            features=features,
-            resolver_settings=ResolverSettings.from_values(profile.values),
-            budget=volume_budget_mod.BudgetConfig.from_document(
-                inputs.config.volume,
-                inputs.config.volume_indirect,
-                profile_budget=_budget_overrides(profile.overrides),
-                profile_top_up={
-                    "allow_main_top_up": features.volume.top_up_allow_main,
-                },
-                patterns_document=inputs.config.patterns,
+            features=settings_profile.features_from_policies(
+                profile.policies, budget=budget, profile_id=profile.profile_id,
             ),
+            resolver_settings=ResolverSettings.from_values(profile.values),
+            budget=budget,
             derived=inputs.derived,
             dated=inputs.dated,
             taxonomy=taxonomy,
@@ -554,7 +534,9 @@ class DocumentView:
         return self.derived.profile
 
     def budget_overrides(self) -> dict[str, Any]:
-        return _budget_overrides(self.derived.profile.get("overrides", {}))
+        from strength_coach import settings_profile
+
+        return settings_profile.budget_changes(self.derived.profile.get("overrides", {}))
 
     def last_session_before(self, *, before: str) -> str | None:
         return self.derived.last_session_before
@@ -603,14 +585,6 @@ class DocumentView:
 
     def exposure_report(self) -> exposure_feature.ExposureReport:
         return self.derived.exposure_report
-
-
-def _budget_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
-    """The stored budget overrides, minus the retired total keys."""
-    from strength_coach import settings_profile
-
-    budget = (overrides or {}).get("budget")
-    return settings_profile._without_budget_totals(budget) if isinstance(budget, dict) else {}
 
 
 def _slice_sessions(frame: Any, *, start: str | None, end: str | None) -> Any:

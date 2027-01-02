@@ -213,22 +213,28 @@ def python_paths(request, monkeypatch):
         yield
         return
 
-    from strength_coach import settings_registry
+    from strength_coach import core_config
 
-    original = settings_registry._read_profile_defaults
+    original = core_config.read_documents
 
-    def python_defaults():
-        values = dict(original())
-        values["rust_resolver.enabled"] = False
-        values["resolver.enabled"] = False
-        return values
+    def python_defaults(paths):
+        documents = original(paths)
+        defaults = {
+            **documents["settings_defaults"]["defaults"],
+            "rust_resolver.enabled": False,
+            "resolver.enabled": False,
+        }
+        return {
+            **documents,
+            "settings_defaults": {**documents["settings_defaults"], "defaults": defaults},
+        }
 
-    monkeypatch.setattr(settings_registry, "_read_profile_defaults", python_defaults)
-    settings_registry._snapshot_for_stamp.cache_clear()
+    monkeypatch.setattr(core_config, "read_documents", python_defaults)
+    core_config.clear_cache()
     try:
         yield
     finally:
-        settings_registry._snapshot_for_stamp.cache_clear()
+        core_config.clear_cache()
 
 
 @pytest.fixture(autouse=True)

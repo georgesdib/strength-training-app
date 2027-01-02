@@ -18,7 +18,6 @@ from strength_coach import ios_config, plan_validity, settings_profile
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import illness as illness_feature
-from strength_coach.features import injury_signal
 from strength_coach.prescribe import rust_deload
 from strength_coach.prescribe import volume_budget as volume_budget_mod
 from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -170,7 +169,7 @@ def queue_plan_request(
     # event, from the same derivation the queued build runs (issue #126).
     deload_state = rust_deload.deload_state(
         conn, today, config=resolved.deload,
-        injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+        injury_config=resolved.injuries,
         issuance_id=issued_plan_id,
     )
     scheduled = deload_state.scheduled

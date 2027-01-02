@@ -16,6 +16,7 @@ from typing import Any
 
 import pandas as pd
 
+from strength_coach.domain import rir
 from strength_coach.domain.symptoms import flare_from as _flare_from
 from strength_coach.features import breaks as breaks_feature
 from strength_coach.features import derived
@@ -58,7 +59,10 @@ class History:
                    entities: Mapping[str, Mapping[str, Any]] | None = None,
                    e1rm_rep_caps: tuple[int, int] | None = None) -> History:
         """`load`, reading through the store view."""
+        config = getattr(store, "config", None)
+        defaults = config.settings_defaults if config is not None else None
         return cls._from_reads(
+            target_band=rir.committed_target(defaults),
             sets=store.clean_sets(start=start, end=end),
             sessions=store.sessions(start=start, end=end),
             entities=entities,
@@ -73,19 +77,21 @@ class History:
         sessions: pd.DataFrame,
         entities: Mapping[str, Mapping[str, Any]] | None = None,
         e1rm_rep_caps: tuple[int, int] | None = None,
+        target_band: tuple[int, int] | None = None,
     ) -> History:
         """Enrich the two frames; the shared body of `load` and `from_store`."""
         if not sets.empty:
             # Enrichment is required for e1RM (max-single detection) and for the shared
             # velocity/effort fields; it is the same transform the feature layer uses.
             if e1rm_rep_caps is None:
-                sets = derived.enrich(sets, entities)
+                sets = derived.enrich(sets, entities, target_band=target_band)
             else:
                 sets = derived.enrich(
                     sets,
                     entities,
                     max_reliable_reps=e1rm_rep_caps[0],
                     max_usable_reps=e1rm_rep_caps[1],
+                    target_band=target_band,
                 )
         return cls(sets=_with_iso_week(sets), sessions=sessions)
 

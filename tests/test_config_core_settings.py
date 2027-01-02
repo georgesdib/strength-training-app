@@ -3,12 +3,10 @@
 from __future__ import annotations
 
 import copy
-import dataclasses
 import json
 from typing import Any
 
-from strength_coach import settings_profile, settings_registry
-from strength_coach.prescribe import gather
+from strength_coach import core_config
 from strength_coach.utils import config_io
 from tests import config_core_cases as core
 from tests.test_rust_prescriber import requires_cli
@@ -21,19 +19,6 @@ def _text(value: Any) -> str:
     return json.dumps(value, sort_keys=True)
 
 
-def _python(case: core.Case) -> tuple[dict[str, Any] | None, str]:
-    """(resolved values, "") or (None, the first error)."""
-    try:
-        overrides = settings_profile._normalise_overrides(case.overrides)
-        if case.saving:
-            overrides = settings_profile._validate_overrides(
-                overrides, allow_guarded=case.guarded_confirmed
-            )
-        return settings_profile.resolved_registry(overrides), ""
-    except (ValueError, TypeError, KeyError) as exc:
-        return None, str(exc)
-
-
 def test_the_core_lists_every_core_owned_document() -> None:
     result = core.call(core.request([]))
     assert "error" not in result, core.errors(result)
@@ -43,60 +28,49 @@ def test_the_core_lists_every_core_owned_document() -> None:
         "catalogue_exceptions", "derived_structure", "monitoring", "observations", "reviews",
         "shadow", "spinal_heavy_exposure", "strength_relationships",
     }
-    assert set(config_io.document_keys()) - {"volume_local"} - python_only == set(
-        core.CORE_DOCUMENTS
-    )
+    assert set(config_io.document_keys()) - python_only == set(core_config.CORE_DOCUMENTS)
 
 
 def test_definitions_and_defaults_match() -> None:
-    result = core.call(core.request([]))
-    expected = [dataclasses.asdict(setting) for setting in settings_registry.SETTINGS]
-    assert [row["key"] for row in result["definitions"]] == [row["key"] for row in expected]
-    for ours, theirs in zip(result["definitions"], expected, strict=True):
-        assert _text(ours) == _text(theirs)
-    assert tuple(result["landmark_groups"]) == settings_registry.LANDMARK_GROUPS
-    assert _text(result["settings"]["values"]) == _text(settings_profile.resolved_registry({}))
-    assert list(result["settings"]["values"]) == list(settings_registry.BY_KEY)
+    result, expected = core.call(core.request([])), core.defaults()
+    assert _text(result["definitions"]) == _text(expected["definitions"])
+    assert result["landmark_groups"] == expected["landmark_groups"]
+    assert _text(result["settings"]["values"]) == _text(expected["values"])
+    assert list(result["settings"]["values"]) == [row["key"] for row in expected["definitions"]]
 
 
 def test_every_setting_change_matches() -> None:
-    cases = core.all_cases()
-    config = gather.load_config_bundle()
     differences = []
-    for case, ours in zip(cases, core.run(cases), strict=True):
-        expected, message = _python(case)
+    for case, ours in zip(core.cases(), core.answers(), strict=True):
         found = core.errors(ours)
-        if expected is None:
+        messages = [row["message"] for row in found]
+        if case.refused is not None:
             if not found:
-                differences.append((case.name, "Python refused it", message))
-            elif any(message.startswith(f"{key} must be") for key in case.overrides) and (
-                message not in [row["message"] for row in found]
+                differences.append((case.name, "Python refused it", case.refused))
+            elif case.refused not in messages and any(
+                case.refused.startswith(f"{key} must be") for key in case.overrides
             ):
                 # Type and range messages reach the settings page word for word.
-                differences.append((case.name, message, found))
+                differences.append((case.name, case.refused, found))
         elif found:
             # Python stored a combination it could not read back: every later page and plan
             # failed. The core refuses that save.
-            try:
-                settings_profile.features_from_documents(
-                    expected, settings_profile._normalise_overrides(case.overrides), config
-                )
-            except ValueError as exc:
-                if case.saving and str(exc) in [row["message"] for row in found]:
-                    continue
-            differences.append((case.name, "the core refused it", found))
-        elif _text(ours["settings"]["values"]) != _text(expected):
-            differences.append((case.name, "values differ", ""))
+            if not (case.saving and case.policies_refused):
+                differences.append((case.name, "the core refused it", found))
+        else:
+            values = {**core.defaults()["values"], **(case.values or {})}
+            if _text(ours["settings"]["values"]) != _text(values):
+                differences.append((case.name, "values differ", ""))
+            if _text(ours["settings"]["overrides"]) != _text(case.saved):
+                differences.append((case.name, "saved changes differ", ""))
     assert differences == []
 
 
 def test_all_errors_are_returned_together() -> None:
-    result = core.run([core.Case("several", {
-        "cardio.max_hr_bpm": 5, "resolver.enabled": "yes", "nope": 1,
-    })])[0]
-    assert [row["key"] for row in core.errors(result)] == [
-        "cardio.max_hr_bpm", "resolver.enabled", "nope",
-    ]
+    overrides = {"cardio.max_hr_bpm": 5, "resolver.enabled": "yes", "nope": 1}
+    rows = [{"profile_id": 1, "effective_from": "2026-01-01", "overrides": overrides}]
+    result = core.call(core.request(rows))
+    assert [row["key"] for row in core.errors(result)] == list(overrides)
 
 
 def test_the_row_for_the_date_is_chosen() -> None:
@@ -127,12 +101,21 @@ def test_old_forms_are_returned_up_to_date() -> None:
         "recovery_guard.override": {"windows_hours": {"upper": 12, "lower_1rm": 49}},
         "budget": {"weekly_total": 90, "tolerance": 0.2},
     }
-    [result] = core.run([core.Case("old", overrides, saving=False)])
+    rows = [{"profile_id": 1, "effective_from": "2026-01-01", "overrides": overrides}]
+    result = core.call(core.request(rows))
     assert result["settings"]["overrides"] == {
         "resolver.top_set.mode": "required",
         "recovery_guard.override": {"windows_days": {"upper": 1, "lower_1rm": 3}},
         "budget": {"tolerance": 0.2},
     }
+
+
+def test_a_new_save_may_not_use_a_retired_form() -> None:
+    for overrides in ({"resolver.top_set.mode": "ask"}, {"resolver.top_set.mode": "on"},
+                      {"deload.scheduled.anchor_required": True}):
+        rows = [{"profile_id": None, "effective_from": "2026-01-01", "overrides": overrides}]
+        refused = core.call(core.request(rows, saving={"guarded_confirmed": True}))
+        assert [row["key"] for row in core.errors(refused)] == list(overrides)
 
 
 def test_a_landmark_group_only_in_the_local_overlay_adds_no_setting() -> None:

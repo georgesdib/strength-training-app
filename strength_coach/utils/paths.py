@@ -11,14 +11,17 @@ from pathlib import Path
 
 ENV_ROOT = "STRENGTH_COACH_ROOT"
 
+# strength_coach/utils/paths.py -> strength_coach/utils -> strength_coach -> root. Resolved once:
+# a request looks up every configuration document, and the package does not move.
+_PACKAGE_PARENT = Path(__file__).resolve().parents[2]
+
 
 def repo_root() -> Path:
     """Repository root: $STRENGTH_COACH_ROOT if set, else the package's grandparent."""
     override = os.environ.get(ENV_ROOT)
     if override:
         return Path(override).expanduser().resolve()
-    # strength_coach/utils/paths.py -> strength_coach/utils -> strength_coach -> root
-    return Path(__file__).resolve().parents[2]
+    return _PACKAGE_PARENT
 
 
 def data_dir(*parts: str) -> Path:

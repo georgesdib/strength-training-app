@@ -26,8 +26,10 @@ indicates otherwise. That is an assumption, and it is the least consequential on
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import Any
 
 from strength_coach.utils import config_io
 
@@ -172,13 +174,14 @@ def require_target_band(low: object, high: object) -> tuple[int, int]:
     return band
 
 
-def committed_target() -> tuple[int, int]:
+def committed_target(document: Mapping[str, Any] | None = None) -> tuple[int, int]:
     """The shipped target band, for callers that have no athlete profile to resolve.
 
     `settings-defaults.v1.yaml` owns the values; a profile override reaches the callers that
-    resolve settings and pass the band in.
+    resolve settings and pass the band in. `document` is that file already parsed, for a build
+    that was handed its configuration.
     """
-    raw, _source = config_io.load_yaml("settings_defaults")
+    raw = document if document is not None else config_io.load_yaml("settings_defaults")[0]
     defaults = raw["defaults"]
     return require_target_band(
         defaults["vbt.target_rir_low"], defaults["vbt.target_rir_high"]

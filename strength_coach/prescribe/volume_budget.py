@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
+from strength_coach import core_config
 from strength_coach.features import volume as volume_feature
 from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import schedule, templates
@@ -197,43 +198,6 @@ class BudgetConfig:
         }
 
     @staticmethod
-    def _parse_targets(
-        body: Mapping[str, Any], ledger_keys: tuple[str, ...]
-    ) -> tuple[dict[str, float], float, dict[str, float], float]:
-        """Parse the required hard and effective weekly target maps.
-
-        ``weekly_target`` is the ordered ledger key source; both maps are
-        required YAML policy (issue #98 PR 4) and no longer fall back to code
-        defaults. ``weekly_total`` is derived and ignored as input.
-        """
-        raw_targets = body.get("weekly_target")
-        if not isinstance(raw_targets, Mapping) or not raw_targets:
-            raise ValueError("volume config missing required key: budget.weekly_target")
-        targets = {str(key): float(value) for key, value in raw_targets.items()}
-        if tuple(targets) != ledger_keys:
-            raise ValueError(
-                "volume budget weekly_target keys must match the derived ledger keys"
-            )
-        if any(value < 0 for value in targets.values()):
-            raise ValueError("volume budget targets must be non-negative")
-        raw_effective = body.get("weekly_target_effective")
-        if not isinstance(raw_effective, Mapping) or not raw_effective:
-            raise ValueError(
-                "volume config missing required key: budget.weekly_target_effective"
-            )
-        effective_targets = {
-            str(key): float(value) for key, value in raw_effective.items()
-        }
-        if set(effective_targets) != set(ledger_keys):
-            raise ValueError("volume budget effective targets must cover every target key")
-        if any(value < 0 for value in effective_targets.values()):
-            raise ValueError("volume budget effective targets must be non-negative")
-        # A total is derived, never read from the file or the profile. Old profile versions
-        # may still contain weekly_total keys; they are ignored rather than validated.
-        effective_total = sum(effective_targets.values())
-        return targets, sum(targets.values()), effective_targets, effective_total
-
-    @staticmethod
     def _parse_compensation(body: Mapping[str, Any], managed_keys: tuple[str, ...]):
         """Parse the compensation slot definition and its similarity matrix."""
         comp = body.get("compensation")
@@ -345,10 +309,7 @@ class BudgetConfig:
 
     @staticmethod
     def _parse_limits(body: Mapping[str, Any], managed_keys: tuple[str, ...]):
-        """Parse the budget's remaining limits, tolerances and session caps."""
-        band_min = float(body.get("band_min", 1.0))
-        if band_min < 0:
-            raise ValueError("volume budget band_min must be non-negative")
+        """Parse the accessory set bounds and session caps."""
         min_sets = int(body.get("min_accessory_sets", 1))
         max_sets = int(body.get("top_up_max_sets_per_item_accessory", 5))
         max_main = int(body.get("top_up_max_sets_per_item_main", 5))
@@ -356,9 +317,6 @@ class BudgetConfig:
             raise ValueError(
                 "volume budget accessory set bounds must be positive and ordered"
             )
-        set_seconds = float(body.get("set_seconds", SET_SECONDS))
-        if set_seconds <= 0:
-            raise ValueError("volume budget set_seconds must be positive")
         cap = body.get("session_cap")
         if not isinstance(cap, Mapping):
             raise ValueError("volume config missing required key: budget.session_cap")
@@ -381,55 +339,31 @@ class BudgetConfig:
         total_cap = int(cap.get("total", 30))
         if total_cap <= 0:
             raise ValueError("volume budget total cap must be positive")
-        tolerance = float(body.get("tolerance", 0.10))
-        if not 0.0 <= tolerance <= 1.0:
-            raise ValueError("volume budget tolerance must be between 0 and 1")
-        warmup = float(body.get("warmup_estimate_minutes", 5.0))
-        if warmup < 0:
-            raise ValueError("volume budget warm-up estimate must be non-negative")
-        return (
-            band_min, min_sets, max_sets, max_main, set_seconds, per_pattern, total_cap, tolerance,
-            warmup,
-        )
+        return min_sets, max_sets, max_main, per_pattern, total_cap
 
     @classmethod
     def from_document(
         cls,
         raw: Mapping[str, Any] | None,
-        indirect_raw: Mapping[str, Any] | None = None,
+        policies: Mapping[str, Any],
         *,
         source: Path | None = None,
         profile_budget: Mapping[str, Any] | None = None,
-        profile_top_up: Mapping[str, Any] | None = None,
-        patterns_document: Mapping[str, Any] | None = None,
     ) -> BudgetConfig:
-        """Build the budget from an already-parsed volume document.
+        """Build the budget from the core's policies and the merged volume document.
 
-        The core-boundary path uses this: the volume document and the profile overlay are both
-        input, so the engine never reads a file or the settings profile. `load` delegates here so
-        the two paths cannot validate differently.
+        The core resolves the targets, the keys they are counted under, indirect credit, the
+        tolerance and the time estimates. Everything else belongs to the flag-off resolver and
+        is read here until that resolver goes (issue #156): trim, top-up ceilings, compensation,
+        drop, session caps and the accessory minimum.
 
         The document is copied before the profile overlay is merged because the caller's copy may
         be immutable and may be shared with other readers.
         """
-        document = _plain_copy(raw or {})
-        # Ledger membership and order are structural YAML policy. Derive them
-        # from the document before any profile overlay, so a profile may change
-        # target values but cannot add, remove or reorder groups silently.
-        ledger_keys, managed_keys = volume_feature.derive_ledger_keys(document)
-        if profile_budget:
-            _deep_merge(document.setdefault("budget", {}), _plain_copy(profile_budget))
-        body = document.get("budget") or {}
-        top_up = dict(document.get("top_up") or {})
-        if profile_top_up:
-            top_up.update(dict(profile_top_up))
-        if "allow_main_top_up" not in top_up or top_up["allow_main_top_up"] is None:
-            raise ValueError("volume config missing required key: top_up.allow_main_top_up")
-        allow_main_top_up = bool(top_up["allow_main_top_up"])
-        targets, _total, effective_targets, effective_total = cls._parse_targets(
-            body, ledger_keys
-        )
-        direct_total = sum(targets.values())
+        budget, volume = policies["budget"], policies["volume"]
+        body = _plain_copy((raw or {}).get("budget") or {})
+        _deep_merge(body, _plain_copy(profile_budget or {}))
+        managed_keys = tuple(volume["managed_keys"])
         floor = int(body.get("main_lift_floor", 2))
         if floor < 1:
             raise ValueError("volume budget main_lift_floor must be at least 1")
@@ -440,20 +374,18 @@ class BudgetConfig:
             drop_enabled, drop_days, drop_max, drop_minutes, drop_slots,
         ) = cls._parse_drop(body, managed_keys)
         (
-            band_min, min_sets, max_top_up_accessory, max_top_up_main, set_seconds,
-            per_pattern, total_cap, tolerance, warmup,
+            min_sets, max_top_up_accessory, max_top_up_main, per_pattern, total_cap,
         ) = cls._parse_limits(body, managed_keys)
         return cls(
             enabled=bool(body.get("enabled", False)),
             set_accounting=str((body.get("ledger") or {}).get("set_accounting", "hard")),
             indirect_by_group={
-                str(group): {str(target): float(weight) for target, weight in (targets or {}).items()}
-                for group, targets in ((indirect_raw or {}).get("by_group") or {}).items()
+                group: dict(credits) for group, credits in volume["indirect_by_group"].items()
             },
-            weekly_target=targets,
-            weekly_total=direct_total,
-            weekly_target_effective=effective_targets,
-            weekly_total_effective=effective_total,
+            weekly_target=dict(budget["weekly_target"]),
+            weekly_total=sum(budget["weekly_target"].values()),
+            weekly_target_effective=dict(budget["weekly_target_effective"]),
+            weekly_total_effective=sum(budget["weekly_target_effective"].values()),
             main_lift_floor=floor,
             compensation_enabled=comp_enabled,
             compensation_apply=comp_apply,
@@ -467,24 +399,35 @@ class BudgetConfig:
             drop_slots=drop_slots,
             trim_enabled=bool(body.get("trim_enabled", True)),
             top_up_enabled=bool(body.get("top_up_enabled", True)),
-            band_min=band_min,
+            band_min=budget["band_min"],
             min_accessory_sets=min_sets,
-            allow_main_top_up=allow_main_top_up,
+            allow_main_top_up=volume["top_up_allow_main"],
             top_up_max_sets_per_item_accessory=max_top_up_accessory,
             top_up_max_sets_per_item_main=max_top_up_main,
-            set_seconds=set_seconds,
+            set_seconds=budget["set_seconds"],
             session_cap_total=total_cap,
             session_cap_pattern=per_pattern,
-            tolerance=tolerance,
-            warmup_estimate_minutes=warmup,
-            pattern_volume_keys=(
-                pattern_registry.volume_keys_from_document(patterns_document)
-                if patterns_document is not None
-                else {}
-            ),
-            ledger_keys=ledger_keys,
+            tolerance=budget["tolerance"],
+            warmup_estimate_minutes=budget["warmup_estimate_minutes"],
+            pattern_volume_keys=dict(volume["pattern_volume_keys"]),
+            ledger_keys=tuple(volume["ledger_keys"]),
             managed_keys=managed_keys,
             source_path=source or Path(),
+        )
+
+    @classmethod
+    def for_config(
+        cls, config: core_config.CoreConfig, *, volume: str | Path | None = None,
+    ) -> BudgetConfig:
+        """The budget of one resolved configuration, with the files the core read."""
+        raw, source = config_io.load_yaml("volume", volume)
+        overlay = source.with_name("volume.local.yaml")
+        if overlay.is_file():
+            # Copied: the parsed file is shared with every other caller.
+            raw = copy.deepcopy(raw) or {}
+            _deep_merge(raw, config_io.load_yaml("volume_local", overlay)[0] or {})
+        return cls.from_document(
+            raw, config.policies, source=source, profile_budget=config.overrides.get("budget"),
         )
 
     @classmethod
@@ -492,34 +435,13 @@ class BudgetConfig:
         cls, path: str | Path | None = None, *,
         conn=None, on_date: str | None = None,
         profile_budget: Mapping[str, Any] | None = None,
-        profile_top_up: Mapping[str, Any] | None = None,
     ) -> BudgetConfig:
-        """Load the volume budget from config, then apply the stored profile overlay.
-
-        The base document is copied before merges because the parsed YAML is shared. A
-        profile's budget overrides are merged into ``budget`` only; each section is then
-        validated by its parser so a malformed value fails at load, not mid-build.
-        """
-        base_raw, source = config_io.load_yaml("volume", path)
-        # Copied: the profile overrides below are merged into this document, and the parsed
-        # file is shared with every other caller.
-        raw = copy.deepcopy(base_raw) or {}
-        overlay = source.with_name("volume.local.yaml")
-        if overlay.is_file():
-            overlay_raw, _overlay_source = config_io.load_yaml("volume", overlay)
-            _deep_merge(raw, overlay_raw or {})
+        """The budget for a stored profile, for these budget changes, or as shipped."""
         if profile_budget is None and conn is not None and on_date is not None:
-            from strength_coach.settings_profile import budget_overrides
-            profile_budget = budget_overrides(conn, on_date)
-        if profile_top_up is None and conn is not None and on_date is not None:
-            from strength_coach.settings_profile import top_up_overrides
-            profile_top_up = top_up_overrides(conn, on_date)
-        indirect_raw, _indirect_source = config_io.load_optional_yaml("volume_indirect")
-        patterns_raw, _patterns_source = config_io.load_optional_yaml("patterns")
-        return cls.from_document(
-            raw, indirect_raw, source=source, profile_budget=profile_budget,
-            profile_top_up=profile_top_up, patterns_document=patterns_raw or None,
-        )
+            return cls.for_config(core_config.for_connection(conn, on_date))
+        other = Path(path) if path and Path(path) != config_io.document_path("volume") else None
+        changes = {"budget": dict(profile_budget)} if profile_budget else {}
+        return cls.for_config(core_config.for_overrides(changes, volume=other), volume=other)
 
 
 def week_bounds(on_date: str) -> tuple[str, str]:

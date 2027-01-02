@@ -449,7 +449,8 @@ fn scheme_weeks(at: &Node, cycle: Option<i64>, problems: &mut Problems) -> Map<S
         }
         let mut layers = Map::new();
         for (layer, scheme) in plan.entries(problems) {
-            if layer != "main" && layer != "accessory" {
+            // A saved table may hold a layer that nothing reads; it always could.
+            if cycle.is_some() && layer != "main" && layer != "accessory" {
                 scheme.problem(problems, format!("week {name} has unknown layer '{layer}'"));
             }
             layers.insert(layer, scheme.text(problems).into());

@@ -37,6 +37,7 @@ import pandas as pd
 from strength_coach import (
     __version__,
     adherence,
+    core_config,
     history,
     ios_config,
     modalities,
@@ -1407,6 +1408,11 @@ class Handler(BaseHTTPRequestHandler):
         if self._is_database_busy(exc):
             LOGGER.warning("database busy handling %s: %s", where, exc)
             self._database_busy()
+            return
+        if isinstance(exc, core_config.CoreConfigError):
+            # A server fault, never the caller's: the phone must keep its data and try again.
+            LOGGER.error("configuration unusable handling %s: %s", where, exc)
+            self._error(503, str(exc), code=exc.code)
             return
         LOGGER.exception("unhandled %s", where)
         self._error(500, "internal server error")
@@ -6246,8 +6252,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, path.read_bytes(), content_type)
 
     def _settings(self, conn=None) -> dict:
-        drop = volume_settings.load_drop()
-        if conn is not None:
+        if conn is None:
+            drop = volume_settings.load_drop()
+        else:
             day = datetime.date.today().isoformat()
             state = settings_profile.state(conn, day)
             budget = state["budget"]
@@ -6260,7 +6267,7 @@ class Handler(BaseHTTPRequestHandler):
                 "high_band": budget.get("high_band"),
                 "slots": budget.get("drop_slots") or {},
                 "source": "profile" if state.get("profile_id") is not None
-                else drop.get("source"),
+                else volume_settings.source(),
             }
         defaults = settings_registry.snapshot()
         return {
@@ -6300,6 +6307,7 @@ class Handler(BaseHTTPRequestHandler):
             key: value for key, value in state["overrides"].items()
             if key.startswith("volume.")
         }
+        definitions = settings_registry.BY_KEY
         athlete = dict(queries.athlete_profile(conn, as_of=day) or {})
         overlay = paths.config_dir("volume.v1.yaml").with_name("volume.local.yaml")
         budget_overrides = settings_profile.budget_overrides(conn, day)
@@ -6340,8 +6348,7 @@ class Handler(BaseHTTPRequestHandler):
             "budget": cfg.as_config_dict(),
             "policy": policy,
             "policy_help": {
-                key: settings_registry.BY_KEY[key].description
-                for key in policy if key in settings_registry.BY_KEY
+                key: definitions[key].description for key in policy if key in definitions
             },
             "policy_overrides": policy_overrides,
             "athlete": {
@@ -6426,9 +6433,10 @@ class Handler(BaseHTTPRequestHandler):
         budget_patch.pop("weekly_total_effective", None)
         if not isinstance(policy_patch, dict):
             raise FieldError("policy must be an object", {"policy": "must be an object"})
+        definitions = settings_registry.BY_KEY
         unknown = [
             key for key in policy_patch
-            if key not in settings_registry.BY_KEY or not str(key).startswith("volume.")
+            if key not in definitions or not str(key).startswith("volume.")
         ]
         if unknown:
             raise FieldError(
@@ -7237,7 +7245,7 @@ class Handler(BaseHTTPRequestHandler):
         resolved = settings_profile.feature_settings(conn, today)
         local_deloads, local_deload_evaluation = rust_deload.local_state(
             conn, today, config=resolved.deload,
-            injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+            injury_config=resolved.injuries,
         )
         return {
             "today": today,
@@ -7960,9 +7968,7 @@ class Handler(BaseHTTPRequestHandler):
                 {"top_set_intent": "must be off, preferred or required"},
             )
         resolved_settings = settings_profile.feature_settings(conn, for_date)
-        preview_injury_config = resolved_settings.injury_config(
-            injury_signal.InjuryConfig.load()
-        )
+        preview_injury_config = resolved_settings.injuries
         preview_context = deload_feature.DeloadContext(presentation="preview")
         rust_enabled = bool(
             (settings_profile.state(conn, for_date).get("resolved") or {}).get(
@@ -8785,7 +8791,7 @@ class Handler(BaseHTTPRequestHandler):
         resolved = settings_profile.feature_settings(conn, today)
         local_deloads, local_deload_evaluation = rust_deload.local_state(
             conn, today, config=resolved.deload,
-            injury_config=resolved.injury_config(injury_signal.InjuryConfig.load()),
+            injury_config=resolved.injuries,
         )
         return {
             "profile": profile,

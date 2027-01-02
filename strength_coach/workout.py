@@ -19,7 +19,7 @@ from typing import Any, cast
 
 import pandas as pd
 
-from strength_coach import adherence, reconciliation, settings_profile
+from strength_coach import adherence, core_config, reconciliation
 from strength_coach.analytics import core as derived_core
 from strength_coach.analytics import revision as analytics_revision
 from strength_coach.domain import load as load_mod
@@ -3576,10 +3576,7 @@ def _complete(conn, workout: Mapping[str, Any], *, ended: str, duration: float,
     )
     # The dwell counter advances with the durable clean_set rows the materialise step just wrote,
     # once per exercise per training day. See docs/technical/methodology/DWELL-AND-ROTATION.md.
-    profile = settings_profile.latest(conn, str(workout["for_date"]))
-    resolved = settings_profile.resolved_registry(
-        profile["overrides"] if profile else {}
-    )
+    resolved = core_config.for_connection(conn, str(workout["for_date"])).values
     dwell_feature.record_completion(
         conn,
         session_id=workout_id,

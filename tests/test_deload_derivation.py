@@ -286,7 +286,7 @@ def test_local_deload_settings_validate_against_vocabularies():
         resolved = settings_profile.feature_settings(conn, DUE)
         assert resolved.deload.local_scope == "mapped"
         assert resolved.deload.local_scope_confidences == ("strong",)
-        assert resolved.injury_attribution_scope["low_back"] is True
+        assert resolved.injuries.regions["low_back"].attribution_scope_enabled is True
         with pytest.raises(ValueError):
             settings_profile.save(
                 conn,
@@ -306,10 +306,14 @@ def test_local_deload_settings_validate_against_vocabularies():
 
 
 def test_retired_anchor_required_override_is_dropped_on_read():
-    normalised = settings_profile._normalise_overrides(
-        {"deload.scheduled.anchor_required": True, "resolver.enabled": False}
-    )
-    assert normalised == {"resolver.enabled": False}
+    with anchored_store() as store:
+        repositories.append_settings_profile(
+            store.connection, effective_from="2000-01-01",
+            overrides={"deload.scheduled.anchor_required": True, "resolver.enabled": False},
+        )
+        row = settings_profile.latest(store.connection, DUE)
+    assert row is not None
+    assert row["overrides"] == {"resolver.enabled": False}
 
 
 def test_local_deload_settings_have_generic_web_editors():

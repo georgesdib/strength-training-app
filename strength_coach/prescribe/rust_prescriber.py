@@ -259,6 +259,7 @@ def _run_rust_process(
                 "cli_path": path,
                 "exit_code": completed.returncode,
                 "error_detail": detail,
+                "config_errors": _cli_config_errors(stdout),
             },
         )
     try:
@@ -364,6 +365,14 @@ def _cli_error_detail(stdout: str) -> str | None:
         error = decoded["error"]
         return str(error.get("message") or error.get("code") or "") or None
     return None
+
+
+def _cli_config_errors(stdout: str) -> list[dict[str, str]]:
+    """Every configuration problem the core named, by document and key (issue #172)."""
+    try:
+        return list(json.loads(stdout)["error"]["errors"])
+    except (ValueError, KeyError, TypeError):
+        return []
 
 
 def export_document(
@@ -1606,7 +1615,7 @@ def plan_review(
     """The core's vetoes, minutes and intensities for an amended plan (`--plan-only`)."""
     settings = ResolverSettings.load(conn, for_date)
     config = gather.load_config_bundle()
-    ramp = settings_profile.feature_settings(conn, for_date, config=config).warmup
+    ramp = settings_profile.feature_settings(conn, for_date).warmup
     output = _run_rust_process(
         settings.rust_cli_path,
         settings.rust_timeout_seconds,

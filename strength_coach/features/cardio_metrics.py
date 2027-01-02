@@ -22,11 +22,10 @@ from dataclasses import dataclass
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
-from strength_coach import settings_profile, settings_registry
+from strength_coach import core_config
 from strength_coach.store import db
 from strength_coach.store.cardio import hidden_workout_ids
 
-DEFAULT_MAX_HR_BPM = int(settings_registry.BY_KEY["cardio.max_hr_bpm"].default)  # settings-defaults.v1.yaml; a profile override wins at read time
 MET_BANDS = (3.0, 6.0)  # WHO: moderate 3-6 METs, vigorous above 6
 HR_BANDS = (0.64, 0.76)  # share of HRmax: light / moderate / vigorous
 ZONES = ("light", "moderate", "vigorous")
@@ -57,12 +56,10 @@ def configured_max_hr(conn, *, on_date: str | None = None) -> int:
     resolve a different profile version around midnight than the calendar windows use.
     """
     day = _as_of_date(on_date).isoformat()
-    profile = settings_profile.latest(conn, day)
-    overrides = profile["overrides"] if profile else {}
-    return int(settings_profile.resolved_registry(overrides)["cardio.max_hr_bpm"])
+    return int(core_config.for_connection(conn, day).values["cardio.max_hr_bpm"])
 
 
-def classify_hr(heart_rate: float | None, max_hr: int = DEFAULT_MAX_HR_BPM) -> str | None:
+def classify_hr(heart_rate: float | None, max_hr: int) -> str | None:
     if heart_rate is None or heart_rate <= 0:
         return None
     share = heart_rate / max_hr
@@ -72,7 +69,7 @@ def classify_hr(heart_rate: float | None, max_hr: int = DEFAULT_MAX_HR_BPM) -> s
 
 
 def classify(
-    workout: dict[str, Any], average_hr: float | None, *, max_hr: int = DEFAULT_MAX_HR_BPM,
+    workout: dict[str, Any], average_hr: float | None, *, max_hr: int,
 ) -> tuple[str | None, str | None]:
     """Return (zone, tier); zone is None when the workout cannot be classified."""
     zone = classify_met(workout.get("avg_mets"))
@@ -181,7 +178,7 @@ def hr_values_for(conn, workout_ids: list[str]) -> dict[str, list[tuple[float, f
     return values
 
 
-def classification_rows(conn, *, max_hr: int = DEFAULT_MAX_HR_BPM) -> list[dict[str, Any]]:
+def classification_rows(conn, *, max_hr: int) -> list[dict[str, Any]]:
     """Classify every workout once, using the series mean only where Apple supplied no average.
 
     The fallback mean is computed from workout-interval samples only. Recovery-tail samples are
@@ -241,7 +238,7 @@ def invalidate_classification(conn) -> None:
     )
 
 
-def rebuild_classification(conn, *, max_hr: int = DEFAULT_MAX_HR_BPM) -> int:
+def rebuild_classification(conn, *, max_hr: int) -> int:
     """Replace the cache from source. Idempotent; safe to run on every import."""
     rows = classification_rows(conn, max_hr=max_hr)
     now = dt.datetime.now(dt.UTC).isoformat()
@@ -273,7 +270,7 @@ def rebuild_classification(conn, *, max_hr: int = DEFAULT_MAX_HR_BPM) -> int:
     return len(rows)
 
 
-def cache_is_stale(conn, *, max_hr: int = DEFAULT_MAX_HR_BPM) -> bool:
+def cache_is_stale(conn, *, max_hr: int) -> bool:
     """True when the cache is absent or the workout corpus has changed since it was built.
 
     Presence of the state marker is the ingestion signal: adding heart-rate samples for an
@@ -297,7 +294,7 @@ def cache_is_stale(conn, *, max_hr: int = DEFAULT_MAX_HR_BPM) -> bool:
 _REBUILD_LOCK = threading.Lock()
 
 
-def ensure_classification(conn, *, max_hr: int = DEFAULT_MAX_HR_BPM) -> None:
+def ensure_classification(conn, *, max_hr: int) -> None:
     """Rebuild the cache at most once when several requests observe the same stale corpus."""
     if not cache_is_stale(conn, max_hr=max_hr):
         return
@@ -588,7 +585,7 @@ class ZoneIntegration:
 
 def integrate_zone_minutes(
     series: list[tuple[float, float]], *, started_at: str, ended_at: str,
-    max_hr: int = DEFAULT_MAX_HR_BPM,
+    max_hr: int,
 ) -> ZoneIntegration | None:
     """Elapsed-time integration of adjacent heart-rate samples, clipped to the workout.
 
@@ -633,7 +630,7 @@ def integrate_zone_minutes(
 
 def sample_zone_minutes(
     series: list[tuple[float, float]], *, started_at: str, ended_at: str,
-    max_hr: int = DEFAULT_MAX_HR_BPM,
+    max_hr: int,
 ) -> ZoneIntegration | None:
     """Integrated zone minutes for one workout, or None when its series is not eligible.
 
