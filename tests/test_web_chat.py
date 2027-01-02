@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import threading
 import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import serving
 from intelligence_support import enabled_config
 
 from strength_coach.agents.client import LLMResponse
@@ -37,14 +37,8 @@ def web(tmp_path: Path, monkeypatch):
         intelligence_config, "load_config", lambda path=None: enabled_config()
     )
     httpd = server.create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         yield f"http://127.0.0.1:{httpd.server_address[1]}", path
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def test_chat_returns_labelled_estimates(web, monkeypatch):

@@ -3,16 +3,11 @@
 With `rust_resolver.enabled` on, Python must not prescribe a workout and must not change one
 the Rust core prescribed. Two kinds of test pin that:
 
-* D1, guard: the Python decision functions of one #157 item are replaced with functions that
-  record the call and raise, then a web, phone-worker or CLI operation runs.
+* D1, guard: the Python functions that make those decisions are replaced with functions
+  that record the call and raise, then each web, phone-worker, CLI and change path runs.
 * D2, pass-through: every prescribed value in the saved plan equals the core output.
 
-Today's failures are `xfail(strict=True)` and name their #157 item, so a fix that lands
-without removing its mark fails CI. Each mark accepts only `PythonDecided`, so a test that
-breaks for any other reason still fails.
-
-A new path or item goes into `PATHS` / `GUARDS`; `test_every_guard_has_a_target` and the
-xfail table keep the matrix honest.
+A new path goes into `PATHS`, a new decision into `GUARDS`.
 """
 
 from __future__ import annotations
@@ -22,7 +17,7 @@ import json
 import sqlite3
 import sys
 import uuid
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -408,25 +403,6 @@ ITEM_PATHS: dict[str, tuple[str, ...]] = {
     "C3-builder-warmups": BUILD_PATHS,
 }
 
-# (item, path) pairs that fail today. Delete a row in the same change that fixes it.
-KNOWN_FAILURES: dict[str, tuple[str, ...]] = {}
-
-
-def _params(items: Sequence[str]) -> list[Any]:
-    return [
-        pytest.param(
-            item, path, id=f"{item}-{path}",
-            marks=_xfail(item) if path in KNOWN_FAILURES.get(item, ()) else (),
-        )
-        for item in items
-        for path in ITEM_PATHS.get(item, tuple(PATHS))
-    ]
-
-
-def _xfail(item: str) -> pytest.MarkDecorator:
-    """Today's failure of one #157 item; strict, so a fix must delete the mark."""
-    return pytest.mark.xfail(strict=True, raises=PythonDecided, reason=f"#157 {item}")
-
 
 def test_every_guard_has_a_target():
     """A renamed function must not turn its guard into a no-op."""
@@ -435,22 +411,26 @@ def test_every_guard_has_a_target():
             assert callable(getattr(module, name)), f"{item}: {module.__name__}.{name}"
 
 
-@pytest.mark.parametrize(("item", "path"), _params(tuple(GUARDS)))
-def test_python_does_not_decide(world, monkeypatch, item, path):
+@pytest.mark.parametrize("path", PATHS)
+def test_python_does_not_decide(world, monkeypatch, path):
+    """One build or change per path, with every guard that applies to it in place."""
     run = PATHS[path](world)
     calls: list[str] = []
 
-    def guard(name: str) -> Callable[..., Any]:
+    def guard(label: str) -> Callable[..., Any]:
         def refuse(*_args: Any, **_kwargs: Any) -> Any:
             caller = sys._getframe(1)
-            calls.append(f"{name} <- {caller.f_code.co_name}:{caller.f_lineno}")
-            raise PythonDecided(name)
+            calls.append(f"{label} <- {caller.f_code.co_name}:{caller.f_lineno}")
+            raise PythonDecided(label)
 
         return refuse
 
     engine.clear_prescription_cache()
-    for module, name in GUARDS[item]:
-        monkeypatch.setattr(module, name, guard(f"{module.__name__}.{name}"))
+    for item, targets in GUARDS.items():
+        if path in ITEM_PATHS.get(item, PATHS):
+            for module, name in targets:
+                label = f"{item}: {module.__name__}.{name}"
+                monkeypatch.setattr(module, name, guard(label))
     # An adapter may catch the guard's exception and report its own, so the record of the
     # call is what decides. Any other failure is a real one and is re-raised.
     try:
@@ -458,8 +438,7 @@ def test_python_does_not_decide(world, monkeypatch, item, path):
     except Exception:
         if not calls:
             raise
-    if calls:
-        raise PythonDecided(f"{item} on {path}: {sorted(set(calls))}")
+    assert not calls, f"Python decided on {path}: {sorted(set(calls))}"
 
 
 # ---------------------------------------------------------------------------

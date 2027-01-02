@@ -6,6 +6,7 @@ from dataclasses import replace
 
 import pandas as pd
 import pytest
+from conftest import serving
 
 from strength_coach.features import recovery_guard
 
@@ -268,7 +269,6 @@ def test_cli_guard_status_honours_the_profile_override(tmp_path, capsys) -> None
 
 def test_web_guard_status_honours_the_profile_override(tmp_path) -> None:
     import json
-    import threading
     import urllib.request
 
     from strength_coach.web.server import create_server
@@ -276,9 +276,7 @@ def test_web_guard_status_honours_the_profile_override(tmp_path) -> None:
     path = tmp_path / "coach.db"
     _seed_overridden_guard_db(path)
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         url = (
             f"http://127.0.0.1:{httpd.server_address[1]}"
             "/api/recovery-guard?date=2024-01-03"
@@ -286,9 +284,5 @@ def test_web_guard_status_honours_the_profile_override(tmp_path) -> None:
         with urllib.request.urlopen(url) as response:
             assert response.status == 200
             payload = json.loads(response.read().decode())
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
     assert payload["status"] == "recent"
     assert payload["guard_until"] == "2024-01-05"

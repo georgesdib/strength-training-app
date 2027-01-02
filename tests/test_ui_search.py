@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import re
-import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 import pytest
+from conftest import serving
 
 from strength_coach import settings_registry
 from strength_coach.store import db
@@ -158,14 +158,8 @@ def web(tmp_path):
     path = tmp_path / "coach.db"
     db.Store(path).close()
     httpd = server.create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def test_search_endpoint_returns_targets(web):

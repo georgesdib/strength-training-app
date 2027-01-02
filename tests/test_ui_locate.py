@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-import threading
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
 
 import pytest
+from conftest import serving
 
 from strength_coach.agents.client import LLMResponse
 from strength_coach.intelligence.knowledge import retrieval
@@ -98,14 +98,8 @@ def web(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "build_client", lambda settings=None: FakeClient())
     monkeypatch.setattr(retrieval, "search", lambda *args, **kwargs: [])
     httpd = server.create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         yield f"http://127.0.0.1:{httpd.server_address[1]}", path
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def _locate(base, payload):

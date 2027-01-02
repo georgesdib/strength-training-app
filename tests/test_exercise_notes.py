@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import json
 import shutil
-import threading
 import time
 import urllib.error
 import urllib.request
 
 import pytest
-from conftest import make_training
+from conftest import make_training, serving
 
 from strength_coach.store import db, exercise_notes, importer
 from strength_coach.utils import exercises, paths
@@ -177,10 +176,8 @@ def test_web_exercise_editor_saves_the_note(tmp_path, monkeypatch):
     )
     store.close()
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
-    try:
+    with serving(httpd):
         status, catalog = _web_request(base, "/api/exercises/catalog")
         assert status == 200
         assert next(r for r in catalog["entities"] if r["id"] == "competition_squat")["note"] == ""
@@ -206,7 +203,3 @@ def test_web_exercise_editor_saves_the_note(tmp_path, monkeypatch):
         })
         assert status == 200
         assert next(r for r in cleared["entities"] if r["id"] == "competition_squat")["note"] == ""
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)

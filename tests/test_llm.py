@@ -10,10 +10,10 @@ The claims under test:
 from __future__ import annotations
 
 import json
-import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+from conftest import serving
 
 from strength_coach.agents import (
     LLMConfigError,
@@ -156,19 +156,13 @@ class _Handler(BaseHTTPRequestHandler):
 
 def test_openai_client_speaks_chat_completions():
     server = HTTPServer(("127.0.0.1", 0), _Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(server):
         client = OpenAICompatibleClient(
             model="test-model",
             base_url=f"http://127.0.0.1:{server.server_port}/v1",
             api_key="sk-test",
         )
         response = client.complete("hello", system="be brief")
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
     assert response.text == "ready"
     assert response.tokens == 7

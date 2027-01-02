@@ -6,13 +6,12 @@ import asyncio
 import datetime as dt
 import json
 import sqlite3
-import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 import pytest
-from conftest import make_training
+from conftest import make_training, serving
 from intelligence_support import enabled_config, service
 
 from strength_coach import workout
@@ -191,9 +190,7 @@ def weekly_server(tmp_path, monkeypatch):
     seed(store.connection)
     store.close()
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         store = db.Store(path)
         minted = ios_devices.mint_pairing_code(store.connection)
         store.close()
@@ -206,10 +203,6 @@ def weekly_server(tmp_path, monkeypatch):
         with urllib.request.urlopen(request, timeout=10) as response:
             token = json.loads(response.read().decode("utf-8"))["token"]
         yield {"base": f"http://127.0.0.1:{httpd.server_address[1]}", "token": token}
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def test_rest_route_returns_the_envelope(weekly_server):

@@ -9,13 +9,12 @@ import shutil
 import sqlite3
 import subprocess
 import tarfile
-import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 import pytest
-from conftest import make_training
+from conftest import make_training, serving
 
 from strength_coach.store import db, importer
 from strength_coach.web import database_transfer
@@ -128,14 +127,8 @@ class FakeController:
 @contextlib.contextmanager
 def _running(db_path: Path):
     httpd = create_server(db_path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def _get(base: str, path: str) -> tuple[int, bytes, dict[str, str]]:

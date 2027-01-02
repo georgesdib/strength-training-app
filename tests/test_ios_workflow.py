@@ -18,7 +18,7 @@ import urllib.request
 import uuid
 
 import pytest
-from conftest import make_training
+from conftest import make_training, serving, stopping_dispatcher
 
 from strength_coach import ios_config
 from strength_coach.features.deload import DeloadDecision
@@ -51,25 +51,22 @@ def ios(tmp_path):
     store.close()
 
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with _idle_afterwards(), serving(httpd):
         yield {
             "base": f"http://127.0.0.1:{httpd.server_address[1]}",
             "path": path,
             "today": today,
             "server": httpd,
         }
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
-        # The dispatcher is a per-process singleton; stop it so the next test's temporary
-        # database does not inherit a worker watching a deleted file.
-        ios_plan_worker.stop_dispatcher()
-        # A build that outlives the dispatcher join keeps the process-global CPU slot. Wait
-        # for it, or the next test in this worker can time out in `_hold_cpu_slot`.
-        _wait_for_cpu_slot_idle()
+
+
+@contextlib.contextmanager
+def _idle_afterwards():
+    with stopping_dispatcher():
+        yield
+    # A build that outlives the dispatcher join keeps the process-global CPU slot. Wait
+    # for it, or the next test in this worker can time out in `_hold_cpu_slot`.
+    _wait_for_cpu_slot_idle()
 
 
 def _request_full(base, path, *, method="GET", payload=None, token=None,
@@ -3124,8 +3121,23 @@ def _wait_for_bundle(ios, token, *, timeout=40.0):
             return body
         assert status == 503, body
         assert body["code"] in {"bundle_building", "bundle_unavailable"}, body
-        time.sleep(0.2)
+        time.sleep(0.05)
     raise AssertionError("the reference bundle did not become available")
+
+
+def _wait_for_rebuild(ios, token, previous_as_of, *, timeout=40.0):
+    """The first bundle newer than `previous_as_of`.
+
+    Judged from the response alone: the old bundle is served while a rebuild runs, so
+    server-side state read afterwards may already describe the next one.
+    """
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        body = _wait_for_bundle(ios, token)
+        if body["as_of"] != previous_as_of and not body["stale"]:
+            return body
+        time.sleep(0.05)
+    raise AssertionError("the reference bundle was not rebuilt")
 
 
 def _small_taxonomy(monkeypatch, count=2):
@@ -3202,16 +3214,7 @@ def test_the_reference_bundle_is_one_download(ios, monkeypatch):
         headers={"If-None-Match": chr(34) + bundle["as_of"] + chr(34)},
     )
     assert status != 304, "a stale bundle is never reported as unchanged"
-    deadline = time.time() + 40
-    rebuilt = bundle
-    while time.time() < deadline:
-        status, candidate = _request(
-            ios["base"], "/api/ios/v1/reference-bundle", token=token
-        )
-        if status == 200 and service.last_rebuilt == 1:
-            rebuilt = candidate
-            break
-        time.sleep(0.2)
+    rebuilt = _wait_for_rebuild(ios, token, bundle["as_of"])
     assert service.last_rebuilt == 1, "only the trained exercise's entry is rebuilt"
     assert rebuilt["entries"][kept] == bundle["entries"][kept]
 
@@ -3249,16 +3252,7 @@ def test_the_reference_bundle_is_one_download(ios, monkeypatch):
     # A second change, then a second delta from the first delta's own token: the baseline must
     # still resolve, or every other refresh re-downloads the library.
     log_set(3, kept)
-    deadline = time.time() + 40
-    second = rebuilt
-    while time.time() < deadline:
-        status, candidate = _request(
-            ios["base"], "/api/ios/v1/reference-bundle", token=token
-        )
-        if status == 200 and candidate["as_of"] != rebuilt["as_of"]:
-            second = candidate
-            break
-        time.sleep(0.2)
+    second = _wait_for_rebuild(ios, token, rebuilt["as_of"])
     assert second["as_of"] != rebuilt["as_of"], "the second change rebuilt the bundle"
 
     since = urllib.parse.quote(delta["as_of"], safe="")

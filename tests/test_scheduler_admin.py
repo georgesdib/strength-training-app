@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import threading
 import urllib.error
 import urllib.request
 from zoneinfo import ZoneInfo
 
 import pytest
+from conftest import serving
 
 from strength_coach.scheduling import jobs as scheduling_jobs
 from strength_coach.scheduling import settings as schedule_settings
@@ -29,14 +29,8 @@ def server_path(tmp_path):
 @pytest.fixture
 def server(server_path):
     httpd = create_server(server_path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def _get(base: str, path: str) -> tuple[int, str]:

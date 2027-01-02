@@ -18,7 +18,7 @@ from urllib.parse import quote, urlparse
 
 import pytest
 import yaml
-from conftest import make_training
+from conftest import make_training, serving
 
 from strength_coach import settings_profile
 from strength_coach.store import db, importer, repositories
@@ -53,14 +53,8 @@ def server(tmp_path):
     store.close()
 
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 
@@ -98,14 +92,8 @@ def vbt_server(tmp_path):
     store.close()
 
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 @pytest.fixture
@@ -132,14 +120,8 @@ def rust_vbt_server(tmp_path):
     store.close()
 
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         yield f"http://127.0.0.1:{httpd.server_address[1]}"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def get(base: str, path: str) -> tuple[int, str]:
@@ -961,7 +943,6 @@ def test_the_programme_horizon_is_bounded(server):
 
 
 def test_only_one_programme_job_runs(monkeypatch, server):
-    import threading
 
     from strength_coach.web import server as web_server
 

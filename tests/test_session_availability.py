@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import json
-import threading
 import urllib.error
 import urllib.request
 
 import pytest
-from conftest import make_training
+from conftest import make_training, serving
 
 from strength_coach import settings_profile
 from strength_coach.features import injury_signal
@@ -397,10 +396,8 @@ def test_resolver_preview_returns_409_with_reasons(tmp_path):
     _seed(store.connection, block_mains=True)
     store.close()
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
-    try:
+    with serving(httpd):
         request = urllib.request.Request(
             base + "/api/resolver/preview",
             data=json.dumps({"date": DAY, "session_type": "auto"}).encode(),
@@ -414,6 +411,3 @@ def test_resolver_preview_returns_409_with_reasons(tmp_path):
         assert set(body["reasons"]) == set(schedule.SESSION_TYPES)
         assert body["suggestions"]
         raised.value.close()
-    finally:
-        httpd.shutdown()
-        httpd.server_close()

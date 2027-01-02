@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import json
-import threading
 import urllib.request
 
-from conftest import make_training
+from conftest import make_training, serving
 
 from strength_coach.store import db, importer
 from strength_coach.web.server import create_server
@@ -39,10 +38,8 @@ def test_reviews_endpoint_completes_a_periodic_task(tmp_path):
     )
     store.close()
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
-    try:
+    with serving(httpd):
         before = _get(base, "/api/reviews?date=2024-01-15")
         task = next(t for t in before["tasks"] if t["key"] == "fatigue_signals")
         assert task["status"] == "due"
@@ -52,7 +49,3 @@ def test_reviews_endpoint_completes_a_periodic_task(tmp_path):
         })
         task = next(t for t in after["tasks"] if t["key"] == "fatigue_signals")
         assert task["status"] == "not_due"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)

@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as dt
 import json
 import shutil
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -13,7 +12,7 @@ import uuid
 from types import SimpleNamespace
 
 import pytest
-from conftest import make_training
+from conftest import make_training, serving, stopping_dispatcher
 
 from strength_coach import ios_config, plan_validity, settings_profile
 from strength_coach.features import breaks
@@ -428,20 +427,13 @@ def http_ios(tmp_path):
         )
         code = ios_devices.mint_pairing_code(opened.connection)["code"]
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
-    try:
+    with stopping_dispatcher(), serving(httpd):
         status, body = _request(base, "/api/ios/v1/pair", method="POST",
                                 payload={"code": code, "label": "iPhone"})
         assert status == 200, body
         yield {"base": base, "path": path, "token": body["token"],
                "device": body["device"], "today": today}
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
-        ios_plan_worker.stop_dispatcher()
 
 
 def _wait_ready(http_ios, timeout=60.0):

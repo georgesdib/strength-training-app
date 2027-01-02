@@ -13,14 +13,13 @@ import threading
 import urllib.request
 import uuid
 
-from conftest import make_training
+from conftest import make_training, serving
 
 from strength_coach import settings_profile
 from strength_coach.store import db, importer, ios_devices, ios_workflow, repositories
 from strength_coach.web import ios_plan_worker
 from strength_coach.web.server import create_server
 
-TODAY = datetime.date.today().isoformat()
 BLOCKED = (
     "squat", "hinge", "horizontal_push", "horizontal_pull",
     "vertical_push", "vertical_pull",
@@ -28,10 +27,13 @@ BLOCKED = (
 
 
 def _seed(path, *, max_session_minutes=60):
+    # Read now, not at import: the worker refuses a request from an earlier server date,
+    # and a run that starts before midnight reaches this test after it.
+    today = datetime.date.today().isoformat()
     rows = [
-        {"Date": TODAY, "Exercise": "Competition Squat", "Weight_Used": "140",
+        {"Date": today, "Exercise": "Competition Squat", "Weight_Used": "140",
          "RIR": "2", "Reps_Done": "3"},
-        {"Date": TODAY, "Exercise": "Competition Bench Press", "Weight_Used": "100",
+        {"Date": today, "Exercise": "Competition Bench Press", "Weight_Used": "100",
          "RIR": "2", "Reps_Done": "5"},
     ]
     training = make_training(rows)
@@ -42,17 +44,17 @@ def _seed(path, *, max_session_minutes=60):
             training_sha256=importer.sha256_frame(training),
         )
         repositories.append_athlete_profile(
-            store.connection, effective_from=TODAY, sessions_per_week_target=3,
+            store.connection, effective_from=today, sessions_per_week_target=3,
             max_session_minutes=max_session_minutes
         )
         settings_profile.save(
             store.connection, set_values={"resolver.enabled": True},
-            resolver_enable_confirmed=True, effective_from=TODAY,
+            resolver_enable_confirmed=True, effective_from=today,
         )
         # Every main lift is blocked, so the scheduler cannot offer any family.
         repositories.append_athlete_constraint(
             store.connection, kind="contraindication", region="shoulder",
-            severity="hard_exclude", forbidden_patterns=list(BLOCKED), since=TODAY,
+            severity="hard_exclude", forbidden_patterns=list(BLOCKED), since=today,
         )
         code = ios_devices.mint_pairing_code(store.connection)["code"]
         device = ios_devices.pair(store.connection, code=code, label="Test iPhone")
@@ -63,7 +65,7 @@ def _seed(path, *, max_session_minutes=60):
             execution_id=str(uuid.uuid4()),
             device_id=device["device"]["device_id"],
             pairing_device_id=device["device"]["device_id"],
-            for_date=TODAY,
+            for_date=today,
             requested_session_type="auto",
             settings={"session_type": "auto"},
             build_inputs={},
@@ -101,20 +103,14 @@ def test_worker_builds_an_accessory_fallback_when_no_session_is_available(tmp_pa
     assert plan["notes"]["injury_modified"]["fallback"] == "accessory_only"
 
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
-    try:
+    with serving(httpd):
         token = device["token"]
         current = _get(base, "/api/ios/v1/plans/current", token)
         assert current["status"] == "ready"
 
         today = _get(base, "/api/ios/v1/today", token)
         assert today["plan"]["status"] == "ready"
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def test_worker_caps_accessory_fallback_target_by_profile_maximum(tmp_path):

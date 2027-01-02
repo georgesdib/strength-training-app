@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import threading
 import urllib.request
 
 import pytest
-from conftest import make_training
+from conftest import make_training, serving
 
 from strength_coach.analytics import (
     FamilySpec,
@@ -289,19 +288,13 @@ def test_status_endpoint_reports_the_revision(tmp_path):
     handle.close()
 
     httpd = create_server(path, "127.0.0.1", 0)
-    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    thread.start()
-    try:
+    with serving(httpd):
         base = f"http://127.0.0.1:{httpd.server_address[1]}"
         with urllib.request.urlopen(base + "/api/analytics/status") as response:
             payload = json.loads(response.read().decode())
         assert response.status == 200
         assert payload["revision"] == 1
         assert payload["families"] == []
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        thread.join(timeout=5)
 
 
 def test_ready_cache_memoises_one_family(monkeypatch):

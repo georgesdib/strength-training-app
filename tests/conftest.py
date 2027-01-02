@@ -10,10 +10,12 @@ Tests fall into two groups:
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sqlite3
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 import pytest
@@ -42,6 +44,40 @@ def _disk_backed_pytest_tmp() -> Path | None:
     except OSError:
         return None
     return root if os.access(root, os.W_OK) else None
+
+
+@contextlib.contextmanager
+def serving(httpd):
+    """Run an HTTP server on a thread for the block, then shut it down.
+
+    `shutdown()` waits for the serve loop's next poll. At the default 0.5 s that was about
+    half a second of idle teardown in every server test.
+    """
+    thread = threading.Thread(
+        target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+    )
+    thread.start()
+    try:
+        yield
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)
+
+
+@contextlib.contextmanager
+def stopping_dispatcher():
+    """Stop the per-process iOS plan dispatcher, so the next test does not inherit one
+    watching a temporary database that has been deleted.
+
+    List it before `serving`, so the server stops first.
+    """
+    from strength_coach.web import ios_plan_worker
+
+    try:
+        yield
+    finally:
+        ios_plan_worker.stop_dispatcher()
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -100,6 +136,20 @@ def fast_test_migrations():
     finally:
         db.migrate = original
         source.close()
+
+
+@pytest.fixture(autouse=True)
+def no_background_doc_refresh(monkeypatch):
+    """Keep UI saves in tests from rewriting the checkout's generated docs.
+
+    A save starts a thread that regenerates the real files half a second later, by which
+    time another test may have swapped in a fake input. That rewrote
+    `EXERCISE-DEMANDS.md` and failed the catalogue tests running beside it. A test that
+    checks a save schedules the refresh replaces this with its own recorder.
+    """
+    from strength_coach.web import server
+
+    monkeypatch.setattr(server, "_schedule_generated_doc_refresh", lambda: None)
 
 
 @pytest.fixture(autouse=True)
