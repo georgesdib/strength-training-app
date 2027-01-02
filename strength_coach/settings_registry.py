@@ -1,5 +1,7 @@
 """7a settings registry: definitions plus a read-only config snapshot.
 
+The definitions are the document `config/settings-registry.v1.yaml`.
+
 This is the contract layer, not the profile store. Most values still come from the existing
 YAML files; profile-backed settings are defined here and their defaults come from the committed
 `config/settings-defaults.v1.yaml`, with user overrides held in the append-only settings profile.
@@ -9,7 +11,7 @@ schema.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -108,18 +110,10 @@ class SettingDefinition:
             raise ValueError(f"{self.key} must be <= {self.maximum:g}")
 
 
-def _d(key, group, label, kind, default, source, classification, description, **kwargs):
-    return SettingDefinition(
-        key=key, group=group, label=label, kind=kind, default=default, source=source,
-        classification=classification, description=description, **kwargs,
-    )
-
-
 def _load_adjustment_values(config: LoadAdjustmentConfig) -> dict[str, Any]:
     """Flatten the thresholds `load_adjustment` block to registry keys.
 
-    One flattening for the definition defaults and the snapshot, so
-    the two cannot drift; every value comes from the YAML loader
+    Every value comes from the YAML loader
     (`LoadAdjustmentConfig`), never a literal here.
     """
     return {
@@ -153,7 +147,7 @@ def _injury_values(config: InjuryConfig) -> dict[str, Any]:
 
     `None` values mark the missing-file empty config; registering a
     literal fallback would invent policy, so a missing value fails
-    while the definitions/snapshot are built (issue #96, #98 PR 2).
+    while the snapshot is built (issue #96, #98 PR 2).
     The structural keys (flare boundary, back-flare region) are
     profile-overridable from the web UI at the owner's request; YAML
     remains the default source. Ceiling values reach both prescription
@@ -188,670 +182,134 @@ def _injury_values(config: InjuryConfig) -> dict[str, Any]:
     }
 
 
-def _definitions() -> tuple[SettingDefinition, ...]:
-    """Return the declarative registry of every editable setting.
-
-    Each entry names its key, UI group, type, default, owning config file and guard class.
-    The order is the UI order. This is a data table, deliberately not split: a reader can
-    scan every key and its default in one place, and the guard class is what prevents an
-    unsafe category from being edited freely.
-
-    Deload-prescription, MRV-cap and landmark defaults derive from
-    their YAML documents (issue #96 owner audit): no literal default
-    remains for those keys, and a missing YAML key fails fast while
-    the definitions are built.
-    """
-    deload = DeloadConfig.load()
-    volume = VolumeConfig.load()
-    # Load-adjustment + injury-ceiling defaults derive from their YAML
-    # loaders (issue #96 PR A keys, registered for the settings panel):
-    # no literal default, and a missing YAML key fails fast here.
-    load_adjustment = _load_adjustment_values(LoadAdjustmentConfig.load())
-    # e1RM rep-cap defaults derive from the thresholds YAML loader:
-    # no literal default, a missing key fails fast here.
-    thresholds_defaults = Thresholds.load()
-    injury_config = InjuryConfig.load()
-    injury_ceiling = _injury_values(injury_config)
-    items = [
-        _d("undulation.enabled", "DUP", "DUP enabled", "bool", True,
-           "templates/undulation.v1.yaml", "prescription_policy",
-           "Use the weekly rep-scheme cycle."),
-        _d("undulation.cycle_weeks", "DUP", "DUP cycle weeks", "int", 4,
-           "templates/undulation.v1.yaml", "prescription_policy",
-           "Length of the weekly cycle.", minimum=1, maximum=12),
-        _d("undulation.weeks", "DUP", "DUP scheme table", "table", {},
-           "templates/undulation.v1.yaml", "prescription_policy",
-           "Weekly scheme assignment data."),
-        _d("undulation.maximal_hinge_allowed", "DUP", "Allow maximal hinge",
-           "bool", False, "templates/schemes.v1.yaml", "prescription_policy",
-           "Allow the maximal scheme on hinge lifts; default keeps the back-history exclusion."),
-        _d("spinal.override", "Spinal", "Spinal cap, costs and band factors", "table", {},
-           "rules/programme.v1.yaml", "guarded_safety",
-           "Guarded weekly cap, per-exercise costs and set/intensity band factors for PRG-SPINE-001 (scaled spinal unit). The deload trigger reads this cap on the Rust resolver only; flag-off deload evaluation uses the rule-document cap."),
-        _d("cardio.max_hr_bpm", "Cardio", "Maximum heart rate (HRmax)", "int", _profile_default("cardio.max_hr_bpm"),
-           "settings-defaults.v1.yaml", "display",
-           "Athlete maximum used as the denominator for percent-HRmax classification; 200 is the "
-           "observed default. Changing it reclassifies existing cardio history.",
-           minimum=120, maximum=250),
-        # Every deload default derives from deload.v1.yaml (issue #125): the
-        # document is required policy, fail-fast, with no literal default here.
-        _d("deload.enabled", "Deload", "Deload enabled", "bool", bool(deload.enabled),
-           "deload.v1.yaml", "prescription_policy",
-           "Master deload switch. Off: no scheduled, spinal or local deload is "
-           "derived or suggested in either prescription path."),
-        _d("deload.scheduled.enabled", "Deload", "Scheduled deload", "bool",
-           bool(deload.scheduled_enabled),
-           "deload.v1.yaml", "prescription_policy",
-           "Use the block-week schedule. The schedule always anchors on the "
-           "declared block start; there is no anchor-free schedule."),
-        _d("deload.scheduled.every_weeks", "Deload", "Scheduled every weeks", "int",
-           int(deload.every_weeks),
-           "deload.v1.yaml", "prescription_policy", "Scheduled deload interval.",
-           minimum=1, maximum=52),
-        _d("deload.reactive.enabled", "Deload", "Reactive deload", "bool",
-           bool(deload.reactive_enabled),
-           "deload.v1.yaml", "prescription_policy",
-           "Use reactive triggers (spinal overload and local region flares)."),
-        _d("deload.reactive.consecutive_weeks", "Deload", "Reactive weeks", "int",
-           int(deload.reactive_weeks),
-           "deload.v1.yaml", "prescription_policy",
-           "Consecutive over-cap weeks needed for a reactive deload.",
-           minimum=1, maximum=8),
-        _d("deload.reactive.consecutive_flares", "Deload", "Reactive flares", "int",
-           int(deload.reactive_flares),
-           "deload.v1.yaml", "prescription_policy",
-           "Consecutive flares needed for a reactive deload.",
-           minimum=1, maximum=8),
-        _d("deload.reactive.local.enabled", "Deload", "Local reactive deload", "bool",
-           bool(deload.local_enabled),
-           "deload.v1.yaml", "prescription_policy",
-           "Use the region-scoped local trigger. Off: only the spinal reactive "
-           "trigger and the schedule can deload."),
-        _d("deload.reactive.local.scope", "Deload", "Local deload scope", "str",
-           str(deload.local_scope),
-           "deload.v1.yaml", "prescription_policy",
-           "attributed narrows a local deload to the lift(s) named on the "
-           "qualifying flare readings when usable; mapped always uses the "
-           "region map. A region with attribution scope off keeps the map "
-           "either way.",
-           choices=("attributed", "mapped")),
-        _d("deload.reactive.local.lookback_days", "Deload", "Local lookback days",
-           "int", int(deload.local_lookback_days),
-           "deload.v1.yaml", "prescription_policy",
-           "How far back a flaring exposure still counts toward a local deload.",
-           minimum=1, maximum=90),
-        _d("deload.reactive.local.scope_confidences", "Deload",
-           "Attribution scope confidences", "list",
-           list(deload.local_scope_confidences),
-           "deload.v1.yaml", "prescription_policy",
-           "JSON list of attribution confidences (possible, likely, strong) "
-           "that may narrow a local deload to the named lift. Narrowing needs "
-           "the lift in the region map and fresh evidence as well."),
-        _d("deload.prescription.set_reduction", "Deload", "Set reduction", "int", int(deload.set_reduction),
-           "deload.v1.yaml", "prescription_policy", "Sets removed per item on deload.",
-           minimum=0, maximum=4),
-        _d("deload.prescription.minimum_sets_per_item", "Deload", "Minimum sets", "int", int(deload.minimum_sets),
-           "deload.v1.yaml", "prescription_policy", "Deload set floor.",
-           minimum=1, maximum=8),
-        _d("deload.prescription.include_essential", "Deload", "Include essential", "bool", bool(deload.include_essential),
-           "deload.v1.yaml", "prescription_policy", "Apply deload sets to main lifts."),
-        _d("deload.prescription.load_multiplier", "Deload", "Load multiplier", "float", float(deload.load_multiplier),
-           "deload.v1.yaml", "prescription_policy", "Deload load factor.",
-           minimum=0.5, maximum=1.0),
-        _d("deload.prescription.rir_add", "Deload", "RIR add", "int", int(deload.rir_add),
-           "deload.v1.yaml", "prescription_policy", "RIR added on deload.",
-           minimum=0, maximum=5),
-        _d("deload.prescription.primary_rir_cap", "Deload", "Primary RIR cap", "int", int(deload.primary_rir_cap),
-           "deload.v1.yaml", "prescription_policy",
-           "Primary-compound RIR ceiling after the deload add.",
-           minimum=0, maximum=10),
-        _d("volume.apply_mrv_cap", "Volume", "Apply MRV cap", "bool", bool(volume.apply_mrv_cap),
-           "volume.v1.yaml", "guarded_safety", "Trim accessories above MRV. Used by both Python and Rust paths."),
-        _d("volume.ledger.coverage", "Volume", "Ledger coverage", "str", "unknown",
-           "volume.v1.yaml", "prescription_policy",
-           "unknown = observed-week denominator; complete = zero-fill a missing week. "
-           "Used by both Python and Rust paths.",
-           choices=("unknown", "complete")),
-        _d("volume.ledger.set_accounting", "Volume", "Set accounting", "str", "hard",
-           "volume.v1.yaml", "prescription_policy",
-           "hard = raw working sets; effective = direct 1 plus configured indirect 0.25. "
-           "Used by both Python and Rust paths.",
-           choices=("hard", "effective")),
-        _d("volume.under_mev.enabled", "Volume", "Under-MEV progression", "bool", True,
-           "volume.v1.yaml", "prescription_policy", "Add a set after persistent under-MEV. Used by both Python and Rust paths."),
-        _d("volume.under_mev.weeks", "Volume", "Under-MEV weeks", "int", 3,
-           "volume.v1.yaml", "prescription_policy", "Weeks below MEV before adding. Used by both Python and Rust paths.",
-           minimum=1, maximum=12),
-        _d("volume.under_mev.add_sets", "Volume", "Under-MEV add sets", "int", 1,
-           "volume.v1.yaml", "prescription_policy", "Sets added per under-MEV group. Used by both Python and Rust paths.",
-           minimum=1, maximum=4),
-        _d("volume.top_up.allow_main_top_up", "Volume", "Top-up main lift", "bool", True,
-           "volume.v1.yaml", "prescription_policy",
-           "Allow under-MEV and weekly-budget top-up to add to a main lift when no "
-           "accessory is available; accessory items are preferred. Shared: Python applies "
-           "it to under-MEV and the weekly budget; Rust applies it to under-MEV only "
-           "(Rust drops the weekly budget)."),
-        _d("e1rm.window_days", "e1RM", "e1RM window days", "int", 84,
-           "thresholds.v1.yaml", "prescription_policy", "Look-back for usable sets.",
-           minimum=7, maximum=365),
-        _d("e1rm.source", "e1RM", "e1RM source", "str", "median",
-           "thresholds.v1.yaml", "prescription_policy", "Estimator used for the load.",
-           choices=("best_usable", "median", "most_recent")),
-        _d("e1rm.robust_window_days", "e1RM", "Robust window days", "int", 28,
-           "thresholds.v1.yaml", "prescription_policy", "Median window.",
-           minimum=7, maximum=365),
-        _d("e1rm.max_reliable_reps", "e1RM", "e1RM reliable rep cap", "int",
-           thresholds_defaults.e1rm_max_reliable_reps,
-           "thresholds.v1.yaml", "prescription_policy",
-           "Highest reps whose set e1RM is full quality; beyond it the "
-           "estimate is marked degraded. Used by both Python and Rust paths.",
-           minimum=1, maximum=50),
-        _d("e1rm.max_usable_reps", "e1RM", "e1RM usable rep cap", "int",
-           thresholds_defaults.e1rm_max_usable_reps,
-           "thresholds.v1.yaml", "prescription_policy",
-           "Highest reps a set e1RM accepts at all; a higher-rep set is not "
-           "a strength measurement. Must be at least the reliable cap. "
-           "Used by both Python and Rust paths.",
-           minimum=1, maximum=100),
-        _d("e1rm.plausibility.enabled", "e1RM", "Plausibility advisory", "bool", True,
-           "thresholds.v1.yaml", "display", "Show the e1RM plausibility warning."),
-        _d("e1rm.plausibility.reference_days", "e1RM", "Plausibility window", "int", 28,
-           "thresholds.v1.yaml", "display", "Reference window.",
-           minimum=7, maximum=365),
-        _d("e1rm.plausibility.min_sets", "e1RM", "Plausibility min sets", "int", 3,
-           "thresholds.v1.yaml", "display", "Minimum reference sets.",
-           minimum=1, maximum=20),
-        _d("e1rm.plausibility.max_above_reference", "e1RM", "Plausibility bound", "float", 0.05,
-           "thresholds.v1.yaml", "display", "Maximum plausible excess.",
-           minimum=0.0, maximum=1.0),
-        _d("e1rm.decay.apply", "e1RM", "e1RM decay", "bool", True,
-           "e1rm-decay.v1.yaml", "prescription_policy", "Apply age decay."),
-        _d("e1rm.decay.grace_days", "e1RM", "Decay grace days", "int", 21,
-           "e1rm-decay.v1.yaml", "prescription_policy", "Age before decay.",
-           minimum=0, maximum=180),
-        _d("e1rm.decay.weekly_decay", "e1RM", "Weekly decay", "float", 0.01,
-           "e1rm-decay.v1.yaml", "prescription_policy", "Fraction lost per week.",
-           minimum=0.0, maximum=0.5),
-        _d("e1rm.decay.max_decay", "e1RM", "Maximum decay", "float", 0.10,
-           "e1rm-decay.v1.yaml", "prescription_policy", "Decay ceiling.",
-           minimum=0.0, maximum=0.5),
-        # Injury ceiling + per-lift load adjustment (issue #96 PR A).
-        # The ceiling values and factor bands decide how hard a
-        # flaring region cuts a load, so they are guarded safety;
-        # the per-lift prior weights/threshold are prescription
-        # policy. Defaults above derive from injuries.v1.yaml /
-        # thresholds.v1.yaml via their loaders; the load-ceiling and
-        # load-adjustment overrides reach both prescription paths
-        # through settings_profile.
-        _d("injuries.load_ceiling.direct", "Load adjustment",
-           "Injury ceiling: direct link", "float",
-           injury_ceiling["injuries.load_ceiling.direct"],
-           "injuries.v1.yaml", "guarded_safety",
-           "Load fraction kept for a lift that directly loads an "
-           "actively flaring region. The back-flare region is skipped "
-           "because MOD-BACK-001 owns its response.",
-           minimum=0.1, maximum=1.0),
-        _d("injuries.load_ceiling.indirect", "Load adjustment",
-           "Injury ceiling: indirect link", "float",
-           injury_ceiling["injuries.load_ceiling.indirect"],
-           "injuries.v1.yaml", "guarded_safety",
-           "Load fraction kept for a lift that indirectly loads an "
-           "actively flaring region. The back-flare region is skipped "
-           "because MOD-BACK-001 owns its response.",
-           minimum=0.1, maximum=1.0),
-        _d("injuries.flare_severity.mild_max_level", "Injuries",
-           "Mild flare maximum level", "int",
-           injury_ceiling["injuries.flare_severity.mild_max_level"],
-           "injuries.v1.yaml", "guarded_safety",
-           "Highest symptom level (0-3 scale) still treated as a mild "
-           "flare: effort hold and direct links excluded. Must sit "
-           "immediately below the full-flare minimum with no gap; "
-           "changing it redefines what a recorded level means. "
-           "Applied by the Rust resolver path only; flag-off Python "
-           "uses the YAML value.",
-           minimum=1, maximum=2),
-        _d("injuries.flare_severity.full_min_level", "Injuries",
-           "Full flare minimum level", "int",
-           injury_ceiling["injuries.flare_severity.full_min_level"],
-           "injuries.v1.yaml", "guarded_safety",
-           "Lowest symptom level (0-3 scale) treated as a full flare: "
-           "load/RIR response and every linked lift excluded. Must be "
-           "exactly one above the mild maximum. Applied by the Rust "
-           "resolver path only; flag-off Python uses the YAML value.",
-           minimum=2, maximum=3),
-        _d("injuries.policy.back_flare_region", "Injuries",
-           "Back-flare region", "str",
-           injury_ceiling["injuries.policy.back_flare_region"],
-           "injuries.v1.yaml", "guarded_safety",
-           "The one region whose readings drive the back-flare "
-           "effort hold and erector dose ceiling (MOD-BACK-001, "
-           "policy.back_flare in YAML). Exactly one region carries "
-           "it; choosing another moves the whole stage in the Rust "
-           "resolver. Flag-off Python keeps its low_back behavior.",
-           choices=tuple(injury_config.regions)),
-        _d("load_adjustment.factor_bands", "Load adjustment",
-           "Ceiling factor bands", "list",
-           load_adjustment["load_adjustment.factor_bands"],
-           "thresholds.v1.yaml", "guarded_safety",
-           "JSON list of {min_score, factor, rir_bump} bands, "
-           "strictly descending by min_score and downward-only; the "
-           "first band the ceiling score reaches sets the factor."),
-        _d("load_adjustment.rir_cap", "Load adjustment",
-           "Adjustment RIR cap", "int",
-           load_adjustment["load_adjustment.rir_cap"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "RIR target ceiling after an adjustment bump.",
-           minimum=0, maximum=5),
-        _d("load_adjustment.lift.weights.e1rm", "Load adjustment",
-           "Per-lift weight: e1RM", "float",
-           load_adjustment["load_adjustment.lift.weights.e1rm"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "Relative weight of the e1RM-trend component.",
-           minimum=0.0, maximum=1.0),
-        _d("load_adjustment.lift.weights.rir", "Load adjustment",
-           "Per-lift weight: RIR", "float",
-           load_adjustment["load_adjustment.lift.weights.rir"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "Relative weight of the last-session RIR component.",
-           minimum=0.0, maximum=1.0),
-        _d("load_adjustment.lift.weights.vbt", "Load adjustment",
-           "Per-lift weight: VBT", "float",
-           load_adjustment["load_adjustment.lift.weights.vbt"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "Relative weight of the velocity component.",
-           minimum=0.0, maximum=1.0),
-        _d("load_adjustment.lift.rir_reference", "Load adjustment",
-           "Per-lift RIR reference", "float",
-           load_adjustment["load_adjustment.lift.rir_reference"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "Neutral last-session mean RIR for the RIR component.",
-           minimum=0.0, maximum=5.0),
-        _d("load_adjustment.lift.e1rm_tolerance", "Load adjustment",
-           "Per-lift e1RM tolerance", "float",
-           load_adjustment["load_adjustment.lift.e1rm_tolerance"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "e1RM ratio deviation that maps to the full component range.",
-           minimum=0.01, maximum=1.0),
-        _d("load_adjustment.lift.velocity_tolerance", "Load adjustment",
-           "Per-lift velocity tolerance", "float",
-           load_adjustment["load_adjustment.lift.velocity_tolerance"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "Velocity ratio deviation that maps to the full component range.",
-           minimum=0.01, maximum=1.0),
-        _d("load_adjustment.lift.prior_window_days", "Load adjustment",
-           "Per-lift prior window days", "int",
-           load_adjustment["load_adjustment.lift.prior_window_days"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "Prior e1RM baseline window before the last session.",
-           minimum=1, maximum=365),
-        _d("load_adjustment.lift.trigger_threshold", "Load adjustment",
-           "Per-lift trigger threshold", "float",
-           load_adjustment["load_adjustment.lift.trigger_threshold"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "Signed adjustment at or below this steps one band down.",
-           minimum=-0.5, maximum=0.0),
-        _d("load_adjustment.lift.corroborating", "Load adjustment",
-           "Per-lift corroborating components", "list",
-           load_adjustment["load_adjustment.lift.corroborating"],
-           "thresholds.v1.yaml", "prescription_policy",
-           "JSON list of components (e1rm, rir, vbt) of which at "
-           "least one must be present for the adjustment to trigger."),
-        _d("vbt.window_days", "VBT", "Recency window days", "int", _profile_default("vbt.window_days"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Calibration window; a sparse lift falls back to full history.",
-           minimum=7, maximum=365),
-        _d("vbt.min_sets_lift", "VBT", "Minimum lift sets", "int", _profile_default("vbt.min_sets_lift"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Clean sets required for a lift-level target.", minimum=1, maximum=100),
-        _d("vbt.min_sessions_lift", "VBT", "Minimum lift sessions", "int",
-           _profile_default("vbt.min_sessions_lift"), "settings-defaults.v1.yaml",
-           "prescription_policy", "Sessions required for a lift-level target.",
-           minimum=1, maximum=50),
-        _d("vbt.min_sets_family", "VBT", "Minimum family sets", "int",
-           _profile_default("vbt.min_sets_family"), "settings-defaults.v1.yaml",
-           "prescription_policy", "Sets required for a family-level target.",
-           minimum=1, maximum=200),
-        _d("vbt.min_distinct_loads", "VBT", "Minimum distinct loads", "int",
-           _profile_default("vbt.min_distinct_loads"), "settings-defaults.v1.yaml",
-           "prescription_policy", "Distinct loads required for a fitted line.",
-           minimum=1, maximum=20),
-        _d("vbt.min_load_span", "VBT", "Minimum load span", "float",
-           _profile_default("vbt.min_load_span"), "settings-defaults.v1.yaml",
-           "prescription_policy", "Fraction of the heaviest load the line must span.",
-           minimum=0.0, maximum=1.0),
-        _d("vbt.min_load_fraction", "VBT", "Minimum load fraction", "float",
-           _profile_default("vbt.min_load_fraction"), "settings-defaults.v1.yaml",
-           "prescription_policy", "Set must be at least this fraction of the estimated max.",
-           minimum=0.0, maximum=1.0),
-        _d("vbt.load_extrapolation_fraction", "VBT", "Load extrapolation zone", "float",
-           _profile_default("vbt.load_extrapolation_fraction"), "settings-defaults.v1.yaml",
-           "display", "Fraction beyond the fitted load range that stays comparable.",
-           minimum=0.0, maximum=0.5),
-        _d("vbt.load_median_fallback_fraction", "VBT", "Median fallback zone", "float",
-           _profile_default("vbt.load_median_fallback_fraction"),
-           "settings-defaults.v1.yaml", "display",
-           "Fraction beyond the fitted range that uses the rep-count median band.",
-           minimum=0.0, maximum=1.0),
-        _d("vbt.max_extrapolated_band_mps", "VBT", "Extrapolation band cap", "float",
-           _profile_default("vbt.max_extrapolated_band_mps"), "settings-defaults.v1.yaml",
-           "display", "Maximum widened half-band for a load extrapolation.",
-           minimum=0.01, maximum=1.0),
-        _d("vbt.interpolated_rir_high", "VBT", "Interpolated RIR ceiling", "int",
-           _profile_default("vbt.interpolated_rir_high"), "settings-defaults.v1.yaml",
-           "display", "Highest RIR a fitted target may interpolate.",
-           minimum=0, maximum=6),
-        _d("vbt.reps_min", "VBT", "Calibration reps minimum", "int",
-           _profile_default("vbt.reps_min"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "Shortest set (reps) that may calibrate a velocity target; "
-           "also bounds the core's per-lift VBT component.",
-           minimum=1, maximum=20),
-        _d("vbt.reps_max", "VBT", "Calibration reps maximum", "int",
-           _profile_default("vbt.reps_max"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "Longest set (reps) that may calibrate a velocity target: "
-           "velocity targets are only meaningful for short sets.",
-           minimum=1, maximum=30),
-        _d("vbt.fit_rir_low", "VBT", "Calibration fit RIR low", "int",
-           _profile_default("vbt.fit_rir_low"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "Lowest RIR a set may carry and still calibrate. The fit band "
-           "is wider than the 2-3 target band because the fit carries RIR.",
-           minimum=0, maximum=5),
-        _d("vbt.fit_rir_high", "VBT", "Calibration fit RIR high", "int",
-           _profile_default("vbt.fit_rir_high"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "Highest RIR a set may carry and still calibrate.",
-           minimum=0, maximum=5),
-        _d("vbt.outlier_k", "VBT", "Velocity outlier width", "float",
-           _profile_default("vbt.outlier_k"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "A set whose velocity is more than this many scaled MADs from "
-           "its lift/rep group centre is dropped as a device glitch.",
-           minimum=0.5, maximum=20.0),
-        _d("vbt.outlier_min_group", "VBT", "Velocity outlier group floor", "int",
-           _profile_default("vbt.outlier_min_group"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "Lift/rep groups smaller than this keep every set: too few to "
-           "judge an outlier against.",
-           minimum=1, maximum=50),
-        _d("vbt.outlier_passes", "VBT", "Velocity outlier passes", "int",
-           _profile_default("vbt.outlier_passes"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "Iterative outlier-rejection passes (0 disables rejection).",
-           minimum=0, maximum=10),
-        _d("vbt.pooled_min_sets_per_rep", "VBT", "Pooled fit sets per rep count", "int",
-           _profile_default("vbt.pooled_min_sets_per_rep"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Sets a rep count needs before the pooled load-velocity fit "
-           "uses it to estimate the rep effect.",
-           minimum=1, maximum=50),
-        _d("vbt.unreliable_exercises", "VBT", "Lifts without velocity targets", "list",
-           _profile_default("vbt.unreliable_exercises"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "JSON list of exercise ids that never get a velocity target."),
-        _d("vbt.min_distinct_reps", "VBT", "Pooled fit rep counts", "int",
-           _profile_default("vbt.min_distinct_reps"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "Distinct rep counts the pooled fit needs to estimate the "
-           "rep term (never fewer than two in the fit itself).",
-           minimum=1, maximum=10),
-        _d("continuity.enabled", "Continuity", "Continuity calibration", "bool", True,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Master switch for calibrated return factors."),
-        _d("continuity.apply", "Continuity", "Apply calibrated factor", "bool", True,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Use calibration; false keeps it report-only."),
-        _d("continuity.min_returns_per_band", "Continuity", "Min returns/band", "int", 5,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Returns per continuity band.", minimum=1, maximum=100),
-        _d("continuity.min_total_returns", "Continuity", "Min total returns", "int", 12,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Total returns required.", minimum=1, maximum=500),
-        _d("continuity.max_gap_days", "Continuity", "Max gap days", "int", 365,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Longest usable return gap.", minimum=1, maximum=3650),
-        _d("continuity.min_ratio", "Continuity", "Min ratio", "float", 0.50,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Reject implausibly low returns.", minimum=0.0, maximum=1.0),
-        _d("continuity.max_ratio", "Continuity", "Max ratio", "float", 1.50,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Reject implausibly high returns.", minimum=1.0, maximum=3.0),
-        _d("continuity.bootstrap_samples", "Continuity", "Bootstrap samples", "int", 1000,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Bootstrap draws.", minimum=100, maximum=20000),
-        _d("continuity.confidence", "Continuity", "Confidence", "float", 0.95,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Confidence level.", minimum=0.5, maximum=0.999),
-        _d("continuity.max_ci_width", "Continuity", "Max CI width", "float", 0.15,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Maximum usable interval.", minimum=0.0, maximum=1.0),
-        _d("continuity.factor_floor", "Continuity", "Factor floor", "float", 0.85,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Lowest calibrated factor.", minimum=0.0, maximum=1.0),
-        _d("continuity.allow_relax_fixed", "Continuity", "Allow relax fixed", "bool", False,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Allow calibration to relax the fixed reduction."),
-        _d("continuity.seed", "Continuity", "Seed", "int", 20261020,
-           "continuity-calibration.v1.yaml", "prescription_policy",
-           "Deterministic bootstrap seed.", minimum=0, maximum=2147483647),
-        _d("fatigue.enabled", "Fatigue", "Fatigue-fitness shadow", "bool", True,
-           "fatigue-fitness.v1.yaml", "display", "Enable the shadow model/reports."),
-        _d("fatigue.fitness_half_life_days", "Fatigue", "Fitness half-life", "float", 42.0,
-           "fatigue-fitness.v1.yaml", "display", "Fitness decay half-life.",
-           minimum=1.0, maximum=365.0),
-        _d("fatigue.fatigue_half_life_days", "Fatigue", "Fatigue half-life", "float", 4.0,
-           "fatigue-fitness.v1.yaml", "display", "Fatigue decay half-life.",
-           minimum=0.5, maximum=60.0),
-        _d("fatigue.min_observations", "Fatigue", "Min observations", "int", 8,
-           "fatigue-fitness.v1.yaml", "display", "Minimum observations.",
-           minimum=1, maximum=500),
-        _d("fatigue.min_span_days", "Fatigue", "Min span days", "int", 28,
-           "fatigue-fitness.v1.yaml", "display", "Minimum time span.",
-           minimum=1, maximum=3650),
-        _d("fatigue.min_r2", "Fatigue", "Min R2", "float", 0.30,
-           "fatigue-fitness.v1.yaml", "display", "Minimum fit quality.",
-           minimum=0.0, maximum=1.0),
-        _d("fatigue.max_condition", "Fatigue", "Max condition", "float", 100000000.0,
-           "fatigue-fitness.v1.yaml", "display", "Condition-number ceiling.",
-           minimum=1.0, maximum=1000000000.0),
-        _d("fatigue.pooling_k", "Fatigue", "Pooling k", "float", 10.0,
-           "fatigue-fitness.v1.yaml", "display", "Partial-pooling strength.",
-           minimum=0.0, maximum=1000.0),
-        _d("warmup.enabled", "Warmup", "Warmup ramp", "bool", True,
-           "warmup.v1.yaml", "prescription_policy", "Attach ramp sets."),
-        _d("warmup.percents", "Warmup", "Percents", "list", [],
-           "warmup.v1.yaml", "prescription_policy", "Ramp percentages."),
-        _d("warmup.reps", "Warmup", "Reps", "list", [],
-           "warmup.v1.yaml", "prescription_policy", "Ramp reps."),
-        _d("warmup.apply_to_essential", "Warmup", "Essential only", "bool", True,
-           "warmup.v1.yaml", "prescription_policy", "Only main lifts get ramps."),
-        _d("recovery_guard.override", "Recovery guard", "Guard windows", "table", {},
-           "recovery-guard.v1.yaml", "guarded_safety",
-           "Guarded lookback, symptom window and recovery windows."),
-        # Resolver scalar tunables. Structural pools/patterns live in
-        # config/template-resolver.v1.yaml; these values are append-only profile settings so a
-        # change is effective-dated and auditable. The generator reads them when the flag is
-        # enabled; the flag defaults on, while false preserves the fixed-template path.
-        _d("resolver.enabled", "Resolver", "Dynamic session generation", "bool", _profile_default("resolver.enabled"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Enable the deterministic generator; off keeps the fixed templates."),
-        _d("resolver.dwell.target", "Resolver", "Dwell target (done exposures)", "int", _profile_default("resolver.dwell.target"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Completed exposures of a lift in one cycle before its counter resets. "
-           "See docs/technical/methodology/DWELL-AND-ROTATION.md.",
-           minimum=1, maximum=52),
-        _d("resolver.dwell.tau", "Resolver", "Dwell exposure scale (tau)", "float", _profile_default("resolver.dwell.tau"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Scale in f(c) = 1 - exp(-c / tau); larger values make the counter matter for "
-           "longer. See docs/technical/methodology/DWELL-AND-ROTATION.md.",
-           minimum=0.05, maximum=10.0),
-        _d("resolver.dwell.probability", "Resolver", "Exploration probability per session", "float",
-           _profile_default("resolver.dwell.probability"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Last-choice fold in the seeded dwell draw: the slot's last choice keeps "
-           "1 - probability of its weight (0 = no fold, 1 = ranks last in its class "
-           "but stays reachable). Both resolver paths. See "
-           "docs/technical/methodology/DWELL-AND-ROTATION.md.",
-           minimum=0.0, maximum=1.0),
-        _d("resolver.dwell.exploration_floor", "Resolver", "Dwell exploration floor", "float",
-           _profile_default("resolver.dwell.exploration_floor"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Weight floor in the seeded dwell draw on both resolver paths "
-           "(weight = floor + f(count)); distinct from dwell probability "
-           "(the last-choice fold).",
-           minimum=0.0, maximum=1.0),
-        _d("resolver.eligibility.auto_requires_can_do", "Resolver", "Require can_do", "bool", _profile_default("resolver.eligibility.auto_requires_can_do"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "true requires an explicit can_do=1 (unrated follows Unrated exercises); false "
-           "(default) allows an unrated selection and start."),
-        _d("resolver.eligibility.unrated_mode", "Resolver", "Unrated exercises", "str",
-           _profile_default("resolver.eligibility.unrated_mode"), "settings-defaults.v1.yaml", "prescription_policy",
-           "confirm suggests an unrated exercise and asks for a rating; exclude hides it.",
-           choices=("confirm", "exclude")),
-        _d("resolver.eligibility.will_do_blocks", "Resolver", "will_do blocks auto", "bool",
-           _profile_default("resolver.eligibility.will_do_blocks"), "settings-defaults.v1.yaml", "prescription_policy",
-           "will_do=0 is suggestion-only, not auto-selected."),
-        _d("resolver.eligibility.feels_bad_blocks", "Resolver", "feels_bad blocks auto", "bool",
-           _profile_default("resolver.eligibility.feels_bad_blocks"), "settings-defaults.v1.yaml", "prescription_policy",
-           "feels_bad=1 is suggestion-only, not auto-selected."),
-        _d("resolver.injury_preference.enabled", "Resolver", "Spare active injuries", "bool",
-           _profile_default("resolver.injury_preference.enabled"), "settings-defaults.v1.yaml", "prescription_policy",
-           "Penalise lifts that load an active region; soft only, never a hard exclusion or an "
-           "injury boost. See docs/plans/INJURY-AWARE-SELECTION.md."),
-        _d("resolver.full_evaluations", "Resolver", "Full evaluations (1–4)", "int", _profile_default("resolver.full_evaluations"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Whole number between 1 and 4. Beam finalists that get a complete prescription before "
-           "the winner is chosen. Lowering it is faster and can change which exercises are "
-           "prescribed; the evaluation budget in force is recorded on every prescription.",
-           minimum=1, maximum=4),
-        # Rust resolver (issue #80): its own section in the web UI. The
-        # flag switches server-side generation to export -> Rust CLI ->
-        # conversion; a Rust failure then fails the
-        # prescribe with no Python fallback. The node budget caps
-        # exhaustive search in the Rust core; the exporter reads it into
-        # settings.node_budget.
-        _d("rust_resolver.enabled", "Rust resolver", "Use Rust resolver", "bool",
-           _profile_default("rust_resolver.enabled"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Generate prescriptions with the Rust resolver instead of the "
-           "Python resolver, and derive the programme header's read-only "
-           "deload state in the Rust core through the same one-shot CLI. "
-           "If the Rust CLI is missing or stale, times out, returns "
-           "invalid output or reports infeasible, the prescribe (or "
-           "header) fails — there is no Python fallback."),
-        _d("rust_resolver.node_budget", "Rust resolver", "Search node budget", "int",
-           _profile_default("rust_resolver.node_budget"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Exhaustive-search nodes before the Rust resolver returns its "
-           "best-so-far assignment (diagnostics flag when the budget "
-           "binds). 250,000 from the P3 corpus: typical exhaustive counts "
-           "219-223k, best-so-far matched the winner 7/7 at 200k.",
-           minimum=1000, maximum=5000000),
-        _d("rust_resolver.cli_path", "Rust resolver", "CLI path", "str",
-           _profile_default("rust_resolver.cli_path"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Path to the resolver-cli binary (cargo build --release in "
-           "rust/). A relative path resolves against the server working "
-           "directory. The same binary serves the prescription and the "
-           "read-only deload preview. Only read when the Rust resolver "
-           "is enabled."),
-        _d("rust_resolver.timeout_seconds", "Rust resolver", "CLI timeout (seconds)",
-           "int", _profile_default("rust_resolver.timeout_seconds"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Hard bound on one Rust CLI run. A timeout fails the "
-           "prescribe or header derivation; it never falls back to "
-           "the Python resolver.",
-           minimum=1, maximum=300),
-        _d("rust_resolver.seed_override", "Resolver", "Resolver seed override (-1 = entropy)",
-           "int", _profile_default("rust_resolver.seed_override"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Both resolver paths (key name is historical): -1 draws a fresh "
-           "entropy seed per prescribe (stored in the prescription snapshot "
-           "and reused on regeneration); any other value pins the seeded "
-           "dwell ordering and assignment tie-breaks so the same inputs "
-           "reproduce the same selection.",
-           minimum=-1, maximum=9007199254740991),
-        _d("resolver.top_set.mode", "Resolver", "Top-set intent", "str", _profile_default("resolver.top_set.mode"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "off builds straight sets; preferred accepts a straight-set fallback; required marks "
-           "an unexpected fallback unsatisfied on a still-startable plan.",
-           choices=("off", "preferred", "required")),
-        _d("resolver.top_set.eligible", "Resolver", "Top-set eligible lift", "str",
-           _profile_default("resolver.top_set.eligible"), "settings-defaults.v1.yaml", "prescription_policy",
-           "MVP eligibility is the session primary main lift only.",
-           choices=("session_main",)),
-        _d("resolver.top_set.backoff_percent", "Resolver", "Back-off percent", "float", _profile_default("resolver.top_set.backoff_percent"),
-           "settings-defaults.v1.yaml", "guarded_safety",
-           "Back-off load as a fraction of the top-set load.",
-           minimum=0.50, maximum=0.95),
-        _d("resolver.top_set.protect_top_set", "Resolver", "Protect top set", "bool", _profile_default("resolver.top_set.protect_top_set"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Volume trim removes back-off sets first."),
-        _d("resolver.top_set.fallback_above_rir", "Resolver", "Top-set RIR ceiling", "int", _profile_default("resolver.top_set.fallback_above_rir"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Ceiling for the top-set RIR. A one-step readiness drop is absorbed here and the "
-           "back-offs take the raised RIR; a two-step drop still uses straight sets.",
-           minimum=1, maximum=4),
-        _d("resolver.top_set.max_absorbed_rir_bump", "Resolver", "Top-set absorbed RIR bump", "int",
-           _profile_default("resolver.top_set.max_absorbed_rir_bump"), "settings-defaults.v1.yaml",
-           "prescription_policy",
-           "Largest injury/per-lift RIR bump a top set absorbs (DEC-RESOLVER-14); a larger bump "
-           "withholds top-set structure. Supplied to both prescription paths, never compiled in.",
-           minimum=0, maximum=5),
-        _d("resolver.top_set.rir_by_main_scheme.maximal", "Resolver",
-           "Top-set RIR: maximal", "int", _profile_default("resolver.top_set.rir_by_main_scheme.maximal"), "settings-defaults.v1.yaml", "guarded_safety",
-           "Top-set RIR on a DUP maximal main scheme.", minimum=1, maximum=4),
-        _d("resolver.top_set.rir_by_main_scheme.strength", "Resolver",
-           "Top-set RIR: strength", "int", _profile_default("resolver.top_set.rir_by_main_scheme.strength"), "settings-defaults.v1.yaml", "guarded_safety",
-           "Top-set RIR on a DUP strength main scheme.", minimum=1, maximum=4),
-        _d("resolver.top_set.rir_by_main_scheme.off", "Resolver",
-           "Top-set RIR: DUP off", "int", _profile_default("resolver.top_set.rir_by_main_scheme.off"), "settings-defaults.v1.yaml", "guarded_safety",
-           "Top-set RIR when DUP is disabled or no block anchor exists.",
-           minimum=1, maximum=4),
-        _d("resolver.competition.override_enabled", "Resolver",
-           "Competition RIR override", "bool", _profile_default("resolver.competition.override_enabled"), "settings-defaults.v1.yaml", "guarded_safety",
-           "Use competition date for the top-set RIR peak/taper override."),
-        _d("resolver.competition.peak_weeks", "Resolver", "Competition peak weeks", "int", _profile_default("resolver.competition.peak_weeks"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Weeks before competition when the base top-set RIR is 1.",
-           minimum=0, maximum=12),
-        _d("resolver.competition.taper_days", "Resolver", "Competition taper days", "int", _profile_default("resolver.competition.taper_days"),
-           "settings-defaults.v1.yaml", "prescription_policy",
-           "Days before competition with no top set.", minimum=0, maximum=28),
-        _d("resolver.forecast.mode", "Resolver", "Forecast mode", "str", _profile_default("resolver.forecast.mode"),
-           "settings-defaults.v1.yaml", "display",
-           "Option c: show the blueprint/expected pattern, not a generated future list.",
-           choices=("blueprint",)),
+_REQUIRED_FIELDS = ("key", "group", "label", "kind", "source", "default_path", "class", "description")
+_OPTIONAL_FIELDS = (
+    "shown_default", "default_where", "minimum", "maximum", "choices", "choices_from",
+)
+_COERCE: Mapping[str, Callable[[Any], Any]] = {
+    "bool": bool, "int": int, "float": float, "str": str, "list": list, "table": dict,
+}
 
 
-    ]
-    for group in LANDMARK_GROUPS:
-        landmark = (volume.landmarks or {})[group]
-        for index, name in ((0, "mev"), (1, "mav_low"), (2, "mav_high"), (3, "mrv")):
-            items.append(_d(
-                f"volume.landmarks.{group}.{name}", "Volume",
-                f"{group} {name}", "float", float(landmark[index]), "volume.v1.yaml",
-                "prescription_policy", f"Configured {name} for {group}.",
-                minimum=0.0, maximum=100.0,
-            ))
-    # Per-region attribution scope (issue #125): the injuries YAML flag is the
-    # authority and the profile may override it per region. It only controls
-    # whether athlete attribution may narrow that region's local-deload scope;
-    # the low back ships off because MOD-BACK-001 owns its response. Both
-    # prescription paths read the resolved flag.
-    for region, rule in injury_config.regions.items():
-        items.append(_d(
-            f"injuries.regions.{region}.attribution_scope", "Injuries",
-            f"{rule.label} attribution scope", "bool",
-            bool(rule.attribution_scope_enabled),
-            "injuries.v1.yaml", "prescription_policy",
-            "Allow athlete attribution to narrow this region's local deload "
-            "to the named lift (with attributed scope, a qualifying "
-            "confidence and fresh evidence). Off keeps the region-map scope.",
-        ))
-    return tuple(items)
+def _source_documents() -> dict[str, str]:
+    """Registered document keys by the `config/`-relative name a definition's `source` uses."""
+    root = paths.config_dir()
+    return {
+        path.relative_to(root).as_posix(): key
+        for key in config_io.document_keys()
+        if (path := config_io.document_path(key)).is_relative_to(root)
+    }
 
 
-SETTINGS = _definitions()
+def _walk(document: Any, path: list[Any]) -> Any:
+    """Follow one `default_path`; a mapping step selects the list item with those fields."""
+    node = document
+    for step in path:
+        if isinstance(step, Mapping):
+            node = next(
+                item for item in node
+                if all(item.get(name) == value for name, value in step.items())
+            )
+        else:
+            node = node[step]
+    return node
+
+
+def _template_entries(template: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Expand one template over the groups or regions that configuration declares."""
+    over = template["over"]
+    entry = template["entry"]
+    if over == "landmark_groups":
+        scopes = [
+            ({"group": group, "name": variant["name"]}, list(variant["path"]))
+            for group in LANDMARK_GROUPS
+            for variant in template["variants"]
+        ]
+    elif over == "injury_regions":
+        scopes = [
+            ({"region": region, "region_label": rule.label}, [])
+            for region, rule in InjuryConfig.load().regions.items()
+        ]
+    else:
+        raise ValueError(f"settings registry: unknown template list {over!r}")
+    entries = []
+    for names, tail in scopes:
+        expanded = dict(entry)
+        for field in ("key", "label", "description"):
+            expanded[field] = entry[field].format(**names)
+        expanded["default_path"] = [
+            step.format(**names) if isinstance(step, str) else step
+            for step in entry["default_path"]
+        ] + tail
+        entries.append(expanded)
+    return entries
+
+
+def _definition(
+    entry: Mapping[str, Any],
+    documents: Mapping[str, str],
+    loaded: dict[str, Any],
+) -> SettingDefinition:
+    """Build one definition, reading its default from the document that owns it."""
+    key = str(entry.get("key"))
+    missing = [name for name in _REQUIRED_FIELDS if entry.get(name) is None]
+    unknown = sorted(set(entry) - set(_REQUIRED_FIELDS) - set(_OPTIONAL_FIELDS))
+    if missing or unknown:
+        raise ValueError(f"settings registry {key}: missing {missing}, unknown {unknown}")
+    kind, classification, source = entry["kind"], entry["class"], entry["source"]
+    if kind not in _COERCE or classification not in CLASSES or source not in documents:
+        raise ValueError(
+            f"settings registry {key}: bad kind, class or source "
+            f"({kind!r}, {classification!r}, {source!r})"
+        )
+    if source not in loaded:
+        loaded[source] = config_io.load_yaml(documents[source])[0]
+    try:
+        value = _walk(loaded[source], entry["default_path"])
+        if "default_where" in entry:
+            section, flag = entry["default_where"]
+            [value] = [name for name, item in value.items() if item[section].get(flag)]
+    except (KeyError, IndexError, TypeError, StopIteration, ValueError) as exc:
+        raise ValueError(
+            f"{source} missing required key for setting {key}: {entry['default_path']}"
+        ) from exc
+    if value is None:
+        raise ValueError(f"{source} missing required key for setting {key}: {entry['default_path']}")
+    choices = tuple(entry.get("choices") or ())
+    if entry.get("choices_from") == "injury_regions":
+        choices = tuple(InjuryConfig.load().regions)
+    return SettingDefinition(
+        key=key,
+        group=entry["group"],
+        label=entry["label"],
+        kind=kind,
+        default=entry["shown_default"] if "shown_default" in entry else _COERCE[kind](value),
+        source=source,
+        classification=classification,
+        description=entry["description"],
+        minimum=entry.get("minimum"),
+        maximum=entry.get("maximum"),
+        choices=choices,
+    )
+
+
+def _load_definitions() -> tuple[SettingDefinition, ...]:
+    """Every editable setting, from `config/settings-registry.v1.yaml`, in UI order."""
+    raw, _source = config_io.load_yaml("settings_registry")
+    if not isinstance(raw, Mapping) or str(raw.get("schema_version")) != "1.0.0":
+        raise ValueError("settings-registry.v1.yaml must declare schema_version 1.0.0")
+    entries = list(raw["settings"])
+    for template in raw["templates"]:
+        entries.extend(_template_entries(template))
+    documents = _source_documents()
+    loaded: dict[str, Any] = {PROFILE_DEFAULTS_SOURCE: {"defaults": _PROFILE_DEFAULTS}}
+    definitions = tuple(_definition(entry, documents, loaded) for entry in entries)
+    if len({definition.key for definition in definitions}) != len(definitions):
+        raise ValueError("settings-registry.v1.yaml repeats a setting key")
+    return definitions
+
+
+SETTINGS = _load_definitions()
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
 
