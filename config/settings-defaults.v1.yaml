@@ -72,10 +72,10 @@ defaults:
   # 250k from the P3 real corpus: exhaustive counts were typically
   # 219-223k, best-so-far matched the exhaustive winner 7/7 at 200k.
   rust_resolver.node_budget: 250000
-  # Flagged Rust prescriber (issue #80 step 2), default off. When on,
-  # server-side generation runs the Rust CLI and converts its result;
-  # any Rust failure fails the prescribe with no Python fallback.
-  rust_resolver.enabled: false
+  # Rust prescriber (issue #80), on by default. Server-side generation runs
+  # the Rust CLI and converts its result; any Rust failure fails the prescribe
+  # with no Python fallback. Off selects the Python resolver (issue #156).
+  rust_resolver.enabled: true
   # Relative to the server working directory; build with
   # `cargo build --release` in rust/ on the host.
   rust_resolver.cli_path: 'rust/target/release/resolver-cli'

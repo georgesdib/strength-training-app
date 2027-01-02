@@ -334,6 +334,7 @@ def test_programme_surfaces_the_policy_label_and_not_retired_regime(conn):
     assert isinstance(value["breaks"], list)
 
 
+@pytest.mark.python_paths
 def test_programme_surfaces_a_failed_deload_evaluation(conn, monkeypatch):
     from strength_coach.features import deload
     from strength_coach.rules import RuleDocumentError

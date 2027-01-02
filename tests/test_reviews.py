@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 
+import pytest
+
 from strength_coach.features import reviews
 from strength_coach.store import db, repositories
 
@@ -135,6 +137,7 @@ def test_every_review_renders_its_steps_as_text():
             for entry in task[field]:
                 assert isinstance(entry, str), (task["key"], field, entry)
 
+@pytest.mark.python_paths
 def test_a_flaring_region_gets_its_own_review_task():
     store = db.Store(":memory:")
     try:

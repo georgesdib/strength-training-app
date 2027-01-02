@@ -258,6 +258,7 @@ def test_adapters_fail_closed(monkeypatch, tmp_path, read, body):
     assert not isinstance(caught.value, AssertionError)
 
 
+@pytest.mark.python_paths
 @pytest.mark.parametrize("read", [
     rust_spinal.read_only_spinal, rust_continuity.read_only_continuity,
 ])
@@ -266,6 +267,7 @@ def test_adapters_require_the_flag(read):
         read(store.connection, "2024-10-09")
 
 
+@pytest.mark.python_paths
 def test_continuity_endpoint_stays_python_when_disabled(monkeypatch):
     def fail(*args, **kwargs):
         raise AssertionError("Rust ran flag-off")

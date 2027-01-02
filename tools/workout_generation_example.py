@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from conftest import make_training  # noqa: E402
 
+from strength_coach import settings_profile  # noqa: E402
 from strength_coach.domain import e1rm as e1rm_mod  # noqa: E402
 from strength_coach.prescribe import build_prescription, loads  # noqa: E402
 from strength_coach.store import db, importer, repositories  # noqa: E402
@@ -65,6 +66,12 @@ def _store(rows: list[dict]):
             effective_from="2000-01-01",
             sessions_per_week_target=3,
             max_session_minutes=90,
+        )
+        # The document describes the Python resolver's arithmetic. With the default Rust
+        # resolver this unrated fixture picks lifts with no history, so it is pinned off.
+        settings_profile.save(
+            store.connection, set_values={"rust_resolver.enabled": False},
+            effective_from="2000-01-01",
         )
         yield store.connection
     finally:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+import pytest
 from conftest import make_training
 
 from strength_coach.features.deload import DeloadDecision
@@ -107,6 +108,7 @@ def test_low_readiness_flare_never_increases_main_load():
         assert item(after, exercise_id).load_kg <= item(before, exercise_id).load_kg
 
 
+@pytest.mark.python_paths
 def test_flare_never_restores_a_readiness_cut_erector_set():
     with store_with(
         SQUAT_ROWS) as store:
@@ -181,6 +183,7 @@ def test_sumo_takes_the_allowed_maximal_scheme_after_alignment():
     assert "MOD-BACK-001" in sumo.rationale_refs
 
 
+@pytest.mark.python_paths
 def test_deload_composes_with_the_flare_ceiling():
     with store_with(
         SQUAT_ROWS) as store:
@@ -197,6 +200,7 @@ def test_deload_composes_with_the_flare_ceiling():
     assert "MOD-DELOAD-001" in erector.rationale_refs
 
 
+@pytest.mark.python_paths
 def test_a_flare_that_cannot_be_trimmed_reports_the_spinal_cap():
     rows = list(HINGE_ROWS)
     rows += [

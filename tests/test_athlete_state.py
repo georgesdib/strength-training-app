@@ -138,6 +138,7 @@ def test_suitability_latest_rating_wins():
 # --- constraint effects ----------------------------------------------------
 
 
+@pytest.mark.python_paths
 def test_hard_exclude_vetoes_the_prescription():
     with store_with() as store:
         conn = store.connection
@@ -152,6 +153,7 @@ def test_hard_exclude_vetoes_the_prescription():
     assert any(issue.startswith("CONSTRAINT_VETO:trap_bar_deadlift") for issue in prescription.issues)
 
 
+@pytest.mark.python_paths
 def test_a_forbidden_pattern_also_vetoes():
     with store_with() as store:
         conn = store.connection
@@ -165,6 +167,7 @@ def test_a_forbidden_pattern_also_vetoes():
     assert any("CONSTRAINT_VETO" in issue for issue in prescription.issues)
 
 
+@pytest.mark.python_paths
 def test_cannot_do_vetoes_but_will_not_do_only_warns():
     with store_with() as store:
         conn = store.connection
@@ -378,6 +381,7 @@ def test_a_supersession_chain_resolves_each_era():
         assert at("2026-07-01") == [third]
 
 
+@pytest.mark.python_paths
 def test_a_replacement_does_not_rewrite_a_historical_prescription():
     """The engine and the audit trail must agree: May still sees the hard exclusion."""
     with store_with() as store:
@@ -415,6 +419,7 @@ def test_a_chain_cannot_fork_and_a_tombstone_cannot_be_retired_again():
             repositories.retire_athlete_constraint(conn, first)
 
 
+@pytest.mark.python_paths
 def test_a_constraint_that_began_later_does_not_rewrite_an_earlier_date():
     """The declared onset decides, so a new rule cannot retro-veto a past prescription."""
     with store_with() as store:

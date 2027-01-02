@@ -10,8 +10,6 @@ from strength_coach import settings_profile, settings_registry
 from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.store import db, repositories
 
-pytestmark = pytest.mark.resolver_default
-
 
 def test_new_profile_resolver_mode_is_enabled_by_default() -> None:
     store = db.Store(path=":memory:")

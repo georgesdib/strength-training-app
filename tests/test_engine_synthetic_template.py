@@ -7,11 +7,14 @@ and so a programme edit does not silently invalidate every engine test.
 
 from __future__ import annotations
 
+import pytest
 import yaml
 
 from strength_coach.prescribe import build_prescription, templates
 from strength_coach.store import db
 from strength_coach.utils import paths
+
+pytestmark = pytest.mark.python_paths
 
 SYNTHETIC = {
     "schema_version": "2.2.0",

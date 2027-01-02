@@ -121,6 +121,7 @@ def _without_required_patterns(monkeypatch):
     return empty
 
 
+@pytest.mark.python_paths
 def test_enabled_resolver_dispatches_and_attaches_provenance(monkeypatch) -> None:
     _without_required_patterns(monkeypatch)
     with store() as instance:
@@ -169,6 +170,7 @@ def test_enabled_resolver_dispatches_and_attaches_provenance(monkeypatch) -> Non
     assert row["generated_session_json"]
 
 
+@pytest.mark.python_paths
 def test_a_resolver_build_gathers_the_configuration_once(monkeypatch) -> None:
     """The build's configuration and resolved settings are shared by every candidate.
 
@@ -231,6 +233,7 @@ def test_cached_resolver_build_matches_uncached_serialization(monkeypatch) -> No
     assert server.prescription_dict(first) == server.prescription_dict(second)
 
 
+@pytest.mark.python_paths
 def test_resolver_marks_unrated_suggestions_as_pending_and_blocks_start(monkeypatch) -> None:
     _without_required_patterns(monkeypatch)
     with store() as instance:
@@ -295,6 +298,7 @@ def test_unrated_suggestions_do_not_block_start_when_can_do_is_not_required(monk
     assert started["status"] == "in_progress"
 
 
+@pytest.mark.python_paths
 def test_level_one_back_flare_prefers_the_low_axial_squat() -> None:
     """A level-1 back flare keeps the squat family but penalises the axial choice."""
     with store() as instance:
@@ -386,6 +390,7 @@ def test_required_top_set_on_the_safer_primary_compound_has_no_usable_load() -> 
     assert top_set["reason_code"] == "no_usable_load"
 
 
+@pytest.mark.python_paths
 def test_enabled_resolver_rejects_selection_override(monkeypatch) -> None:
     with store() as instance:
         settings_profile.save(
@@ -815,6 +820,7 @@ def test_resolver_top_set_composes_with_budget_and_minimum_session(monkeypatch) 
         )
 
 
+@pytest.mark.python_paths
 def test_explicit_resolver_mode_cannot_silently_fall_back() -> None:
     with store() as instance, pytest.raises(ValueError, match="resolver.enabled is false"):
         build_prescription(
@@ -868,6 +874,7 @@ def test_false_mode_stays_on_fixed_path_even_when_enabled() -> None:
     assert "resolver" not in prescription.notes
 
 
+@pytest.mark.python_paths
 def test_disabling_resolver_restores_fixed_path_without_data_loss() -> None:
     with store() as instance:
         baseline = build_prescription(
@@ -914,6 +921,7 @@ def test_forecast_remains_fixed_option_c_while_resolver_is_enabled(monkeypatch) 
     assert all("resolver" not in entry.prescription.notes for entry in entries)
 
 
+@pytest.mark.python_paths
 def test_flag_off_public_serialization_is_identical() -> None:
     cases = (
         {},
@@ -940,6 +948,7 @@ def test_flag_off_public_serialization_is_identical() -> None:
             assert default.as_rows() == explicit.as_rows()
 
 
+@pytest.mark.python_paths
 def test_assignment_search_failure_has_a_stage(monkeypatch) -> None:
     with store() as instance:
         settings_profile.save(
@@ -973,6 +982,7 @@ def test_invalid_resolver_failure_stage_is_rejected() -> None:
         resolver.ResolverBuildError("not-a-stage", "boom")
 
 
+@pytest.mark.python_paths
 def test_a_volume_drop_builds_the_derived_session_before_dispatch(monkeypatch) -> None:
     """A drop day belongs to the drop branch, not to the resolver.
 
@@ -1020,6 +1030,7 @@ def test_a_volume_drop_builds_the_derived_session_before_dispatch(monkeypatch) -
     assert any("MOD-VOL-005" in warning for warning in prescription.warnings)
 
 
+@pytest.mark.python_paths
 def test_final_structural_integrity_is_rechecked(monkeypatch) -> None:
     with store() as instance:
         settings_profile.save(
@@ -1052,6 +1063,7 @@ def test_final_structural_integrity_is_rechecked(monkeypatch) -> None:
     assert "required patterns" in str(caught.value)
 
 
+@pytest.mark.python_paths
 def test_evaluation_exception_has_the_evaluation_stage(monkeypatch) -> None:
     _without_required_patterns(monkeypatch)
     with store() as instance:
@@ -1081,6 +1093,7 @@ def test_evaluation_exception_has_the_evaluation_stage(monkeypatch) -> None:
     assert "eval boom" in str(caught.value)
 
 
+@pytest.mark.python_paths
 def test_flag_off_volume_drop_serialization_is_identical() -> None:
     with store() as instance:
         repositories.append_athlete_profile(
@@ -1258,6 +1271,7 @@ def test_prescription_fingerprint_is_stable_and_frame_sensitive() -> None:
     assert fingerprint(frame) != fingerprint(nullable)
 
 
+@pytest.mark.python_paths
 def test_resolver_failure_has_a_structured_stage(monkeypatch) -> None:
     with store() as instance:
         settings_profile.save(

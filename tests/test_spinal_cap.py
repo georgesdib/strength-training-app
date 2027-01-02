@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from test_prescribe import BASE_HISTORY, store_with
 
 from strength_coach.prescribe import build_prescription
@@ -29,6 +30,7 @@ def test_competition_squat_counts_as_one_exposure():
     assert entity.get("spinal_cost") == 1
 
 
+@pytest.mark.python_paths
 def test_bench_hinge_uses_sumo_deadlift():
     with store_with(BASE_HISTORY) as store:
         prescription = build_prescription(

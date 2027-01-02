@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from conftest import make_training
 
 from strength_coach.features import injury_signal
@@ -174,6 +175,7 @@ def test_budget_still_tops_up_an_unblocked_pattern():
     assert result["injury_blocked"] == []
 
 
+@pytest.mark.python_paths
 def test_the_engine_withholds_volume_from_a_direct_pattern_but_not_an_indirect_one():
     prescription = prescribe_bench_squat(ROWS)
 
@@ -277,6 +279,7 @@ def _hinge_prescription(*, shoulder_level: int | None = None):
         store.close()
 
 
+@pytest.mark.python_paths
 def test_the_engine_withholds_the_compensation_slot_on_a_blocked_pattern():
     prescription = _hinge_prescription(shoulder_level=1)
 
@@ -293,6 +296,7 @@ def test_the_engine_withholds_the_compensation_slot_on_a_blocked_pattern():
     ]
 
 
+@pytest.mark.python_paths
 def test_the_engine_passes_the_injury_map_into_the_compensation_slot(monkeypatch):
     """The additive compensation step receives the same blocked-pattern map as the budget.
 

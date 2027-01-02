@@ -111,6 +111,7 @@ def build_store():
     return store
 
 
+@pytest.mark.python_paths
 @pytest.mark.parametrize("session_type", SESSION_TYPES)
 def test_golden_session_types(session_type):
     expected = yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))[session_type]
@@ -138,6 +139,7 @@ def test_golden_session_types(session_type):
         assert item.essential is target["essential"]
 
 
+@pytest.mark.python_paths
 @pytest.mark.parametrize("session_type", SESSION_TYPES)
 def test_golden_prescription_rows_are_byte_stable(session_type):
     with build_store() as store:

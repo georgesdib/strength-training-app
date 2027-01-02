@@ -16,10 +16,6 @@ from test_prescribe import BASE_HISTORY
 
 from tools import workout_generation_example as example
 
-# The example is generated with shipped defaults (resolver on); the legacy
-# fixed-template test default would build a different session.
-pytestmark = pytest.mark.resolver_default
-
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs" / "technical" / "methodology" / "WORKOUT-GENERATION.md"
 

@@ -407,6 +407,7 @@ def test_scheduled_deload_defer_is_persisted_and_frozen_into_the_issued_plan(
     assert accepted_inputs["scheduled_deload"]["owner_decision"] == "accepted"
 
 
+@pytest.mark.python_paths
 def test_reactive_deload_no_longer_hides_the_scheduled_question(ios, monkeypatch):
     token, _ = _paired(ios)
     event_id = _anchor_due_deload(ios)
@@ -1445,6 +1446,7 @@ def test_ios_plan_edit_routes_are_retired(ios):
     assert current["plan"] == workout["plan"]
 
 
+@pytest.mark.python_paths
 def test_ios_execution_change_prefills_and_replays_idempotently(ios):
     token, _ = _paired(ios)
     status, issued = _issue(ios, token)
@@ -2516,6 +2518,7 @@ def test_the_web_start_warns_when_a_phone_plan_is_pending(ios):
 
 
 
+@pytest.mark.python_paths
 def test_the_plan_ships_the_offline_load_catalogue(ios):
     """D9: the phone substitutes offline from a server-built catalogue, not its own maths."""
     token, _ = _paired(ios)
@@ -2531,6 +2534,7 @@ def test_the_plan_ships_the_offline_load_catalogue(ios):
     assert squat["increment_kg"] > 0
 
 
+@pytest.mark.python_paths
 def test_an_offline_substitution_sends_the_shipped_catalogue_prefill(ios):
     """D9: the phone applies the shipped catalogue and the server verifies the value it showed."""
     token, _ = _paired(ios)
@@ -2968,6 +2972,7 @@ def test_an_unanswerable_constraint_check_asks_the_phone_to_retry(ios, monkeypat
     assert status == 200, body
 
 
+@pytest.mark.python_paths
 def test_a_request_the_constraints_forbid_fails_instead_of_publishing(ios):
     """A session the athlete cannot start is never issued as `ready` (DEC-STATE-04)."""
     token, _ = _paired(ios)

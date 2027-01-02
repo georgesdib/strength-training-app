@@ -136,6 +136,7 @@ def test_no_main_lift_still_raises_the_typed_error():
         store.close()
 
 
+@pytest.mark.python_paths
 def test_a_mild_flare_keeps_the_family_it_does_not_load_directly():
     """A level-1 reading removes direct loading, not the whole session.
 
@@ -160,6 +161,7 @@ def test_a_mild_flare_keeps_the_family_it_does_not_load_directly():
         store.close()
 
 
+@pytest.mark.python_paths
 def test_a_full_flare_still_blocks_every_session():
     store = db.Store(":memory:")
     try:
@@ -175,6 +177,7 @@ def test_a_full_flare_still_blocks_every_session():
         store.close()
 
 
+@pytest.mark.python_paths
 def test_availability_reads_no_training_history(monkeypatch):
     """Availability must not build the whole-history rule context.
 
@@ -238,6 +241,7 @@ def test_main_lift_availability_reads_shared_inputs_once(monkeypatch):
     assert calls == {"catalogue": 1, "injury": 1}
 
 
+@pytest.mark.python_paths
 def test_minimum_session_omits_the_blocked_support_slot(conn_with_knee_history):
     conn = conn_with_knee_history
     prescription = build_prescription(
@@ -288,6 +292,7 @@ def test_requested_lower_body_session_degrades_and_keeps_the_main_lift(
     assert "squat" in patterns
 
 
+@pytest.mark.python_paths
 def test_surviving_multi_pattern_slot_relaxes_an_unavailable_required_pattern():
     """A level-1 biceps reading excludes pull candidates but leaves the row slot alive.
 
@@ -325,6 +330,7 @@ def test_surviving_multi_pattern_slot_relaxes_an_unavailable_required_pattern():
     )
 
 
+@pytest.mark.python_paths
 def test_an_active_injury_keeps_the_injury_modified_label():
     store = db.Store(":memory:")
     try:
@@ -371,6 +377,7 @@ def test_omission_does_not_blame_an_injury_when_the_candidate_only_needs_confirm
     assert result["cause"] == "suitability"
 
 
+@pytest.mark.python_paths
 def test_requested_bench_session_falls_back_to_accessories(conn):
     prescription = build_prescription(conn, for_date=DAY, session_type="bench_squat")
     assert prescription.session_type == minimum_session.ACCESSORY_SESSION_TYPE

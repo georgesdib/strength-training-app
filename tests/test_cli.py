@@ -149,6 +149,7 @@ def test_programme_rejects_an_unbounded_horizon(tmp_path, capsys):
     assert "between 1 and 26" in capsys.readouterr().out
 
 
+@pytest.mark.python_paths
 def test_run_squat_uses_the_squat_template(tmp_path, capsys):
     path = tmp_path / "all_days.db"
     rows = []

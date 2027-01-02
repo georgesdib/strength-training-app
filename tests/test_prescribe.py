@@ -249,6 +249,7 @@ def test_the_drop_branch_is_decided_before_the_resolver(monkeypatch):
             )
 
 
+@pytest.mark.python_paths
 def test_engine_builds_an_executable_prescription():
     with store_with(BASE_HISTORY) as store:
         prescription = build_prescription(store.connection, for_date="2024-01-08")
@@ -279,6 +280,7 @@ def test_cli_prescription_header_shows_the_estimated_time(capsys):
     assert f"estimated time: ~{minutes:g} min" in output
 
 
+@pytest.mark.python_paths
 def test_stale_e1rm_falls_back_to_the_last_working_load():
     # History older than the 84-day window: no e1RM, but a real load was managed before.
     rows = [
@@ -311,6 +313,7 @@ def test_stale_e1rm_falls_back_to_the_last_working_load():
     assert any("no e1RM" in warning for warning in prescription.warnings)
 
 
+@pytest.mark.python_paths
 def test_profile_e1rm_rep_caps_reach_flag_off_build():
     """The profile caps judge the flag-off basis frame, not only the Rust document."""
     rows = [
@@ -353,6 +356,7 @@ def test_profile_e1rm_rep_caps_reach_flag_off_build():
     assert any("no e1RM" in warning for warning in after.warnings)
 
 
+@pytest.mark.python_paths
 def test_bodyweight_work_without_history_starts_at_bodyweight():
     rows = [
         {"Date": "2024-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
@@ -406,6 +410,7 @@ def test_readiness_no_longer_changes_a_prescription():
     )
 
 
+@pytest.mark.python_paths
 def test_a_missing_e1rm_is_reported_not_invented():
     rows = [
         {"Date": "2024-01-01", "Exercise": "Competition Bench Press",
@@ -421,6 +426,7 @@ def test_a_missing_e1rm_is_reported_not_invented():
     assert any(issue.startswith("NO_LOAD:") for issue in prescription.issues)
 
 
+@pytest.mark.python_paths
 def test_four_hinge_exposures_in_one_week_break_the_spinal_cap():
     # One exposure = exercise x session, weighted 2 per hinge session. Three performed
     # sessions (6) plus the proposed Friday session (2) exceed the raised cap of 6.
@@ -438,6 +444,7 @@ def test_a_hinge_in_a_previous_week_does_not_consume_this_weeks_cap():
     assert not any(issue.startswith("SPINAL_CAP:") for issue in prescription.issues)
 
 
+@pytest.mark.python_paths
 def test_fixed_path_prescribes_the_slot_default_not_the_most_recent_member():
     """Issue #113: the default is the fixed-template choice; recent history
     for another collection member does not rotate the fixed path (the
@@ -452,6 +459,7 @@ def test_fixed_path_prescribes_the_slot_default_not_the_most_recent_member():
     assert bench.exercise_id == "bench_press_narrow"
 
 
+@pytest.mark.python_paths
 def test_accessories_progress_by_double_progression():
     rows = [
         {"Date": "2024-01-01", "Exercise": "Dumbbell Row",
@@ -515,6 +523,7 @@ def test_every_rationale_reference_resolves():
         assert validate_references(prescription, context, store.connection) == []
 
 
+@pytest.mark.python_paths
 def test_vertical_pull_slot_default_is_pull_up_on_the_fixed_path():
     # DEC-PULL-02 loads are never compared between pull-up and lat pulldown;
     # issue #113 makes the slot default (pull_up) the fixed-path choice even
@@ -585,6 +594,7 @@ def test_recent_stress_is_attached_as_an_advisory_only():
     assert not any("MOD-FAT" in ref for item in prescription.items for ref in item.rationale_refs)
 
 
+@pytest.mark.python_paths
 def test_selection_b_requires_confirmation():
     from unittest.mock import patch
 
@@ -623,6 +633,7 @@ def test_selection_b_requires_confirmation():
     assert prescription.notes["selection"]["requested"] is True
 
 
+@pytest.mark.python_paths
 def test_selection_c_is_never_automatic():
     from strength_coach.prescribe import selection as selection_mod
 
@@ -679,6 +690,7 @@ def test_per_lift_adjustment_can_only_lower_a_load():
     )
 
 
+@pytest.mark.python_paths
 def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
     from strength_coach.prescribe import selection as selection_mod
     from strength_coach.prescribe.engine import validate_references
@@ -714,6 +726,7 @@ def test_apply_selection_rebuilds_the_item_and_cites_mod_select(monkeypatch):
         assert validate_references(prescription, context, store.connection) == []
 
 
+@pytest.mark.python_paths
 def test_main_lifts_carry_a_standardised_warmup_ramp():
     with store_with(BASE_HISTORY) as store:
         prescription = build_prescription(
@@ -773,6 +786,7 @@ def test_minimum_session_is_optional_volume_only_and_keeps_main_lifts_by_default
     assert "MOD-MIN-001" in " ".join(minimum.warnings)
 
 
+@pytest.mark.python_paths
 def test_minimum_session_refuses_a_hard_constraint_veto():
     from strength_coach.store import repositories
 
@@ -858,6 +872,7 @@ def test_e1rm_source_width_is_exposed_on_the_item():
 # --- MOD-SPINE-001: trim non-essential spinal work -------------------------
 
 
+@pytest.mark.python_paths
 def test_weighted_spinal_cost_keeps_a_fitting_nonessential_exposure():
     # The weighted policy lowers the same exposures enough that the squat session fits; the
     # erector slot stays because the effective weekly cost no longer exceeds the cap.
@@ -896,6 +911,7 @@ def test_weighted_spinal_cost_keeps_a_fitting_nonessential_exposure():
     assert prescription.notes["spinal_cap"]["cost"] <= prescription.notes["spinal_cap"]["cap"]
 
 
+@pytest.mark.python_paths
 def test_the_spinal_veto_survives_when_essential_work_causes_the_overage():
     # Three performed hinge sessions already cost 6. A fourth in the same week cannot be
     # fixed by dropping an accessory: the trap bar is essential, so the veto must stand and
@@ -926,6 +942,7 @@ def test_the_spinal_veto_survives_when_essential_work_causes_the_overage():
 # --- the input document ----------------------------------------------------
 
 
+@pytest.mark.python_paths
 def test_a_document_build_needs_no_connection(monkeypatch):
     """`build_from_inputs` runs after the store is closed and matches the adapter.
 

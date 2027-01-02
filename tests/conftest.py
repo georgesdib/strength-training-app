@@ -201,14 +201,15 @@ def default_session_target(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
-def legacy_resolver_default(request, monkeypatch):
-    """Keep legacy tests on the fixed-template default unless they assert the shipped mode.
+def python_paths(request, monkeypatch):
+    """Tests run as the app ships: resolver on, prescribing in the Rust core.
 
-    The resolver is on by default in the shipped app. Tests written before that change pin
-    many fixed-template expectations, so they opt out unless marked ``resolver_default``;
-    tests of the shipped default use the marker and are the only ones that see it.
+    A test of the Python paths that remain behind `rust_resolver.enabled: false`
+    (issue #156) says so with ``@pytest.mark.python_paths``, which turns the Rust
+    resolver off and uses the fixed-template build (`resolver.enabled: false`) those
+    tests pin.
     """
-    if request.node.get_closest_marker("resolver_default"):
+    if not request.node.get_closest_marker("python_paths"):
         yield
         return
 
@@ -216,12 +217,13 @@ def legacy_resolver_default(request, monkeypatch):
 
     original = settings_registry._read_profile_defaults
 
-    def without_resolver():
+    def python_defaults():
         values = dict(original())
+        values["rust_resolver.enabled"] = False
         values["resolver.enabled"] = False
         return values
 
-    monkeypatch.setattr(settings_registry, "_read_profile_defaults", without_resolver)
+    monkeypatch.setattr(settings_registry, "_read_profile_defaults", python_defaults)
     settings_registry._snapshot_for_stamp.cache_clear()
     try:
         yield

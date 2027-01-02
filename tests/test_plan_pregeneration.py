@@ -237,6 +237,7 @@ def test_ensure_skips_drop_confirmation(store, monkeypatch):
     assert _plans(conn) == []
 
 
+@pytest.mark.python_paths
 def test_ensure_skips_scheduled_deload_confirmation(store, monkeypatch):
     conn = store.connection
     _phone(conn)
@@ -758,6 +759,7 @@ def test_web_amendment_substitutes_and_adds_exercises(http_ios):
     }
 
 
+@pytest.mark.python_paths
 def test_web_amendment_rejects_constraint_veto_without_issuing(http_ios):
     with db.Store(http_ios["path"]) as opened:
         results = plan_requests.ensure_todays_plans(opened.connection)

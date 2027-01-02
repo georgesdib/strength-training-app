@@ -231,6 +231,7 @@ def test_header_flag_on_missing_binary_fails_clear(monkeypatch) -> None:
             programme.header(store.connection, "2024-02-05")
 
 
+@pytest.mark.python_paths
 def test_header_flag_off_never_touches_deload_adapter(monkeypatch) -> None:
     def forbidden(conn, date):
         raise AssertionError("deload adapter must not run flag-off")
@@ -438,6 +439,7 @@ def _flaring_store(path: str = ":memory:"):
         store.close()
 
 
+@pytest.mark.python_paths
 @requires_cli
 @pytest.mark.parametrize("cap", [None, 2.0])
 def test_local_rows_match_python_even_when_spinal_takes_precedence(

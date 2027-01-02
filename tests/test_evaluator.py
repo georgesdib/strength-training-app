@@ -196,6 +196,7 @@ def test_required_patterns_are_checked_on_the_complete_assignment() -> None:
     assert "required" in (result.infeasibility_reason or "")
 
 
+@pytest.mark.python_paths
 def test_evaluation_matches_the_fixed_build_for_the_same_assignment() -> None:
     with store() as instance:
         base = templates.SessionTemplate.load("squat")
@@ -491,6 +492,7 @@ def test_shared_input_contract_matches_build_signature() -> None:
     assert set(evaluator.EvaluationInputs().as_build_kwargs()) == optional
 
 
+@pytest.mark.python_paths
 def test_parity_with_readiness_and_continuity() -> None:
     with store() as instance:
         base = templates.SessionTemplate.load("squat")
@@ -503,6 +505,7 @@ def test_parity_with_readiness_and_continuity() -> None:
         )
 
 
+@pytest.mark.python_paths
 def test_parity_with_drop_planning_input() -> None:
     with store() as instance:
         repositories.append_athlete_profile(
@@ -522,6 +525,7 @@ def test_parity_with_drop_planning_input() -> None:
         )
 
 
+@pytest.mark.python_paths
 def test_shared_input_contract_matches_the_direct_build() -> None:
     with store() as instance:
         base = templates.SessionTemplate.load("squat")
@@ -538,6 +542,7 @@ def test_shared_input_contract_matches_the_direct_build() -> None:
         )
 
 
+@pytest.mark.python_paths
 def test_parity_with_minimum_session_and_deload() -> None:
     with store() as instance:
         base = templates.SessionTemplate.load("squat")
@@ -555,6 +560,7 @@ def test_parity_with_minimum_session_and_deload() -> None:
         )
 
 
+@pytest.mark.python_paths
 def test_parity_with_volume_budget_and_projected_context() -> None:
     with store() as instance:
         repositories.append_athlete_profile(

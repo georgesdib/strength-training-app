@@ -64,6 +64,7 @@ def test_the_low_bar_squat_is_a_shoulder_irritant_and_not_a_load():
     assert "competition_squat" not in injury_signal.direct_linked_exercises(rule)
 
 
+@pytest.mark.python_paths
 def test_a_level_one_reading_excludes_the_irritant_but_keeps_pulling():
     with store_with() as store:
         log(store.connection, "2024-02-01", 1)
@@ -79,6 +80,7 @@ def test_a_level_one_reading_excludes_the_irritant_but_keeps_pulling():
     assert "pull_up" not in excluded
 
 
+@pytest.mark.python_paths
 def test_a_full_flare_excludes_the_irritant_too():
     with store_with() as store:
         log(store.connection, "2024-02-01", 3)

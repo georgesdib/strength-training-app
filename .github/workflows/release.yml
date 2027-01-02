@@ -50,7 +50,15 @@ jobs:
       - name: Deep deprecation audit
         run: python tools/check.py deprecations --deep
 
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build release resolver CLI
+        run: cargo build --manifest-path rust/Cargo.toml --release --locked -p resolver-cli
+
       - name: Run optional tests
+        env:
+          REQUIRE_RUST_CLI: "1"
         run: pytest -m "integration or regression or slow" --dist loadfile
 
   publish:

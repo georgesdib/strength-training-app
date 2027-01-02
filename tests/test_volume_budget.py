@@ -723,6 +723,7 @@ def test_reduce_mode_does_not_top_up_another_group():
     assert any("top-up disabled" in item for item in result["blocked"])
 
 
+@pytest.mark.python_paths
 def test_reduce_engine_slice_honours_the_profile():
     rows = [
         {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
@@ -894,6 +895,7 @@ def test_compensation_config_is_loaded_and_defaults_to_preview_only():
     )
 
 
+@pytest.mark.python_paths
 def test_compensation_applies_the_selected_slot_with_a_real_load():
     rows = [
         {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
@@ -927,6 +929,7 @@ def test_compensation_applies_the_selected_slot_with_a_real_load():
     assert prescription.notes["compensation"]["status"] == "applied"
 
 
+@pytest.mark.python_paths
 def test_compensation_refuses_without_an_executable_load():
     rows = [
         {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
@@ -949,6 +952,7 @@ def test_compensation_refuses_without_an_executable_load():
     assert any("MOD-VOL-004" in warning for warning in prescription.warnings)
 
 
+@pytest.mark.python_paths
 def test_compensation_falls_back_to_a_recorded_e1rm():
     rows = [
         {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
@@ -988,6 +992,7 @@ def test_drop_config_is_loaded():
     )
 
 
+@pytest.mark.python_paths
 def test_drop_uses_a_technique_session_at_the_high_band():
     rows = [
         {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
@@ -1007,6 +1012,7 @@ def test_drop_uses_a_technique_session_at_the_high_band():
     assert any("MOD-VOL-005" in warning for warning in prescription.warnings)
 
 
+@pytest.mark.python_paths
 def test_drop_builds_a_volume_fill_session():
     rows = [
         {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
@@ -1056,6 +1062,7 @@ def test_drop_window_is_inclusive_and_shared_with_the_ui():
     assert volume_budget.drop_mode_active({**profile, "main_lift_policy": "preserve"}, cfg) is False
 
 
+@pytest.mark.python_paths
 def test_drop_requires_confirmation_in_the_competition_window():
     rows = [
         {"Date": "2026-10-26", "Exercise": "Safety Squat Bar", "Weight_Used": "100",

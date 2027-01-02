@@ -60,6 +60,7 @@ def test_overview_matches_the_owning_services():
         store.close()
 
 
+@pytest.mark.python_paths
 def test_overview_surfaces_a_failed_deload_evaluation(monkeypatch):
     from strength_coach.features import deload
     from strength_coach.rules import RuleDocumentError

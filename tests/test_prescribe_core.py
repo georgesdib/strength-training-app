@@ -151,8 +151,18 @@ def store(tmp_path, _store_template):
         instance.close()
 
 
+def _store_rust_off(store) -> None:
+    """The command runs in its own process, which the `python_paths` marker cannot reach."""
+    settings_profile.save(
+        store[0].connection, set_values={"rust_resolver.enabled": False},
+        effective_from="2000-01-01",
+    )
+
+
+@pytest.mark.python_paths
 def test_the_command_and_an_in_process_build_agree(store) -> None:
     """The command is the library call plus argv and stdout, nothing else."""
+    _store_rust_off(store)
     instance, path = store
     in_process = core.run(instance.connection, for_date="2024-01-15", session_type="squat")
 
@@ -188,6 +198,7 @@ def _untag(value):
 
 def test_two_runs_are_byte_identical(store) -> None:
     """No clock, no unordered mapping, no ambient read may leak into the output."""
+    _store_rust_off(store)
     _instance, path = store
     command = [
         sys.executable, "-m", "strength_coach.prescribe.core",
@@ -205,6 +216,7 @@ def test_two_runs_are_byte_identical(store) -> None:
     assert len(set(outputs)) == 1
 
 
+@pytest.mark.python_paths
 def test_the_command_matches_the_adapter_build(store) -> None:
     """The document path and the connection path describe the same prescription.
 
@@ -419,6 +431,7 @@ def test_gathering_fills_every_document_field(store) -> None:
     )
 
 
+@pytest.mark.python_paths
 def test_the_document_view_never_falls_back_to_a_connection(store) -> None:
     """`DocumentView` has no connection and cannot acquire one.
 
@@ -828,6 +841,7 @@ def test_the_shaped_template_remaps_the_carried_performed_slot() -> None:
         assert unremapped_main["classes"]["specificity"] == 2
 
 
+@pytest.mark.python_paths
 def test_the_document_build_matches_the_adapter_with_substitution_history() -> None:
     """The whole request: the adapter build and the document build agree byte for byte."""
     from strength_coach.prescribe.store_view import StoreView
@@ -892,6 +906,7 @@ def test_result_cache_reuses_a_document_and_replays_calibration_targets(
     assert len(calls) == 2
 
 
+@pytest.mark.python_paths
 def test_result_cache_includes_deload_schedule_and_symptom_state(
     store, monkeypatch,
 ) -> None:
@@ -989,6 +1004,7 @@ def test_result_cache_reuses_selection_builds(store, monkeypatch) -> None:
     assert len(calls) == 2
 
 
+@pytest.mark.python_paths
 def test_the_saved_document_round_trips_to_the_same_prescription(store) -> None:
     """A document parsed from its own bytes builds the same prescription."""
     source = _gathered_document(store)
@@ -998,6 +1014,7 @@ def test_the_saved_document_round_trips_to_the_same_prescription(store) -> None:
     assert restored.fingerprint() == source.fingerprint()
 
 
+@pytest.mark.python_paths
 def test_a_selecting_document_matches_the_live_adapter(store) -> None:
     """`apply_selection` runs from the document with the same result as the adapter."""
     instance, _path = store
@@ -1052,6 +1069,7 @@ def test_a_selecting_document_reads_its_own_suitability(store) -> None:
     }
 
 
+@pytest.mark.python_paths
 @pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_a_selecting_document_build_reads_no_config_in_a_cold_process(
     store, tmp_path,
@@ -1075,6 +1093,7 @@ def test_a_selecting_document_build_reads_no_config_in_a_cold_process(
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.strip()
 
+@pytest.mark.python_paths
 def test_a_document_build_emits_json_safe_notes(store) -> None:
     """A frozen document container must not leak into the stored plan.
 
@@ -1170,9 +1189,11 @@ def _set_schema_version(encoded: dict, version: str) -> None:
     raise AssertionError("document has no schema_version")
 
 
+@pytest.mark.python_paths
 @pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_the_command_saves_and_replays_the_same_document(store, tmp_path) -> None:
     """`--save-document` then `--replay` reproduces the gathered build byte for byte."""
+    _store_rust_off(store)
     _instance, path = store
     saved = tmp_path / "inputs.json"
     gathered = subprocess.run(
@@ -1220,6 +1241,7 @@ def test_the_previous_schema_version_is_rejected(store) -> None:
         document.loads(json.dumps(envelope))
 
 
+@pytest.mark.python_paths
 def test_mutating_an_injected_document_changes_the_prescription(store) -> None:
     """The parsed document is actually consulted, not a decorative copy of the disk config.
 
@@ -1249,6 +1271,7 @@ def test_mutating_an_injected_document_changes_the_prescription(store) -> None:
     assert core.prescription_payload(build_from_inputs(template)) != baseline
 
 
+@pytest.mark.python_paths
 @pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_a_saved_document_replays_in_a_cold_process_without_config(store, tmp_path) -> None:
     """The acceptance test: a saved document, a fresh interpreter, no config reads.
@@ -1358,6 +1381,7 @@ def _document_with_pattern(store, exercise_id: str, pattern: str):
     )
 
 
+@pytest.mark.python_paths
 def test_a_resolver_document_parses_the_policy_once(store, monkeypatch) -> None:
     """One policy per build: the evaluator must not re-parse it per candidate."""
     from strength_coach.prescribe import resolver_policy
@@ -1379,6 +1403,7 @@ def test_a_resolver_document_parses_the_policy_once(store, monkeypatch) -> None:
     assert len(calls) == 1
 
 
+@pytest.mark.python_paths
 @pytest.mark.slow  # full-build/seed duplicate; release lane
 def test_a_resolver_document_build_reads_no_config_in_a_cold_process(
     store, tmp_path
@@ -1464,6 +1489,7 @@ sys.stdout.write(core.render(payload, pretty=True))
 '''
 
 
+@pytest.mark.python_paths
 def test_the_accessory_fallback_replays_in_a_cold_process(store, tmp_path) -> None:
     """The no-main-lift fallback builds from the document with every file read poisoned.
 
@@ -1497,6 +1523,7 @@ def test_the_accessory_fallback_replays_in_a_cold_process(store, tmp_path) -> No
     assert "touched config" not in completed.stderr
 
 
+@pytest.mark.python_paths
 def test_a_resolver_document_round_trips_a_feasible_assignment(store, monkeypatch) -> None:
     """A document round-trip preserves a resolver-chosen prescription end to end."""
     from types import MappingProxyType
@@ -1704,6 +1731,7 @@ def test_the_document_view_serves_training_days(store) -> None:
     assert all("occurred_on" in day for day in days)
 
 
+@pytest.mark.python_paths
 def test_the_validity_guard_matches_a_document_build(store) -> None:
     """The guard is not a second opinion invented after the fact: it agrees with the build."""
     source = _gathered_document(store)
@@ -1711,6 +1739,7 @@ def test_the_validity_guard_matches_a_document_build(store) -> None:
     assert validate_prescription_output(source, prescription) == prescription.issues
 
 
+@pytest.mark.python_paths
 def test_the_validity_guard_rejects_tampered_plans(store) -> None:
     """Each independent check catches a plan the build could not have emitted unchanged."""
     source = _gathered_document(store)
@@ -1770,6 +1799,7 @@ def test_the_validity_guard_rejects_tampered_plans(store) -> None:
     assert any(issue.startswith("SESSION_TIME_OVER_TARGET:") for issue in issues), issues
 
 
+@pytest.mark.python_paths
 def test_the_validity_guard_rechecks_stored_constraints(store) -> None:
     """A constrained document rejects a plan that prescribes the vetoed exercise."""
     prescription = build_from_inputs(_gathered_document(store))
@@ -1783,6 +1813,7 @@ def test_the_validity_guard_rechecks_stored_constraints(store) -> None:
     assert any(issue.startswith("CONSTRAINT_VETO:ssb_squat:") for issue in issues), issues
 
 
+@pytest.mark.python_paths
 def test_the_validity_guard_requires_resolver_pattern_coverage(store) -> None:
     """A resolver assignment that omits required patterns is not a valid session."""
     source = _gathered_document(store)
@@ -1803,6 +1834,7 @@ def test_the_validity_guard_requires_resolver_pattern_coverage(store) -> None:
     assert any(issue.startswith("REQUIRED_PATTERN_MISSING:") for issue in issues), issues
 
 
+@pytest.mark.python_paths
 def test_the_validity_guard_checks_the_accessory_set_cap(store) -> None:
     """An accessory-only session may not exceed the configured accessory set cap."""
     source = _gathered_document(store)
@@ -1822,6 +1854,7 @@ def test_the_validity_guard_checks_the_accessory_set_cap(store) -> None:
     ), issues
 
 
+@pytest.mark.python_paths
 def test_decision_payload_is_structured_and_separate_from_prose(store) -> None:
     """The structured decision record excludes display prose and is JSON-safe."""
     from strength_coach.prescribe.decisions import (

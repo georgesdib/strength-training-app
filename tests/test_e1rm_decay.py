@@ -29,6 +29,7 @@ def test_grace_and_bounded_linear_decay():
     assert e1rm_decay.factor(400, cfg) == pytest.approx(0.90)
 
 
+@pytest.mark.python_paths
 def test_an_old_set_is_decayed_in_the_prescription():
     training = make_training(ROWS)
     with db.Store(":memory:") as store:

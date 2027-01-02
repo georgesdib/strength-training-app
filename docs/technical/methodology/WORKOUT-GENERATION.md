@@ -148,7 +148,7 @@ The programme should therefore be treated as an inspectable decision aid. Check 
 
 ## 12. Worked example: a deterministic hinge prescription
 
-This example is generated from a deterministic synthetic fixture, [`tests/fixtures/workout_generation_example.yaml`](../../../tests/fixtures/workout_generation_example.yaml). The fixture holds the same rows and dates as `tests/test_prescribe.py::BASE_HISTORY`, and the test suite asserts that the two stay equal. It is intended to make the arithmetic and decision order inspectable, not to imply that these synthetic numbers represent a real athlete or that the resulting programme is validated.
+This example is generated from a deterministic synthetic fixture, [`tests/fixtures/workout_generation_example.yaml`](../../../tests/fixtures/workout_generation_example.yaml). The fixture holds the same rows and dates as `tests/test_prescribe.py::BASE_HISTORY`, and the test suite asserts that the two stay equal. It is intended to make the arithmetic and decision order inspectable, not to imply that these synthetic numbers represent a real athlete or that the resulting programme is validated. The example is built with the **Python resolver** (`rust_resolver.enabled` off), not the default Rust one: the fixture has no suitability ratings, and the Rust resolver then picks several lifts with no history.
 
 The block below is rendered from the actual `build_prescription` output by [`tools/workout_generation_example.py`](../../../tools/workout_generation_example.py). Do not edit it by hand: after a template, threshold or engine change run `python tools/workout_generation_example.py --write`. [`tests/test_workout_generation_doc.py`](../../../tests/test_workout_generation_doc.py) fails when the committed block is stale.
 

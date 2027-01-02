@@ -1209,6 +1209,7 @@ def test_exercise_post_rejects_an_invalid_id_without_writing(server):
     assert status == 400
 
 
+@pytest.mark.python_paths
 @pytest.mark.slow
 def test_prescribe_can_apply_selection(server):
     unconfirmed = post(server, "/api/prescribe", {
@@ -1247,6 +1248,7 @@ def test_prescribe_can_add_the_opt_in_top_set(server):
     assert data["notes"]["top_set"]["status"] == "applied"
 
 
+@pytest.mark.python_paths
 def test_prescribe_accepts_a_session_type(server):
     data = post(server, "/api/prescribe", {
         "date": "2024-01-15", "session_type": "hinge",
@@ -1390,6 +1392,7 @@ def test_volume_settings_requires_reason_and_high_impact_confirmation(server):
     assert saved["source"] == "profile"
 
 
+@pytest.mark.python_paths
 def test_drop_window_endpoint_is_explicit_when_drop_mode_is_inactive(server):
     status, body = get(server, "/api/settings/drop/window?date=2024-01-01")
     assert status == 200
@@ -1401,7 +1404,6 @@ def test_drop_window_endpoint_is_explicit_when_drop_mode_is_inactive(server):
     assert data["reason"] == "drop mode is not active"
 
 
-@pytest.mark.resolver_default
 def test_resolver_panel_uses_every_registry_setting(server):
     status, body = get(server, "/api/settings")
     assert status == 200
@@ -1524,6 +1526,7 @@ def test_athlete_vbt_page_and_settings_group_are_wired(server):
     assert 'data-vbt-key' in js
 
 
+@pytest.mark.python_paths
 def test_resolver_policy_and_preview_endpoints(server):
     status, body = get(server, "/api/resolver/dwell")
     assert status == 200
@@ -1594,6 +1597,7 @@ def test_resolver_policy_and_preview_endpoints(server):
     assert data["message"]
 
 
+@pytest.mark.python_paths
 def test_resolver_preview_job_returns_a_pollable_result(server):
     started = post(server, "/api/resolver/preview/jobs", {
         "date": "2024-01-31", "session_type": "squat",
@@ -1640,6 +1644,7 @@ def test_programme_accepts_a_start_session_type(server):
     assert data["entries"][0]["session_type"] == "bench_hinge"
 
 
+@pytest.mark.python_paths
 def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     post(server, "/api/state/profile", {
         "effective_from": "2024-01-01",
@@ -1700,6 +1705,7 @@ def test_prescribe_persists_accept_defer_and_dismiss_decisions(server):
     assert "deload_suggestion" not in subsequent["notes"]
 
 
+@pytest.mark.python_paths
 def test_prescribe_still_asks_for_the_scheduled_deload_while_a_local_one_is_active(
     server, monkeypatch,
 ):
@@ -1742,6 +1748,7 @@ def test_prescribe_still_asks_for_the_scheduled_deload_while_a_local_one_is_acti
     assert applied["notes"]["deload"]["trigger"] == "scheduled"
 
 
+@pytest.mark.python_paths
 def test_dismissed_scheduled_deload_is_not_suggested_again_for_its_block(server):
     post(server, "/api/state/profile", {
         "effective_from": "2024-01-01",
@@ -1787,6 +1794,7 @@ def test_retrospective_validation_endpoint(server):
     assert "RETROSPECTIVE WALK-FORWARD" in json.loads(body)["text"]
 
 
+@pytest.mark.python_paths
 def test_workout_start_active_and_end(server):
     plan = post(server, "/api/prescribe", {"date": "2024-01-01", "session_type": "hinge"})
     readiness = {
@@ -2109,6 +2117,7 @@ def test_exercise_history_api_returns_completed_sets_and_pages(server):
     excinfo.value.close()
 
 
+@pytest.mark.python_paths
 def test_review_marks_close_the_workout(server):
     plan = post(server, "/api/prescribe", {"date": "2024-01-01", "session_type": "hinge"})
     readiness = {
@@ -2325,6 +2334,7 @@ def test_history_endpoint_lists_and_edits_a_session(server):
     assert form["note"] == "coach override"
 
 
+@pytest.mark.python_paths
 def test_form_ratings_do_not_change_the_prescription(server):
     body = {"date": "2024-02-01", "session_type": "squat"}
     baseline = post(server, "/api/prescribe", body)
@@ -3245,6 +3255,7 @@ def test_state_and_overview_expose_local_deloads(server):
     assert overview["local_deloads"] == []
 
 
+@pytest.mark.python_paths
 def test_state_and_overview_use_resolved_deload_policy(server, monkeypatch):
     post(server, "/api/settings/profile", {"set": {
         "deload.reactive.local.enabled": False,
@@ -4264,6 +4275,7 @@ def _profile_2024(server) -> None:
     })
 
 
+@pytest.mark.python_paths
 def test_standing_deferral_is_recorded_without_a_prescription(server):
     _profile_2024(server)
     decided = post(server, "/api/deload/decision", {
@@ -4287,6 +4299,7 @@ def test_standing_deferral_is_recorded_without_a_prescription(server):
     assert second["notes"]["deload_suggestion"]["trigger"] == "scheduled"
 
 
+@pytest.mark.python_paths
 def test_standing_acceptance_applies_to_the_next_prescription(server):
     _profile_2024(server)
     post(server, "/api/deload/decision", {

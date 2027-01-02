@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+import pytest
 from conftest import make_training
 
 from strength_coach.prescribe import build_prescription
@@ -54,6 +55,7 @@ def test_no_gap_leaves_the_session_alone():
     assert prescription.notes["gap_days"] == 1
 
 
+@pytest.mark.python_paths
 def test_a_short_gap_adds_one_rir_but_keeps_the_load():
     with store_with() as store:
         prescription = build_prescription(store.connection, for_date="2024-01-22",
@@ -67,6 +69,7 @@ def test_a_short_gap_adds_one_rir_but_keeps_the_load():
     assert any("21-day gap" in warning for warning in prescription.warnings)
 
 
+@pytest.mark.python_paths
 def test_a_medium_gap_reduces_the_load():
     with store_with() as store:
         prescription = build_prescription(store.connection, for_date="2024-02-05",

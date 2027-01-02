@@ -184,6 +184,7 @@ def test_an_unexpected_spinal_error_propagates(store, monkeypatch):
         deload.reactive_evaluation(store.connection, "2024-01-12")
 
 
+@pytest.mark.python_paths
 def test_the_prescription_surfaces_a_failed_evaluation(store, monkeypatch):
     def broken(*args, **kwargs):
         raise RuleDocumentError("missing rule document")

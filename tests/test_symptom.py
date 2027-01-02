@@ -249,6 +249,7 @@ def test_erector_ramp_fails_on_a_flare():
 # --- MOD-BACK-001 ----------------------------------------------------------
 
 
+@pytest.mark.python_paths
 def test_back_flare_transforms_the_prescription():
     with store_with(DAY_A_ROWS) as store:
         conn = store.connection
@@ -304,6 +305,7 @@ def test_no_flare_leaves_the_prescription_alone():
 # --- per-region signals in a prescription ----------------------------------
 
 
+@pytest.mark.python_paths
 def test_a_knee_flare_warns_without_vetoing_or_touching_the_back():
     with store_with(DAY_A_ROWS) as store:
         conn = store.connection
@@ -406,6 +408,7 @@ def test_optional_description_fields_can_be_omitted():
         assert entry["characters"] == []
 
 
+@pytest.mark.python_paths
 def test_a_shoulder_reading_does_not_drive_the_back_signal():
     from strength_coach.features import injury_signal
 

@@ -71,6 +71,7 @@ def test_every_configured_region_is_reported():
     assert len(signal.as_dict()["regions"]) == 11
 
 
+@pytest.mark.python_paths
 def test_a_mild_flare_excludes_direct_links_only():
     with store_with() as store:
         log(store.connection, "2024-02-01", 1, region="low_back")
@@ -92,6 +93,7 @@ def test_a_mild_flare_excludes_direct_links_only():
     assert "direct_exercises" not in region.as_dict()
 
 
+@pytest.mark.python_paths
 def test_a_full_flare_excludes_every_linked_lift():
     with store_with() as store:
         log(store.connection, "2024-02-01", 2, region="low_back")
@@ -124,6 +126,7 @@ def test_a_region_names_the_patterns_it_loads_not_just_canonical_lifts():
         assert pattern in covered or f"pattern:{pattern}" in linked
 
 
+@pytest.mark.python_paths
 def test_an_old_entry_is_insufficient():
     with store_with() as store:
         log(store.connection, "2024-01-01", 0)
@@ -133,6 +136,7 @@ def test_an_old_entry_is_insufficient():
     assert "days old" in signal.region("low_back").summary
 
 
+@pytest.mark.python_paths
 def test_review_needs_loaded_sessions_verified_after_the_load():
     with store_with() as store:
         conn = store.connection
@@ -164,6 +168,7 @@ def test_a_superseded_flare_does_not_disqualify_a_session():
     assert region.flared_sessions == 0
 
 
+@pytest.mark.python_paths
 def test_a_superseded_clean_row_no_longer_verifies_a_session():
     with store_with() as store:
         conn = store.connection
@@ -177,6 +182,7 @@ def test_a_superseded_clean_row_no_longer_verifies_a_session():
     assert region.flared_sessions == 1
 
 
+@pytest.mark.python_paths
 def test_a_same_day_post_session_clean_reading_verifies_the_load():
     with store_with() as store:
         conn = store.connection
@@ -190,6 +196,7 @@ def test_a_same_day_post_session_clean_reading_verifies_the_load():
     assert region.flared_sessions == 0
 
 
+@pytest.mark.python_paths
 def test_a_same_day_post_session_flare_is_flared_not_tolerated():
     with store_with() as store:
         conn = store.connection
@@ -203,6 +210,7 @@ def test_a_same_day_post_session_flare_is_flared_not_tolerated():
     assert region.flared_sessions == 1
 
 
+@pytest.mark.python_paths
 def test_a_same_day_pre_session_flare_is_symptomatic_load():
     with store_with() as store:
         conn = store.connection
@@ -217,6 +225,7 @@ def test_a_same_day_pre_session_flare_is_symptomatic_load():
     assert region.flared_sessions == 0
 
 
+@pytest.mark.python_paths
 def test_a_loaded_session_with_no_following_reading_is_not_tolerated():
     # This is the difference between "I trained a lot" and "the loading was tolerated".
     with store_with() as store:
@@ -232,6 +241,7 @@ def test_a_loaded_session_with_no_following_reading_is_not_tolerated():
     assert region.unverified_sessions == 4
 
 
+@pytest.mark.python_paths
 def test_the_response_states_partition_loaded_dates():
     with store_with() as store:
         conn = store.connection
@@ -251,6 +261,7 @@ def test_the_response_states_partition_loaded_dates():
     assert region.unverified_sessions == 2
 
 
+@pytest.mark.python_paths
 def test_a_flare_resets_the_loaded_session_evidence():
     # A flare after a session means the app must not count that session as tolerated; in the
     # model it is also the new streak start, so only later loading counts.
@@ -269,6 +280,7 @@ def test_a_flare_resets_the_loaded_session_evidence():
     assert region.last_flare_on == "2024-01-16"
 
 
+@pytest.mark.python_paths
 def test_a_current_flare_makes_the_region_active():
     with store_with() as store:
         conn = store.connection
@@ -283,6 +295,7 @@ def test_a_current_flare_makes_the_region_active():
     assert signal.region("low_back").recommendation is None
 
 
+@pytest.mark.python_paths
 def test_a_knee_entry_does_not_trigger_the_back_rules():
     with store_with() as store:
         conn = store.connection
@@ -308,6 +321,7 @@ def test_the_window_and_the_requirement_scale_with_prior_flares():
     assert rule.required_sessions(10) == 12
 
 
+@pytest.mark.python_paths
 def test_two_prior_flares_raise_the_bar_for_a_30_day_streak():
     with store_with(rows=[{"Date": "2024-01-05", "Exercise": "Trap Bar Deadlift"}]) as store:
         conn = store.connection
@@ -326,6 +340,7 @@ def test_two_prior_flares_raise_the_bar_for_a_30_day_streak():
     assert region.status == "monitoring"
 
 
+@pytest.mark.python_paths
 def test_curls_load_the_biceps_region():
     rows = [{"Date": "2024-01-08", "Exercise": "Barbell Curl", "Weight_Used": "30",
              "RIR": "2", "Reps_Done": "10"} for _ in range(2)]
@@ -485,6 +500,7 @@ def test_a_region_with_no_links_at_all_still_fails(tmp_path):
     ):
         injury_signal.InjuryConfig.load(source)
 
+@pytest.mark.python_paths
 def test_a_continuation_reading_does_not_reset_the_episode():
     # A flare logged on the following day continues the same episode: it must not zero the
     # loaded evidence or count as a prior flare (DEC-SYMPTOM-09).
@@ -501,6 +517,7 @@ def test_a_continuation_reading_does_not_reset_the_episode():
     assert region.flared_sessions == 1
 
 
+@pytest.mark.python_paths
 def test_a_clear_reading_between_flares_starts_a_new_episode():
     with store_with() as store:
         conn = store.connection

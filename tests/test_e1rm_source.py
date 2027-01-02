@@ -64,6 +64,7 @@ OUTLIER_HISTORY = [
 ]
 
 
+@pytest.mark.python_paths
 def test_median_ignores_a_single_outlier_day():
     with store_with(history(OUTLIER_HISTORY)) as store:
         best, _ = prescribed(store, config.E1RM_BEST_USABLE)
@@ -79,6 +80,7 @@ def test_median_matches_best_when_the_history_is_uniform():
     assert median.load_kg == best.load_kg
 
 
+@pytest.mark.python_paths
 def test_median_falls_back_to_the_best_when_nothing_is_recent():
     # Older than the 28-day robust window but inside the 84-day window: the median must not
     # throw the history away, which would turn a returning athlete into a NO_LOAD.
@@ -90,6 +92,7 @@ def test_median_falls_back_to_the_best_when_nothing_is_recent():
     assert median.e1rm_source_sets == best.e1rm_source_sets
 
 
+@pytest.mark.python_paths
 def test_most_recent_follows_the_latest_set_rather_than_the_best():
     declining = [("2024-01-01", "160"), ("2024-01-22", "140")]
     with store_with(history(declining)) as store:

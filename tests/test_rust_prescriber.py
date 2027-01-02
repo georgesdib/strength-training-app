@@ -134,10 +134,9 @@ def _stub(tmp_path: Path, mode: str) -> Path:
 
 def test_rust_settings_registered_with_defaults_and_bounds(synthetic):
     conn = synthetic.connection
-    _disable(conn)
     state = settings_profile.state(conn, FOR_DATE)
     resolved = state["resolved"]
-    assert resolved["rust_resolver.enabled"] is False
+    assert resolved["rust_resolver.enabled"] is True
     assert resolved["rust_resolver.cli_path"] == "rust/target/release/resolver-cli"
     assert resolved["rust_resolver.timeout_seconds"] == 30
     assert resolved["rust_resolver.seed_override"] == -1
@@ -191,6 +190,7 @@ def test_seed_resolution_precedence_and_bounds():
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.python_paths
 def test_flag_off_is_byte_identical_and_never_runs_cli(synthetic, monkeypatch):
     conn = synthetic.connection
     _disable(conn)
@@ -597,6 +597,7 @@ def test_two_step_reduction_dismantles_top_set(synthetic, monkeypatch):
     _save(conn, {"resolver.top_set.mode": "off"})
 
 
+@pytest.mark.python_paths
 @requires_cli
 def test_notes_keys_parity_flag_on_vs_off(synthetic):
     from strength_coach.prescribe import engine
@@ -926,6 +927,7 @@ def test_omitted_slots_empty_choose_one_alternatives_and_vocab():
 
 
 @requires_cli
+@pytest.mark.python_paths
 def test_undulation_dup_applied_flag_on_week_three():
     """DUP always used (owner, #88): week-3 maximal scheme flag-on.
 

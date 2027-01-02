@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from types import MappingProxyType
 
+import pytest
 from conftest import make_training
 
 from strength_coach.prescribe import build_prescription
@@ -111,6 +112,7 @@ def test_without_an_anchor_the_day_templates_apply():
     assert prescription.notes["undulation_week"] is None
 
 
+@pytest.mark.python_paths
 def test_undulation_can_be_disabled():
     disabled = Undulation(
         enabled=False, cycle_weeks=4,

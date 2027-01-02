@@ -14,7 +14,7 @@ import urllib.request
 import uuid
 
 from conftest import make_training, serving
-from test_rust_prescriber import RUST_CLI, requires_cli
+from test_rust_prescriber import requires_cli
 
 from strength_coach import settings_profile
 from strength_coach.store import db, importer, ios_devices, ios_workflow, repositories
@@ -52,11 +52,7 @@ def _seed(path, *, max_session_minutes=60):
         )
         settings_profile.save(
             store.connection,
-            set_values={
-                "resolver.enabled": True,
-                "rust_resolver.enabled": True,
-                "rust_resolver.cli_path": str(RUST_CLI),
-            },
+            set_values={"resolver.enabled": True},
             resolver_enable_confirmed=True, effective_from=today,
         )
         # Every main lift is blocked, so the scheduler cannot offer any family.

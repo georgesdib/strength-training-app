@@ -353,6 +353,7 @@ def test_structured_metadata_survives_workout_start_and_retrieval():
     assert stored_item["velocity_target"] == item["velocity_target"]
 
 
+@pytest.mark.python_paths
 def test_historical_target_stays_frozen_after_later_recalibration(monkeypatch):
     with store_with(rows_with_velocity()) as store:
         conn = store.connection
@@ -461,6 +462,7 @@ def test_calibration_ids_distinguish_lift_and_family_scope():
     assert all(row["velocity_mad"] == 0.01 for row in rows)
 
 
+@pytest.mark.python_paths
 def test_family_scope_metadata_reaches_the_plan_item(monkeypatch):
     with store_with(rows_with_velocity()) as store:
         conn = store.connection

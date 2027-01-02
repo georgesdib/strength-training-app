@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
 from conftest import make_training
 
 from strength_coach.prescribe import build_prescription, config
@@ -71,6 +72,7 @@ def advisories(prescription):
     return [w for w in prescription.warnings if "DEC-E1RM-PLAUS-01" in w]
 
 
+@pytest.mark.python_paths
 def test_an_override_far_above_history_is_flagged():
     override = {"exercise_id": "trap_bar_deadlift", "e1rm_kg": 260.0,
                 "effective_from": "2024-01-20", "source": "measured"}
@@ -113,6 +115,7 @@ def test_the_advisory_is_silent_when_the_reference_is_too_thin():
     assert advisories(prescription) == []
 
 
+@pytest.mark.python_paths
 def test_the_advisory_never_changes_the_prescription():
     override = {"exercise_id": "trap_bar_deadlift", "e1rm_kg": 260.0,
                 "effective_from": "2024-01-20", "source": "measured"}
@@ -129,6 +132,7 @@ def test_the_advisory_never_changes_the_prescription():
     assert advisories(flagged) and advisories(silent) == []
 
 
+@pytest.mark.python_paths
 def test_best_usable_flags_the_outlier_that_the_median_ignores():
     # The config flip this advisory was built for: one great day becomes the load base.
     rows = history() + [

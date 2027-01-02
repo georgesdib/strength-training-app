@@ -93,6 +93,7 @@ def test_structured_intensity_is_the_set_weighted_mean() -> None:
     assert main.intensity > main.load_kg / main.e1rm_kg
 
 
+@pytest.mark.python_paths
 def test_deload_suppresses_top_set_and_keeps_the_plan_executable() -> None:
     with store_with() as store:
         prescription = build_prescription(
@@ -120,6 +121,7 @@ def test_default_off_builds_straight_sets() -> None:
     assert prescription.notes["top_set"]["reason_code"] == "intent_off"
 
 
+@pytest.mark.python_paths
 def test_competition_taper_removes_the_top_set() -> None:
     with store_with(competition_date="2024-01-18") as store:
         prescription = build_prescription(

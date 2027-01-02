@@ -81,7 +81,7 @@ export (adapter) → input document (JSON, schema v27)
   field ownership is in [RUST-INPUT-OWNERSHIP.md](../reference/RUST-INPUT-OWNERSHIP.md)
   and the host contract is in
   [RESOLVER-DECISION-OWNERSHIP.md](https://github.com/georgesdib/strength-app/blob/development/docs/plans/RESOLVER-DECISION-OWNERSHIP.md).
-- The flag is `rust_resolver.enabled`, default **off**. Flag off is
+- The flag is `rust_resolver.enabled`, default **on**. Flag off is
   byte-identical to the Python path. Flag on covers all server-side
   generation (iOS-requested, web, 02:00 pre-generation, preview) and
   amendment substitution/addition re-resolution (§6.1); the app

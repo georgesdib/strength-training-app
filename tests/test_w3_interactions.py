@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 from test_prescribe import BASE_HISTORY, store_with
 
 from strength_coach.features.deload import DeloadDecision
@@ -28,6 +29,7 @@ def test_deload_never_increases_a_one_set_item():
     assert all(after[key] <= before[key] for key in after)
 
 
+@pytest.mark.python_paths
 def test_deload_rir_cap_keeps_primary_compounds_in_window():
     with store_with(BASE_HISTORY) as store:
         prescription = build_prescription(
@@ -40,6 +42,7 @@ def test_deload_rir_cap_keeps_primary_compounds_in_window():
             assert 1 <= item.rir_target <= 4
 
 
+@pytest.mark.python_paths
 def test_deload_does_not_undo_mrv_cap():
     rows = BASE_HISTORY + [
         {"Date": "2024-01-14", "Exercise": "Pull-ups (wide grip)",
@@ -73,6 +76,7 @@ def test_low_readiness_never_ends_above_normal_with_deload_and_technique():
     assert low_load <= normal_load
 
 
+@pytest.mark.python_paths
 def test_minimum_note_precedes_deload_and_deload_does_not_add_work():
     with store_with(BASE_HISTORY) as store:
         plain = build_prescription(

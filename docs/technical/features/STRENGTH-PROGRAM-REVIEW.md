@@ -31,8 +31,8 @@ are history.
 - **Volume:** MRV cap, under-MEV progression and the shared main-lift top-up permission
   (PR #107) apply to both resolver paths. The weekly volume budget is Python-only and opt-in via
   the athlete profile; flag-on Rust drops it (owner accepted, issue #105).
-- **Resolvers:** the dynamic resolver is enabled by default; the Rust resolver is opt-in
-  (`rust_resolver.enabled`, default off). The paths differ as documented in
+- **Resolvers:** the dynamic resolver and the Rust resolver
+  (`rust_resolver.enabled`) are both enabled by default. The paths differ as documented in
   [`RUST-VS-PYTHON-RESOLVER.md`](../methodology/RUST-VS-PYTHON-RESOLVER.md).
 - **Grouping (issue #113 stage 2):** candidate membership is collection-derived (stage 1);
   role-quality grouping and the generated table below use the volume target key configured

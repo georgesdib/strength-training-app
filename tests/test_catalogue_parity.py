@@ -14,6 +14,9 @@ from conftest import make_training
 from strength_coach.prescribe import build_prescription, catalogue, engine, gather
 from strength_coach.store import db, importer, repositories
 
+# The v1 load table belongs to the Python paths.
+pytestmark = pytest.mark.python_paths
+
 ROWS = [
     {"Date": "2024-01-01", "Exercise": "Safety Squat Bar", "Weight_Used": "100",
      "RIR": "2", "Reps_Done": "5"},

@@ -76,6 +76,7 @@ def test_header_reports_trained_week_dup_and_calendar_week() -> None:
     assert header["deload"]["evaluation"]["failures"] == []
 
 
+@pytest.mark.python_paths
 def test_header_reports_a_failed_reactive_evaluation(monkeypatch) -> None:
     def broken(*args, **kwargs):
         raise RuleDocumentError("missing rule document")
@@ -91,6 +92,7 @@ def test_header_reports_a_failed_reactive_evaluation(monkeypatch) -> None:
     }]
 
 
+@pytest.mark.python_paths
 def test_header_passes_resolved_injury_policy_to_reactive_deload(monkeypatch) -> None:
     seen: dict[str, Any] = {}
 
@@ -263,6 +265,7 @@ def _reactive_local():
     )
 
 
+@pytest.mark.python_paths
 def test_header_prefers_an_accepted_scheduled_decision_over_a_local_reactive_one(
     monkeypatch,
 ) -> None:
@@ -280,6 +283,7 @@ def test_header_prefers_an_accepted_scheduled_decision_over_a_local_reactive_one
     assert header["deload"]["event_id"] == "scheduled:2024-01-01:2024-01-15"
 
 
+@pytest.mark.python_paths
 def test_header_reports_a_deferral_alongside_the_active_local_deload(monkeypatch) -> None:
     with store_with() as store:
         monkeypatch.setattr(
@@ -325,6 +329,7 @@ def test_forecast_annotates_the_event_while_a_local_deload_is_active(monkeypatch
     assert "already reducing" in entries[0].deload_suggestion
 
 
+@pytest.mark.python_paths
 def test_header_surfaces_a_due_event_while_a_local_deload_is_active(monkeypatch) -> None:
     with store_with() as store:
         monkeypatch.setattr(

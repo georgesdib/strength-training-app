@@ -4,8 +4,7 @@ An implementation of the resolver principles in Rust, judged by
 sanity and principle-conformance. Eventually intended for on-device
 (iPhone) and server use; for now it is standalone and judged by the owner
 ("it works when I say it works"). Production behaviour changes only
-behind the default-off `rust_resolver.enabled` flag (below), which the
-owner enables explicitly.
+behind the `rust_resolver.enabled` flag (below), which is on by default.
 
   **Status: P3 implemented and owner-judged ("it works", 2026-12-26);
 first real-corpus run on odroid-1 complete (2026-12-26, below); exporter optimisation done; flagged Rust prescriber implemented
@@ -1369,7 +1368,7 @@ to the Python resolver path.
 
 Settings → Resolver → **Rust resolver** (`rust_resolver.*`):
 
-- `rust_resolver.enabled` (default **off**) — when on, server-side
+- `rust_resolver.enabled` (default **on**) — when on, server-side
   generation (iOS-requested prescribe, web generation, 02:00
   pre-generation, and the resolver preview) runs: export input
   document → Rust CLI subprocess → conversion to the existing
@@ -1810,7 +1809,7 @@ and the owner judged "it works" (2026-12-26).
   verified on synthetic history; the first real odroid-1 run produced the result below
   and the owner judged "it works" (2026-12-26).
 - **Flagged prescriber (issue #80 next step 2, implemented):** the
-  default-off `rust_resolver.enabled` path above. Next: the owner
+  `rust_resolver.enabled` path above (on by default since 2027-01-02). Next: the owner
   enables it on odroid-1 and trains on Rust sessions.
 - **Issue #96 first PR:** schema v6; DUP and under-MEV move into the
   core (`programme.rs`), and the validity checker re-derives
