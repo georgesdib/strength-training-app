@@ -8,6 +8,7 @@ import json
 from typing import Any
 
 from strength_coach import settings_profile, settings_registry
+from strength_coach.prescribe import gather
 from strength_coach.utils import config_io
 from tests import config_core_cases as core
 from tests.test_rust_prescriber import requires_cli
@@ -60,6 +61,7 @@ def test_definitions_and_defaults_match() -> None:
 
 def test_every_setting_change_matches() -> None:
     cases = core.all_cases()
+    config = gather.load_config_bundle()
     differences = []
     for case, ours in zip(cases, core.run(cases), strict=True):
         expected, message = _python(case)
@@ -73,6 +75,15 @@ def test_every_setting_change_matches() -> None:
                 # Type and range messages reach the settings page word for word.
                 differences.append((case.name, message, found))
         elif found:
+            # Python stored a combination it could not read back: every later page and plan
+            # failed. The core refuses that save.
+            try:
+                settings_profile.features_from_documents(
+                    expected, settings_profile._normalise_overrides(case.overrides), config
+                )
+            except ValueError as exc:
+                if case.saving and str(exc) in [row["message"] for row in found]:
+                    continue
             differences.append((case.name, "the core refused it", found))
         elif _text(ours["settings"]["values"]) != _text(expected):
             differences.append((case.name, "values differ", ""))

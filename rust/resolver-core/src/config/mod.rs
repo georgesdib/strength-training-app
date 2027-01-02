@@ -6,14 +6,19 @@
 
 mod checks;
 mod documents;
+mod injuries;
 mod load_adjustment;
 mod node;
+pub mod policies;
 mod problem;
 mod profile;
 mod settings;
+mod taxonomy;
 mod text;
+mod volume;
 
 pub use documents::DOCUMENTS;
+pub use policies::Policies;
 pub use problem::ConfigError;
 pub use profile::ResolvedSettings;
 pub use settings::{Classification, Kind, SettingDefinition};
@@ -67,6 +72,10 @@ pub struct ResolvedConfig {
     /// Muscle groups with landmark settings, in document order.
     pub landmark_groups: Vec<String>,
     pub settings: ResolvedSettings,
+    /// Absent when `policy_errors` holds something. The settings above are still usable then, so
+    /// the settings page can open and the athlete can correct a saved value.
+    pub policies: Option<Policies>,
+    pub policy_errors: Vec<ConfigError>,
 }
 
 /// Resolve the configuration, or return every error found.
@@ -94,11 +103,29 @@ pub fn resolve(request: &ConfigRequest) -> Result<ResolvedConfig, Vec<ConfigErro
         &definitions,
         &mut problems,
     );
-    problems.finish(ResolvedConfig {
+    if !problems.is_empty() {
+        return Err(problems.into_errors());
+    }
+    let resolved = policies::resolve(
+        documents,
+        &landmark_groups,
+        &definitions,
+        &settings,
+        &mut problems,
+    );
+    let (policies, policy_errors) = match problems.finish(resolved) {
+        Ok(policies) => (Some(policies), Vec::new()),
+        // A change that would break a policy is not saved.
+        Err(errors) if request.saving.is_some() => return Err(errors),
+        Err(errors) => (None, errors),
+    };
+    Ok(ResolvedConfig {
         config_schema_version: CONFIG_SCHEMA_VERSION,
         definitions,
         landmark_groups,
         settings,
+        policies,
+        policy_errors,
     })
 }
 

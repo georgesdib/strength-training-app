@@ -2,7 +2,8 @@
 
 use super::problem::Problems;
 use super::settings::is_integer;
-use serde_json::Value;
+use super::text;
+use serde_json::{Map, Value};
 
 /// A place in a document, which may hold nothing. A reader returns a placeholder after
 /// reporting a problem, so one pass finds every error.
@@ -24,6 +25,10 @@ impl<'a> Node<'a> {
             path: path.into(),
             value: value.filter(|value| !value.is_null()),
         }
+    }
+
+    pub(crate) fn value(&self) -> Option<&'a Value> {
+        self.value
     }
 
     pub(crate) fn exists(&self) -> bool {
@@ -81,6 +86,17 @@ impl<'a> Node<'a> {
         value
     }
 
+    pub(crate) fn boolean(&self, problems: &mut Problems) -> bool {
+        match self.required(problems, "true or false").map(Value::as_bool) {
+            Some(Some(flag)) => flag,
+            Some(None) => {
+                self.problem(problems, "must be true or false");
+                false
+            }
+            None => false,
+        }
+    }
+
     pub(crate) fn text(&self, problems: &mut Problems) -> String {
         match self.required(problems, "text").map(Value::as_str) {
             Some(Some(text)) => text.to_string(),
@@ -90,6 +106,18 @@ impl<'a> Node<'a> {
             }
             None => String::new(),
         }
+    }
+
+    pub(crate) fn one_of(&self, problems: &mut Problems, allowed: &[&str]) -> String {
+        let value = self.text(problems);
+        if self.exists() && !allowed.contains(&value.as_str()) {
+            let allowed: Vec<String> = allowed.iter().map(ToString::to_string).collect();
+            self.problem(
+                problems,
+                format!("must be one of {}", text::choices(&allowed)),
+            );
+        }
+        value
     }
 
     /// The items of a required list.
@@ -115,5 +143,24 @@ impl<'a> Node<'a> {
             .iter()
             .map(|item| item.text(problems))
             .collect()
+    }
+
+    /// The entries of a required table, in document order.
+    pub(crate) fn entries(&self, problems: &mut Problems) -> Vec<(String, Node<'a>)> {
+        match self.table(problems) {
+            Some(table) => table
+                .keys()
+                .map(|name| (name.clone(), self.at(name)))
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    pub(crate) fn table(&self, problems: &mut Problems) -> Option<&'a Map<String, Value>> {
+        let value = self.required(problems, "a table")?;
+        if value.as_object().is_none() {
+            self.problem(problems, "must be a table");
+        }
+        value.as_object()
     }
 }

@@ -42,7 +42,7 @@ Never make a comparison pass by loosening it, and never skip a test.
 | 1B | Setting definitions become a config document | 1A | Cheaper | done |
 | 1C | Move the last policy values into config | 1B | Cheaper | done |
 | 2A | Core resolves settings | 1C | Stronger | done |
-| 2B | Core resolves feature policies and the volume budget | 2A | Stronger | open |
+| 2B | Core resolves feature policies and the volume budget | 2A | Stronger | done |
 | 2C | Python uses the core for settings and policies | 2B | Stronger | open |
 | 3A | Core resolves exercises and templates | 2C | Stronger | open |
 | 3B | Python uses the core for exercises and templates | 3A | Cheaper | open |

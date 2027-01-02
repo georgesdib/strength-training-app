@@ -177,7 +177,8 @@ Three layers, one dependency direction:
    `serde_json` keeps key order because documents declare UI order.
 2. **`resolver-cli`** — thin binary, one-shot modes: full session
    document, `--config-only` (raw configuration documents and saved
-   settings in, resolved configuration or every error out; issue #172),
+   settings in, resolved settings and feature policies or every error
+   out; issue #172),
    `--vbt-only` (VBT calibration), `--deload-only`
    (read-only deload facts; below), `--context-only` (read-only
    programme and active-injury context; below), `--volume-only`

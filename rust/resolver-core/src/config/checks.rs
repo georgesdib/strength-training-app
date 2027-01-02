@@ -1,7 +1,6 @@
 //! Checks that a single setting's type and range cannot make: several settings together, and the
 //! inside of a table or list.
 
-use super::load_adjustment;
 use super::problem::Problems;
 use super::profile::{setting, PROFILE};
 use super::settings::is_integer;
@@ -23,34 +22,14 @@ pub(crate) const CONFIDENCES: [&str; 3] = ["possible", "likely", "strong"];
 /// The effort range a working set may be prescribed in (DEC-RIR-06).
 const ALLOWED_RIR: std::ops::RangeInclusive<i64> = 0..=4;
 
-/// Everything a save must pass. Reading an older row does not repeat these, so a row saved
-/// before a check existed still opens on the settings page.
-pub(crate) fn before_saving(
-    overrides: &Map<String, Value>,
-    values: &Map<String, Value>,
-    problems: &mut Problems,
-) {
-    let changed = |prefix: &str| overrides.keys().any(|key| key.starts_with(prefix));
+/// The inside of the two saved tables. Reading an older row does not repeat these, so a row
+/// saved before a check existed still opens on the settings page.
+pub(crate) fn before_saving(overrides: &Map<String, Value>, problems: &mut Problems) {
     if let Some(value) = overrides.get(SPINAL) {
         spinal(value, problems);
     }
     if let Some(value) = overrides.get(GUARD) {
         guard(value, problems);
-    }
-    if changed("vbt.") {
-        vbt(values, problems);
-    }
-    if changed("load_adjustment.") || changed("injuries.load_ceiling.") {
-        load_adjustment::read(
-            &|name| setting(values, &format!("load_adjustment.{name}")),
-            problems,
-        );
-    }
-    if changed("injuries.") {
-        injuries(values, problems);
-    }
-    if overrides.contains_key(SCOPE_CONFIDENCES) {
-        scope_confidences(values, problems);
     }
 }
 
@@ -168,23 +147,6 @@ pub(crate) fn vbt(values: &Map<String, Value>, problems: &mut Problems) {
 #[allow(clippy::cast_precision_loss)] // RIR bounds are single digits.
 fn as_number(value: i64) -> f64 {
     value as f64
-}
-
-/// The mild/full boundary must split the 0-3 symptom scale with no gap.
-pub(crate) fn injuries(values: &Map<String, Value>, problems: &mut Problems) {
-    const MILD: &str = "injuries.flare_severity.mild_max_level";
-    let mild = setting(values, MILD).integer(problems);
-    let full = setting(values, "injuries.flare_severity.full_min_level").integer(problems);
-    if mild < 1 || full != mild + 1 || full > 3 {
-        problems.push(
-            PROFILE,
-            MILD,
-            format!(
-                "injuries.flare_severity must split the symptom scale with no gap, got \
-                 mild_max_level={mild} full_min_level={full}"
-            ),
-        );
-    }
 }
 
 pub(crate) fn scope_confidences(

@@ -101,7 +101,7 @@ pub(crate) fn resolve(
         _ => {}
     }
     if saving.is_some() && problems.is_empty() {
-        checks::before_saving(&overrides, &values, problems);
+        checks::before_saving(&overrides, problems);
     }
     ResolvedSettings {
         profile_id: row.and_then(|row| row.profile_id),
