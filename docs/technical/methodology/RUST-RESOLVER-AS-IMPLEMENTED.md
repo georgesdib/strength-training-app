@@ -256,7 +256,7 @@ flag-off path. This covers, among others:
 Power membership is the explicit registry `power_patterns` list, not a compiled pattern set:
 moving a pattern into or out of `power_patterns` in
 `config/patterns.v1.yaml` is the whole policy change, for the forced
-slot, the prescriber's defensive item builder and the engine's
+slot, the core's per-candidate `power_work` fact and the flag-off
 generic-slot rebuild alike. Template power slots keep their own
 per-slot `quality_stop` wording; `quality_stop_default` is only for
 power work rebuilt outside a template slot. There is no compiled
