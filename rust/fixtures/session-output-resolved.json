@@ -40,6 +40,7 @@
       "dose": null,
       "load_stack_capped": false,
       "warmups": [],
+      "velocity": null,
       "top_set": null
     },
     {
@@ -104,6 +105,7 @@
           "rir": "warm_up"
         }
       ],
+      "velocity": null,
       "top_set": {
         "status": "applied",
         "reason": null,
@@ -184,6 +186,7 @@
           "rir": "warm_up"
         }
       ],
+      "velocity": null,
       "top_set": null
     },
     {
@@ -227,6 +230,7 @@
       "dose": null,
       "load_stack_capped": false,
       "warmups": [],
+      "velocity": null,
       "top_set": null
     },
     {
@@ -267,6 +271,7 @@
       "dose": null,
       "load_stack_capped": false,
       "warmups": [],
+      "velocity": null,
       "top_set": null
     }
   ],
