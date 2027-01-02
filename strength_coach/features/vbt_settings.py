@@ -38,6 +38,10 @@ class VbtSettings:
     outlier_passes: int = _DEFAULT_CALIBRATION.outlier_passes
     pooled_min_sets_per_rep: int = _DEFAULT_CALIBRATION.pooled_min_sets_per_rep
     min_distinct_reps: int = _DEFAULT_CALIBRATION.min_distinct_reps
+    # Lifts whose velocity signal is not trustworthy enough to prescribe from
+    # (docs/technical/features/VBT-EVIDENCE.md). Empty by default: the owner rejected
+    # the earlier hex-bar exclusion.
+    unreliable_exercises: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not 1 <= self.window_days <= 365:

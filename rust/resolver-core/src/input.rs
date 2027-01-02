@@ -26,7 +26,7 @@ use crate::vbt::VbtCalibrationOut;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 31;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 32;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -2859,6 +2859,9 @@ pub struct VbtPolicy {
     /// Target RIR band per pool candidate (PRG-RIR-001): the
     /// flat calibration median describes this effort.
     pub target_rir_by_exercise: BTreeMap<String, RirWindow>,
+    /// Lifts that get no target, whatever the calibration says
+    /// (`vbt.unreliable_exercises`, schema v32).
+    pub unreliable_exercises: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

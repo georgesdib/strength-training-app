@@ -586,6 +586,10 @@ def _definitions() -> tuple[SettingDefinition, ...]:
            "Sets a rep count needs before the pooled load-velocity fit "
            "uses it to estimate the rep effect.",
            minimum=1, maximum=50),
+        _d("vbt.unreliable_exercises", "VBT", "Lifts without velocity targets", "list",
+           _profile_default("vbt.unreliable_exercises"), "settings-defaults.v1.yaml",
+           "prescription_policy",
+           "JSON list of exercise ids that never get a velocity target."),
         _d("vbt.min_distinct_reps", "VBT", "Pooled fit rep counts", "int",
            _profile_default("vbt.min_distinct_reps"), "settings-defaults.v1.yaml",
            "prescription_policy",

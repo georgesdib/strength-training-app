@@ -21,7 +21,7 @@ import re
 import threading
 from collections import OrderedDict
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any, Protocol, cast
 
 import numpy as np
@@ -895,7 +895,7 @@ def _build_with_rust(
     targeted_items, calibration_ids, vbt_note = _attach_vbt_targets(
         context, tuple(items), for_date, fallback_level,
         calibration=vbt_cal,
-        vbt_settings=features.vbt, pending=pending,
+        vbt_settings=features.vbt, pending=pending, core=converted.velocity,
     )
     items = list(targeted_items)
 
@@ -3118,13 +3118,6 @@ def _build_on_store(
     return _apply_deload_suggestion(prescription, deload_suggestion)
 
 
-# Lifts whose velocity signal is not trustworthy enough to prescribe from (docs/technical/features/VBT-EVIDENCE.md).
-# Empty: the owner rejected the earlier hex-bar exclusion, so the trap bar is now eligible for a
-# target like every other calibrated lift. The hook stays so a future exclusion is one edit here
-# instead of a change to _attach_vbt_targets, and the plan note still reports anything withheld.
-VBT_UNRELIABLE: set[str] = set()
-
-
 def _constraint_report(
     derived: DerivedInputs, exercise_ids: list[str], *, entities=None
 ) -> Any:
@@ -3860,6 +3853,15 @@ def _apply_continuity(
             factors_out)
 
 
+@dataclass(frozen=True)
+class _VbtChoice:
+    """Targets one item carries: the leading one first, each with the values to print."""
+
+    picks: tuple[tuple[Any, float, float | None, float | None, str], ...] = ()
+    unavailable: tuple[dict[str, Any], ...] = ()
+    withheld: bool = False
+
+
 def _target_values(target, item) -> tuple[float, float | None, float | None, str]:
     """The target at the item's prescribed load and RIR, or the median band as fallback.
 
@@ -3928,77 +3930,102 @@ def _pooled_covers(target, item) -> bool:
     return int(target.reps_min) <= int(item.reps_low) and int(item.reps_high) <= int(target.reps_max)
 
 
-def _rep_targets(
-    result, item, primary, for_date: str, ids: list[str],
-    *, policy: Mapping[str, Any] | None = None, pending: list[Any],
-):
-    """Freeze the calibration target for every other rep count the prescription allows.
+def _rep_entry(
+    target, value, low, high, basis: str, for_date: str, ids: list[str],
+    *, policy: Mapping[str, Any] | None, pending: list[Any],
+) -> dict[str, Any]:
+    """Freeze one per-rep target with its provenance and calibration id."""
+    pending.append(target)
+    calibration_id = calibration_id_for(target, for_date)
+    ids.append(calibration_id)
+    return VbtTarget(
+        target_mps=float(value),
+        low_mps=low,
+        high_mps=high,
+        rep_count=int(target.rep_count),
+        rir_low=int(target.rir_band[0]),
+        rir_high=int(target.rir_band[1]),
+        scope=str(target.scope),
+        family=target.vbt_family,
+        n_sets=int(target.n_sets),
+        n_sessions=int(target.n_sessions),
+        method_version=str(target.method_version),
+        calibration_id=calibration_id,
+        source=str(target.source),
+        fit_method=basis,
+        velocity_slope=target.velocity_slope,
+        velocity_intercept=target.velocity_intercept,
+        velocity_rir_coef=target.velocity_rir_coef,
+        velocity_residual_mad=target.velocity_residual_mad,
+        velocity_rep_coef=target.velocity_rep_coef,
+        reps_min=target.reps_min,
+        reps_max=target.reps_max,
+        load_min=target.load_min,
+        load_max=target.load_max,
+        velocity_r2=target.velocity_r2,
+        fit_quality=target.fit_quality,
+        median_rir_matched=target.median_rir_matched,
+        median_mps=target.velocity_median,
+        median_low_mps=target.velocity_low,
+        median_high_mps=target.velocity_high,
+        policy=dict(policy or {}),
+    ).as_dict()
 
-    The primary target is the lowest allowed rep count the calibration resolves (DEC-VBT-16),
-    so a 3-5 prescription carries targets at 3 and 5 instead of only at its first rep count and
-    a 5-rep set is not excluded as a rep mismatch even where the calibration measured rep 5
-    directly (DEC-VBT-11). Each rep count is resolved through the same ladder as the primary
-    target, so nothing is extrapolated here: a rep count with no target of its own has no entry,
-    and the comparison reports that rather than inventing a number. A pooled model already
-    covers the range through its rep term and needs no vector.
-    """
+
+def _choose_vbt(result, item, unreliable: Sequence[str]) -> _VbtChoice:
+    """Flag-off choice of targets. Flag-on the core states it (`_core_vbt_choice`)."""
+    if item.exercise_id in unreliable:
+        return _VbtChoice(withheld=True)
+    target = _lowest_resolved_target(result, item)
+    if target is None:
+        return _VbtChoice()
+    primary = (target, *_target_values(target, item))
     low, high = int(item.reps_low), int(item.reps_high)
+    if high <= low or _pooled_covers(target, item):
+        return _VbtChoice(picks=(primary,))
     reasons = getattr(result, "notes", None) or {}
-    if high <= low or _pooled_covers(primary, item):
-        return (), ()
-    entries = []
-    for reps in range(low, high + 1):
-        if reps == int(primary.rep_count):
-            continue
-        target = result.lookup(item.exercise_id, reps)
-        if target is None:
-            continue
-        value, entry_low, entry_high, basis = _target_values(target, item)
-        pending.append(target)
-        calibration_id = calibration_id_for(target, for_date)
-        ids.append(calibration_id)
-        entries.append(VbtTarget(
-            target_mps=float(value),
-            low_mps=entry_low,
-            high_mps=entry_high,
-            rep_count=int(target.rep_count),
-            rir_low=int(target.rir_band[0]),
-            rir_high=int(target.rir_band[1]),
-            scope=str(target.scope),
-            family=target.vbt_family,
-            n_sets=int(target.n_sets),
-            n_sessions=int(target.n_sessions),
-            method_version=str(target.method_version),
-            calibration_id=calibration_id,
-            source=str(target.source),
-            fit_method=basis,
-            velocity_slope=target.velocity_slope,
-            velocity_intercept=target.velocity_intercept,
-            velocity_rir_coef=target.velocity_rir_coef,
-            velocity_residual_mad=target.velocity_residual_mad,
-            velocity_rep_coef=target.velocity_rep_coef,
-            reps_min=target.reps_min,
-            reps_max=target.reps_max,
-            load_min=target.load_min,
-            load_max=target.load_max,
-            velocity_r2=target.velocity_r2,
-            fit_quality=target.fit_quality,
-            median_rir_matched=target.median_rir_matched,
-            median_mps=target.velocity_median,
-            median_low_mps=target.velocity_low,
-            median_high_mps=target.velocity_high,
-            policy=dict(policy or {}),
-        ).as_dict())
-    # The rep counts this prescription allows that the calibration could not cover, with the
-    # reason, so the report can say why rather than only that no target exists.
+    picks = [primary]
     unavailable = []
     for reps in range(low, high + 1):
-        if result.lookup(item.exercise_id, reps) is not None:
-            continue
-        note = reasons.get((str(item.exercise_id), int(reps)))
-        if note:
-            unavailable.append({"rep_count": int(reps), **note})
-    return tuple(entries), tuple(unavailable)
+        found = result.lookup(item.exercise_id, reps)
+        if found is None:
+            note = reasons.get((str(item.exercise_id), reps))
+            if note:
+                unavailable.append({"rep_count": reps, **note})
+        elif reps != int(target.rep_count):
+            picks.append((found, *_target_values(found, item)))
+    return _VbtChoice(picks=tuple(picks), unavailable=tuple(unavailable))
+
+
+def _core_vbt_choice(result, item, stated: Mapping[str, Any] | None) -> _VbtChoice:
+    """The core's choice, joined to the calibration objects that carry provenance."""
+    if not stated:
+        return _VbtChoice()
+    if stated.get("withheld"):
+        return _VbtChoice(withheld=True)
+    frames = {
+        "recent": getattr(result, "recent", None),
+        "full": getattr(result, "full", result),
+    }
+    picks = tuple(
+        (
+            next(
+                target for target in frames[pick["frame"]].targets
+                if target.exercise_id == item.exercise_id
+                and target.rep_count == pick["rep_count"]
+                and target.scope == pick["scope"]
+                and target.is_available
+            ),
+            pick["target_mps"], pick["low_mps"], pick["high_mps"], pick["basis"],
+        )
+        for pick in stated.get("targets") or []
+    )
+    reasons = getattr(result, "notes", None) or {}
+    unavailable = tuple(
+        {"rep_count": int(reps), **reasons[(str(item.exercise_id), int(reps))]}
+        for reps in stated.get("unavailable_reps") or []
+    )
+    return _VbtChoice(picks=picks, unavailable=unavailable)
 
 
 def _calibration_for(
@@ -4038,6 +4065,7 @@ def _attach_vbt_targets(
     calibration: vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None = None,
     vbt_settings: VbtSettings | None = None,
     pending: list[Any],
+    core: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[tuple[PrescriptionItem, ...], tuple[str, ...], dict[str, Any]]:
     """Attach velocity targets from the per-lift calibration, when it is trustworthy.
 
@@ -4061,6 +4089,9 @@ def _attach_vbt_targets(
     The primary target is the lowest allowed rep count the calibration resolves, so a missing
     target at the bottom of the range does not hide targets the range has higher up
     (DEC-VBT-16).
+
+    ``core`` is the Rust core's stated choice per exercise; without it (flag-off) the choice
+    is made here.
     """
     modified = bool(fallback_level != "full" or context.symptom_flare)
     if context.sets.empty:
@@ -4086,22 +4117,22 @@ def _attach_vbt_targets(
     ids: list[str] = []
     withheld: list[str] = []
     for item in items:
-        if item.exercise_id in VBT_UNRELIABLE:
-            # Chen et al. 2026 found hex-bar RIR-velocity relationships fail the accuracy bar;
-            # a target here would be a confident-looking number the evidence does not support.
+        choice = (
+            _choose_vbt(result, item, settings.unreliable_exercises) if core is None
+            else _core_vbt_choice(result, item, core.get(item.exercise_id))
+        )
+        if choice.withheld:
             withheld.append(item.exercise_id)
+        if not choice.picks:
             out.append(item)
             continue
-        target = _lowest_resolved_target(result, item)
-        if target is None:
-            out.append(item)
-            continue
-        value, low, high, basis = _target_values(target, item)
+        target, value, low, high, basis = choice.picks[0]
         pending.append(target)
         calibration_id = calibration_id_for(target, for_date)
         ids.append(calibration_id)
-        per_rep, unavailable = _rep_targets(
-            result, item, target, for_date, ids, policy=policy, pending=pending,
+        per_rep = tuple(
+            _rep_entry(*pick, for_date, ids, policy=policy, pending=pending)
+            for pick in choice.picks[1:]
         )
         out.append(
             replace(
@@ -4142,7 +4173,7 @@ def _attach_vbt_targets(
                     median_high_mps=target.velocity_high,
                     policy=dict(policy),
                     per_rep=per_rep,
-                    unavailable=unavailable,
+                    unavailable=choice.unavailable,
                 ),
             )
         )
@@ -4907,7 +4938,7 @@ def _resolve_replacement_rust(
     entity = props
     if store.taxonomy is not None:
         entity = store.taxonomy.entities.get(exercise_id, props)
-    item, warnings, vbt_result = rust_prescriber.resolve_forced_exercise(
+    item, warnings, vbt_result, velocity = rust_prescriber.resolve_forced_exercise(
         conn,
         store=store,
         settings=settings,
@@ -4937,6 +4968,7 @@ def _resolve_replacement_rust(
         calibration=vbt_result,
         vbt_settings=resolved.vbt,
         pending=pending,
+        core=velocity,
     )
     for target in pending:
         persist_calibration(conn, target, for_date)

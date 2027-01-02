@@ -570,13 +570,18 @@ def test_the_calibration_row_describes_the_target_the_core_cited():
 
 
 def test_a_single_rep_range_returns_an_empty_per_rep_pair() -> None:
-    """The attach caller unpacks two values; a single-rep range has no extra targets."""
-    item = SimpleNamespace(reps_low=5, reps_high=5, exercise_id="ssb_squat")
-    per_rep, unavailable = engine._rep_targets(
-        None, item, None, "2024-01-22", [], pending=[],
+    """A single-rep range has the leading target only, and nothing unavailable."""
+    item = SimpleNamespace(
+        reps_low=5, reps_high=5, exercise_id="ssb_squat", load_kg=None, rir_target=2,
     )
-    assert per_rep == ()
-    assert unavailable == ()
+    target = SimpleNamespace(
+        velocity_median=0.5, velocity_low=0.4, velocity_high=0.6, fit_method="median",
+        median_rir_matched=True,
+    )
+    result = SimpleNamespace(lookup=lambda exercise_id, reps: target, notes={})
+    choice = engine._choose_vbt(result, item, ())
+    assert choice.picks == ((target, 0.5, 0.4, 0.6, "median"),)
+    assert choice.unavailable == ()
 
 
 @pytest.mark.skipif(

@@ -4,6 +4,12 @@
 
 ### Changed
 
+- **Rust mode: the core chooses velocity targets (issue #157 C1, plan #158 step
+  7; schema v32).** The core states which targets each item carries and applies
+  the exclusion list, now the `vbt.unreliable_exercises` setting (empty by
+  default, as before). Saved targets are unchanged. Deploying needs a rebuilt
+  `resolver-cli`.
+
 - **Rust mode: the core shapes illness recovery sessions, and the weekly volume
   drop is off (issue #157 B4/B5, plan #158 step 6; schema v31).** The recovery
   choice is sent to the core, which sets the minimum session with no top set. A

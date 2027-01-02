@@ -1,5 +1,5 @@
 {
-  "schema_version": 31,
+  "schema_version": 32,
   "session": {
     "date": "2027-01-04"
   },
@@ -78,6 +78,7 @@
         "synthetic_ab_wheel": null,
         "synthetic_plank": null
       },
+      "unreliable_exercises": [],
       "target_rir_by_exercise": {
         "synthetic_box_jump": {
           "min": 2,

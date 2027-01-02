@@ -288,7 +288,7 @@ from strength_coach.utils import exercises as exercises_mod
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -750,6 +750,7 @@ def _vbt_policy_document(
         "outlier_passes": int(vbt.outlier_passes),
         "pooled_min_sets_per_rep": int(vbt.pooled_min_sets_per_rep),
         "min_distinct_reps": int(vbt.min_distinct_reps),
+        "unreliable_exercises": sorted(vbt.unreliable_exercises),
         "family_by_exercise": {
             exercise_id: (
                 taxonomy.get(exercise_id, {}).get("vbt_family") or None

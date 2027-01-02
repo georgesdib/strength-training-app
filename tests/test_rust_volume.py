@@ -61,7 +61,7 @@ def _core_settings(monkeypatch) -> None:
     )
 
 
-def _valid_output(schema_version: int = 31) -> dict:
+def _valid_output(schema_version: int = 32) -> dict:
     return {
         "schema_version": schema_version,
         "weekly_volume": {
@@ -106,19 +106,19 @@ def test_volume_cli_uses_volume_only_mode(monkeypatch):
 
     def run(cli_path, timeout_seconds, document, *args):
         calls.append((cli_path, timeout_seconds, document, args))
-        return {"schema_version": 31}
+        return {"schema_version": 32}
 
     monkeypatch.setattr(rust_prescriber, "_run_rust_process", run)
-    document = {"schema_version": 31, "date": "2026-12-31"}
+    document = {"schema_version": 32, "date": "2026-12-31"}
     result = rust_prescriber.run_rust_volume_cli("resolver-cli", 4, document)
 
-    assert result == {"schema_version": 31}
+    assert result == {"schema_version": 32}
     assert calls == [("resolver-cli", 4, document, ("--volume-only",))]
 
 
 def test_read_only_volume_uses_narrow_exporter_and_checks_output(monkeypatch):
     _core_settings(monkeypatch)
-    document = {"schema_version": 31, "date": "2026-12-31"}
+    document = {"schema_version": 32, "date": "2026-12-31"}
     monkeypatch.setattr(
         rust_export,
         "build_document",
@@ -156,7 +156,7 @@ def test_read_only_volume_rejects_mismatched_schema(monkeypatch):
     monkeypatch.setattr(
         rust_export,
         "build_read_only_volume_document",
-        lambda *args, **kwargs: {"schema_version": 31},
+        lambda *args, **kwargs: {"schema_version": 32},
     )
     monkeypatch.setattr(
         rust_prescriber,
@@ -170,7 +170,7 @@ def test_read_only_volume_rejects_mismatched_schema(monkeypatch):
 @pytest.mark.parametrize(
     "payload",
     [
-        {"schema_version": 31},
+        {"schema_version": 32},
         {
             **_valid_output(),
             "weekly_volume": {"groups": [], "band_low_total_sets": 0.0},
@@ -194,7 +194,7 @@ def test_read_only_volume_rejects_malformed_core_output(monkeypatch, payload):
     monkeypatch.setattr(
         rust_export,
         "build_read_only_volume_document",
-        lambda *args, **kwargs: {"schema_version": 31},
+        lambda *args, **kwargs: {"schema_version": 32},
     )
     monkeypatch.setattr(
         rust_prescriber, "run_rust_volume_cli", lambda *args: payload

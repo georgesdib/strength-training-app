@@ -71,6 +71,16 @@ fn adapter_facts(input: &ResolverInput) -> AdapterFacts {
     }
 }
 
+/// The load and RIR of the group a structured item is summarised by.
+fn final_group(block: &crate::output::TopSetBlock) -> Option<(Option<f64>, Option<u32>)> {
+    if block.status != TopSetStatus::Applied {
+        return None;
+    }
+    let top = block.top_set.as_ref()?;
+    let group = block.back_offs.last().unwrap_or(top);
+    Some((group.load_kg, group.rir.map(u32::from)))
+}
+
 /// Spinal band-factor checks shared with the read-only spinal document.
 pub(crate) fn validate_spinal_bands(
     set_factors: &[crate::input::BandFactor],
@@ -2227,6 +2237,20 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             } else {
                 None
             };
+            // What the item is printed with: a structured item shows its
+            // last group, a plain one the effective RIR (the scheme's
+            // when there is none; power work states none).
+            let group = load_kg.and_then(|_| item.top_set.as_ref().and_then(final_group));
+            let printed = group.unwrap_or_else(|| {
+                (
+                    load_kg,
+                    item.effective_rir.map(u32::from).or_else(|| {
+                        (!slot.scheme.power)
+                            .then(|| slot.scheme.rir_low.map(u32::from))
+                            .flatten()
+                    }),
+                )
+            });
             assignment.push(SlotAssignment {
                 slot_id: slot.id.clone(),
                 exercise_id: candidate.exercise_id.clone(),
@@ -2259,6 +2283,16 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     .as_ref()
                     .map_or_default(|a| a.reasons.clone()),
                 warmups: winner.warmups,
+                velocity: crate::velocity::choose(
+                    input,
+                    &crate::velocity::Prescribed {
+                        exercise_id: &candidate.exercise_id,
+                        reps_low: slot.scheme.reps_low,
+                        reps_high: slot.scheme.reps_high,
+                        load_kg: printed.0,
+                        rir: printed.1,
+                    },
+                ),
                 top_set: item.top_set,
             });
         }

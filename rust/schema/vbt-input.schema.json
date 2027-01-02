@@ -225,6 +225,10 @@
             "reps_min": {
               "type": "integer"
             },
+            "unreliable_exercises": {
+              "type": "array",
+              "items": {"type": "string"}
+            },
             "target_rir_by_exercise": {
               "additionalProperties": {
                 "$ref": "#/$defs/rirWindow"
@@ -253,7 +257,8 @@
             "pooled_min_sets_per_rep",
             "min_distinct_reps",
             "family_by_exercise",
-            "target_rir_by_exercise"
+            "target_rir_by_exercise",
+            "unreliable_exercises"
           ],
           "type": "object"
         },
@@ -273,7 +278,7 @@
       "type": "object"
     },
     "schema_version": {
-      "const": 31,
+      "const": 32,
       "type": "integer"
     },
     "session": {

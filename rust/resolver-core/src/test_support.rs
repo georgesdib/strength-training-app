@@ -803,6 +803,7 @@ pub fn history() -> HistoryInput {
             min_distinct_reps: 2,
             family_by_exercise,
             target_rir_by_exercise,
+            unreliable_exercises: Vec::new(),
         },
         continuity_policy: ContinuityPolicy {
             enabled: true,

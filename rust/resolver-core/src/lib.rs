@@ -98,6 +98,7 @@ pub mod time;
 pub mod top_set;
 pub mod vbt;
 pub mod vbt_targets;
+mod velocity;
 pub mod volume;
 pub mod volume_history;
 pub mod warmup;
@@ -687,6 +688,7 @@ mod tests {
                         load_kg: Some(102.5),
                     }],
                 }),
+                velocity: None,
             }],
             volume_ledger: vec![VolumeLedgerEntry {
                 group: "squat".to_string(),
