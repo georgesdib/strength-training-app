@@ -239,14 +239,25 @@ time to each bound or choice, on each old form, and on a list of invalid values.
 
 **Do**
 
-- Port what `features_from_documents` builds, and `BudgetConfig.from_document` with its profile
-  overlays. Include the `volume.local.yaml` merge now in `gather._volume_document`.
+- Port what `features_from_documents` builds. Include the `volume.local.yaml` merge now in
+  `gather._volume_document`.
+- From `BudgetConfig.from_document` and its profile overlays, port only the budget fields the
+  core or other Rust-mode code uses: weekly targets (with the managed, ledger and pattern keys
+  they are counted under), set accounting, indirect credit, tolerance, band minimum, set seconds
+  and warm-up estimate. The core never applies the volume-budget stage.
+- Do not port `enabled`, trim, top-up ceilings, compensation, drop, session caps or the accessory
+  minimum. They stay in Python, read by `BudgetConfig` for the flag-off resolver, and go with it
+  (#156). Rust mode still reads two of them through that reader: the weekly panel's `feasibility`
+  (session caps) and the "drop is not applied" note (`enabled`, drop). #156 has to keep or remove
+  those two uses.
 - Use one injury policy. Today `FeatureSettings.injury_config` leaves two structural overrides out
   when the Rust flag is off. That exception goes, as decision 3 allows.
-- Make these required, with an error naming the key: the budget fields that
+- Make these required, with an error naming the key: the ported budget fields that
   `volume_budget.py` fills with defaults in code. Shipped config already states them.
 
-**Done when** the output equals `FeatureSettings`, field by field, for the same cases as 2A.
+**Done when** the output equals `FeatureSettings`, and the ported budget fields of
+`BudgetConfig`, field by field, for the same cases as 2A. The fields left in Python are not
+compared.
 
 ### PR 2C. Python uses the core for settings and policies
 
@@ -259,12 +270,16 @@ time to each bound or choice, on each old form, and on a list of invalid values.
   `modalities.py` and `features/cardio_metrics.py` do not change. `features_from_documents` only
   fills dataclasses.
 - Delete the Python merge and validation. Turn the 2A and 2B comparisons into fixtures first.
+  `BudgetConfig` is the one exception: it stays as the Python reader of the budget fields that
+  were not ported.
 - Make `LANDMARK_GROUPS` and `SETTINGS` lazy (section 3).
 - Before the owner deploys, they check the server's local config with a command you provide. It
   prints document and key names only.
 
-**Done when** the baseline is unchanged; a missing, failing and slow binary each show a clear error
-on the settings page; one request makes one config call; and the owner has measured the ODROID.
+**Done when** the baseline is unchanged, including the flag-off volume-budget case; the ported
+budget fields come from the core, with `BudgetConfig` the only Python reader left for the rest; a
+missing, failing and slow binary each show a clear error on the settings page; one request makes
+one config call; and the owner has measured the ODROID.
 
 ### PR 3A. Core resolves exercises and templates
 
@@ -311,7 +326,8 @@ grep -rnE "from_document\(|\.load\(\)|config_io\.(load|read)" strength_coach --i
   each `from_document` and `load` that nothing uses. Do not touch readers of documents that Python
   keeps (section 3).
 - **4B guard:** a test that fails when a module outside the config client, `gather.py` and the
-  editors reads a core-owned document. List allowed modules by name.
+  editors reads a core-owned document. List allowed modules by name. `volume_budget.py` is on
+  that list for `BudgetConfig`, the one Python reader of the unported budget fields (#156).
 
 Rule evaluation itself (`rules/registry.py`) stays in Python; only its config comes from the core.
 
