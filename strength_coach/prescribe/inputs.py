@@ -156,6 +156,9 @@ class ConfigBundle:
     # Pattern registry (enablement + power_patterns). Optional so old saved documents parse;
     # gathered documents always carry it and enablement reads it, never the file.
     patterns: Mapping[str, Any] | None = None
+    # Committed setting defaults, read here for `suitability_defaults`. Optional so old saved
+    # documents parse; gathered documents always carry it.
+    settings_defaults: Mapping[str, Any] | None = None
 
     def __post_init__(self) -> None:
         for info in fields(self):

@@ -112,13 +112,18 @@ def add_effort_fields(
     frame: pd.DataFrame,
     entities: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> pd.DataFrame:
-    """Target-window membership per set, using the single RIR implementation."""
+    """Target-window membership per set, using the single RIR implementation.
+
+    These columns describe history against the shipped target band: the enriched frame is
+    built without an athlete profile, and no prescription reads them.
+    """
     out = frame.copy()
+    band = rir_mod.committed_target()
     out["rir_target_low"] = out["exercise_id"].map(
-        lambda e: rir_mod.target_for(str(e))[0]
+        lambda e: rir_mod.target_for(str(e), band)[0]
     )
     out["rir_target_high"] = out["exercise_id"].map(
-        lambda e: rir_mod.target_for(str(e))[1]
+        lambda e: rir_mod.target_for(str(e), band)[1]
     )
     out["in_rir_window"] = [
         rir_mod.within_window(rir, int(low), int(high))

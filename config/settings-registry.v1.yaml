@@ -819,6 +819,30 @@ settings:
       Highest RIR a set may carry and still calibrate.
     minimum: 0
     maximum: 5
+  - key: vbt.target_rir_low
+    group: VBT
+    label: Target RIR low
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.target_rir_low]
+    class: prescription_policy
+    description: >-
+      Lowest RIR of the band a velocity target is labelled with. A per-exercise override, where one
+      exists, wins.
+    minimum: 1
+    maximum: 4
+  - key: vbt.target_rir_high
+    group: VBT
+    label: Target RIR high
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.target_rir_high]
+    class: prescription_policy
+    description: >-
+      Highest RIR of the band a velocity target is labelled with. A per-exercise override, where one
+      exists, wins.
+    minimum: 1
+    maximum: 4
   - key: vbt.outlier_k
     group: VBT
     label: Velocity outlier width

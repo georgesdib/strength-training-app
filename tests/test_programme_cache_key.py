@@ -113,9 +113,9 @@ def test_the_key_covers_every_document_the_build_reads() -> None:
     # Same input, same digest; and it is the whole bundle, not a subset.
     assert digest == server._config_digest()
     # The count is the ratchet that notices a field added without gathering it. It fell from
-    # 28 when measured-test calibration and cadence were removed; the pattern registry added
-    # one more.
-    assert len(load_config_bundle().__class__.__dataclass_fields__) == 27
+    # 28 when measured-test calibration and cadence were removed; the pattern registry and the
+    # committed setting defaults added one each.
+    assert len(load_config_bundle().__class__.__dataclass_fields__) == 28
 
 
 def test_a_document_outside_the_old_list_changes_the_digest(monkeypatch) -> None:

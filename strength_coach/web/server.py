@@ -8746,8 +8746,8 @@ class Handler(BaseHTTPRequestHandler):
                 "fit_rir_low": params.fit_rir_low,
                 "fit_rir_high": params.fit_rir_high,
                 "min_fit_r2": vbt_calibration.MIN_FIT_R2,
-                "default_rir_low": rir_mod.DEFAULT_RIR_TARGET[0],
-                "default_rir_high": rir_mod.DEFAULT_RIR_TARGET[1],
+                "default_rir_low": settings.target_rir_low,
+                "default_rir_high": settings.target_rir_high,
                 "per_exercise_rir": {
                     key: list(value)
                     for key, value in rir_mod.PER_EXERCISE_RIR_TARGET.items()
