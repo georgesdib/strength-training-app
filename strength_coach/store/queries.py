@@ -433,6 +433,21 @@ def athlete_profile(conn, *, as_of: str | None = None) -> dict | None:
 _ALWAYS_IN_FORCE = "0000-01-01"
 
 
+def recorded_day(created_at: Any) -> str:
+    """The local calendar day of a stored UTC ``created_at`` stamp.
+
+    Session dates are local. Cutting the stamp at ten characters gives the UTC day, which
+    west of UTC is already tomorrow in the evening, so a reading just logged would be
+    ignored by that evening's session.
+    """
+    text = str(created_at or "")
+    try:
+        stamp = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return text[:10]
+    return (stamp.astimezone() if stamp.tzinfo else stamp).date().isoformat()
+
+
 def _constraint_start(row: Mapping[str, Any]) -> str:
     """The day a row's rule takes effect.
 
@@ -442,7 +457,7 @@ def _constraint_start(row: Mapping[str, Any]) -> str:
     """
     if row.get("retired"):
         created = row.get("created_at")
-        return str(created)[:10] if created else _ALWAYS_IN_FORCE
+        return recorded_day(created) if created else _ALWAYS_IN_FORCE
     since = row.get("since")
     return _ALWAYS_IN_FORCE if since is None else str(since)
 

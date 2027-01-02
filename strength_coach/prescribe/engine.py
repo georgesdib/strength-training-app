@@ -816,15 +816,10 @@ def _build_with_rust(
     # core applied the ceiling, per-lift step and deload arithmetic
     # from exported facts, and the core already scaled any
     # supplied-base load fact by the core-decided ratio. What remains
-    # Python-side is the injury signal note, the blocked-volume keys
-    # the trims read, the VBT target stamping and the warning/fallback
-    # the core outcome carries — no reducer runs here. Loads for
+    # Python-side is the injury signal note, the VBT target stamping
+    # and the warning/fallback the core outcome carries — no reducer runs here. Loads for
     # every shape were decided in the core (schema v15).
     injury = replace(derived.injury_signal, ramp_week=context.block_week_index)
-    _blocked_volume = _active_injury_volume_keys(
-        injury, keys=features.volume.pattern_volume_keys,
-        managed_keys=features.volume.managed_keys,
-    )
     vbt_cal = rust_prescriber.vbt_result_from_output(output)
     if vbt_cal is None:
         raise ResolverBuildError(
@@ -833,7 +828,6 @@ def _build_with_rust(
             details={"rust_failure": "missing_vbt"},
         )
     lift_adjustment = converted.per_lift_note or {}
-    _post_adjustment_rir = _primary_rir(items, _main_exercise(template))
     if converted.load_adjustment_warning:
         warnings.append(converted.load_adjustment_warning)
     if converted.load_adjustment_applied:

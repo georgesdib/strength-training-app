@@ -2242,14 +2242,14 @@ def _volume_injury_facts(
             "log_id": int(row["log_id"]),
             "region": str(row["region"]).lower(),
             "logged_on": str(row["logged_on"])[:10],
-            "recorded_on": str(row["created_at"])[:10],
+            "recorded_on": queries.recorded_day(row["created_at"]),
             "timing": str(row["timing"]),
             "level": int(row["level"]),
         }
         for row in conn.execute(
             "SELECT log_id, region, logged_on, created_at, timing, level "
             f"FROM symptom_log WHERE lower(region) IN ({placeholders}) "
-            "AND logged_on <= ? AND substr(created_at, 1, 10) <= ? "
+            "AND logged_on <= ? AND date(created_at, 'localtime') <= ? "
             "ORDER BY log_id",
             (*names, for_date, for_date),
         )
@@ -2345,7 +2345,7 @@ def _constraint_record(row: Any) -> dict[str, Any]:
         ],
         "since": str(row["since"])[:10] if row["since"] else None,
         "settled_on": str(row["settled_on"])[:10] if row["settled_on"] else None,
-        "recorded_on": str(row["created_at"])[:10],
+        "recorded_on": queries.recorded_day(row["created_at"]),
     }
 
 
@@ -2485,7 +2485,7 @@ def _safety_document(
             "log_id": int(row["log_id"]),
             "region": str(row["region"]).lower(),
             "logged_on": str(row["logged_on"])[:10],
-            "recorded_on": str(row["created_at"])[:10],
+            "recorded_on": queries.recorded_day(row["created_at"]),
             "timing": str(row["timing"]),
             "level": int(row["level"]),
             "attributed_session_id": row["attributed_session_id"],
@@ -2526,7 +2526,7 @@ def _safety_document(
         # Carry-ins: latest dated row and latest known-as-of row
         # on or before the date, wherever they fall.
         for known_as_of in (False, True):
-            clause = "AND substr(created_at, 1, 10) <= ?" if known_as_of else ""
+            clause = "AND date(created_at, 'localtime') <= ?" if known_as_of else ""
             params: tuple[Any, ...] = (
                 (region, for_date, for_date) if known_as_of else (region, for_date)
             )

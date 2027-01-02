@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A symptom reading, constraint or deload decision is now dated by the server's
+  local day, not the UTC day of its stored stamp. West of UTC, one entered in the
+  evening was treated as tomorrow's and ignored by that day's session.
+
 ### Changed
 
 - **The Rust resolver is on by default** (`rust_resolver.enabled: true`). A

@@ -1648,7 +1648,7 @@ def schedule_rows(conn, for_date: str, anchor_raw: str | None) -> dict[str, list
             "window_starts_on, window_ends_on, decision, decided_at, "
             "consumed_by_issuance_id, reconsider_after_issuance_id "
             "FROM scheduled_deload_decision "
-            "WHERE substr(decided_at, 1, 10) <= ? ORDER BY decision_id",
+            "WHERE date(decided_at, 'localtime') <= ? ORDER BY decision_id",
             (for_date,),
         )
     ]

@@ -690,7 +690,7 @@ def compute(conn, on_date: str, *, config: InjuryConfig | None = None,
     if known_as_of or rust_enabled:
         entries = [
             entry for entry in entries
-            if str(entry.get("created_at") or "")[:10] <= str(on_date)[:10]
+            if queries.recorded_day(entry.get("created_at")) <= str(on_date)[:10]
         ]
     taxonomy = exercises.taxonomy()
     signals = tuple(
