@@ -1442,8 +1442,8 @@ typed unknown. Conversion overlays that core outcome for every shape
 (e1RM, bodyweight, power/quality-stop, double-progression, time-based,
 not-loadable, latest-load, unknown) and never resurrects an
 adapter-built load. The item builder receives the final shape (DUP
-reps, under-MEV/accessory-fill sets) for provenance and presentation
-only. An erector dose overrides the load outright (bodyweight at
+reps, under-MEV/accessory-fill sets) and only words the core's
+provenance facts. An erector dose overrides the load outright (bodyweight at
 0 kg).
 The `undulation`/`undulation_week`/`under_mev`/`deload`/
 `deload_suggestion`/`per_lift_adjustment`/`back_flare_review`/
