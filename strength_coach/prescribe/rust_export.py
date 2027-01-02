@@ -279,6 +279,7 @@ from strength_coach.prescribe import (
 )
 from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe.config import Thresholds
+from strength_coach.prescribe.inputs import ConfigBundle
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
@@ -1462,7 +1463,9 @@ def _spinal_policy(view: StoreView) -> tuple[dict[str, float], frozenset[str]]:
     export, never defaults. The one resolution both document
     builders use.
     """
-    spinal_params = rules_registry.spinal_params(generator._spinal_rule())
+    spinal_params = rules_registry.spinal_params(
+        generator._spinal_rule(view.config.rule_document)
+    )
     costs = {
         **{str(k): float(v) for k, v in spinal_params["costs"].items()},
         **{str(k): float(v) for k, v in view.features.spinal_costs.items()},
@@ -2370,6 +2373,8 @@ def build_plan_review_facts(
     *,
     for_date: str,
     items: Sequence[Mapping[str, Any]],
+    config: ConfigBundle,
+    taxonomy: exercises_mod.Taxonomy,
 ) -> dict[str, Any]:
     """The facts the core judges an amended plan from (schema v33).
 
@@ -2377,8 +2382,8 @@ def build_plan_review_facts(
     force, which rating applies and what the figures are.
     """
     ids = sorted({str(item.get("exercise_id")) for item in items if item.get("exercise_id")})
-    taxonomy = exercises_mod.taxonomy().entities
-    minimum = minimum_session_mod.MinimumSessionConfig.load()
+    entities = taxonomy.entities
+    minimum = minimum_session_mod.MinimumSessionConfig.from_document(config.minimum_session)
     ratings: list[dict[str, Any]] = []
     if ids:
         placeholders = ", ".join("?" for _ in ids)
@@ -2398,7 +2403,7 @@ def build_plan_review_facts(
 
     def plan_item(item: Mapping[str, Any]) -> dict[str, Any]:
         exercise_id = str(item.get("exercise_id") or "")
-        pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
+        pattern = (entities.get(exercise_id) or {}).get("pattern")
         rest = item.get("rest_s")
         return {
             "exercise_id": exercise_id,
@@ -3154,7 +3159,7 @@ def build_document(
         )
         for exercise_id in all_candidates
     }
-    spinal_rule = generator._spinal_rule()
+    spinal_rule = generator._spinal_rule(view.config.rule_document)
     spinal_costs, spinal_excluded_patterns = _spinal_policy(view)
 
     profile = view.athlete_profile(as_of=for_date) or {}

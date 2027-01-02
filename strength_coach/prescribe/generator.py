@@ -275,7 +275,7 @@ def _prepare_generation(
     main_slot = _main_slot(template, taxonomy)
     history = store.choice_history(session_type, for_date)
     volume_config = runtime.volume
-    rule = _spinal_rule()
+    rule = _spinal_rule(store.config.rule_document)
     week_start, week_end = _week_bounds(for_date)
     current_spinal = _weekly_spinal_cost(rule, accounting, week_start)
     spinal_cap = _spinal_cap(context, rule)
@@ -2360,9 +2360,9 @@ def _repair_required(
     )
 
 
-def _spinal_rule():
-    document = rules_loader.load_document()
-    return document.rule("PRG-SPINE-001")
+def _spinal_rule(rule_document: str):
+    """The weekly spinal-cost rule, parsed from the gathered rules text."""
+    return rules_loader.load_document_text(rule_document).rule("PRG-SPINE-001")
 
 
 def _weekly_spinal_cost(
