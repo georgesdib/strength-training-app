@@ -14,11 +14,13 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from test_rust_ownership_guard import _add_velocity
 
 from strength_coach import settings_profile
 from strength_coach.features.deload import DeloadContext
@@ -143,6 +145,64 @@ def _top_set() -> dict[str, Any]:
     return plan
 
 
+def _velocity_targets() -> dict[str, Any]:
+    store = _store()
+    try:
+        _add_velocity(store.connection)
+        plan = _plan(engine.build_prescription(
+            store.connection, for_date=FOR_DATE, session_type="bench_squat",
+        ))
+        assert any(item["velocity_target"] and item["vbt"] for item in plan["items"])
+        return plan
+    finally:
+        store.close()
+
+
+def _add_hinge_work(conn: sqlite3.Connection, *, on: str, sets: int) -> None:
+    """One earlier session this week, so the budget has used volume to allocate around."""
+    session_id = "budget-week"
+    conn.execute(
+        "INSERT INTO session (session_id, occurred_on, workout_label, set_count, "
+        "working_set_count, exercise_count, main_lifts, session_type, source) "
+        "VALUES (?, ?, 'synthetic', ?, ?, 1, '[]', 'hinge', 'workout')",
+        (session_id, on, sets, sets),
+    )
+    for number in range(sets):
+        raw_id = conn.execute(
+            "INSERT INTO raw_row (table_name, source_row, file_sha256, payload) "
+            "VALUES ('training', ?, ?, '{}')",
+            (number, f"{session_id}-{number}"),
+        ).lastrowid
+        conn.execute(
+            "INSERT INTO clean_set (raw_id, session_id, occurred_on, exercise_id, "
+            "raw_exercise, load_kg, load_basis, reps, reps_unit, rir, rir_source, "
+            "velocity_present, is_working_set, flags) VALUES (?, ?, ?, 'rdl', 'rdl', "
+            "40, 'external', 8, 'reps', 2, 'logged', 0, 1, '[]')",
+            (raw_id, session_id, on),
+        )
+    conn.commit()
+
+
+def _volume_budget() -> dict[str, Any]:
+    """The Python resolver: the Rust core records the budget flag but does not apply it."""
+    store = _store(**{"rust_resolver.enabled": False, "rust_resolver.seed_override": -1})
+    try:
+        _add_hinge_work(store.connection, on="2026-09-07", sets=8)
+        repositories.append_athlete_profile(
+            store.connection, effective_from="2026-01-02", max_session_minutes=180,
+            volume_budget_enabled=True,
+        )
+        plan = _plan(engine.build_prescription(
+            store.connection, for_date="2026-09-09", session_type="squat", rust_seed=SEED,
+        ))
+        budget = plan["notes"]["volume_budget"]
+        assert budget["enabled"] and budget["changed"]
+        assert budget["total_after"] != budget["total_before"]
+        return plan
+    finally:
+        store.close()
+
+
 def _amendment(substitution_for: str | None) -> dict[str, Any]:
     """One swapped or added exercise, resolved the way a plan amendment does it."""
     store = _store()
@@ -181,6 +241,8 @@ CASES: dict[str, Callable[[], dict[str, Any]]] = {
     "top_set": _top_set,
     "swap": lambda: _amendment("ssb_squat"),
     "addition": lambda: _amendment(None),
+    "velocity_targets": _velocity_targets,
+    "volume_budget": _volume_budget,
 }
 
 

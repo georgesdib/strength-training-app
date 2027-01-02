@@ -359,7 +359,7 @@ Today `minimum_session.build_accessory_template` cuts each pool to three exercis
 
 **Do**
 
-- The core builds the session from all non-essential slots of the five templates, merged by
+- The core builds the session from all non-essential slots of the four templates, merged by
   collection. That gives 23 slots today. Power slots stay last.
 - Remove the narrowing and the one-slot-per-pattern rule from Rust builds. The flag-off resolver
   keeps its own.
