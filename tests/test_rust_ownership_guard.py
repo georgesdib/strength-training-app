@@ -400,11 +400,6 @@ ITEM_PATHS: dict[str, tuple[str, ...]] = {
 # (item, path) pairs that fail today. Delete a row in the same change that fixes it.
 KNOWN_FAILURES: dict[str, tuple[str, ...]] = {
     "C3-builder-warmups": BUILD_PATHS,
-    "B2-next-session": (
-        "web_auto", "web_no_main", "worker_auto", "worker_no_main", "cli_auto",
-        "cli_no_main",
-    ),
-    "B3-accessory-fallback": ("web_no_main", "worker_no_main", "cli_no_main"),
     "B5-volume-drop": BUILD_PATHS,
     "C1-vbt-choice": (
         "web", "web_auto", "web_accessory", "web_recovery", "web_no_main", "worker",

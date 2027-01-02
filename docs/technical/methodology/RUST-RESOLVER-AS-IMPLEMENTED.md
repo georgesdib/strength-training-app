@@ -101,6 +101,10 @@ export (adapter) → input document (JSON, schema v27)
   eligible main lift exists, generation may resolve an explicitly
   warned accessory-only session (§6.2); if even that is infeasible it
   fails clearly. Turning the flag off is the way back.
+- The core also chooses which session to build (`resolver-cli
+  --schedule-only`, issue #157 B2/B3), including the accessory-only
+  answer when no main lift is eligible. The programme forecast keeps
+  the Python scheduler under a parity test.
 - Loads are computed once, for the winning assignment only, never
   inside search. Search compares assignments; it does not price loads.
 - Read-only deload state flag-on comes from the core through a

@@ -77,7 +77,8 @@ from strength_coach.features import deload as deload_feature
 from strength_coach.features import vbt_calibration
 from strength_coach.prescribe import deload as prescribe_deload
 from strength_coach.prescribe import generated as generated_snapshot
-from strength_coach.prescribe import rust_export
+from strength_coach.prescribe import minimum_session as minimum_session_mod
+from strength_coach.prescribe import rust_export, session_choice, templates
 from strength_coach.prescribe import seed as seed_mod
 from strength_coach.prescribe.canonical import canonical_json
 from strength_coach.prescribe.models import PrescriptionItem, SetGroup, WarmupSet
@@ -323,6 +324,35 @@ def run_rust_continuity_cli(
 ) -> dict:
     """Run the core continuity calibration only."""
     return _run_rust_process(cli_path, timeout_seconds, document, "--continuity-only")
+
+
+def schedule_session(conn, *, for_date: str) -> session_choice.SessionChoice:
+    """The core's choice of session for ``for_date`` (``--schedule-only``)."""
+    settings = ResolverSettings.load(conn, for_date)
+    output = _run_rust_process(
+        settings.rust_cli_path,
+        settings.rust_timeout_seconds,
+        rust_export.build_schedule_document(conn, for_date=for_date),
+        "--schedule-only",
+    )
+    session_type = output.get("session_type")
+    accessory = session_type == minimum_session_mod.ACCESSORY_SESSION_TYPE
+    target = output.get("target_minutes")
+    reasons = output.get("reasons")
+    if (
+        not (accessory or session_type in templates.SESSION_TYPES)
+        or accessory is (target is None)
+        or not isinstance(reasons, Mapping)
+    ):
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver CLI returned a malformed session choice",
+        )
+    return session_choice.SessionChoice(
+        str(session_type),
+        target_minutes=None if target is None else int(target),
+        reasons={str(name): str(reason) for name, reason in reasons.items()},
+    )
 
 
 def _cli_error_detail(stdout: str) -> str | None:

@@ -64,6 +64,15 @@ pub(crate) fn exclusion(
     candidate: &Candidate,
     settings: EligibilitySettings,
 ) -> Option<(ExclusionReason, Option<String>)> {
+    exclusion_for(&slot.permitted_patterns, candidate, settings)
+}
+
+/// [`exclusion`] for a pool known only by its permitted patterns.
+pub(crate) fn exclusion_for(
+    permitted_patterns: &[String],
+    candidate: &Candidate,
+    settings: EligibilitySettings,
+) -> Option<(ExclusionReason, Option<String>)> {
     if candidate.pattern_disabled {
         return Some((
             ExclusionReason::PatternDisabled,
@@ -80,12 +89,11 @@ pub(crate) fn exclusion(
                 Some("candidate has no pattern; eligibility cannot permit it".to_string()),
             ));
         }
-        Some(pattern) if !slot.permitted_patterns.iter().any(|p| p == pattern) => {
+        Some(pattern) if !permitted_patterns.iter().any(|p| p == pattern) => {
             return Some((
                 ExclusionReason::PatternNotPermitted,
                 Some(format!(
-                    "pattern {pattern} not in permitted patterns {:?}",
-                    slot.permitted_patterns
+                    "pattern {pattern} not in permitted patterns {permitted_patterns:?}"
                 )),
             ));
         }

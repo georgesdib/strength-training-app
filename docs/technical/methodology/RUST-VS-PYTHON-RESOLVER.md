@@ -237,6 +237,23 @@ let search evade the programme.
   (issue #105 item 2, fixed in #106); the earlier flat per-exposure
   Rust unit is gone.
 
+### Session choice (issue #157 B2/B3)
+
+The core chooses the session flag-on; the programme forecast still uses the Python
+scheduler in both modes. `tests/test_rust_schedule.py` compares the two. One known
+difference: when the bench alternation lands on a blocked bench session and the other
+is trainable, the core takes the trainable one and Python keeps the blocked one, so
+the forecast can name a different bench session.
+
+A cannot-do rating vetoes the exercise on both paths (owner decision 2027-01-01).
+
+### Accessory-only sessions (issue #157 B1)
+
+The core picks the same slots as Python, then fills them with its accessory fill rule
+(owner decision 2027-01-01), so set counts can differ: power slots are not padded, the
+fill stops at the volume, MRV and spinal caps, and an under-MEV set counts toward the
+time target instead of landing on top of it.
+
 ## 4. What to expect when enabling the flag
 
 - Accessory choices will differ (search shape and hierarchy detail, not

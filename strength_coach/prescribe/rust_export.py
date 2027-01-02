@@ -277,6 +277,7 @@ from strength_coach.prescribe import (
 from strength_coach.prescribe import (
     technique_throttle as technique_throttle_mod,
 )
+from strength_coach.prescribe import time_fit as time_fit_mod
 from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import loader as rules_loader
@@ -1935,6 +1936,131 @@ def build_read_only_context_document(
             "taper_days": int(settings.competition_taper_days),
         },
         "safety": safety,
+    }
+
+
+def build_schedule_document(
+    conn: sqlite3.Connection, *, for_date: str, store: StoreView | None = None
+) -> dict[str, Any]:
+    """Build the narrow ``--schedule-only`` input (issue #157 B2/B3).
+
+    Facts only: recent planned types, each identity's template pools with the fields
+    eligibility reads, the raw safety rows and the policy. The core chooses.
+    """
+    view = store if store is not None else StoreView.from_connection(conn, for_date)
+    taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
+    registry = generator._registry_for(view, taxonomy)
+    policy = generator._policy_for_store(view)
+    settings = view.resolver_settings
+    thresholds = view.features.thresholds
+    exercise_ids: set[str] = set()
+
+    def key(pattern: str) -> str:
+        return volume.volume_target_key(pattern, registry=registry)
+
+    def candidate(exercise_id: str) -> dict[str, Any]:
+        exercise_ids.add(exercise_id)
+        entity = taxonomy.get(exercise_id, {})
+        pattern = str(entity.get("pattern") or "") or None
+        return {
+            "exercise_id": exercise_id,
+            "pattern": pattern,
+            "volume_target_key": key(pattern) if pattern else None,
+            "primary_muscles": [str(m) for m in entity.get("primary_muscles") or []],
+            "taxonomy_flags": sorted(
+                str(name) for name, value in entity.items() if value is True
+            ),
+        }
+
+    session_types = []
+    for session_type in templates.SESSION_TYPES:
+        template = generator._template_for_store(view, session_type)
+        main_slot = generator._main_slot(template, taxonomy)
+        default = main_slot.default_exercise if main_slot is not None else None
+        session_types.append({
+            "session_type": session_type,
+            "slots": [
+                {
+                    "id": slot.id,
+                    "essential": bool(slot.essential),
+                    "power": bool(slot.power),
+                    "permitted_patterns": sorted(
+                        generator._permitted_patterns(
+                            slot, generator._slot_role(slot, main_slot), policy,
+                            main_slot, taxonomy,
+                        )
+                    ),
+                    "candidates": [
+                        candidate(exercise_id)
+                        for exercise_id in generator._candidate_ids(slot)
+                    ],
+                }
+                for slot in template.slots
+            ],
+            "choose_one": [
+                {"group": str(group), "slot_ids": [str(item) for item in slots]}
+                for group, slots in template.choose_one
+            ],
+            "required_patterns": [
+                {
+                    "pattern": str(pattern),
+                    "volume_target_key": volume.volume_target_key(
+                        pattern, registry=registry, unregistered="raw"
+                    ),
+                }
+                for pattern in policy.required_patterns.get(session_type, ())
+            ],
+            "main_slot_id": main_slot.id if main_slot is not None else None,
+            "default_main": candidate(default) if default else None,
+        })
+
+    try:
+        required_minutes: int | None = int(view.required_target())
+    except time_fit_mod.SessionTargetRequired:
+        # Only the accessory answer reads it, and that build refuses without one.
+        required_minutes = None
+    candidates = sorted(exercise_ids)
+    dwell_counts = view.dwell_counts()
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "date": str(for_date)[:10],
+        "recent_session_types": [
+            str(day["planned_type"])
+            for day in view.training_days(end=for_date, with_exercises=False)
+            if day.get("planned_type")
+        ],
+        "pool_aware": bool(settings.enabled),
+        "session_types": session_types,
+        "safety": _safety_document(
+            conn,
+            for_date=for_date,
+            injury_config=_resolved_injury_config(view),
+            registry=registry,
+            thresholds=thresholds,
+            candidates=candidates,
+            taxonomy=taxonomy,
+            deload_lookback_days=int(view.features.deload.local_lookback_days),
+        ),
+        "eligibility": {
+            "require_can_do": bool(settings.require_can_do),
+            "unrated_mode": str(settings.unrated_mode),
+            "will_do_blocks": bool(settings.will_do_blocks),
+            "feels_bad_blocks": bool(settings.feels_bad_blocks),
+        },
+        "dwell": {
+            "target": int(settings.dwell_target),
+            "counts": {
+                exercise_id: int(dwell_counts[exercise_id])
+                for exercise_id in candidates
+                if exercise_id in dwell_counts
+            },
+        },
+        "fallback": {
+            "targets_minutes": [
+                int(v) for v in view.features.minimum_session.targets_minutes
+            ],
+            "required_minutes": required_minutes,
+        },
     }
 
 

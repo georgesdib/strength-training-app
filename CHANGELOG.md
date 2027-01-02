@@ -4,6 +4,14 @@
 
 ### Changed
 
+- **The Rust core now chooses which session to build (issue #157 B2/B3, plan #158
+  step 5).** With the Rust resolver on, the web build and preview, the phone
+  worker and both CLI paths ask `resolver-cli --schedule-only`, including for the
+  accessory-only fallback when no main lift is eligible. One difference from
+  the Python scheduler (still used by the programme forecast): a blocked bench
+  session gives way to the other bench session when that one can be trained.
+  Flag-off is unchanged. Deploying needs a rebuilt `resolver-cli`.
+
 - **The Rust core now shapes accessory-only sessions (issue #157 B1, plan #158
   step 4; schema v30).** With the Rust resolver on, Python sends the whole
   accessory pool and the dated pattern history; the core picks the slots and
