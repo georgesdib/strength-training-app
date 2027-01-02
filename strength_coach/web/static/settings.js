@@ -1117,7 +1117,7 @@ function renderProfileSettings(registry, profile) {
       const badge = setting.classification === "guarded_safety"
         ? ' <span class="badge warn">guarded</span>' : "";
       return '<label class="grow">' + esc(setting.label) + badge + control +
-        '<span class="muted">' + esc(setting.key) + " · " + esc(setting.source) + "</span></label>";
+        settingHelp(setting) + "</label>";
     }).join("");
     return '<div class="panel" style="margin:0 0 10px"><div class="panel-head"><h3>' + esc(group) +
       '</h3><span class="muted">profile > config > default</span></div><div class="form-row">' + rows + "</div></div>";
@@ -1244,6 +1244,12 @@ async function saveProfileDraft() {
 }
 
 
+/* What a setting does, its key and where its default lives. */
+function settingHelp(setting) {
+  return '<span class="muted">' + esc(setting.description || "") + '</span>' +
+    '<span class="muted">' + esc(setting.key) + " · " + esc(setting.source) + "</span>";
+}
+
 /* --- VBT policy panel (Athlete -> VBT) ---------------------------------- */
 function vbtToday() {
   return today();
@@ -1273,14 +1279,19 @@ function vbtSettingControl(setting, value, id) {
         '<option value="' + esc(choice) + '"' + (choice === value ? " selected" : "") +
         ">" + esc(choice) + "</option>").join("") + "</select>";
   }
+  const text = setting.kind === "list" ? JSON.stringify(value ?? []) : value ?? "";
   return '<input type="text" data-vbt-key="' + esc(setting.key) + '" id="' + id +
-    '" value="' + esc(value ?? "") + '">';
+    '" value="' + esc(text) + '">';
 }
 
 function vbtNodeValue(node) {
   const kind = node.dataset.vbtKind;
   if (kind === "bool") return node.checked;
   if (kind === "int" || kind === "float") return Number(node.value);
+  if (kind === "list") {
+    // Text that is not JSON goes as typed: the server refuses it and names the setting.
+    try { return JSON.parse(node.value.trim() || "[]"); } catch { return node.value; }
+  }
   return node.value;
 }
 
@@ -1317,8 +1328,7 @@ function renderVbtPolicy(registry, profile) {
     const badge = Object.prototype.hasOwnProperty.call(overrides, setting.key)
       ? ' <span class="badge">override</span>' : "";
     return '<label class="grow">' + esc(setting.label) + badge +
-      vbtSettingControl(setting, value, id) +
-      '<span class="muted">' + esc(setting.key) + " · " + esc(setting.source) + "</span></label>";
+      vbtSettingControl(setting, value, id) + settingHelp(setting) + "</label>";
   }).join("");
   settings.forEach((setting) => {
     const node = document.getElementById("vbt-" + setting.key.replace(/[^a-zA-Z0-9_-]/g, "-"));

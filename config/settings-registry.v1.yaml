@@ -4,8 +4,9 @@
 #
 # Fields: `source` is the document under config/ that owns the default and `default_path` the
 # way to it (a mapping step, a list index, or {id: X} to pick a list item). `fields` keeps only
-# those entries of a table whose document holds more than the setting does. `default_where` names the flag that marks the default key, and `choices_from` a list that
-# configuration already owns.
+# those entries of a table whose document holds more than the setting does. `default_where`
+# names the flag that marks the default key, and `choices_from` a list that configuration
+# already owns. `description` is shown under the setting in the web UI.
 schema_version: "1.0.0"
 
 settings:
@@ -824,8 +825,9 @@ settings:
     default_path: [defaults, vbt.target_rir_low]
     class: prescription_policy
     description: >-
-      Lowest RIR of the band a velocity target is labelled with. A per-exercise override, where one
-      exists, wins.
+      Lowest RIR a bar-speed target aims for; must not exceed Target RIR high. Speed targets use
+      your past sets in this range when there are any. It does not change the RIR, load or sets
+      an exercise prescribes.
     minimum: 1
     maximum: 4
   - key: vbt.target_rir_high
@@ -836,8 +838,8 @@ settings:
     default_path: [defaults, vbt.target_rir_high]
     class: prescription_policy
     description: >-
-      Highest RIR of the band a velocity target is labelled with. A per-exercise override, where one
-      exists, wins.
+      Highest RIR a bar-speed target aims for; must not be below Target RIR low. It does not
+      change the RIR, load or sets an exercise prescribes.
     minimum: 1
     maximum: 4
   - key: vbt.outlier_k

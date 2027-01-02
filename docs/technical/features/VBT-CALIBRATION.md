@@ -205,8 +205,15 @@ The editable VBT policy lives in the settings profile, not a separate YAML file
 - `vbt.interpolated_rir_high` — the highest RIR a fitted target may interpolate;
 - `vbt.reps_min`, `vbt.reps_max` — the rep range a set may calibrate from;
 - `vbt.fit_rir_low`, `vbt.fit_rir_high` — the effort band a set may calibrate from;
+- `vbt.target_rir_low`, `vbt.target_rir_high` — the RIR band a velocity target aims for
+  (default 2–3; each 1–4, low not above high);
 - `vbt.outlier_k`, `vbt.outlier_min_group`, `vbt.outlier_passes` — velocity-outlier rejection;
 - `vbt.pooled_min_sets_per_rep`, `vbt.min_distinct_reps` — pooled-fit gates.
+
+The target RIR band decides three things: the RIR range shown with a target; which sets a
+median target is drawn from (sets in the band when there are any, otherwise all of them, marked
+`median_off_band`); and the effort a pooled target is evaluated at. It does not change the RIR,
+load or sets an exercise prescribes: those come from its scheme and the resolver.
 
 The fit-shape keys (issue #98 PR 3) are profile/YAML policy with web UI editors, used by
 this calibration and supplied to the Rust core's per-lift VBT component; a missing key
@@ -219,9 +226,9 @@ Calibration gates build `CalibrationParams` for the current prescription. The an
 is frozen into `vbt.policy` on every target, so changing a setting never moves an old set's
 verdict. Defaults reproduce the previous code constants; calibration method 2.3.0. The
 fit internals (`k`, `min_relative_spread`, `MIN_FIT_R2` and the
-per-lift target RIR band) stay code-defined and read-only until a separate decision
-moves them. The rep range, distinct-rep gate and fit RIR band are the editable
-`vbt.*` keys above.
+per-lift target RIR overrides, of which there are none) stay code-defined and read-only until a
+separate decision moves them. The rep range, distinct-rep gate, fit RIR band and target RIR band
+are the editable `vbt.*` keys above.
 
 ## 8. What is wired now (v0.1)
 

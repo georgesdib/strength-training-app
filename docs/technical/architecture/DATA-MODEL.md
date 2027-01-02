@@ -406,10 +406,10 @@ a behaviour the system did not have (`DEC-STATE-02`).
 | profile_id PK | |
 | effective_from | state changes; a new row amends the previous state and old prescriptions must still explain themselves. The row's end is the next row's `effective_from`, so no `effective_to` is stored |
 | competition_date | nullable |
-| sessions_per_week_target | the *intended* frequency used by attendance/outcomes and the volume-budget projection; it does not schedule the programme |
+| sessions_per_week_target | the *intended* frequency used by attendance/outcomes, the weekly volume panel and the volume-budget projection; it does not schedule the programme |
 | max_session_minutes | required positive planning ceiling for every time-dependent build; may be raised or lowered by the athlete. The column stays nullable for legacy rows, but a missing/NULL value at build time fails with a field error (DEC-TIME-01) |
 | block_start_date | week 1 of the **erector ramp**, as the athlete declared it; it does not bound the programme (DEC-PROGRAMME-01). Resetting means a new profile row, never an edit (DEC-RAMP-01/02) |
-| volume_budget_enabled | master switch for the weekly volume budget; 0 default. With it off the main-lift policy is ignored. With it on, the budget trims/tops up accessories and the main-lift policy controls main-lift treatment (DEC-VOLUME-06/08) |
+| volume_budget_enabled | master switch for the weekly volume budget, Python resolver only: the Rust resolver ignores it, and shows the weekly volume panel either way; 0 default. With it off the main-lift policy is ignored. With it on, the budget trims/tops up accessories and the main-lift policy controls main-lift treatment (DEC-VOLUME-06/08) |
 | main_lift_policy | `preserve` (default) leaves main lifts at template sets; `reduce` caps the session to the effective weekly budget that is left, floors a main lift/primary compound at `main_lift_floor` and an accessory at the accessory floor; `drop` caps the same way with no floor and relabels the session as `volume_fill_<original>`/`technique` (9c) |
 
 ### 11.1a `settings_profile` / `prescription_profile` — step 4

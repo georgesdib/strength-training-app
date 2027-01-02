@@ -111,7 +111,7 @@ The **Legacy** page holds reports kept for audit and historical context: **Prosp
   (`MOD-ILL-001`). The readiness surfaces that formerly sat here — the inputs registry, the
   volume valve, the calibration report and the daily log — were removed with the subsystem on
   2026-12-06 (`DEC-READINESS-25`); see [`docs/READINESS.md`](../../archive/readiness/READINESS.md).
-- **Prescribe** — four analysis sub-pages (Continuity, Volume, Fatigue & load, Validation) behind one nav submenu; the prescription form lives in Workflow; the preview builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
+- **Prescribe** — four analysis sub-pages (Continuity, Volume, Fatigue & load, Validation) behind one nav submenu; the prescription form lives in Workflow; the preview (with a weekly volume panel: sets done, after this session and targeted, shown for every session except accessory-only ones, whatever the volume-budget switch says) builds the deterministic prescription with date + session type (`auto` rolling, squat, hinge, bench+squat, bench+hinge), an optional one-session **Technique throttle** (`MOD-TECH-001`: 90% load cap and RIR floor 3 on the session's essential items, or on one named movement pattern; it never reads a form rating and stores no state), warnings and notes; every item cites
   rule ids and shows the e1RM source-set count where one exists. The page labels e1RM as an estimate, MEV/MAV/MRV
   as configurable landmarks, the spinal cap as ordinal, and deload/minimum-session evidence
   limits. A `recent stress` column, the **strength fatigue diagnostic**
@@ -241,8 +241,8 @@ ratio inherits its precision limits.
   calendar-day window. The raw symptom history shows the latest 10
   with Show all. **VBT** shows the current calibration coverage (recent window vs full-history
   fallback, targets per lift/rep, sample counts and window start), edits the profile-backed
-  policy (window, gates, extrapolation margins, RIR ceiling) with an effective date and reason,
-  and shows the code-defined method internals read-only. Overridden keys carry a badge, the
+  policy (window, gates, extrapolation margins, RIR ceiling, target RIR band) with an effective
+  date and reason, and shows the method in use read-only. Each setting is explained under its control. Overridden keys carry a badge, the
   editor shows a before → after diff and requires a reason before saving. The status table
   filters by lift name/id and by rep count. The VBT group is excluded from the
   generic Settings profile editor so there is one editor.
