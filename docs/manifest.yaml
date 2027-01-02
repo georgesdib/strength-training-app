@@ -883,18 +883,18 @@ documents:
   status: plan
   audience: public
   nav: true
-- id: rust-resolver-port-plan
-  path: docs/plans/RUST-RESOLVER-PORT.md
-  title: Rust resolver port — plan
-  description: 'deferred 2026-12-18: the server-sidecar Rust port is a performance option only, with no work package active; the phone-hosted direction, decision gate and phone-owned training record data track are deferred too; the Python-only M0a subset landed 2026-12-18 (validity guard, determinism, error codes, structured decisions); no Rust work started; revival requires a measured performance need and the Python-authoritative rule amendment'
-  category: plans
-  status: plan
-  audience: public
-  nav: true
 - id: rust-config-ownership-plan
   path: docs/plans/RUST-CONFIG-OWNERSHIP.md
   title: Rust core owns configuration and slot decisions — plan
   description: 'approved 2027-01-02, not started: the Rust core resolves configuration, slots and exercise facts itself, split into one PR per session (issue #172)'
+  category: plans
+  status: plan
+  audience: public
+  nav: true
+- id: rust-resolver-port-plan
+  path: docs/plans/RUST-RESOLVER-PORT.md
+  title: Rust resolver port — plan
+  description: 'deferred 2026-12-18: the server-sidecar Rust port is a performance option only, with no work package active; the phone-hosted direction, decision gate and phone-owned training record data track are deferred too; the Python-only M0a subset landed 2026-12-18 (validity guard, determinism, error codes, structured decisions); no Rust work started; revival requires a measured performance need and the Python-authoritative rule amendment'
   category: plans
   status: plan
   audience: public
