@@ -2200,6 +2200,7 @@
             "erector_dose"
           ]
         },
+        "athlete_state_recorded": {"type": "boolean"},
         "suitability_defaults": {
           "$ref": "#/$defs/suitability"
         },
@@ -2249,6 +2250,7 @@
         "load_ceiling",
         "flare_policy",
         "suitability_defaults",
+        "athlete_state_recorded",
         "patterns",
         "load_weights"
       ]
@@ -3641,7 +3643,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 32
+      "const": 33
     },
     "session": {
       "$ref": "#/$defs/session"

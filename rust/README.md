@@ -1480,7 +1480,11 @@ and projected forecast items. Each resolved assignment carries
 `velocity` (schema v32, #157 C1): the targets the item is printed
 with, chosen by the core, or `withheld` for a lift listed in
 `vbt.unreliable_exercises`. The host adds provenance and the
-calibration id. The weekly volume drop is not applied
+calibration id. The output's `verdict` (schema v33, #157 C2/C4)
+states constraint vetoes, suitability warnings, why an item cannot
+be executed, session minutes, the load stack and summary
+intensities; `--plan-only` answers vetoes, minutes and intensities
+for an amended plan. The weekly volume drop is not applied
 flag-on (#157 B5): a drop profile gets the normal session, and
 `notes.drop` records that. An illness recovery choice travels as
 `session_fit.illness_recovery` (schema v31, #157 B4) and the core

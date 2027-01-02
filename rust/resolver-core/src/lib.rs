@@ -99,6 +99,7 @@ pub mod top_set;
 pub mod vbt;
 pub mod vbt_targets;
 mod velocity;
+mod verdict;
 pub mod volume;
 pub mod volume_history;
 pub mod warmup;
@@ -703,6 +704,16 @@ mod tests {
                 surplus_sets: 0.0,
             }],
             time_estimate_minutes: 62.5,
+            verdict: Box::new(crate::output::Verdict {
+                athlete_state_recorded: false,
+                vetoes: Vec::new(),
+                warnings: Vec::new(),
+                issues: Vec::new(),
+                spinal_over_cap: false,
+                session_minutes: 62.5,
+                load_stack: Vec::new(),
+                intensities: std::collections::BTreeMap::new(),
+            }),
             load_catalogue: None,
             load_catalogue_error: None,
             diagnostics: Diagnostics {

@@ -180,15 +180,49 @@ def _load_effect_changed(before: Mapping[str, Any], after: Mapping[str, Any]) ->
     )
 
 
-def _update_session_time(notes: dict[str, Any], items: list[dict[str, Any]]) -> None:
+def _core_review(
+    conn, for_date: str, items: list[dict[str, Any]]
+) -> Mapping[str, Any] | None:
+    """The core's verdict and figures for the amended plan; None when it is off."""
+    if not ResolverSettings.load(conn, for_date).rust_enabled:
+        return None
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    try:
+        return rust_prescriber.plan_review(conn, for_date=for_date, items=items)
+    except ResolverBuildError as exc:
+        raise PlanAmendmentError(409, str(exc), code="rust_review_failed") from exc
+
+
+def _vetoed_exercises(
+    conn, for_date: str, items: list[dict[str, Any]], review: Mapping[str, Any] | None
+) -> list[str]:
+    """Exercises a recorded constraint forbids: the core's answer when it is on."""
+    if review is not None:
+        return sorted({str(veto["exercise_id"]) for veto in review["vetoes"]})
+    final_exercises = sorted({
+        str(item.get("exercise_id")) for item in items if item.get("exercise_id")
+    })
+    report = constraints_mod.evaluate(conn, final_exercises, as_of=for_date)
+    return sorted({exercise for exercise, _reason in report.vetoes})
+
+
+def _update_session_time(
+    notes: dict[str, Any],
+    items: list[dict[str, Any]],
+    review: Mapping[str, Any] | None = None,
+) -> None:
     """Refresh the planning minute estimate after a sets or warm-up change."""
     session_time = notes.get("session_time")
     if not isinstance(session_time, dict):
         return
-    try:
-        estimated = minimum_session_mod.estimate_minutes(items)
-    except (TypeError, ValueError):
-        return
+    if review is not None:
+        estimated = review["session_minutes"]
+    else:
+        try:
+            estimated = minimum_session_mod.estimate_minutes(items)
+        except (TypeError, ValueError):
+            return
     session_time["estimated_minutes"] = estimated
     planned = session_time.get("planned_minutes")
     if isinstance(planned, (int, float)) and not isinstance(planned, bool):
@@ -662,16 +696,17 @@ def _prepare_amendment(
         item for position, item in enumerate(items)
         if item_identity(item, position) in touched_identities
     ])
-    final_exercises = sorted({
-        str(item.get("exercise_id")) for item in items if item.get("exercise_id")
-    })
-    report = constraints_mod.evaluate(conn, final_exercises, as_of=str(row["for_date"]))
-    if report.vetoes:
-        refused = sorted({exercise for exercise, _reason in report.vetoes})
+    review = _core_review(conn, str(row["for_date"]), items)
+    refused = _vetoed_exercises(conn, str(row["for_date"]), items, review)
+    if refused:
         raise PlanAmendmentError(
             400, "a recorded constraint blocks this session: " + ", ".join(refused),
             code="constraint_veto",
         )
+    if review is not None:
+        for position, item in enumerate(items):
+            if item_identity(item, position) in touched_identities and "intensity" in item:
+                item["intensity"] = review["intensities"][position]
     plan["items"] = items
     issues = plan.get("issues") if isinstance(plan.get("issues"), list) else []
     plan["executable"] = not issues and all(
@@ -681,7 +716,7 @@ def _prepare_amendment(
     notes_raw = plan.get("notes")
     notes: dict[str, Any] = notes_raw if isinstance(notes_raw, dict) else {}
     plan["notes"] = notes
-    _update_session_time(notes, items)
+    _update_session_time(notes, items, review)
     _update_top_set_note(plan, items)
     notes["amendment"] = {
         "amended_at": now_iso,

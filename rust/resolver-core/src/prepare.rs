@@ -661,6 +661,75 @@ impl SafetyDerivation {
     }
 }
 
+/// Suitability is the latest rating on or before the date, with
+/// supplied defaults for absent flags.
+pub(crate) fn latest_ratings(
+    rows: &[crate::input::SuitabilityRow],
+    defaults: Suitability,
+    session_date: &str,
+) -> BTreeMap<String, Suitability> {
+    let mut suitability: BTreeMap<String, Suitability> = BTreeMap::new();
+    let mut rated_on: BTreeMap<&str, &str> = BTreeMap::new();
+    for row in rows {
+        if row.rated_on.as_str() > session_date {
+            continue;
+        }
+        if rated_on
+            .get(row.exercise_id.as_str())
+            .is_some_and(|current| *current >= row.rated_on.as_str())
+        {
+            continue;
+        }
+        rated_on.insert(row.exercise_id.as_str(), row.rated_on.as_str());
+        suitability.insert(
+            row.exercise_id.clone(),
+            Suitability {
+                can_do: row.can_do.unwrap_or(defaults.can_do),
+                will_do: row.will_do.unwrap_or(defaults.will_do),
+                feels_bad: row.feels_bad.unwrap_or(defaults.feels_bad),
+            },
+        );
+    }
+    suitability
+}
+
+/// The constraints in force on the date, lowest id first so the
+/// recorded veto reason is deterministic.
+pub(crate) fn constraints_in_force(
+    rows: &[crate::input::ConstraintRow],
+    session_date: &str,
+) -> Vec<crate::input::ConstraintRow> {
+    let successor_start: BTreeMap<u64, String> = rows
+        .iter()
+        .filter_map(|row| {
+            row.supersedes_constraint_id
+                .map(|parent| (parent, constraint_start(row)))
+        })
+        .collect();
+    let mut in_force: Vec<crate::input::ConstraintRow> = rows
+        .iter()
+        .filter(|row| {
+            if row.retired {
+                return false;
+            }
+            if constraint_start(row).as_str() > session_date {
+                return false;
+            }
+            let mut end: Option<&str> = row.settled_on.as_deref();
+            if let Some(successor) = successor_start.get(&row.constraint_id) {
+                end = Some(match end {
+                    Some(current) if current <= successor.as_str() => current,
+                    _ => successor.as_str(),
+                });
+            }
+            end.is_none_or(|end| session_date < end)
+        })
+        .cloned()
+        .collect();
+    in_force.sort_by_key(|row| row.constraint_id);
+    in_force
+}
+
 /// Derive the session safety state from the raw rows and
 /// resolved policy (schema v19, issue #98 PR 2), returning it
 /// with the modifier flare reading and the dated back-flare
@@ -729,63 +798,12 @@ pub(crate) fn safety_derivation(
             erector_dose: policy.erector_dose,
         });
 
-    // Suitability: latest rating on or before the date.
-    let mut suitability: BTreeMap<String, Suitability> = BTreeMap::new();
-    let mut rated_on: BTreeMap<&str, &str> = BTreeMap::new();
-    for row in &safety.suitability_rows {
-        if row.rated_on.as_str() > session_date {
-            continue;
-        }
-        if rated_on
-            .get(row.exercise_id.as_str())
-            .is_some_and(|current| *current >= row.rated_on.as_str())
-        {
-            continue;
-        }
-        rated_on.insert(row.exercise_id.as_str(), row.rated_on.as_str());
-        let defaults = safety.suitability_defaults;
-        suitability.insert(
-            row.exercise_id.clone(),
-            Suitability {
-                can_do: row.can_do.unwrap_or(defaults.can_do),
-                will_do: row.will_do.unwrap_or(defaults.will_do),
-                feels_bad: row.feels_bad.unwrap_or(defaults.feels_bad),
-            },
-        );
-    }
-
-    // Constraints in force on the date, lowest id first so the
-    // recorded veto reason is deterministic.
-    let successor_start: BTreeMap<u64, String> = safety
-        .constraint_rows
-        .iter()
-        .filter_map(|row| {
-            row.supersedes_constraint_id
-                .map(|parent| (parent, constraint_start(row)))
-        })
-        .collect();
-    let mut in_force: Vec<crate::input::ConstraintRow> = safety
-        .constraint_rows
-        .iter()
-        .filter(|row| {
-            if row.retired {
-                return false;
-            }
-            if constraint_start(row).as_str() > session_date {
-                return false;
-            }
-            let mut end: Option<&str> = row.settled_on.as_deref();
-            if let Some(successor) = successor_start.get(&row.constraint_id) {
-                end = Some(match end {
-                    Some(current) if current <= successor.as_str() => current,
-                    _ => successor.as_str(),
-                });
-            }
-            end.is_none_or(|end| session_date < end)
-        })
-        .cloned()
-        .collect();
-    in_force.sort_by_key(|row| row.constraint_id);
+    let suitability = latest_ratings(
+        &safety.suitability_rows,
+        safety.suitability_defaults,
+        session_date,
+    );
+    let in_force = constraints_in_force(&safety.constraint_rows, session_date);
 
     Ok((
         SafetyDerivation {

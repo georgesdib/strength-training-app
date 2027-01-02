@@ -464,6 +464,46 @@
       ],
       "type": "object"
     },
+    "verdict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["athlete_state_recorded", "vetoes", "warnings", "issues", "spinal_over_cap", "session_minutes", "load_stack", "intensities"],
+      "properties": {
+        "athlete_state_recorded": {"type": "boolean"},
+        "vetoes": {"type": "array", "items": {"type":"object","additionalProperties":false,"required":["exercise_id","reason"],"properties":{"exercise_id":{"type":"string"},"reason":{"type":"string"}}}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "exercise_id", "rir_window"],
+            "properties": {
+              "code": {"enum": ["no_load", "load_not_positive", "load_not_executable", "erector_on_hinge_day", "rir_outside_window"]},
+              "exercise_id": {"type": "string"},
+              "rir_window": {"anyOf": [{"type": "object", "additionalProperties": false, "required": ["min", "max"], "properties": {"min": {"type": "integer"}, "max": {"type": "integer"}}}, {"type": "null"}]}
+            }
+          }
+        },
+        "spinal_over_cap": {"type": "boolean"},
+        "session_minutes": {"type": "number"},
+        "load_stack": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["exercise_id", "factor", "reduction_pct", "components"],
+            "properties": {
+              "exercise_id": {"type": "string"},
+              "factor": {"type": "number"},
+              "reduction_pct": {"type": "number"},
+              "components": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        },
+        "intensities": {"type": "object", "additionalProperties": {"type": "number"}}
+      }
+    },
     "velocityPick": {
       "additionalProperties": false,
       "properties": {
@@ -3225,13 +3265,16 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 32
+          "const": 33
         },
         "status": {
           "const": "resolved"
         },
         "time_estimate_minutes": {
           "type": "number"
+        },
+        "verdict": {
+          "$ref": "#/$defs/verdict"
         },
         "volume_ledger": {
           "items": {
@@ -3276,6 +3319,7 @@
         "omitted_required_patterns",
         "volume_ledger",
         "time_estimate_minutes",
+        "verdict",
         "diagnostics",
         "warnings",
         "adapter",
@@ -3323,7 +3367,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 32
+          "const": 33
         },
         "status": {
           "const": "infeasible"

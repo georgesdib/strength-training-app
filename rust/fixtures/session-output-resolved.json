@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 32,
+  "schema_version": 33,
   "assignment": [
     {
       "slot_id": "power",
@@ -664,6 +664,7 @@
     }
   ],
   "time_estimate_minutes": 46.5,
+  "verdict": {"athlete_state_recorded": false, "vetoes": [], "warnings": [], "issues": [], "spinal_over_cap": false, "session_minutes": 0.0, "load_stack": [], "intensities": {}},
   "diagnostics": {
     "exclusions": [
       {

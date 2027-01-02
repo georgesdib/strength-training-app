@@ -537,6 +537,8 @@ class ConvertedSession:
     top_set_note: dict[str, Any]
     pending_ratings: tuple[str, ...]
     candidate_pools: dict[str, list[str]]
+    #: The core's verdict and figures for the session.
+    verdict: Mapping[str, Any]
     #: The core's velocity-target choice per exercise id.
     velocity: dict[str, Mapping[str, Any]]
     choose_one: dict[str, str | None]
@@ -1443,8 +1445,19 @@ def convert(
         for entry in output.get("assignment") or []
         if entry.get("velocity")
     }
+    verdict = output.get("verdict")
+    if not isinstance(verdict, Mapping):
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver output has no verdict",
+            details={"rust_failure": "missing_verdict"},
+        )
+    slot_intensities = verdict.get("intensities") or {}
+    for position, (slot_id, _exercise_id) in enumerate(assignment):
+        items[position] = replace(items[position], intensity=slot_intensities.get(slot_id))
     return ConvertedSession(
         velocity=velocity,
+        verdict=verdict,
         items=tuple(items),
         warnings=tuple(dict.fromkeys(warnings)),
         assignment=tuple(assignment),
@@ -1527,6 +1540,17 @@ def convert(
     )
 
 
+def _warmup_settings_document(ramp) -> dict[str, Any]:
+    return {
+        "enabled": bool(ramp.enabled),
+        "percents": [float(p) for p in ramp.percents],
+        "reps": [int(r) for r in ramp.reps],
+        "bar_kg": float(ramp.bar_kg),
+        "bar_reps": int(ramp.bar_reps),
+        "apply_to_essential": bool(ramp.apply_to_essential),
+    }
+
+
 def plan_item_warmups(
     conn, *, for_date: str, items: Sequence[Mapping[str, Any]]
 ) -> list[list[dict[str, Any]]]:
@@ -1554,15 +1578,9 @@ def plan_item_warmups(
         settings.rust_timeout_seconds,
         {
             "schema_version": rust_export.SCHEMA_VERSION,
-            "warmup": {
-                "enabled": bool(ramp.enabled),
-                "percents": [float(p) for p in ramp.percents],
-                "reps": [int(r) for r in ramp.reps],
-                "bar_kg": float(ramp.bar_kg),
-                "bar_reps": int(ramp.bar_reps),
-                "apply_to_essential": bool(ramp.apply_to_essential),
-            },
+            "warmup": _warmup_settings_document(ramp),
             "items": facts,
+            "review": None,
         },
         "--plan-only",
     )
@@ -1580,6 +1598,34 @@ def plan_item_warmups(
             for rung in _warmup_sets({"warmups": answer}, float(max(loads)))
         ])
     return payloads
+
+
+def plan_review(
+    conn, *, for_date: str, items: Sequence[Mapping[str, Any]]
+) -> Mapping[str, Any]:
+    """The core's vetoes, minutes and intensities for an amended plan (`--plan-only`)."""
+    settings = ResolverSettings.load(conn, for_date)
+    ramp = settings_profile.feature_settings(conn, for_date).warmup
+    output = _run_rust_process(
+        settings.rust_cli_path,
+        settings.rust_timeout_seconds,
+        {
+            "schema_version": rust_export.SCHEMA_VERSION,
+            "warmup": _warmup_settings_document(ramp),
+            "items": [],
+            "review": rust_export.build_plan_review_facts(
+                conn, for_date=for_date, items=items,
+            ),
+        },
+        "--plan-only",
+    )
+    review = output.get("review")
+    if not isinstance(review, Mapping) or len(review.get("intensities") or []) != len(items):
+        raise ResolverBuildError(
+            "final_integrity",
+            "rust resolver CLI did not review the amended plan",
+        )
+    return review
 
 
 def _warmup_sets(entry: Mapping[str, Any], heaviest: float) -> tuple[WarmupSet, ...]:
@@ -1782,18 +1828,7 @@ def _apply_rust_entry(
             refs = refs + (str(ref),)
     if refs != item.rationale_refs:
         updates["rationale_refs"] = refs
-    item = replace(item, **updates)
-    intensity = None
-    if item.load_kg not in (None, 0) and item.e1rm_kg not in (None, 0):
-        weighted = (
-            sum(float(group.load_kg or 0) * group.sets for group in groups)
-            / sum(group.sets for group in groups)
-            if groups
-            else float(item.load_kg)
-        )
-        intensity = weighted / float(item.e1rm_kg)
-    return replace(item, intensity=intensity)
-
+    return replace(item, **updates)
 
 def input_hash(document: Mapping[str, Any], assignment: tuple[tuple[str, str], ...]) -> str:
     """Audit fingerprint of the exact Rust input document + assignment.

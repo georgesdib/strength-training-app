@@ -35,6 +35,9 @@ pub enum ResolverOutput {
         omitted_required_patterns: Vec<String>,
         volume_ledger: Vec<VolumeLedgerEntry>,
         time_estimate_minutes: f64,
+        /// What is wrong with the session, if anything, and its
+        /// figures (schema v33).
+        verdict: Box<Verdict>,
         /// Exact load catalogue (schema v26, issue #137), present
         /// only when the request asked for one and derivation
         /// succeeded. Best effort: a catalogue failure leaves
@@ -56,6 +59,68 @@ pub enum ResolverOutput {
         diagnostics: Diagnostics,
         warnings: Vec<Warning>,
     },
+}
+
+/// The core's verdict and figures for one session (#157 C2, C4).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Verdict {
+    /// Whether any constraint or suitability rating is recorded; unrecorded
+    /// state is reported, never read as permission.
+    pub athlete_state_recorded: bool,
+    /// Items a hard constraint or a cannot-do rating forbids.
+    pub vetoes: Vec<Veto>,
+    /// Suitability ratings the athlete should see.
+    pub warnings: Vec<String>,
+    /// Why an item cannot be executed as printed, in item order.
+    pub issues: Vec<Issue>,
+    /// The week's spinal cost is over its cap.
+    pub spinal_over_cap: bool,
+    /// Planning estimate over the printed sets, rests and warm-ups.
+    pub session_minutes: f64,
+    /// Items at or below the automatic load-stack floor, worst first.
+    pub load_stack: Vec<LoadStackItem>,
+    /// Set-weighted intensity per slot id; absent when unknown.
+    pub intensities: std::collections::BTreeMap<String, f64>,
+}
+
+/// One forbidden exercise and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Veto {
+    pub exercise_id: String,
+    pub reason: String,
+}
+
+/// One executability problem; the host words it from the item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Issue {
+    pub code: IssueCode,
+    pub exercise_id: String,
+    /// The effort window broken, for `rir_outside_window`.
+    pub rir_window: Option<crate::input::RirWindow>,
+}
+
+/// Kinds of executability problem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssueCode {
+    NoLoad,
+    LoadNotPositive,
+    LoadNotExecutable,
+    ErectorOnHingeDay,
+    RirOutsideWindow,
+}
+
+/// One heavily reduced item.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LoadStackItem {
+    pub exercise_id: String,
+    pub factor: f64,
+    pub reduction_pct: f64,
+    pub components: Vec<String>,
 }
 
 /// Core-derived facts the host adapter needs to convert the resolved

@@ -858,6 +858,7 @@ pub fn safety() -> SafetyInput {
         }
     }
     SafetyInput {
+        athlete_state_recorded: false,
         symptom_rows: vec![SymptomRow {
             log_id: 1,
             region: "low_back".to_string(),
