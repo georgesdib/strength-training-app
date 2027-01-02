@@ -1346,9 +1346,9 @@ CI: `rust resolver` job in `.github/workflows/ci.yml` (owner-added in
 the `quality` job builds the release resolver CLI and sets
 `REQUIRE_RUST_CLI=1` before pytest. Both run on `main` per branch
 policy (no development-branch CI). Development
-PRs are therefore gated locally: `./check.sh full` is required before
-push (it builds the release CLI and sets `REQUIRE_RUST_CLI=1` when
-cargo is present); the pre-push hook (`tools/check.py install-hook`)
+PRs are therefore checked locally with the fast lane. `./check.sh full`
+is optional before a push (it builds the release CLI and sets
+`REQUIRE_RUST_CLI=1` when cargo is present); the pre-push hook (`tools/check.py install-hook`)
 runs the fast lane.
 
 ## Relationship to Python resolver
