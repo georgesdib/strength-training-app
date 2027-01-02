@@ -9,7 +9,9 @@ publish = false
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# Settings and injury regions are listed in the order the configuration declares them, so a parsed
+# document must keep its key order.
+serde_json = { version = "1.0", features = ["preserve_order"] }
 rayon = "1"
 resolver-core = { path = "resolver-core" }
 

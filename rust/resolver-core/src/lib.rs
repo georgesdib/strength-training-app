@@ -72,6 +72,7 @@
 
 pub mod accessory_shape;
 pub mod catalogue;
+pub mod config;
 pub mod dates;
 pub mod deload;
 pub mod dwell;
@@ -135,6 +136,8 @@ pub enum ResolveError {
     /// The document is not a valid input document (bad JSON, missing or
     /// mistyped fields, unknown fields).
     InvalidInput { message: String },
+    /// The configuration documents or saved settings are wrong. Lists every problem found.
+    InvalidConfig { errors: Vec<config::ConfigError> },
 }
 
 impl ResolveError {
@@ -143,6 +146,7 @@ impl ResolveError {
         match self {
             Self::UnsupportedSchemaVersion { .. } => "unsupported_schema_version",
             Self::InvalidInput { .. } => "invalid_input",
+            Self::InvalidConfig { .. } => "invalid_config",
         }
     }
 }
@@ -157,6 +161,13 @@ impl std::fmt::Display for ResolveError {
                 )
             }
             Self::InvalidInput { message } => write!(f, "invalid input: {message}"),
+            Self::InvalidConfig { errors } => {
+                write!(f, "invalid configuration:")?;
+                for error in errors {
+                    write!(f, " [{} {}] {}", error.document, error.key, error.message)?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -231,6 +242,34 @@ fn parse_versioned<T: DeserializeOwned>(json: &str) -> Result<T, ResolveError> {
     serde_json::from_value(value).map_err(|e| ResolveError::InvalidInput {
         message: e.to_string(),
     })
+}
+
+/// Resolve the configuration for one date from raw documents and saved settings changes.
+///
+/// # Errors
+/// [`ResolveError::UnsupportedSchemaVersion`] for an unknown request version,
+/// [`ResolveError::InvalidInput`] for a malformed request and
+/// [`ResolveError::InvalidConfig`] with every configuration error found.
+pub fn resolve_config(json: &str) -> Result<config::ResolvedConfig, ResolveError> {
+    let invalid = |error: serde_json::Error| ResolveError::InvalidInput {
+        message: error.to_string(),
+    };
+    let request: config::ConfigRequest = serde_json::from_str(json).map_err(invalid)?;
+    if request.config_schema_version != config::CONFIG_SCHEMA_VERSION {
+        return Err(ResolveError::UnsupportedSchemaVersion {
+            found: request.config_schema_version.into(),
+            supported: vec![config::CONFIG_SCHEMA_VERSION],
+        });
+    }
+    config::resolve(&request).map_err(|errors| ResolveError::InvalidConfig { errors })
+}
+
+/// [`resolve_config`] with the CLI's error document.
+///
+/// # Errors
+/// The typed error document for any [`resolve_config`] failure.
+pub fn run_config_json(json: &str) -> Result<config::ResolvedConfig, ErrorDocument> {
+    resolve_config(json).map_err(ErrorDocument::from)
 }
 
 /// Resolve one session: eligibility, dwell, exhaustive search and

@@ -173,9 +173,12 @@ Three layers, one dependency direction:
    scheme + under-MEV obligation, issue #96), `catalogue` (exact load table, schema v26), `resolve` (pipeline), plus
    `input`/`output` document types. Eventually intended to compile
    unchanged for on-device (static lib / XCFramework) and server (sidecar).
-   Dependencies: `serde` / `serde_json` only (`proptest` is dev-only).
+   Dependencies: `serde` / `serde_json` only (`proptest` is dev-only);
+   `serde_json` keeps key order because documents declare UI order.
 2. **`resolver-cli`** — thin binary, one-shot modes: full session
-   document, `--vbt-only` (VBT calibration), `--deload-only`
+   document, `--config-only` (raw configuration documents and saved
+   settings in, resolved configuration or every error out; issue #172),
+   `--vbt-only` (VBT calibration), `--deload-only`
    (read-only deload facts; below), `--context-only` (read-only
    programme and active-injury context; below), `--volume-only`
    (read-only volume/under-MEV/exposure facts; below), `--spinal-only`

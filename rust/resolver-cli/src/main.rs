@@ -1,10 +1,12 @@
 //! `resolver-cli`: thin JSON stdin -> JSON stdout shell over `resolver-core`.
 //!
-//! Eight modes, one binary (the server's `rust_resolver.cli_path` names it for all):
+//! Ten modes, one binary (the server's `rust_resolver.cli_path` names it for all):
 //!
 //! * **Full resolve** (no arguments): one session document on stdin, one output
 //!   document on stdout, then exit. This is the prescription path; a long selection
 //!   search occupies its own process and blocks nothing else.
+//! * **`--config-only`** (issue #172): the raw configuration documents and saved settings on
+//!   stdin, the resolved configuration on stdout.
 //! * **`--vbt-only`**: the narrow VBT calibration input on stdin, the calibration
 //!   document on stdout.
 //! * **`--context-only`**: the narrow programme/injury context document on stdin, the core-derived context on stdout.
@@ -28,6 +30,7 @@ use std::process::ExitCode;
 
 enum Mode {
     Full,
+    ConfigOnly,
     VbtOnly,
     DeloadOnly,
     ContextOnly,
@@ -42,6 +45,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mode = match args.as_slice() {
         [] => Mode::Full,
+        [arg] if arg == "--config-only" => Mode::ConfigOnly,
         [arg] if arg == "--vbt-only" => Mode::VbtOnly,
         [arg] if arg == "--deload-only" => Mode::DeloadOnly,
         [arg] if arg == "--context-only" => Mode::ContextOnly,
@@ -52,7 +56,7 @@ fn main() -> ExitCode {
         [arg] if arg == "--schedule-only" => Mode::ScheduleOnly,
         _ => {
             eprintln!(
-                "usage: resolver-cli [--vbt-only | --deload-only | --context-only | --volume-only | --spinal-only | --continuity-only | --plan-only | --schedule-only]"
+                "usage: resolver-cli [--config-only | --vbt-only | --deload-only | --context-only | --volume-only | --spinal-only | --continuity-only | --plan-only | --schedule-only]"
             );
             return ExitCode::from(2);
         }
@@ -64,6 +68,10 @@ fn main() -> ExitCode {
     }
     let (document, code) = match mode {
         Mode::Full => match resolver_core::run_json(&stdin) {
+            Ok(output) => (serde_json::to_string(&output), 0),
+            Err(error) => (serde_json::to_string(&error), 2),
+        },
+        Mode::ConfigOnly => match resolver_core::run_config_json(&stdin) {
             Ok(output) => (serde_json::to_string(&output), 0),
             Err(error) => (serde_json::to_string(&error), 2),
         },
