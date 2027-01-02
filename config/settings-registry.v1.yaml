@@ -1,0 +1,1529 @@
+# Definitions of every editable setting: what it is called, where its default lives, and the
+# limits an override must respect. Values are not defined here; each stays in its source
+# document. Order is the UI order.
+#
+# Fields: `source` is the document under config/ that owns the default and `default_path` the
+# way to it (a mapping step, a list index, or {id: X} to pick a list item). `shown_default` is
+# what the settings panel reports where that is not the document's value: a composite the
+# panel does not spell out, or a flag whose shipped document differs from the reported one.
+# `default_where` names the flag that marks the default key, and `choices_from` a list that
+# configuration already owns.
+schema_version: "1.0.0"
+
+settings:
+  # Weekly rep-scheme cycle (DUP).
+  - key: undulation.enabled
+    group: DUP
+    label: DUP enabled
+    kind: bool
+    source: templates/undulation.v1.yaml
+    default_path: [enabled]
+    class: prescription_policy
+    description: >-
+      Use the weekly rep-scheme cycle.
+  - key: undulation.cycle_weeks
+    group: DUP
+    label: DUP cycle weeks
+    kind: int
+    source: templates/undulation.v1.yaml
+    default_path: [cycle_weeks]
+    class: prescription_policy
+    description: >-
+      Length of the weekly cycle.
+    minimum: 1
+    maximum: 12
+  - key: undulation.weeks
+    group: DUP
+    label: DUP scheme table
+    kind: table
+    source: templates/undulation.v1.yaml
+    default_path: [weeks]
+    class: prescription_policy
+    description: >-
+      Weekly scheme assignment data.
+    shown_default: {}
+  - key: undulation.maximal_hinge_allowed
+    group: DUP
+    label: Allow maximal hinge
+    kind: bool
+    source: templates/schemes.v1.yaml
+    default_path: [maximal_hinge_allowed]
+    class: prescription_policy
+    description: >-
+      Allow the maximal scheme on hinge lifts; default keeps the back-history exclusion.
+    shown_default: false
+  # Guarded: PRG-SPINE-001 limits the weekly spinal load.
+  - key: spinal.override
+    group: Spinal
+    label: Spinal cap, costs and band factors
+    kind: table
+    source: rules/programme.v1.yaml
+    default_path: [rules, {id: PRG-SPINE-001}, params]
+    class: guarded_safety
+    description: >-
+      Guarded weekly cap, per-exercise costs and set/intensity band factors for PRG-SPINE-001
+      (scaled spinal unit). The deload trigger reads this cap on the Rust resolver only;
+      flag-off deload evaluation uses the rule-document cap.
+    shown_default: {}
+  # Reporting only: the denominator for heart-rate zones.
+  - key: cardio.max_hr_bpm
+    group: Cardio
+    label: Maximum heart rate (HRmax)
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, cardio.max_hr_bpm]
+    class: display
+    description: >-
+      Athlete maximum used as the denominator for percent-HRmax classification; 200 is the
+      observed default. Changing it reclassifies existing cardio history.
+    minimum: 120
+    maximum: 250
+  # Deload policy (issue #125): deload.v1.yaml is required, with no literal default.
+  - key: deload.enabled
+    group: Deload
+    label: Deload enabled
+    kind: bool
+    source: deload.v1.yaml
+    default_path: [enabled]
+    class: prescription_policy
+    description: >-
+      Master deload switch. Off: no scheduled, spinal or local deload is derived or suggested in
+      either prescription path.
+  - key: deload.scheduled.enabled
+    group: Deload
+    label: Scheduled deload
+    kind: bool
+    source: deload.v1.yaml
+    default_path: [scheduled, enabled]
+    class: prescription_policy
+    description: >-
+      Use the block-week schedule. The schedule always anchors on the declared block start;
+      there is no anchor-free schedule.
+  - key: deload.scheduled.every_weeks
+    group: Deload
+    label: Scheduled every weeks
+    kind: int
+    source: deload.v1.yaml
+    default_path: [scheduled, every_weeks]
+    class: prescription_policy
+    description: >-
+      Scheduled deload interval.
+    minimum: 1
+    maximum: 52
+  - key: deload.reactive.enabled
+    group: Deload
+    label: Reactive deload
+    kind: bool
+    source: deload.v1.yaml
+    default_path: [reactive, enabled]
+    class: prescription_policy
+    description: >-
+      Use reactive triggers (spinal overload and local region flares).
+  - key: deload.reactive.consecutive_weeks
+    group: Deload
+    label: Reactive weeks
+    kind: int
+    source: deload.v1.yaml
+    default_path: [reactive, consecutive_weeks]
+    class: prescription_policy
+    description: >-
+      Consecutive over-cap weeks needed for a reactive deload.
+    minimum: 1
+    maximum: 8
+  - key: deload.reactive.consecutive_flares
+    group: Deload
+    label: Reactive flares
+    kind: int
+    source: deload.v1.yaml
+    default_path: [reactive, consecutive_flares]
+    class: prescription_policy
+    description: >-
+      Consecutive flares needed for a reactive deload.
+    minimum: 1
+    maximum: 8
+  - key: deload.reactive.local.enabled
+    group: Deload
+    label: Local reactive deload
+    kind: bool
+    source: deload.v1.yaml
+    default_path: [reactive, local, enabled]
+    class: prescription_policy
+    description: >-
+      Use the region-scoped local trigger. Off: only the spinal reactive trigger and the
+      schedule can deload.
+  - key: deload.reactive.local.scope
+    group: Deload
+    label: Local deload scope
+    kind: str
+    source: deload.v1.yaml
+    default_path: [reactive, local, scope]
+    class: prescription_policy
+    description: >-
+      attributed narrows a local deload to the lift(s) named on the qualifying flare readings
+      when usable; mapped always uses the region map. A region with attribution scope off keeps
+      the map either way.
+    choices: [attributed, mapped]
+  - key: deload.reactive.local.lookback_days
+    group: Deload
+    label: Local lookback days
+    kind: int
+    source: deload.v1.yaml
+    default_path: [reactive, local, lookback_days]
+    class: prescription_policy
+    description: >-
+      How far back a flaring exposure still counts toward a local deload.
+    minimum: 1
+    maximum: 90
+  - key: deload.reactive.local.scope_confidences
+    group: Deload
+    label: Attribution scope confidences
+    kind: list
+    source: deload.v1.yaml
+    default_path: [reactive, local, scope_confidences]
+    class: prescription_policy
+    description: >-
+      JSON list of attribution confidences (possible, likely, strong) that may narrow a local
+      deload to the named lift. Narrowing needs the lift in the region map and fresh evidence as
+      well.
+  - key: deload.prescription.set_reduction
+    group: Deload
+    label: Set reduction
+    kind: int
+    source: deload.v1.yaml
+    default_path: [prescription, set_reduction]
+    class: prescription_policy
+    description: >-
+      Sets removed per item on deload.
+    minimum: 0
+    maximum: 4
+  - key: deload.prescription.minimum_sets_per_item
+    group: Deload
+    label: Minimum sets
+    kind: int
+    source: deload.v1.yaml
+    default_path: [prescription, minimum_sets_per_item]
+    class: prescription_policy
+    description: >-
+      Deload set floor.
+    minimum: 1
+    maximum: 8
+  - key: deload.prescription.include_essential
+    group: Deload
+    label: Include essential
+    kind: bool
+    source: deload.v1.yaml
+    default_path: [prescription, include_essential]
+    class: prescription_policy
+    description: >-
+      Apply deload sets to main lifts.
+  - key: deload.prescription.load_multiplier
+    group: Deload
+    label: Load multiplier
+    kind: float
+    source: deload.v1.yaml
+    default_path: [prescription, load_multiplier]
+    class: prescription_policy
+    description: >-
+      Deload load factor.
+    minimum: 0.5
+    maximum: 1.0
+  - key: deload.prescription.rir_add
+    group: Deload
+    label: RIR add
+    kind: int
+    source: deload.v1.yaml
+    default_path: [prescription, rir_add]
+    class: prescription_policy
+    description: >-
+      RIR added on deload.
+    minimum: 0
+    maximum: 5
+  - key: deload.prescription.primary_rir_cap
+    group: Deload
+    label: Primary RIR cap
+    kind: int
+    source: deload.v1.yaml
+    default_path: [prescription, primary_rir_cap]
+    class: prescription_policy
+    description: >-
+      Primary-compound RIR ceiling after the deload add.
+    minimum: 0
+    maximum: 10
+  # Weekly volume policy: how sets are counted and capped.
+  - key: volume.apply_mrv_cap
+    group: Volume
+    label: Apply MRV cap
+    kind: bool
+    source: volume.v1.yaml
+    default_path: [apply_mrv_cap]
+    class: guarded_safety
+    description: >-
+      Trim accessories above MRV. Used by both Python and Rust paths.
+  - key: volume.ledger.coverage
+    group: Volume
+    label: Ledger coverage
+    kind: str
+    source: volume.v1.yaml
+    default_path: [ledger, coverage]
+    class: prescription_policy
+    description: >-
+      unknown = observed-week denominator; complete = zero-fill a missing week. Used by both
+      Python and Rust paths.
+    choices: [unknown, complete]
+  - key: volume.ledger.set_accounting
+    group: Volume
+    label: Set accounting
+    kind: str
+    source: volume.v1.yaml
+    default_path: [ledger, set_accounting]
+    class: prescription_policy
+    description: >-
+      hard = raw working sets; effective = direct 1 plus configured indirect 0.25. Used by both
+      Python and Rust paths.
+    choices: [hard, effective]
+  - key: volume.under_mev.enabled
+    group: Volume
+    label: Under-MEV progression
+    kind: bool
+    source: volume.v1.yaml
+    default_path: [under_mev, enabled]
+    class: prescription_policy
+    description: >-
+      Add a set after persistent under-MEV. Used by both Python and Rust paths.
+  - key: volume.under_mev.weeks
+    group: Volume
+    label: Under-MEV weeks
+    kind: int
+    source: volume.v1.yaml
+    default_path: [under_mev, weeks]
+    class: prescription_policy
+    description: >-
+      Weeks below MEV before adding. Used by both Python and Rust paths.
+    minimum: 1
+    maximum: 12
+  - key: volume.under_mev.add_sets
+    group: Volume
+    label: Under-MEV add sets
+    kind: int
+    source: volume.v1.yaml
+    default_path: [under_mev, add_sets]
+    class: prescription_policy
+    description: >-
+      Sets added per under-MEV group. Used by both Python and Rust paths.
+    minimum: 1
+    maximum: 4
+  - key: volume.top_up.allow_main_top_up
+    group: Volume
+    label: Top-up main lift
+    kind: bool
+    source: volume.v1.yaml
+    default_path: [top_up, allow_main_top_up]
+    class: prescription_policy
+    description: >-
+      Allow under-MEV and weekly-budget top-up to add to a main lift when no accessory is
+      available; accessory items are preferred. Shared: Python applies it to under-MEV and the
+      weekly budget; Rust applies it to under-MEV only (Rust drops the weekly budget).
+  # Which past sets may estimate the max that loads are taken from.
+  - key: e1rm.window_days
+    group: e1RM
+    label: e1RM window days
+    kind: int
+    source: thresholds.v1.yaml
+    default_path: [load, e1rm_window_days]
+    class: prescription_policy
+    description: >-
+      Look-back for usable sets.
+    minimum: 7
+    maximum: 365
+  - key: e1rm.source
+    group: e1RM
+    label: e1RM source
+    kind: str
+    source: thresholds.v1.yaml
+    default_path: [load, e1rm_source]
+    class: prescription_policy
+    description: >-
+      Estimator used for the load.
+    choices: [best_usable, median, most_recent]
+  - key: e1rm.robust_window_days
+    group: e1RM
+    label: Robust window days
+    kind: int
+    source: thresholds.v1.yaml
+    default_path: [load, e1rm_robust_window_days]
+    class: prescription_policy
+    description: >-
+      Median window.
+    minimum: 7
+    maximum: 365
+  - key: e1rm.max_reliable_reps
+    group: e1RM
+    label: e1RM reliable rep cap
+    kind: int
+    source: thresholds.v1.yaml
+    default_path: [load, e1rm_max_reliable_reps]
+    class: prescription_policy
+    description: >-
+      Highest reps whose set e1RM is full quality; beyond it the estimate is marked degraded.
+      Used by both Python and Rust paths.
+    minimum: 1
+    maximum: 50
+  - key: e1rm.max_usable_reps
+    group: e1RM
+    label: e1RM usable rep cap
+    kind: int
+    source: thresholds.v1.yaml
+    default_path: [load, e1rm_max_usable_reps]
+    class: prescription_policy
+    description: >-
+      Highest reps a set e1RM accepts at all; a higher-rep set is not a strength measurement.
+      Must be at least the reliable cap. Used by both Python and Rust paths.
+    minimum: 1
+    maximum: 100
+  - key: e1rm.plausibility.enabled
+    group: e1RM
+    label: Plausibility advisory
+    kind: bool
+    source: thresholds.v1.yaml
+    default_path: [plausibility, enabled]
+    class: display
+    description: >-
+      Show the e1RM plausibility warning.
+  - key: e1rm.plausibility.reference_days
+    group: e1RM
+    label: Plausibility window
+    kind: int
+    source: thresholds.v1.yaml
+    default_path: [plausibility, reference_days]
+    class: display
+    description: >-
+      Reference window.
+    minimum: 7
+    maximum: 365
+  - key: e1rm.plausibility.min_sets
+    group: e1RM
+    label: Plausibility min sets
+    kind: int
+    source: thresholds.v1.yaml
+    default_path: [plausibility, min_sets]
+    class: display
+    description: >-
+      Minimum reference sets.
+    minimum: 1
+    maximum: 20
+  - key: e1rm.plausibility.max_above_reference
+    group: e1RM
+    label: Plausibility bound
+    kind: float
+    source: thresholds.v1.yaml
+    default_path: [plausibility, max_above_reference]
+    class: display
+    description: >-
+      Maximum plausible excess.
+    minimum: 0.0
+    maximum: 1.0
+  - key: e1rm.decay.apply
+    group: e1RM
+    label: e1RM decay
+    kind: bool
+    source: e1rm-decay.v1.yaml
+    default_path: [apply]
+    class: prescription_policy
+    description: >-
+      Apply age decay.
+  - key: e1rm.decay.grace_days
+    group: e1RM
+    label: Decay grace days
+    kind: int
+    source: e1rm-decay.v1.yaml
+    default_path: [grace_days]
+    class: prescription_policy
+    description: >-
+      Age before decay.
+    minimum: 0
+    maximum: 180
+  - key: e1rm.decay.weekly_decay
+    group: e1RM
+    label: Weekly decay
+    kind: float
+    source: e1rm-decay.v1.yaml
+    default_path: [weekly_decay]
+    class: prescription_policy
+    description: >-
+      Fraction lost per week.
+    minimum: 0.0
+    maximum: 0.5
+  - key: e1rm.decay.max_decay
+    group: e1RM
+    label: Maximum decay
+    kind: float
+    source: e1rm-decay.v1.yaml
+    default_path: [max_decay]
+    class: prescription_policy
+    description: >-
+      Decay ceiling.
+    minimum: 0.0
+    maximum: 0.5
+  # Injury ceiling and per-lift load adjustment (issue #96 PR A). The ceilings and factor
+  # bands decide how hard a flaring region cuts a load, so they are guarded safety; the
+  # per-lift weights and threshold are prescription policy.
+  - key: injuries.load_ceiling.direct
+    group: Load adjustment
+    label: 'Injury ceiling: direct link'
+    kind: float
+    source: injuries.v1.yaml
+    default_path: [load_ceiling, direct]
+    class: guarded_safety
+    description: >-
+      Load fraction kept for a lift that directly loads an actively flaring region. The
+      back-flare region is skipped because MOD-BACK-001 owns its response.
+    minimum: 0.1
+    maximum: 1.0
+  - key: injuries.load_ceiling.indirect
+    group: Load adjustment
+    label: 'Injury ceiling: indirect link'
+    kind: float
+    source: injuries.v1.yaml
+    default_path: [load_ceiling, indirect]
+    class: guarded_safety
+    description: >-
+      Load fraction kept for a lift that indirectly loads an actively flaring region. The
+      back-flare region is skipped because MOD-BACK-001 owns its response.
+    minimum: 0.1
+    maximum: 1.0
+  - key: injuries.flare_severity.mild_max_level
+    group: Injuries
+    label: Mild flare maximum level
+    kind: int
+    source: injuries.v1.yaml
+    default_path: [flare_severity, mild_max_level]
+    class: guarded_safety
+    description: >-
+      Highest symptom level (0-3 scale) still treated as a mild flare: effort hold and direct
+      links excluded. Must sit immediately below the full-flare minimum with no gap; changing it
+      redefines what a recorded level means. Applied by the Rust resolver path only; flag-off
+      Python uses the YAML value.
+    minimum: 1
+    maximum: 2
+  - key: injuries.flare_severity.full_min_level
+    group: Injuries
+    label: Full flare minimum level
+    kind: int
+    source: injuries.v1.yaml
+    default_path: [flare_severity, full_min_level]
+    class: guarded_safety
+    description: >-
+      Lowest symptom level (0-3 scale) treated as a full flare: load/RIR response and every
+      linked lift excluded. Must be exactly one above the mild maximum. Applied by the Rust
+      resolver path only; flag-off Python uses the YAML value.
+    minimum: 2
+    maximum: 3
+  - key: injuries.policy.back_flare_region
+    group: Injuries
+    label: Back-flare region
+    kind: str
+    source: injuries.v1.yaml
+    default_path: [regions]
+    class: guarded_safety
+    description: >-
+      The one region whose readings drive the back-flare effort hold and erector dose ceiling
+      (MOD-BACK-001, policy.back_flare in YAML). Exactly one region carries it; choosing another
+      moves the whole stage in the Rust resolver. Flag-off Python keeps its low_back behavior.
+    default_where: [policy, back_flare]
+    choices_from: injury_regions
+  - key: load_adjustment.factor_bands
+    group: Load adjustment
+    label: Ceiling factor bands
+    kind: list
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, factor_bands]
+    class: guarded_safety
+    description: >-
+      JSON list of {min_score, factor, rir_bump} bands, strictly descending by min_score and
+      downward-only; the first band the ceiling score reaches sets the factor.
+  - key: load_adjustment.rir_cap
+    group: Load adjustment
+    label: Adjustment RIR cap
+    kind: int
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, rir_cap]
+    class: prescription_policy
+    description: >-
+      RIR target ceiling after an adjustment bump.
+    minimum: 0
+    maximum: 5
+  - key: load_adjustment.lift.weights.e1rm
+    group: Load adjustment
+    label: 'Per-lift weight: e1RM'
+    kind: float
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, weights, e1rm]
+    class: prescription_policy
+    description: >-
+      Relative weight of the e1RM-trend component.
+    minimum: 0.0
+    maximum: 1.0
+  - key: load_adjustment.lift.weights.rir
+    group: Load adjustment
+    label: 'Per-lift weight: RIR'
+    kind: float
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, weights, rir]
+    class: prescription_policy
+    description: >-
+      Relative weight of the last-session RIR component.
+    minimum: 0.0
+    maximum: 1.0
+  - key: load_adjustment.lift.weights.vbt
+    group: Load adjustment
+    label: 'Per-lift weight: VBT'
+    kind: float
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, weights, vbt]
+    class: prescription_policy
+    description: >-
+      Relative weight of the velocity component.
+    minimum: 0.0
+    maximum: 1.0
+  - key: load_adjustment.lift.rir_reference
+    group: Load adjustment
+    label: Per-lift RIR reference
+    kind: float
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, rir_reference]
+    class: prescription_policy
+    description: >-
+      Neutral last-session mean RIR for the RIR component.
+    minimum: 0.0
+    maximum: 5.0
+  - key: load_adjustment.lift.e1rm_tolerance
+    group: Load adjustment
+    label: Per-lift e1RM tolerance
+    kind: float
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, e1rm_tolerance]
+    class: prescription_policy
+    description: >-
+      e1RM ratio deviation that maps to the full component range.
+    minimum: 0.01
+    maximum: 1.0
+  - key: load_adjustment.lift.velocity_tolerance
+    group: Load adjustment
+    label: Per-lift velocity tolerance
+    kind: float
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, velocity_tolerance]
+    class: prescription_policy
+    description: >-
+      Velocity ratio deviation that maps to the full component range.
+    minimum: 0.01
+    maximum: 1.0
+  - key: load_adjustment.lift.prior_window_days
+    group: Load adjustment
+    label: Per-lift prior window days
+    kind: int
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, prior_window_days]
+    class: prescription_policy
+    description: >-
+      Prior e1RM baseline window before the last session.
+    minimum: 1
+    maximum: 365
+  - key: load_adjustment.lift.trigger_threshold
+    group: Load adjustment
+    label: Per-lift trigger threshold
+    kind: float
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, trigger_threshold]
+    class: prescription_policy
+    description: >-
+      Signed adjustment at or below this steps one band down.
+    minimum: -0.5
+    maximum: 0.0
+  - key: load_adjustment.lift.corroborating
+    group: Load adjustment
+    label: Per-lift corroborating components
+    kind: list
+    source: thresholds.v1.yaml
+    default_path: [load_adjustment, lift, corroborating]
+    class: prescription_policy
+    description: >-
+      JSON list of components (e1rm, rir, vbt) of which at least one must be present for the
+      adjustment to trigger.
+  # Which sets may calibrate a velocity target, and when a target is trusted.
+  - key: vbt.window_days
+    group: VBT
+    label: Recency window days
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.window_days]
+    class: prescription_policy
+    description: >-
+      Calibration window; a sparse lift falls back to full history.
+    minimum: 7
+    maximum: 365
+  - key: vbt.min_sets_lift
+    group: VBT
+    label: Minimum lift sets
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.min_sets_lift]
+    class: prescription_policy
+    description: >-
+      Clean sets required for a lift-level target.
+    minimum: 1
+    maximum: 100
+  - key: vbt.min_sessions_lift
+    group: VBT
+    label: Minimum lift sessions
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.min_sessions_lift]
+    class: prescription_policy
+    description: >-
+      Sessions required for a lift-level target.
+    minimum: 1
+    maximum: 50
+  - key: vbt.min_sets_family
+    group: VBT
+    label: Minimum family sets
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.min_sets_family]
+    class: prescription_policy
+    description: >-
+      Sets required for a family-level target.
+    minimum: 1
+    maximum: 200
+  - key: vbt.min_distinct_loads
+    group: VBT
+    label: Minimum distinct loads
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.min_distinct_loads]
+    class: prescription_policy
+    description: >-
+      Distinct loads required for a fitted line.
+    minimum: 1
+    maximum: 20
+  - key: vbt.min_load_span
+    group: VBT
+    label: Minimum load span
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.min_load_span]
+    class: prescription_policy
+    description: >-
+      Fraction of the heaviest load the line must span.
+    minimum: 0.0
+    maximum: 1.0
+  - key: vbt.min_load_fraction
+    group: VBT
+    label: Minimum load fraction
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.min_load_fraction]
+    class: prescription_policy
+    description: >-
+      Set must be at least this fraction of the estimated max.
+    minimum: 0.0
+    maximum: 1.0
+  - key: vbt.load_extrapolation_fraction
+    group: VBT
+    label: Load extrapolation zone
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.load_extrapolation_fraction]
+    class: display
+    description: >-
+      Fraction beyond the fitted load range that stays comparable.
+    minimum: 0.0
+    maximum: 0.5
+  - key: vbt.load_median_fallback_fraction
+    group: VBT
+    label: Median fallback zone
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.load_median_fallback_fraction]
+    class: display
+    description: >-
+      Fraction beyond the fitted range that uses the rep-count median band.
+    minimum: 0.0
+    maximum: 1.0
+  - key: vbt.max_extrapolated_band_mps
+    group: VBT
+    label: Extrapolation band cap
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.max_extrapolated_band_mps]
+    class: display
+    description: >-
+      Maximum widened half-band for a load extrapolation.
+    minimum: 0.01
+    maximum: 1.0
+  - key: vbt.interpolated_rir_high
+    group: VBT
+    label: Interpolated RIR ceiling
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.interpolated_rir_high]
+    class: display
+    description: >-
+      Highest RIR a fitted target may interpolate.
+    minimum: 0
+    maximum: 6
+  - key: vbt.reps_min
+    group: VBT
+    label: Calibration reps minimum
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.reps_min]
+    class: prescription_policy
+    description: >-
+      Shortest set (reps) that may calibrate a velocity target; also bounds the core's per-lift
+      VBT component.
+    minimum: 1
+    maximum: 20
+  - key: vbt.reps_max
+    group: VBT
+    label: Calibration reps maximum
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.reps_max]
+    class: prescription_policy
+    description: >-
+      Longest set (reps) that may calibrate a velocity target: velocity targets are only
+      meaningful for short sets.
+    minimum: 1
+    maximum: 30
+  - key: vbt.fit_rir_low
+    group: VBT
+    label: Calibration fit RIR low
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.fit_rir_low]
+    class: prescription_policy
+    description: >-
+      Lowest RIR a set may carry and still calibrate. The fit band is wider than the 2-3 target
+      band because the fit carries RIR.
+    minimum: 0
+    maximum: 5
+  - key: vbt.fit_rir_high
+    group: VBT
+    label: Calibration fit RIR high
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.fit_rir_high]
+    class: prescription_policy
+    description: >-
+      Highest RIR a set may carry and still calibrate.
+    minimum: 0
+    maximum: 5
+  - key: vbt.outlier_k
+    group: VBT
+    label: Velocity outlier width
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.outlier_k]
+    class: prescription_policy
+    description: >-
+      A set whose velocity is more than this many scaled MADs from its lift/rep group centre is
+      dropped as a device glitch.
+    minimum: 0.5
+    maximum: 20.0
+  - key: vbt.outlier_min_group
+    group: VBT
+    label: Velocity outlier group floor
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.outlier_min_group]
+    class: prescription_policy
+    description: >-
+      Lift/rep groups smaller than this keep every set: too few to judge an outlier against.
+    minimum: 1
+    maximum: 50
+  - key: vbt.outlier_passes
+    group: VBT
+    label: Velocity outlier passes
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.outlier_passes]
+    class: prescription_policy
+    description: >-
+      Iterative outlier-rejection passes (0 disables rejection).
+    minimum: 0
+    maximum: 10
+  - key: vbt.pooled_min_sets_per_rep
+    group: VBT
+    label: Pooled fit sets per rep count
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.pooled_min_sets_per_rep]
+    class: prescription_policy
+    description: >-
+      Sets a rep count needs before the pooled load-velocity fit uses it to estimate the rep
+      effect.
+    minimum: 1
+    maximum: 50
+  - key: vbt.unreliable_exercises
+    group: VBT
+    label: Lifts without velocity targets
+    kind: list
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.unreliable_exercises]
+    class: prescription_policy
+    description: >-
+      JSON list of exercise ids that never get a velocity target.
+  - key: vbt.min_distinct_reps
+    group: VBT
+    label: Pooled fit rep counts
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, vbt.min_distinct_reps]
+    class: prescription_policy
+    description: >-
+      Distinct rep counts the pooled fit needs to estimate the rep term (never fewer than two in
+      the fit itself).
+    minimum: 1
+    maximum: 10
+  # Load reduction after a training gap, calibrated from past returns.
+  - key: continuity.enabled
+    group: Continuity
+    label: Continuity calibration
+    kind: bool
+    source: continuity-calibration.v1.yaml
+    default_path: [enabled]
+    class: prescription_policy
+    description: >-
+      Master switch for calibrated return factors.
+  - key: continuity.apply
+    group: Continuity
+    label: Apply calibrated factor
+    kind: bool
+    source: continuity-calibration.v1.yaml
+    default_path: [apply]
+    class: prescription_policy
+    description: >-
+      Use calibration; false keeps it report-only.
+  - key: continuity.min_returns_per_band
+    group: Continuity
+    label: Min returns/band
+    kind: int
+    source: continuity-calibration.v1.yaml
+    default_path: [min_returns_per_band]
+    class: prescription_policy
+    description: >-
+      Returns per continuity band.
+    minimum: 1
+    maximum: 100
+  - key: continuity.min_total_returns
+    group: Continuity
+    label: Min total returns
+    kind: int
+    source: continuity-calibration.v1.yaml
+    default_path: [min_total_returns]
+    class: prescription_policy
+    description: >-
+      Total returns required.
+    minimum: 1
+    maximum: 500
+  - key: continuity.max_gap_days
+    group: Continuity
+    label: Max gap days
+    kind: int
+    source: continuity-calibration.v1.yaml
+    default_path: [max_gap_days]
+    class: prescription_policy
+    description: >-
+      Longest usable return gap.
+    minimum: 1
+    maximum: 3650
+  - key: continuity.min_ratio
+    group: Continuity
+    label: Min ratio
+    kind: float
+    source: continuity-calibration.v1.yaml
+    default_path: [min_ratio]
+    class: prescription_policy
+    description: >-
+      Reject implausibly low returns.
+    minimum: 0.0
+    maximum: 1.0
+  - key: continuity.max_ratio
+    group: Continuity
+    label: Max ratio
+    kind: float
+    source: continuity-calibration.v1.yaml
+    default_path: [max_ratio]
+    class: prescription_policy
+    description: >-
+      Reject implausibly high returns.
+    minimum: 1.0
+    maximum: 3.0
+  - key: continuity.bootstrap_samples
+    group: Continuity
+    label: Bootstrap samples
+    kind: int
+    source: continuity-calibration.v1.yaml
+    default_path: [bootstrap_samples]
+    class: prescription_policy
+    description: >-
+      Bootstrap draws.
+    minimum: 100
+    maximum: 20000
+  - key: continuity.confidence
+    group: Continuity
+    label: Confidence
+    kind: float
+    source: continuity-calibration.v1.yaml
+    default_path: [confidence]
+    class: prescription_policy
+    description: >-
+      Confidence level.
+    minimum: 0.5
+    maximum: 0.999
+  - key: continuity.max_ci_width
+    group: Continuity
+    label: Max CI width
+    kind: float
+    source: continuity-calibration.v1.yaml
+    default_path: [max_ci_width]
+    class: prescription_policy
+    description: >-
+      Maximum usable interval.
+    minimum: 0.0
+    maximum: 1.0
+  - key: continuity.factor_floor
+    group: Continuity
+    label: Factor floor
+    kind: float
+    source: continuity-calibration.v1.yaml
+    default_path: [factor_floor]
+    class: prescription_policy
+    description: >-
+      Lowest calibrated factor.
+    minimum: 0.0
+    maximum: 1.0
+  - key: continuity.allow_relax_fixed
+    group: Continuity
+    label: Allow relax fixed
+    kind: bool
+    source: continuity-calibration.v1.yaml
+    default_path: [allow_relax_fixed]
+    class: prescription_policy
+    description: >-
+      Allow calibration to relax the fixed reduction.
+    shown_default: false
+  - key: continuity.seed
+    group: Continuity
+    label: Seed
+    kind: int
+    source: continuity-calibration.v1.yaml
+    default_path: [seed]
+    class: prescription_policy
+    description: >-
+      Deterministic bootstrap seed.
+    minimum: 0
+    maximum: 2147483647
+  # Shadow model: reported, never used to prescribe.
+  - key: fatigue.enabled
+    group: Fatigue
+    label: Fatigue-fitness shadow
+    kind: bool
+    source: fatigue-fitness.v1.yaml
+    default_path: [enabled]
+    class: display
+    description: >-
+      Enable the shadow model/reports.
+  - key: fatigue.fitness_half_life_days
+    group: Fatigue
+    label: Fitness half-life
+    kind: float
+    source: fatigue-fitness.v1.yaml
+    default_path: [fitness_half_life_days]
+    class: display
+    description: >-
+      Fitness decay half-life.
+    minimum: 1.0
+    maximum: 365.0
+  - key: fatigue.fatigue_half_life_days
+    group: Fatigue
+    label: Fatigue half-life
+    kind: float
+    source: fatigue-fitness.v1.yaml
+    default_path: [fatigue_half_life_days]
+    class: display
+    description: >-
+      Fatigue decay half-life.
+    minimum: 0.5
+    maximum: 60.0
+  - key: fatigue.min_observations
+    group: Fatigue
+    label: Min observations
+    kind: int
+    source: fatigue-fitness.v1.yaml
+    default_path: [min_observations]
+    class: display
+    description: >-
+      Minimum observations.
+    minimum: 1
+    maximum: 500
+  - key: fatigue.min_span_days
+    group: Fatigue
+    label: Min span days
+    kind: int
+    source: fatigue-fitness.v1.yaml
+    default_path: [min_span_days]
+    class: display
+    description: >-
+      Minimum time span.
+    minimum: 1
+    maximum: 3650
+  - key: fatigue.min_r2
+    group: Fatigue
+    label: Min R2
+    kind: float
+    source: fatigue-fitness.v1.yaml
+    default_path: [min_r2]
+    class: display
+    description: >-
+      Minimum fit quality.
+    minimum: 0.0
+    maximum: 1.0
+  - key: fatigue.max_condition
+    group: Fatigue
+    label: Max condition
+    kind: float
+    source: fatigue-fitness.v1.yaml
+    default_path: [max_condition]
+    class: display
+    description: >-
+      Condition-number ceiling.
+    minimum: 1.0
+    maximum: 1000000000.0
+  - key: fatigue.pooling_k
+    group: Fatigue
+    label: Pooling k
+    kind: float
+    source: fatigue-fitness.v1.yaml
+    default_path: [pooling_k]
+    class: display
+    description: >-
+      Partial-pooling strength.
+    minimum: 0.0
+    maximum: 1000.0
+  # Ramp sets before main lifts.
+  - key: warmup.enabled
+    group: Warmup
+    label: Warmup ramp
+    kind: bool
+    source: warmup.v1.yaml
+    default_path: [enabled]
+    class: prescription_policy
+    description: >-
+      Attach ramp sets.
+  - key: warmup.percents
+    group: Warmup
+    label: Percents
+    kind: list
+    source: warmup.v1.yaml
+    default_path: [percents]
+    class: prescription_policy
+    description: >-
+      Ramp percentages.
+    shown_default: []
+  - key: warmup.reps
+    group: Warmup
+    label: Reps
+    kind: list
+    source: warmup.v1.yaml
+    default_path: [reps]
+    class: prescription_policy
+    description: >-
+      Ramp reps.
+    shown_default: []
+  - key: warmup.apply_to_essential
+    group: Warmup
+    label: Essential only
+    kind: bool
+    source: warmup.v1.yaml
+    default_path: [apply_to_essential]
+    class: prescription_policy
+    description: >-
+      Only main lifts get ramps.
+  # Guarded: advisory recovery windows after heavy work.
+  - key: recovery_guard.override
+    group: Recovery guard
+    label: Guard windows
+    kind: table
+    source: recovery-guard.v1.yaml
+    default_path: []
+    class: guarded_safety
+    description: >-
+      Guarded lookback, symptom window and recovery windows.
+    shown_default: {}
+  # Resolver scalar tunables. Structural pools and patterns live in
+  # template-resolver.v1.yaml; these are append-only profile settings, so a change is
+  # effective-dated and auditable.
+  - key: resolver.enabled
+    group: Resolver
+    label: Dynamic session generation
+    kind: bool
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.enabled]
+    class: prescription_policy
+    description: >-
+      Enable the deterministic generator; off keeps the fixed templates.
+  - key: resolver.dwell.target
+    group: Resolver
+    label: Dwell target (done exposures)
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.dwell.target]
+    class: prescription_policy
+    description: >-
+      Completed exposures of a lift in one cycle before its counter resets. See
+      docs/technical/methodology/DWELL-AND-ROTATION.md.
+    minimum: 1
+    maximum: 52
+  - key: resolver.dwell.tau
+    group: Resolver
+    label: Dwell exposure scale (tau)
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.dwell.tau]
+    class: prescription_policy
+    description: >-
+      Scale in f(c) = 1 - exp(-c / tau); larger values make the counter matter for longer. See
+      docs/technical/methodology/DWELL-AND-ROTATION.md.
+    minimum: 0.05
+    maximum: 10.0
+  - key: resolver.dwell.probability
+    group: Resolver
+    label: Exploration probability per session
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.dwell.probability]
+    class: prescription_policy
+    description: >-
+      Last-choice fold in the seeded dwell draw: the slot's last choice keeps 1 - probability of
+      its weight (0 = no fold, 1 = ranks last in its class but stays reachable). Both resolver
+      paths. See docs/technical/methodology/DWELL-AND-ROTATION.md.
+    minimum: 0.0
+    maximum: 1.0
+  - key: resolver.dwell.exploration_floor
+    group: Resolver
+    label: Dwell exploration floor
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.dwell.exploration_floor]
+    class: prescription_policy
+    description: >-
+      Weight floor in the seeded dwell draw on both resolver paths (weight = floor + f(count));
+      distinct from dwell probability (the last-choice fold).
+    minimum: 0.0
+    maximum: 1.0
+  - key: resolver.eligibility.auto_requires_can_do
+    group: Resolver
+    label: Require can_do
+    kind: bool
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.eligibility.auto_requires_can_do]
+    class: prescription_policy
+    description: >-
+      true requires an explicit can_do=1 (unrated follows Unrated exercises); false (default)
+      allows an unrated selection and start.
+  - key: resolver.eligibility.unrated_mode
+    group: Resolver
+    label: Unrated exercises
+    kind: str
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.eligibility.unrated_mode]
+    class: prescription_policy
+    description: >-
+      confirm suggests an unrated exercise and asks for a rating; exclude hides it.
+    choices: [confirm, exclude]
+  - key: resolver.eligibility.will_do_blocks
+    group: Resolver
+    label: will_do blocks auto
+    kind: bool
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.eligibility.will_do_blocks]
+    class: prescription_policy
+    description: >-
+      will_do=0 is suggestion-only, not auto-selected.
+  - key: resolver.eligibility.feels_bad_blocks
+    group: Resolver
+    label: feels_bad blocks auto
+    kind: bool
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.eligibility.feels_bad_blocks]
+    class: prescription_policy
+    description: >-
+      feels_bad=1 is suggestion-only, not auto-selected.
+  - key: resolver.injury_preference.enabled
+    group: Resolver
+    label: Spare active injuries
+    kind: bool
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.injury_preference.enabled]
+    class: prescription_policy
+    description: >-
+      Penalise lifts that load an active region; soft only, never a hard exclusion or an injury
+      boost. See docs/plans/INJURY-AWARE-SELECTION.md.
+  - key: resolver.full_evaluations
+    group: Resolver
+    label: Full evaluations (1–4)
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.full_evaluations]
+    class: prescription_policy
+    description: >-
+      Whole number between 1 and 4. Beam finalists that get a complete prescription before the
+      winner is chosen. Lowering it is faster and can change which exercises are prescribed; the
+      evaluation budget in force is recorded on every prescription.
+    minimum: 1
+    maximum: 4
+  # Rust resolver (issue #80). A Rust failure fails the prescribe with no Python fallback;
+  # the node budget caps the exhaustive search in the core.
+  - key: rust_resolver.enabled
+    group: Rust resolver
+    label: Use Rust resolver
+    kind: bool
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, rust_resolver.enabled]
+    class: prescription_policy
+    description: >-
+      Generate prescriptions with the Rust resolver instead of the Python resolver, and derive
+      the programme header's read-only deload state in the Rust core through the same one-shot
+      CLI. If the Rust CLI is missing or stale, times out, returns invalid output or reports
+      infeasible, the prescribe (or header) fails — there is no Python fallback.
+  - key: rust_resolver.node_budget
+    group: Rust resolver
+    label: Search node budget
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, rust_resolver.node_budget]
+    class: prescription_policy
+    description: >-
+      Exhaustive-search nodes before the Rust resolver returns its best-so-far assignment
+      (diagnostics flag when the budget binds). 250,000 from the P3 corpus: typical exhaustive
+      counts 219-223k, best-so-far matched the winner 7/7 at 200k.
+    minimum: 1000
+    maximum: 5000000
+  - key: rust_resolver.cli_path
+    group: Rust resolver
+    label: CLI path
+    kind: str
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, rust_resolver.cli_path]
+    class: prescription_policy
+    description: >-
+      Path to the resolver-cli binary (cargo build --release in rust/). A relative path resolves
+      against the server working directory. The same binary serves the prescription and the
+      read-only deload preview. Only read when the Rust resolver is enabled.
+  - key: rust_resolver.timeout_seconds
+    group: Rust resolver
+    label: CLI timeout (seconds)
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, rust_resolver.timeout_seconds]
+    class: prescription_policy
+    description: >-
+      Hard bound on one Rust CLI run. A timeout fails the prescribe or header derivation; it
+      never falls back to the Python resolver.
+    minimum: 1
+    maximum: 300
+  - key: rust_resolver.seed_override
+    group: Resolver
+    label: Resolver seed override (-1 = entropy)
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, rust_resolver.seed_override]
+    class: prescription_policy
+    description: >-
+      Both resolver paths (key name is historical): -1 draws a fresh entropy seed per prescribe
+      (stored in the prescription snapshot and reused on regeneration); any other value pins the
+      seeded dwell ordering and assignment tie-breaks so the same inputs reproduce the same
+      selection.
+    minimum: -1
+    maximum: 9007199254740991
+  - key: resolver.top_set.mode
+    group: Resolver
+    label: Top-set intent
+    kind: str
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.mode]
+    class: prescription_policy
+    description: >-
+      off builds straight sets; preferred accepts a straight-set fallback; required marks an
+      unexpected fallback unsatisfied on a still-startable plan.
+    choices: ['off', preferred, required]
+  - key: resolver.top_set.eligible
+    group: Resolver
+    label: Top-set eligible lift
+    kind: str
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.eligible]
+    class: prescription_policy
+    description: >-
+      MVP eligibility is the session primary main lift only.
+    choices: [session_main]
+  - key: resolver.top_set.backoff_percent
+    group: Resolver
+    label: Back-off percent
+    kind: float
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.backoff_percent]
+    class: guarded_safety
+    description: >-
+      Back-off load as a fraction of the top-set load.
+    minimum: 0.5
+    maximum: 0.95
+  - key: resolver.top_set.protect_top_set
+    group: Resolver
+    label: Protect top set
+    kind: bool
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.protect_top_set]
+    class: prescription_policy
+    description: >-
+      Volume trim removes back-off sets first.
+  - key: resolver.top_set.fallback_above_rir
+    group: Resolver
+    label: Top-set RIR ceiling
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.fallback_above_rir]
+    class: prescription_policy
+    description: >-
+      Ceiling for the top-set RIR. A one-step readiness drop is absorbed here and the back-offs
+      take the raised RIR; a two-step drop still uses straight sets.
+    minimum: 1
+    maximum: 4
+  - key: resolver.top_set.max_absorbed_rir_bump
+    group: Resolver
+    label: Top-set absorbed RIR bump
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.max_absorbed_rir_bump]
+    class: prescription_policy
+    description: >-
+      Largest injury/per-lift RIR bump a top set absorbs (DEC-RESOLVER-14); a larger bump
+      withholds top-set structure. Supplied to both prescription paths, never compiled in.
+    minimum: 0
+    maximum: 5
+  - key: resolver.top_set.rir_by_main_scheme.maximal
+    group: Resolver
+    label: 'Top-set RIR: maximal'
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.rir_by_main_scheme.maximal]
+    class: guarded_safety
+    description: >-
+      Top-set RIR on a DUP maximal main scheme.
+    minimum: 1
+    maximum: 4
+  - key: resolver.top_set.rir_by_main_scheme.strength
+    group: Resolver
+    label: 'Top-set RIR: strength'
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.rir_by_main_scheme.strength]
+    class: guarded_safety
+    description: >-
+      Top-set RIR on a DUP strength main scheme.
+    minimum: 1
+    maximum: 4
+  - key: resolver.top_set.rir_by_main_scheme.off
+    group: Resolver
+    label: 'Top-set RIR: DUP off'
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.top_set.rir_by_main_scheme.off]
+    class: guarded_safety
+    description: >-
+      Top-set RIR when DUP is disabled or no block anchor exists.
+    minimum: 1
+    maximum: 4
+  - key: resolver.competition.override_enabled
+    group: Resolver
+    label: Competition RIR override
+    kind: bool
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.competition.override_enabled]
+    class: guarded_safety
+    description: >-
+      Use competition date for the top-set RIR peak/taper override.
+  - key: resolver.competition.peak_weeks
+    group: Resolver
+    label: Competition peak weeks
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.competition.peak_weeks]
+    class: prescription_policy
+    description: >-
+      Weeks before competition when the base top-set RIR is 1.
+    minimum: 0
+    maximum: 12
+  - key: resolver.competition.taper_days
+    group: Resolver
+    label: Competition taper days
+    kind: int
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.competition.taper_days]
+    class: prescription_policy
+    description: >-
+      Days before competition with no top set.
+    minimum: 0
+    maximum: 28
+  - key: resolver.forecast.mode
+    group: Resolver
+    label: Forecast mode
+    kind: str
+    source: settings-defaults.v1.yaml
+    default_path: [defaults, resolver.forecast.mode]
+    class: display
+    description: >-
+      Option c: show the blueprint/expected pattern, not a generated future list.
+    choices: [blueprint]
+
+# Settings that exist once per configured group or region. The lists belong to their source
+# documents, so a new group or region appears here without an edit.
+templates:
+  # Derived from the volume landmark table so a new managed group (for example hip_extension)
+  # appears in the Settings page and API without a second list.
+  - over: landmark_groups
+    variants:
+      - {name: mev, path: [mev]}
+      - {name: mav_low, path: [mav, 0]}
+      - {name: mav_high, path: [mav, 1]}
+      - {name: mrv, path: [mrv]}
+    entry:
+      key: "volume.landmarks.{group}.{name}"
+      group: Volume
+      label: "{group} {name}"
+      kind: float
+      source: volume.v1.yaml
+      default_path: [landmarks, "{group}"]
+      class: prescription_policy
+      description: "Configured {name} for {group}."
+      minimum: 0.0
+      maximum: 100.0
+  # Per-region attribution scope (issue #125): the injuries YAML flag is the authority and the
+  # profile may override it per region. It only controls whether athlete attribution may narrow
+  # that region's local-deload scope; the low back ships off because MOD-BACK-001 owns its
+  # response. Both prescription paths read the resolved flag.
+  - over: injury_regions
+    entry:
+      key: "injuries.regions.{region}.attribution_scope"
+      group: Injuries
+      label: "{region_label} attribution scope"
+      kind: bool
+      source: injuries.v1.yaml
+      default_path: [regions, "{region}", policy, attribution_scope]
+      class: prescription_policy
+      description: >-
+        Allow athlete attribution to narrow this region's local deload to the named lift (with
+        attributed scope, a qualifying confidence and fresh evidence). Off keeps the region-map
+        scope.

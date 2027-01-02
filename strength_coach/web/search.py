@@ -678,6 +678,7 @@ def _signature(root: Path) -> tuple:
     for relative in (
         "strength_coach/web/static/index.html",
         "strength_coach/settings_registry.py",
+        "config/settings-registry.v1.yaml",
         "docs/manifest.yaml",
     ):
         path = root / relative

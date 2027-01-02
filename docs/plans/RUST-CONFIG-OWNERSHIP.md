@@ -39,7 +39,7 @@ Never make a comparison pass by loosening it, and never skip a test.
 | PR | Work | Depends on | Model | Status |
 |---|---|---|---|---|
 | 1A | Save baselines; stop disk reads during a build | – | Cheaper | done |
-| 1B | Setting definitions become a config document | 1A | Cheaper | open |
+| 1B | Setting definitions become a config document | 1A | Cheaper | done |
 | 1C | Move the last policy values into config | 1B | Cheaper | open |
 | 2A | Core resolves settings | 1C | Stronger | open |
 | 2B | Core resolves feature policies and the volume budget | 2A | Stronger | open |
