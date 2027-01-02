@@ -537,6 +537,8 @@ class ConvertedSession:
     top_set_note: dict[str, Any]
     pending_ratings: tuple[str, ...]
     candidate_pools: dict[str, list[str]]
+    #: The core's velocity-target choice per exercise id.
+    velocity: dict[str, Mapping[str, Any]]
     choose_one: dict[str, str | None]
     volume_ledger: list[dict[str, Any]]
     time_estimate_minutes: float
@@ -1436,7 +1438,13 @@ def convert(
             if isinstance(row, Mapping)
         ],
     }
+    velocity = {
+        str(entry["exercise_id"]): entry["velocity"]
+        for entry in output.get("assignment") or []
+        if entry.get("velocity")
+    }
     return ConvertedSession(
+        velocity=velocity,
         items=tuple(items),
         warnings=tuple(dict.fromkeys(warnings)),
         assignment=tuple(assignment),
@@ -2415,6 +2423,7 @@ def resolve_forced_exercise(
     PrescriptionItem,
     tuple[str, ...],
     vbt_calibration.CalibrationResult | vbt_calibration.RecentCalibration | None,
+    dict[str, Mapping[str, Any]],
 ]:
     """Resolve one athlete-chosen substitution/addition through the core.
 
@@ -2432,8 +2441,9 @@ def resolve_forced_exercise(
     injury/per-lift reduction and the trims are
     neutralised for the amend shape (see `_prune_to_forced_slot`),
     so nothing applies twice and no Python reducer runs. No VBT target is
-    attached here; the core calibration is returned with the item so the
-    caller attaches a target from it exactly as generation does.
+    attached here; the core calibration and its choice of targets are
+    returned with the item so the caller attaches them exactly as
+    generation does.
     """
     seed, _seed_source = resolve_seed(
         stored_seed_for(conn, for_date=for_date, session_type=session_type),
@@ -2576,4 +2586,4 @@ def resolve_forced_exercise(
     warnings = converted.warnings
     if group_shape and not item.set_groups and item.load_kg is not None:
         warnings += ("set-group shape was dropped because the replacement set count changed",)
-    return item, warnings, vbt_result_from_output(output)
+    return item, warnings, vbt_result_from_output(output), converted.velocity

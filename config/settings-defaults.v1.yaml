@@ -34,6 +34,7 @@ defaults:
   vbt.outlier_passes: 2
   vbt.pooled_min_sets_per_rep: 3
   vbt.min_distinct_reps: 2
+  vbt.unreliable_exercises: []
   # Resolver
   resolver.enabled: true
   resolver.dwell.target: 7

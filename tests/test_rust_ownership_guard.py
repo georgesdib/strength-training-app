@@ -369,7 +369,7 @@ GUARDS: dict[str, tuple[tuple[Any, str], ...]] = {
     "B2-next-session": ((schedule, "next_session_type"),),
     "B3-accessory-fallback": ((minimum_session, "fallback_target_minutes"),),
     "B5-volume-drop": ((engine, "_drop_branch_applies"),),
-    "C1-vbt-choice": ((engine, "_lowest_resolved_target"), (engine, "_rep_targets")),
+    "C1-vbt-choice": ((engine, "_lowest_resolved_target"), (engine, "_choose_vbt")),
     "C2-verdict": (
         (engine, "_constraint_report"),
         (engine, "validate_prescription"),
@@ -400,12 +400,6 @@ ITEM_PATHS: dict[str, tuple[str, ...]] = {
 # (item, path) pairs that fail today. Delete a row in the same change that fixes it.
 KNOWN_FAILURES: dict[str, tuple[str, ...]] = {
     "C3-builder-warmups": BUILD_PATHS,
-    "C1-vbt-choice": (
-        "web", "web_auto", "web_accessory", "web_recovery", "web_no_main", "worker",
-        "worker_auto", "worker_accessory", "worker_recovery", "worker_no_main", "cli",
-        "cli_auto", "cli_accessory", "cli_no_main", "web_swap", "web_add", "phone_swap",
-        "phone_add",
-    ),
     "C2-verdict": (
         "web", "web_auto", "web_accessory", "web_recovery", "web_no_main", "worker",
         "worker_auto", "worker_accessory", "worker_recovery", "worker_no_main", "cli",
@@ -676,17 +670,25 @@ def test_illness_recovery_shape_is_left_to_the_core(world, monkeypatch, path):
         raise PythonDecided(f"{path}: Python chose the recovery shape")
 
 
-@_xfail("C1")
 def test_velocity_exclusion_is_not_a_python_list(world, monkeypatch):
     """C1: which lifts get no target is the core's answer, from config."""
     plan = _web_generate(world)
     targeted = {i["exercise_id"] for i in plan["items"] if i["vbt"]}
     assert targeted, "the fixture produced no velocity target"
-    monkeypatch.setattr(engine, "VBT_UNRELIABLE", targeted)
+    real = rust_prescriber.export_document
+
+    def excluding(*args, **kwargs):
+        document = real(*args, **kwargs)
+        document["history"]["vbt_policy"]["unreliable_exercises"] = sorted(targeted)
+        return document
+
+    # Only the core sees the exclusion, so only the core can drop the targets.
+    monkeypatch.setattr(rust_prescriber, "export_document", excluding)
     engine.clear_prescription_cache()
     again = _web_generate(world)
-    if {i["exercise_id"] for i in again["items"] if i["vbt"]} != targeted:
-        raise PythonDecided("engine.VBT_UNRELIABLE removed a target")
+    left = {i["exercise_id"] for i in again["items"] if i["vbt"]} & targeted
+    if left:
+        raise PythonDecided(f"targets kept despite the core's exclusion: {sorted(left)}")
 
 
 # ---------------------------------------------------------------------------
@@ -832,7 +834,6 @@ def _numbers(value: Any) -> Iterator[float]:
         yield float(value)
 
 
-@_xfail("C1")
 @pytest.mark.parametrize("path", ["web", "worker"])
 def test_velocity_targets_equal_core_output(world, monkeypatch, path):
     """D2: each saved velocity target is stated by the core for that exercise."""

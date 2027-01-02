@@ -1476,7 +1476,11 @@ and pre-trim notes judge the pre-trim winner, ledger/time the
 final trimmed session.
 Unsupported shapes fail clearly rather than silently
 using the other resolver: applying a stored selection,
-and projected forecast items. The weekly volume drop is not applied
+and projected forecast items. Each resolved assignment carries
+`velocity` (schema v32, #157 C1): the targets the item is printed
+with, chosen by the core, or `withheld` for a lift listed in
+`vbt.unreliable_exercises`. The host adds provenance and the
+calibration id. The weekly volume drop is not applied
 flag-on (#157 B5): a drop profile gets the normal session, and
 `notes.drop` records that. An illness recovery choice travels as
 `session_fit.illness_recovery` (schema v31, #157 B4) and the core

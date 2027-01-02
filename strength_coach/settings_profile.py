@@ -498,6 +498,7 @@ def _vbt_settings(values: Mapping[str, Any]) -> vbt_settings_feature.VbtSettings
         outlier_passes=int(values["vbt.outlier_passes"]),
         pooled_min_sets_per_rep=int(values["vbt.pooled_min_sets_per_rep"]),
         min_distinct_reps=int(values["vbt.min_distinct_reps"]),
+        unreliable_exercises=tuple(str(v) for v in values["vbt.unreliable_exercises"]),
     )
 
 

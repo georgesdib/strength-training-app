@@ -8635,7 +8635,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def _vbt_status(self, conn, on_date: str | None = None) -> dict:
         """Read-only current VBT calibration, window coverage and policy status."""
-        from strength_coach.prescribe.engine import VBT_UNRELIABLE
         from strength_coach.utils import exercises
 
         day = on_date or datetime.date.today().isoformat()
@@ -8737,7 +8736,7 @@ class Handler(BaseHTTPRequestHandler):
                     key: list(value)
                     for key, value in rir_mod.PER_EXERCISE_RIR_TARGET.items()
                 },
-                "unreliable": sorted(VBT_UNRELIABLE),
+                "unreliable": sorted(settings.unreliable_exercises),
             },
         }
 

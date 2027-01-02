@@ -464,6 +464,20 @@
       ],
       "type": "object"
     },
+    "velocityPick": {
+      "additionalProperties": false,
+      "properties": {
+        "frame": {"enum": ["recent", "full"]},
+        "scope": {"type": "string"},
+        "rep_count": {"type": "integer", "minimum": 0},
+        "target_mps": {"type": "number"},
+        "low_mps": {"type": ["number", "null"]},
+        "high_mps": {"type": ["number", "null"]},
+        "basis": {"type": "string"}
+      },
+      "required": ["frame", "scope", "rep_count", "target_mps", "low_mps", "high_mps", "basis"],
+      "type": "object"
+    },
     "setGroup": {
       "additionalProperties": false,
       "properties": {
@@ -557,6 +571,21 @@
         },
         "slot_id": {
           "type": "string"
+        },
+        "velocity": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "withheld": {"type": "boolean"},
+                "targets": {"type": "array", "items": {"$ref": "#/$defs/velocityPick"}},
+                "unavailable_reps": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+              },
+              "required": ["withheld", "targets", "unavailable_reps"],
+              "type": "object"
+            },
+            {"type": "null"}
+          ]
         },
         "top_set": {
           "anyOf": [
@@ -752,6 +781,7 @@
         "load_unknown_reason",
         "warmups",
         "top_set",
+        "velocity",
         "needs_load_basis",
         "adjusted_e1rm_kg",
         "effective_rir",
@@ -3195,7 +3225,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 31
+          "const": 32
         },
         "status": {
           "const": "resolved"
@@ -3293,7 +3323,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 31
+          "const": 32
         },
         "status": {
           "const": "infeasible"

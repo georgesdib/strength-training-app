@@ -218,7 +218,7 @@ overridden keys, previews the before → after diff and rejects a save without a
 Calibration gates build `CalibrationParams` for the current prescription. The analysis policy
 is frozen into `vbt.policy` on every target, so changing a setting never moves an old set's
 verdict. Defaults reproduce the previous code constants; calibration method 2.3.0. The
-fit internals (`k`, `min_relative_spread`, `MIN_FIT_R2`, `VBT_UNRELIABLE` and the
+fit internals (`k`, `min_relative_spread`, `MIN_FIT_R2` and the
 per-lift target RIR band) stay code-defined and read-only until a separate decision
 moves them. The rep range, distinct-rep gate and fit RIR band are the editable
 `vbt.*` keys above.
@@ -266,8 +266,8 @@ only where the ladder produces one:
   effort left the band or whose load/rep count left the fitted range;
 - **hex-bar deadlift targets are no longer withheld** (`DEC-VBT-06`): the failed accuracy
   criterion in `docs/technical/features/VBT-EVIDENCE.md` concerns RIR-from-velocity, not the mean-velocity target,
-  and the ladder above still refuses a target when the sample is thin. `VBT_UNRELIABLE` stays in
-  the engine as an empty hook for a future evidence-based exclusion.
+  and the ladder above still refuses a target when the sample is thin. The setting
+  `vbt.unreliable_exercises` (empty by default) holds any future evidence-based exclusion.
 
 The prescription notes say which case applied, and the CLI prints a `vel` column when any item
 has a target. A missing target is visible, not silent.

@@ -102,7 +102,8 @@ It is **not** enough to:
 - Hex-bar targets are no longer withheld (`DEC-VBT-06`). Chen 2026 is about estimating RIR from
   velocity; a mean-velocity target with a robust band at a fixed rep count is a different
   quantity, and the 12-set/3-session ladder still refuses one when the sample is thin. The
-  `VBT_UNRELIABLE` hook remains in the engine, empty, for a future evidence-based exclusion.
+  setting `vbt.unreliable_exercises`, empty by default, holds any future evidence-based
+  exclusion.
 - The structured `vbt` metadata is provenance only. It does not add evidence, change the
   calibration method, change how a target is selected, or make a target load-specific. The
   target remains a median velocity conditional on lift/family, rep count and RIR band.

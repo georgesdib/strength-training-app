@@ -267,6 +267,10 @@ time target instead of landing on top of it.
 - The structural injury profile overrides (flare boundary, back-flare
   region) affect the Rust resolver only; with the flag off, Python
   keeps the YAML boundary and its fixed `low_back` semantics.
+- Velocity targets: flag-on the core chooses the targets for each item,
+  flag-off Python does (issue #157 C1). Both follow the same rules and
+  compared identical over the test corpus. The exclusion list is the
+  `vbt.unreliable_exercises` setting for both.
 - Any Rust failure fails the prescribe. Turning the flag off is the
   way back; there is no silent Python fallback (owner decision
   2026-12-27, #105 item 3c.4). The weekly volume drop is not applied

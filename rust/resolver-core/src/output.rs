@@ -174,6 +174,42 @@ pub struct SlotAssignment {
     pub warmups: Vec<WarmupSet>,
     /// Present only when a top-set structure applies to this slot.
     pub top_set: Option<TopSetBlock>,
+    /// Velocity targets for the prescription as printed (schema v32);
+    /// `None` when the calibration has none for it.
+    pub velocity: Option<VelocityOut>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// The core's choice of velocity targets for one item.
+pub struct VelocityOut {
+    /// The lift is listed as unreliable, so no target is issued.
+    pub withheld: bool,
+    /// The leading target first, then one per other resolved rep count.
+    pub targets: Vec<VelocityPick>,
+    /// Allowed rep counts the calibration explains it could not cover.
+    pub unavailable_reps: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+/// Which calibration frame a pick came from.
+pub enum VelocityFrame {
+    Recent,
+    Full,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// One chosen target: where it came from and the values to print.
+pub struct VelocityPick {
+    pub frame: VelocityFrame,
+    pub scope: String,
+    pub rep_count: u32,
+    pub target_mps: f64,
+    pub low_mps: Option<f64>,
+    pub high_mps: Option<f64>,
+    pub basis: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
