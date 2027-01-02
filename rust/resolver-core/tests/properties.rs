@@ -785,6 +785,7 @@ fn safety_for(slots: &[SlotInput]) -> SafetyInput {
         }
     }
     SafetyInput {
+        athlete_state_recorded: false,
         symptom_rows: vec![
             SymptomRow {
                 log_id: 1,

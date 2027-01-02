@@ -33,7 +33,7 @@ fn vbt_only_returns_the_calibration_document() {
     let fixture = include_str!("../../fixtures/vbt-input.json");
     let (code, document) = run_cli_args(fixture, &["--vbt-only"]);
     assert_eq!(code, 0);
-    assert_eq!(document["schema_version"], 32);
+    assert_eq!(document["schema_version"], 33);
     assert_eq!(document["vbt"]["window_days"], 84);
     assert!(document["vbt"]["full"]["targets"].is_array());
     assert!(document["vbt"]["full"]["params"]["k"].is_number());
@@ -45,7 +45,7 @@ fn valid_fixture_input_yields_resolved_selection() {
     let (code, document) = run_cli(fixture);
     assert_eq!(code, 0);
     assert_eq!(document["status"], "resolved");
-    assert_eq!(document["schema_version"], 32);
+    assert_eq!(document["schema_version"], 33);
     let assignment: Vec<&str> = document["assignment"]
         .as_array()
         .unwrap()
@@ -119,7 +119,7 @@ fn unknown_schema_version_yields_typed_error_and_exit_2() {
     assert_eq!(document["status"], "error");
     assert_eq!(document["error"]["code"], "unsupported_schema_version");
     assert_eq!(document["error"]["found"], 99);
-    assert_eq!(document["error"]["supported"], serde_json::json!([32]));
+    assert_eq!(document["error"]["supported"], serde_json::json!([33]));
 }
 
 #[test]

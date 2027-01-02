@@ -271,6 +271,13 @@ time target instead of landing on top of it.
   flag-off Python does (issue #157 C1). Both follow the same rules and
   compared identical over the test corpus. The exclusion list is the
   `vbt.unreliable_exercises` setting for both.
+- Verdict and figures: flag-on the core states them, flag-off Python
+  computes them (issue #157 C2/C4). They compared identical over the
+  test corpus and 858 randomised builds, with two differences by
+  design. The load-stack report names "injury ceiling" and "per-lift
+  adjustment" flag-on; flag-off never matches those two references
+  (they carry a value) and omits the names. An edited item's summary
+  intensity is refreshed flag-on; flag-off keeps the old figure.
 - Any Rust failure fails the prescribe. Turning the flag off is the
   way back; there is no silent Python fallback (owner decision
   2026-12-27, #105 item 3c.4). The weekly volume drop is not applied

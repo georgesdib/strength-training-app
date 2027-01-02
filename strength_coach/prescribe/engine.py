@@ -920,8 +920,14 @@ def _build_with_rust(
     technique_note = converted.technique_note
     if converted.technique_warning:
         warnings.append(converted.technique_warning)
-    constraint_report = _constraint_report(
-        derived, [item.exercise_id for item in items], entities=context.entities
+    verdict = converted.verdict
+    constraint_report = constraints_mod.ConstraintReport(
+        status=(
+            constraints_mod.STATUS_RECORDED if verdict["athlete_state_recorded"]
+            else constraints_mod.STATUS_NONE
+        ),
+        vetoes=tuple((veto["exercise_id"], veto["reason"]) for veto in verdict["vetoes"]),
+        warnings=tuple(verdict["warnings"]),
     )
     minimum_note = converted.minimum_note
     if is_accessory:
@@ -1046,6 +1052,7 @@ def _build_with_rust(
         load_stack_floor=resolved_thresholds.automatic_load_stack_floor,
         core_spinal_week=converted.spinal_week,
         core_accessory_capped=converted.accessory_capped,
+        core_verdict=verdict,
     )
     warnings.extend(final_warnings)
     for exercise_id, reason in constraint_report.vetoes:
@@ -2024,6 +2031,43 @@ def _apply_time_fit_stage(
     return items, time_fit_note, time_fit_warnings
 
 
+def _core_issues(
+    items: tuple[PrescriptionItem, ...],
+    verdict: Mapping[str, Any],
+    spinal: CoreSpinalWeek | None,
+) -> list[str]:
+    """Word the executability problems the core found (flag-on)."""
+    by_id = {item.exercise_id: item for item in items}
+    issues: list[str] = []
+    for found in verdict["issues"]:
+        code = found["code"]
+        item = by_id[found["exercise_id"]]
+        if code == "no_load":
+            issues.append(f"NO_LOAD:{item.exercise_id}:{item.unknown_load_reason}")
+        elif code == "load_not_positive":
+            issues.append(f"LOAD_NOT_POSITIVE:{item.exercise_id}:{item.load_kg}")
+        elif code == "load_not_executable":
+            issues.append(
+                f"LOAD_NOT_EXECUTABLE:{item.exercise_id}:{item.load_kg} "
+                f"is not a multiple of {item.rounding_increment_kg}"
+            )
+        elif code == "erector_on_hinge_day":
+            issues.append(f"ERECTOR_ON_HINGE_DAY:{item.exercise_id}")
+        else:
+            window = found["rir_window"]
+            issues.append(
+                f"RIR_OUTSIDE_WINDOW:{item.exercise_id}:{item.rir_target} "
+                f"not in {window['min']}-{window['max']}"
+            )
+    if verdict["spinal_over_cap"]:
+        if spinal is None:
+            raise ValueError("a spinal-cap verdict needs the core's spinal week")
+        issue = _spinal_cap_issue(spinal.week, spinal.cost, spinal.cap, dict(spinal.mix))
+        if issue is not None:
+            issues.append(issue)
+    return issues
+
+
 def _finalize_prescription(
     store: StoreView | DocumentView,
     context,
@@ -2047,6 +2091,7 @@ def _finalize_prescription(
     load_stack_floor: float,
     core_spinal_week: CoreSpinalWeek | None = None,
     core_accessory_capped: tuple[str, ...] | None = None,
+    core_verdict: Mapping[str, Any] | None = None,
 ):
     """Apply final provenance work and compute the read-only session panels.
 
@@ -2081,12 +2126,17 @@ def _finalize_prescription(
     # append-only ledger (DEC-RESOLVER-18). The weekly spinal projection deliberately keeps
     # the pre-structure estimate in this package: moving it would change a safety gate and
     # needs its own measured comparison.
-    items = [
-        replace(item, intensity=_set_weighted_intensity(item))
-        if item.set_groups else item
-        for item in items
-    ]
-    load_stack = _load_stack(tuple(items), floor=load_stack_floor)
+    # Flag-on the core has already stated the intensity, the load stack, the
+    # minutes and what cannot be executed (`core_verdict`, schema v33).
+    if core_verdict is None:
+        items = [
+            replace(item, intensity=_set_weighted_intensity(item))
+            if item.set_groups else item
+            for item in items
+        ]
+        load_stack = _load_stack(tuple(items), floor=load_stack_floor)
+    else:
+        load_stack = [dict(row) for row in core_verdict["load_stack"]]
     if load_stack:
         worst = load_stack[0]
         final_warnings.append(
@@ -2140,11 +2190,14 @@ def _finalize_prescription(
                 f"trimmed {', '.join(capped_ids)} to {cap_cfg.accessory_max_sets} set(s)"
             )
 
-    issues = validate_prescription(
-        tuple(items), context, document, session_type, for_date,
-        session_types_body=config.session_types if config is not None else None,
-        core_spinal_week=core_spinal_week,
-    )
+    if core_verdict is None:
+        issues = validate_prescription(
+            tuple(items), context, document, session_type, for_date,
+            session_types_body=config.session_types if config is not None else None,
+            core_spinal_week=core_spinal_week,
+        )
+    else:
+        issues = _core_issues(tuple(items), core_verdict, core_spinal_week)
     for exercise_id, reason in constraint_report.vetoes:
         issues.append(f"CONSTRAINT_VETO:{exercise_id}:{reason}")
 
@@ -2169,8 +2222,9 @@ def _finalize_prescription(
 
     # The target is required from the profile. MOD-TIME-001 has already fitted the items;
     # a partial fit is the only case that can still be over target.
-    estimated_minutes = minimum_session_mod.estimate_minutes(
-        tuple(items), config=minimum_cfg
+    estimated_minutes = (
+        minimum_session_mod.estimate_minutes(tuple(items), config=minimum_cfg)
+        if core_verdict is None else core_verdict["session_minutes"]
     )
     session_time = {
         "planned_minutes": planned_minutes,

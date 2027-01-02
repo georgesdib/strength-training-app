@@ -154,7 +154,7 @@ def test_raw_volume_block_shape_and_no_derived_fields() -> None:
         document = _document(store)
     finally:
         store.close()
-    assert document["schema_version"] == 32
+    assert document["schema_version"] == 33
     volume = document["volume"]
     assert set(volume) == {
         "breaks", "deload_applied_dates", "exemptions",
@@ -447,5 +447,5 @@ def test_core_output_validates_against_checker_derivation() -> None:
     )
     assert result.returncode == 0, result.stdout
     output = json.loads(result.stdout)
-    assert output["schema_version"] == 32
+    assert output["schema_version"] == 33
     assert rust_validity.validate_output(document, output) == []

@@ -4,6 +4,13 @@
 
 ### Changed
 
+- **Rust mode: the core states the verdict and figures (issue #157 C2/C4, plan
+  #158 step 8; schema v33).** Constraint vetoes, executability issues, session
+  minutes, the load stack and summary intensity come from the core, in builds and
+  web amendments. The load-stack report now names injury ceiling and per-lift
+  adjustment, and editing an item refreshes its intensity. Deploying needs a
+  rebuilt `resolver-cli`.
+
 - **Rust mode: the core chooses velocity targets (issue #157 C1, plan #158 step
   7; schema v32).** The core states which targets each item carries and applies
   the exclusion list, now the `vbt.unreliable_exercises` setting (empty by

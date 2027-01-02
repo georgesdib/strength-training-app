@@ -234,7 +234,7 @@ import json
 import math
 import sqlite3
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -282,13 +282,14 @@ from strength_coach.prescribe.config import Thresholds
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.rules import loader as rules_loader
 from strength_coach.rules import registry as rules_registry
+from strength_coach.store import queries
 from strength_coach.utils import exercises as exercises_mod
 
 #: Input-document schema version this exporter writes. Mechanism, not
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -2293,6 +2294,104 @@ def build_read_only_volume_document(
     }
 
 
+_CONSTRAINT_QUERY = (
+    "SELECT constraint_id, supersedes_constraint_id, retired, kind, region, "
+    "severity, forbidden_exercises, forbidden_patterns, since, settled_on, "
+    "created_at FROM athlete_constraint ORDER BY constraint_id"
+)
+
+
+def _constraint_record(row: Any) -> dict[str, Any]:
+    """One stored constraint row as the core reads it."""
+    return {
+        "constraint_id": int(row["constraint_id"]),
+        "supersedes_constraint_id": (
+            None
+            if row["supersedes_constraint_id"] is None
+            else int(row["supersedes_constraint_id"])
+        ),
+        "retired": bool(row["retired"]),
+        "kind": str(row["kind"]),
+        "region": str(row["region"]),
+        "severity": str(row["severity"]),
+        "forbidden_exercises": [
+            str(item) for item in json.loads(row["forbidden_exercises"] or "[]")
+        ],
+        "forbidden_patterns": [
+            str(item) for item in json.loads(row["forbidden_patterns"] or "[]")
+        ],
+        "since": str(row["since"])[:10] if row["since"] else None,
+        "settled_on": str(row["settled_on"])[:10] if row["settled_on"] else None,
+        "recorded_on": str(row["created_at"])[:10],
+    }
+
+
+def _optional_flag(value: Any) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def build_plan_review_facts(
+    conn: sqlite3.Connection,
+    *,
+    for_date: str,
+    items: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """The facts the core judges an amended plan from (schema v33).
+
+    Stored records and plan values as they are; the core decides which constraint is in
+    force, which rating applies and what the figures are.
+    """
+    ids = sorted({str(item.get("exercise_id")) for item in items if item.get("exercise_id")})
+    taxonomy = exercises_mod.taxonomy().entities
+    minimum = minimum_session_mod.MinimumSessionConfig.load()
+    ratings: list[dict[str, Any]] = []
+    if ids:
+        placeholders = ", ".join("?" for _ in ids)
+        for row in conn.execute(
+            "SELECT exercise_id, rated_on, can_do, will_do, feels_bad "
+            f"FROM exercise_suitability WHERE exercise_id IN ({placeholders}) "
+            "ORDER BY exercise_id, rated_on",
+            ids,
+        ):
+            ratings.append({
+                "exercise_id": str(row["exercise_id"]),
+                "rated_on": str(row["rated_on"])[:10],
+                "can_do": _optional_flag(row["can_do"]),
+                "will_do": _optional_flag(row["will_do"]),
+                "feels_bad": _optional_flag(row["feels_bad"]),
+            })
+
+    def plan_item(item: Mapping[str, Any]) -> dict[str, Any]:
+        exercise_id = str(item.get("exercise_id") or "")
+        pattern = (taxonomy.get(exercise_id) or {}).get("pattern")
+        rest = item.get("rest_s")
+        return {
+            "exercise_id": exercise_id,
+            "pattern": str(pattern) if pattern else None,
+            "sets": int(item.get("sets") or 0),
+            "rest_s": None if rest is None else int(rest),
+            "warmup_sets": len(item.get("warmup") or ()),
+            "load_kg": item.get("load_kg"),
+            "e1rm_kg": item.get("e1rm_kg"),
+            "groups": [
+                {"sets": int(group.get("sets") or 0), "load_kg": group.get("load_kg")}
+                for group in item.get("set_groups") or []
+            ],
+        }
+
+    return {
+        "date": for_date,
+        "constraint_rows": [
+            _constraint_record(row) for row in conn.execute(_CONSTRAINT_QUERY)
+        ],
+        "suitability_rows": ratings,
+        "suitability_defaults": dict(SUITABILITY_DEFAULTS),
+        "set_seconds": int(minimum.set_seconds),
+        "warmup_set_seconds": int(minimum.warmup_set_seconds),
+        "plan_items": [plan_item(item) for item in items],
+    }
+
+
 def _safety_document(
     conn: sqlite3.Connection,
     *,
@@ -2446,34 +2545,8 @@ def _safety_document(
         if taxonomy.get(exercise_id, {}).get("pattern")
     }
     constraint_by_id: dict[int, dict[str, Any]] = {}
-    for row in conn.execute(
-        "SELECT constraint_id, supersedes_constraint_id, retired, kind, region, "
-        "severity, forbidden_exercises, forbidden_patterns, since, settled_on, "
-        "created_at FROM athlete_constraint ORDER BY constraint_id"
-    ):
-        constraint_by_id[int(row["constraint_id"])] = {
-            "constraint_id": int(row["constraint_id"]),
-            "supersedes_constraint_id": (
-                None
-                if row["supersedes_constraint_id"] is None
-                else int(row["supersedes_constraint_id"])
-            ),
-            "retired": bool(row["retired"]),
-            "kind": str(row["kind"]),
-            "region": str(row["region"]),
-            "severity": str(row["severity"]),
-            "forbidden_exercises": [
-                str(item) for item in json.loads(row["forbidden_exercises"] or "[]")
-            ],
-            "forbidden_patterns": [
-                str(item) for item in json.loads(row["forbidden_patterns"] or "[]")
-            ],
-            "since": str(row["since"])[:10] if row["since"] else None,
-            "settled_on": (
-                str(row["settled_on"])[:10] if row["settled_on"] else None
-            ),
-            "recorded_on": str(row["created_at"])[:10],
-        }
+    for row in conn.execute(_CONSTRAINT_QUERY):
+        constraint_by_id[int(row["constraint_id"])] = _constraint_record(row)
     successor_of = {
         row["supersedes_constraint_id"]: row["constraint_id"]
         for row in constraint_by_id.values()
@@ -2545,6 +2618,10 @@ def _safety_document(
             ),
         },
         "suitability_defaults": dict(SUITABILITY_DEFAULTS),
+        "athlete_state_recorded": bool(
+            queries.athlete_constraints(conn, as_of=for_date)
+            or queries.exercise_suitability(conn, as_of=for_date)
+        ),
         "patterns": {
             pattern: {"enabled": bool(entry.enabled), "power": bool(entry.power)}
             for pattern, entry in sorted(registry.entries.items())

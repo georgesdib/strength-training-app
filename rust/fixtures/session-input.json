@@ -1,5 +1,5 @@
 {
-  "schema_version": 32,
+  "schema_version": 33,
   "accessory_shape": null,
   "session": {
     "date": "2027-01-04",
@@ -1322,6 +1322,7 @@
         "kind": "bodyweight"
       }
     },
+    "athlete_state_recorded": false,
     "suitability_defaults": {
       "can_do": true,
       "will_do": true,

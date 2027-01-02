@@ -2384,6 +2384,8 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                 added_sets,
             }
         });
+        let spinal_week = programme::spinal_week(input, &final_spinal_items);
+        let verdict = Box::new(crate::verdict::judge(input, &assignment, &spinal_week));
         Ok(ResolverOutput::Resolved {
             schema_version: SUPPORTED_SCHEMA_VERSION,
             assignment,
@@ -2391,6 +2393,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
             omitted_required_patterns,
             volume_ledger,
             time_estimate_minutes: time_estimate,
+            verdict,
             load_catalogue: None,
             load_catalogue_error: None,
             diagnostics: Diagnostics {
@@ -2406,7 +2409,7 @@ pub fn resolve_document(input: &ResolverInput) -> Result<ResolverOutput, Resolve
                     back_flare_outcome,
                     load_stack_outcome,
                     Some(trim_result.outcome),
-                    Some(programme::spinal_week(input, &final_spinal_items)),
+                    Some(spinal_week),
                     technique_outcome,
                     minimum_outcome,
                     time_fit_outcome,
