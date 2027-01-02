@@ -1,5 +1,5 @@
 {
-  "schema_version": 33,
+  "schema_version": 34,
   "accessory_shape": null,
   "session": {
     "date": "2027-01-04",
@@ -2206,7 +2206,8 @@
         "max_decay": 0.1
       },
       "max_reliable_reps": 10,
-      "max_usable_reps": 20
+      "max_usable_reps": 20,
+      "plausibility": {"enabled": true, "reference_days": 28, "min_sets": 4, "max_above_reference": 0.05}
     },
     "progression_policy": {
       "min_rir_at_top": 1,

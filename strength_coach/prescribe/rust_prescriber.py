@@ -2285,30 +2285,24 @@ _DELOAD_OUTCOME_ONLY = frozenset({
 })
 
 
-def _forced_item_builder(
-    entity: Mapping[str, Any],
+def facts_item_builder(
+    e1rm_policy: Mapping[str, Any],
     *,
-    order_index: int,
-    flare_policy: str,
     quality_stop_default: str,
+    lead_refs: tuple[str, ...] = (),
+    order_index: int | None = None,
 ) -> ItemBuilder:
-    """Base item for a forced pick, from candidate/taxonomy facts only.
+    """Base item from the core's candidate facts: provenance and wording only.
 
-    Deliberately not a load solver: no load is solved here.
-    The base carries provenance (increment, reps unit, effort
-    model, e1RM basis, load-fact refs/warnings) and
-    `_apply_rust_entry` overlays the core-decided load/RIR/warm-ups
-    for every shape — bodyweight, power/quality-stop, double
-    progression, time-based, not-loadable, latest-load reuse and
-    explicit unknown alike (schema v15). `quality_stop_default` is
-    the registry YAML wording (`config/patterns.v1.yaml`), supplied
-    by the caller; the exported scheme normally already carries
-    it, and no wording is compiled in.
+    No load is solved here: `_apply_rust_entry` overlays the core-decided load, RIR,
+    warm-ups and reduction refs for every shape, and words an unknown load from the
+    core's reason. `e1rm_policy` is the exported block the core derived the basis under,
+    read only to name its windows. `quality_stop_default` is the registry YAML wording
+    (`config/patterns.v1.yaml`); the exported scheme normally carries it already.
     """
-    bodyweight = bool(entity.get("bodyweight_type"))
 
     def build(
-        slot: Mapping[str, Any], exercise_id: str, _order: int
+        slot: Mapping[str, Any], exercise_id: str, order: int
     ) -> tuple[PrescriptionItem, tuple[str, ...]]:
         scheme = slot.get("scheme") or {}
         candidate = next(
@@ -2316,97 +2310,125 @@ def _forced_item_builder(
             for c in slot.get("candidates") or []
             if c.get("exercise_id") == exercise_id
         )
-        power = bool(scheme.get("power"))
+        # The slot is power work, or the exercise's pattern is (a core fact).
+        power = bool(candidate.get("power_work"))
+        bodyweight = bool(candidate.get("bodyweight"))
         quality_stop = (
             str(scheme.get("quality_stop") or quality_stop_default)
             if power
             else None
         )
-        basis = candidate.get("e1rm_basis") or {}
+        source = str(scheme.get("load_source"))
         fact = candidate.get("load_fact") or {}
-        kind = str(fact.get("kind") or "unknown")
-        evidence_ref = fact.get("evidence_ref")
-        warnings: list[str] = []
-        refs: tuple[str, ...] = (FORCED_REF,)
-        load: float | None = None
-        unknown_reason: str | None = None
-        if kind == "power_quality":
-            load = 0.0 if bodyweight else None
-            if load is None:
-                unknown_reason = (
-                    f"{exercise_id}: power work is bodyweight/implement-only "
-                    "(power_quality_stop_no_load_target)"
-                )
-            warnings.append(f"{exercise_id}: power work — {quality_stop}")
-        elif kind == "bodyweight":
-            load = 0.0
-            warnings.append(
-                f"{exercise_id}: bodyweight; progress by reps or sets, not load"
-            )
-        elif kind == "double_progression":
-            refs = refs + ("PRG-DP-001",)
-            if evidence_ref:
-                refs = refs + (str(evidence_ref),)
-            if fact.get("base_load_kg") is None:
-                unknown_reason = (
-                    f"no working history for {exercise_id} "
-                    "(no_working_history); load unknown, not invented"
-                )
-        elif kind in ("time_based", "not_loadable", "latest_load"):
-            if evidence_ref:
-                refs = refs + (str(evidence_ref),)
-            if kind == "latest_load":
-                warnings.append(
-                    f"{exercise_id}: no usable e1RM basis; reusing the "
-                    "latest working load"
-                )
-            if fact.get("base_load_kg") is None:
-                unknown_reason = (
-                    f"no working history for {exercise_id} "
-                    "(no_working_history); load unknown, not invented"
-                )
-        elif kind == "e1rm":
-            unknown_reason = (
-                f"no usable e1RM basis for {exercise_id} "
-                "(no_e1rm_basis); load unknown, not invented"
-            )
-        else:  # explicit unknown fact
-            reason = str(fact.get("unknown_reason") or "unknown")
-            unknown_reason = (
-                f"{exercise_id}: load unknown ({reason}); not invented"
-            )
+        basis = (
+            candidate.get("e1rm_basis")
+            if source == "e1rm" and not power else None
+        )
+        refs, warnings = _provenance(
+            exercise_id, source, fact, basis, e1rm_policy,
+            bodyweight=bodyweight, quality_stop=quality_stop,
+        )
         increment = candidate.get("load_increment_kg")
         if not increment:
             increment = candidate.get("rounding_increment_kg")
         item = PrescriptionItem(
-            order_index=int(order_index),
+            order_index=int(order if order_index is None else order_index),
             exercise_id=exercise_id,
             sets=int(scheme["sets"]),
             reps_low=int(scheme["reps_low"]),
             reps_high=int(scheme["reps_high"]),
-            load_kg=load,
-            load_basis=(
-                "bodyweight_total"
-                if bodyweight and load in (None, 0.0)
-                else "external"
-            ),
+            load_kg=None,
+            load_basis="external",
             rounding_increment_kg=float(increment) if increment else 0.0,
             rir_target=None if power else scheme.get("rir_low"),
             rest_s=scheme.get("rest_seconds"),
             essential=bool(slot.get("essential")),
             reps_unit="seconds" if candidate.get("time_based") else "reps",
-            rationale_refs=refs,
-            unknown_load_reason=unknown_reason,
-            e1rm_kg=float(basis["kg"]) if basis.get("kg") is not None else None,
-            e1rm_quality=str(basis["quality"]) if basis.get("quality") else None,
-            e1rm_age_days=basis.get("age_days"),
-            flare=flare_policy,
+            rationale_refs=lead_refs + refs,
+            e1rm_kg=float(basis["kg"]) if basis else None,
+            e1rm_ref=str(basis["reference"]) if basis else None,
+            e1rm_source_sets=basis.get("source_sets") if basis else None,
+            e1rm_quality=str(basis["quality"]) if basis else None,
+            e1rm_age_days=basis.get("age_days") if basis else None,
+            load_factor=float(basis["decay_factor"]) if basis else 1.0,
             effort_model="quality" if power else "rir",
             quality_stop=quality_stop,
         )
-        return item, tuple(warnings)
+        return item, warnings
 
     return build
+
+
+def _provenance(
+    exercise_id: str,
+    source: str,
+    fact: Mapping[str, Any],
+    basis: Mapping[str, Any] | None,
+    policy: Mapping[str, Any],
+    *,
+    bodyweight: bool,
+    quality_stop: str | None,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Rationale refs and athlete wording for where the core's load came from."""
+    if quality_stop is not None:
+        # A power set is not progressed by load or scored by RIR: no rule is cited.
+        return (), (f"{exercise_id}: power work — {quality_stop}",)
+    evidence = str(fact.get("evidence_ref") or "")
+    prior = fact.get("prior_load_kg")
+    if source == "bodyweight":
+        if not bodyweight:
+            return (), ()
+        return (), (f"{exercise_id}: bodyweight; progress by reps or sets, not load",)
+    if source != "e1rm":
+        if evidence:
+            note = (
+                (f"{exercise_id}: bodyweight, progress by reps or sets, not load",)
+                if bodyweight and prior == 0 else ()
+            )
+            return ("PRG-DP-001", evidence), note
+        if bodyweight:
+            return (), (f"{exercise_id}: no history; starting at bodyweight",)
+        return (), ()
+    if basis is None:
+        if not evidence:
+            return (), ()
+        return ("PRG-RIR-001", evidence), (
+            f"{exercise_id}: no e1RM in the last {policy['window_days']} days; "
+            "reused the last working load",
+        )
+    kg = float(basis["kg"])
+    reference = str(basis["reference"])
+    refs: tuple[str, ...] = ("PRG-RIR-001", reference)
+    warnings: list[str] = []
+    coverage = basis.get("source_sets")
+    if coverage == 1:
+        warnings.append(
+            f"{exercise_id}: e1RM source has one eligible set; confidence limited"
+        )
+    elif coverage is not None and basis.get("selector") == "median":
+        warnings.append(
+            f"{exercise_id}: e1RM is the median of {coverage} sets over up to "
+            f"{policy['robust_window_days']} days"
+        )
+    if float(basis["decay_factor"]) != 1.0:
+        refs += ("MOD-E1RM-DECAY-001",)
+        warnings.append(
+            f"{exercise_id}: e1RM is old; decayed for the load basis "
+            f"({kg:g} kg effective)"
+        )
+    if reference.startswith("e1rm_override:"):
+        warnings.append(f"{exercise_id}: using a manual e1RM override ({kg:g} kg)")
+    above = basis.get("above_typical")
+    if above:
+        typical = float(above["typical_kg"])
+        warnings.append(
+            f"{exercise_id}: the e1RM behind this load ({kg:g} kg) is "
+            f"{kg / typical - 1.0:.0%} above the recent median for this lift "
+            f"({typical:g} kg from {above['sets']} working sets in "
+            f"{policy['plausibility']['reference_days']} days); check the source "
+            "before lifting — the load is unchanged (DEC-E1RM-PLAUS-01)"
+        )
+    return refs, tuple(warnings)
 
 
 def plan_deload_decision(plan: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -2558,12 +2580,11 @@ def resolve_forced_exercise(
         converted = convert(
             document,
             output,
-            item_builder=_forced_item_builder(
-                entity,
-                order_index=int(order_index),
-                # Overwritten by the core's flare state in conversion.
-                flare_policy="none",
+            item_builder=facts_item_builder(
+                document["history"]["e1rm_policy"],
                 quality_stop_default=registry.quality_stop_default,
+                lead_refs=(FORCED_REF,),
+                order_index=int(order_index),
             ),
             require_can_do=bool(settings.require_can_do),
         )

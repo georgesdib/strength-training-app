@@ -2429,6 +2429,10 @@
             "null"
           ]
         },
+        "reference": {"type": "string"},
+        "source_sets": {"type": ["integer", "null"]},
+        "decay_factor": {"type": "number"},
+        "above_typical": {"anyOf": [{"type": "object", "additionalProperties": false, "required": ["typical_kg", "sets"], "properties": {"typical_kg": {"type": "number"}, "sets": {"type": "integer"}}}, {"type": "null"}]},
         "selector": {
           "enum": [
             "override",
@@ -2441,6 +2445,10 @@
       "required": [
         "kg",
         "quality",
+        "reference",
+        "source_sets",
+        "decay_factor",
+        "above_typical",
         "age_days",
         "selector"
       ],
@@ -2534,6 +2542,7 @@
         "injury_excluded": {
           "type": "boolean"
         },
+        "power_work": {"type": "boolean"},
         "e1rm_basis": {
           "anyOf": [
             {
@@ -2555,6 +2564,7 @@
         "vetoed",
         "pattern_disabled",
         "injury_excluded",
+        "power_work",
         "e1rm_basis",
         "load_fact"
       ],
@@ -3265,7 +3275,7 @@
           "$ref": "#/$defs/diagnostics"
         },
         "schema_version": {
-          "const": 33
+          "const": 34
         },
         "status": {
           "const": "resolved"
@@ -3367,7 +3377,7 @@
           "type": "object"
         },
         "schema_version": {
-          "const": 33
+          "const": 34
         },
         "status": {
           "const": "infeasible"

@@ -1480,7 +1480,9 @@ and projected forecast items. Each resolved assignment carries
 `velocity` (schema v32, #157 C1): the targets the item is printed
 with, chosen by the core, or `withheld` for a lift listed in
 `vbt.unreliable_exercises`. The host adds provenance and the
-calibration id. The output's `verdict` (schema v33, #157 C2/C4)
+calibration id. Each candidate fact states
+where its basis and load evidence come from (schema v34, #157 C3), so
+the host builds items without reading history. The output's `verdict` (schema v33, #157 C2/C4)
 states constraint vetoes, suitability warnings, why an item cannot
 be executed, session minutes, the load stack and summary
 intensities; `--plan-only` answers vetoes, minutes and intensities

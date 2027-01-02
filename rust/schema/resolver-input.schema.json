@@ -2475,6 +2475,7 @@
                 "most_recent"
               ]
             },
+            "plausibility": {"type": "object", "additionalProperties": false, "required": ["enabled", "reference_days", "min_sets", "max_above_reference"], "properties": {"enabled": {"type": "boolean"}, "reference_days": {"type": "integer", "minimum": 0}, "min_sets": {"type": "integer", "minimum": 0}, "max_above_reference": {"type": "number"}}},
             "decay": {
               "additionalProperties": false,
               "properties": {
@@ -2506,7 +2507,8 @@
             "max_reliable_reps",
             "max_usable_reps",
             "source",
-            "decay"
+            "decay",
+            "plausibility"
           ],
           "type": "object"
         },
@@ -3643,7 +3645,7 @@
       "$ref": "#/$defs/constraints"
     },
     "schema_version": {
-      "const": 33
+      "const": 34
     },
     "session": {
       "$ref": "#/$defs/session"

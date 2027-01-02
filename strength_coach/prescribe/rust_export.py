@@ -289,7 +289,7 @@ from strength_coach.utils import exercises as exercises_mod
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -726,6 +726,12 @@ def _e1rm_policy_document(thresholds: Thresholds, decay: Any) -> dict[str, Any]:
             "weekly_decay": float(decay.weekly_decay),
             "max_decay": float(decay.max_decay),
         },
+        "plausibility": {
+            "enabled": bool(thresholds.plausibility_enabled),
+            "reference_days": int(thresholds.plausibility_reference_days),
+            "min_sets": int(thresholds.plausibility_min_sets),
+            "max_above_reference": float(thresholds.plausibility_max_above_reference),
+        },
     }
 
 
@@ -1054,7 +1060,12 @@ def _history_document(
 
     window_start = (
         dt.date.fromisoformat(for_date)
-        - dt.timedelta(days=max(int(thresholds.e1rm_window_days), 0))
+        - dt.timedelta(days=max(
+            int(thresholds.e1rm_window_days),
+            int(thresholds.plausibility_reference_days)
+            if thresholds.plausibility_enabled else 0,
+            0,
+        ))
     ).isoformat()
     e1rm_sets = [
         row

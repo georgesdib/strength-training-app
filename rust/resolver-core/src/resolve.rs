@@ -59,6 +59,14 @@ fn adapter_facts(input: &ResolverInput) -> AdapterFacts {
                     vetoed: candidate.vetoed,
                     pattern_disabled: candidate.pattern_disabled,
                     injury_excluded: candidate.injury_excluded,
+                    power_work: slot.scheme.power
+                        || candidate.pattern.as_ref().is_some_and(|pattern| {
+                            input
+                                .safety
+                                .patterns
+                                .get(pattern)
+                                .is_some_and(|entry| entry.power)
+                        }),
                     e1rm_basis: candidate.e1rm_basis.clone(),
                     load_fact: candidate.load_fact.clone(),
                 })

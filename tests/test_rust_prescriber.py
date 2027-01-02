@@ -1204,7 +1204,7 @@ def test_flag_off_broader_shapes_unchanged(synthetic):
     assert power.load_kg == 0.0
 
 
-def test_forced_item_builder_quality_stop_is_yaml_supplied():
+def test_item_builder_quality_stop_is_yaml_supplied():
     """The power branch reads the supplied YAML wording.
 
     Scheme quality_stop normally arrives from the exporter (registry
@@ -1227,6 +1227,7 @@ def test_forced_item_builder_quality_stop_is_yaml_supplied():
         "candidates": [
             {
                 "exercise_id": "box_jump",
+                "power_work": True,
                 "e1rm_basis": None,
                 "load_increment_kg": 2.5,
                 "time_based": False,
@@ -1241,10 +1242,8 @@ def test_forced_item_builder_quality_stop_is_yaml_supplied():
             }
         ],
     }
-    build = rust_prescriber._forced_item_builder(
-        {"bodyweight_type": True},
-        order_index=1,
-        flare_policy="none",
+    build = rust_prescriber.facts_item_builder(
+        {},
         quality_stop_default="Mutated YAML stop wording",
     )
     item, warnings = build(slot, "box_jump", 1)
@@ -2331,7 +2330,7 @@ def test_flag_on_accessory_injury_emptied_slot_omitted():
         )
         # Exporter facts: typed shape, empty required patterns,
         # non-hinge-day flag, the whole non-essential pool.
-        assert document["schema_version"] == 33
+        assert document["schema_version"] == 34
         assert document["session"]["session_type"] == "accessory"
         assert document["session"]["hinge_day_by_type"]["accessory"] is False
         assert document["constraints"]["required_patterns"] == []

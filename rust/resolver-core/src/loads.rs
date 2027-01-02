@@ -493,6 +493,10 @@ mod tests {
             quality: crate::input::E1rmQuality::Ok,
             age_days: Some(1),
             selector: crate::input::E1rmSelector::Median,
+            reference: "set:s1/1".to_string(),
+            source_sets: Some(1),
+            decay_factor: 1.0,
+            above_typical: None,
         });
         let adj = modifiers::adjust(200.0, &s, &c, &doc.modifiers, &doc.settings.modifiers);
         let solved = solve(&s, &c, Some(adj), Some(rir(2)), 1.0);

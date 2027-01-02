@@ -713,6 +713,7 @@ pub fn volume() -> VolumeInput {
 /// Tests that judge safety mutate the rows/policy they
 /// exercise (schema v19, issue #98 PR 2).
 #[must_use]
+#[allow(clippy::too_many_lines)] // one literal policy block
 /// Neutral training-history block: one prior working day for
 /// each candidate (dwell 1, last choice the day before the
 /// session) and no set rows, under the YAML policy values. A
@@ -765,6 +766,12 @@ pub fn history() -> HistoryInput {
         overrides: Vec::new(),
         withdrawals: Vec::new(),
         e1rm_policy: E1rmPolicy {
+            plausibility: crate::input::PlausibilityPolicy {
+                enabled: true,
+                reference_days: 28,
+                min_sets: 4,
+                max_above_reference: 0.05,
+            },
             window_days: 84,
             robust_window_days: 28,
             source: E1rmSelector::BestUsable,
