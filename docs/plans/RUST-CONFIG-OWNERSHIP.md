@@ -44,7 +44,7 @@ Never make a comparison pass by loosening it, and never skip a test.
 | 2A | Core resolves settings | 1C | Stronger | done |
 | 2B | Core resolves feature policies and the volume budget | 2A | Stronger | done |
 | 2C | Python uses the core for settings and policies | 2B | Stronger | done |
-| 3A | Core resolves exercises and templates | 2C | Stronger | open |
+| 3A | Core resolves exercises and templates | 2C | Stronger | done |
 | 3B | Python uses the core for exercises and templates | 3A | Cheaper | open |
 | 4A | Switch the remaining readers in `features/` and `domain/` | 3B | Cheaper | open |
 | 4B | Switch `prescribe/`, web and CLI; delete old parsers; add the guard | 4A | Cheaper | open |

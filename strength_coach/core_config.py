@@ -28,8 +28,8 @@ CONFIG_SCHEMA_VERSION = 1
 #: The documents the core owns. Every other document in `config_io` belongs to Python.
 CORE_DOCUMENTS = (
     "catalogue", "continuity_calibration", "deload", "e1rm_decay", "exercise_demands",
-    "exposure", "fatigue_fitness", "injuries", "injury_preference", "minimum_session",
-    "patterns", "programme_rules", "recovery_guard", "role_quality", "schemes", "selection",
+    "exercise_demands_local", "exposure", "fatigue_fitness", "injuries", "injury_preference",
+    "minimum_session", "patterns", "programme_rules", "recovery_guard", "role_quality", "schemes", "selection",
     "selection_comparability", "selection_tax", "session_types", "settings_defaults",
     "settings_registry", "stress", "taxonomy", "technique_throttle", "template_resolver",
     "thresholds", "undulation", "volume", "volume_indirect", "volume_local", "warmup",

@@ -11,6 +11,7 @@ pub const DOCUMENTS: &[(&str, &str)] = &[
     ("deload", "deload.v1.yaml"),
     ("e1rm_decay", "e1rm-decay.v1.yaml"),
     ("exercise_demands", "exercises/demands.v1.yaml"),
+    ("exercise_demands_local", "exercises/demands.local.yaml"),
     ("exposure", "exposure.v1.yaml"),
     ("fatigue_fitness", "fatigue-fitness.v1.yaml"),
     ("injuries", "injuries.v1.yaml"),

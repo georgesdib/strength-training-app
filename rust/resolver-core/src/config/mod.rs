@@ -4,19 +4,29 @@
 //! defaults and the row for the date, checks everything, and returns either the result or every
 //! error it found. The host keeps no second version of these rules.
 
+pub mod catalogue;
 mod checks;
+pub mod collections;
+pub mod demands;
 mod documents;
+pub mod exercises;
 mod injuries;
 mod load_adjustment;
 mod node;
+pub mod patterns;
 pub mod policies;
 mod problem;
 mod profile;
+pub mod role_quality;
+mod rules;
+pub mod schemes;
+pub mod sessions;
 mod settings;
 mod taxonomy;
 mod text;
 mod volume;
 
+pub use catalogue::Catalogue;
 pub use documents::DOCUMENTS;
 pub use policies::Policies;
 pub use problem::ConfigError;
@@ -76,6 +86,10 @@ pub struct ResolvedConfig {
     /// the settings page can open and the athlete can correct a saved value.
     pub policies: Option<Policies>,
     pub policy_errors: Vec<ConfigError>,
+    /// Exercises and session templates; absent when `catalogue_errors` holds something. No saved
+    /// setting can change them.
+    pub catalogue: Option<Catalogue>,
+    pub catalogue_errors: Vec<ConfigError>,
 }
 
 /// Resolve the configuration, or return every error found.
@@ -119,6 +133,10 @@ pub fn resolve(request: &ConfigRequest) -> Result<ResolvedConfig, Vec<ConfigErro
         Err(errors) if request.saving.is_some() => return Err(errors),
         Err(errors) => (None, errors),
     };
+    let (catalogue, catalogue_errors) = match catalogue::resolve(documents) {
+        Ok(catalogue) => (Some(catalogue), Vec::new()),
+        Err(errors) => (None, errors),
+    };
     Ok(ResolvedConfig {
         config_schema_version: CONFIG_SCHEMA_VERSION,
         definitions,
@@ -126,6 +144,8 @@ pub fn resolve(request: &ConfigRequest) -> Result<ResolvedConfig, Vec<ConfigErro
         settings,
         policies,
         policy_errors,
+        catalogue,
+        catalogue_errors,
     })
 }
 

@@ -44,6 +44,9 @@ _DOCUMENTS: Mapping[str, Callable[[], Path]] = MappingProxyType({
     "derived_structure": lambda: paths.config_dir("derived-structure.v1.yaml"),
     "e1rm_decay": lambda: paths.e1rm_decay_yaml(),
     "exercise_demands": lambda: paths.exercise_demands_yaml(),
+    "exercise_demands_local": lambda: paths.exercise_demands_yaml().with_name(
+        "demands.local.yaml"
+    ),
     "exposure": lambda: paths.exposure_yaml(),
     "fatigue_fitness": lambda: paths.fatigue_fitness_yaml(),
     "recovery_guard": lambda: paths.config_dir("recovery-guard.v1.yaml"),
@@ -81,7 +84,9 @@ _DOCUMENTS: Mapping[str, Callable[[], Path]] = MappingProxyType({
 
 #: Documents a checkout may lack: the athlete's local overlays are git-ignored by design, so a
 #: reader of one always tolerates absence.
-OPTIONAL_DOCUMENTS: frozenset[str] = frozenset({"volume_local"})
+OPTIONAL_DOCUMENTS: frozenset[str] = frozenset({
+    "exercise_demands_local", "volume_local",
+})
 
 
 def document_keys() -> tuple[str, ...]:

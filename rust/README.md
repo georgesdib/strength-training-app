@@ -177,8 +177,8 @@ Three layers, one dependency direction:
    `serde_json` keeps key order because documents declare UI order.
 2. **`resolver-cli`** — thin binary, one-shot modes: full session
    document, `--config-only` (raw configuration documents and saved
-   settings in, resolved settings and feature policies or every error
-   out; issue #172),
+   settings in, resolved settings, feature policies, exercises and
+   session templates or every error out; issue #172),
    `--vbt-only` (VBT calibration), `--deload-only`
    (read-only deload facts; below), `--context-only` (read-only
    programme and active-injury context; below), `--volume-only`
@@ -224,6 +224,12 @@ means: `--config-only` applies the defaults, the saved row in force and
 the local overlay, and runs every check. `strength_coach/core_config.py`
 is the only Python caller and keeps the answers in memory; Python has
 no second version of these rules.
+
+Exercises come out as one table with every fact the documents state
+about an exercise; session templates and collections refer to it by id.
+That part (`catalogue`) depends on the documents only, never on a saved
+setting, and reports its errors separately (`catalogue_errors`), so a
+bad setting cannot stop the host from recognising a logged exercise.
 
 ## Algorithm (selection core + P2 loads + programme shaping)
 

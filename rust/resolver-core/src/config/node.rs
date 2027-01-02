@@ -3,6 +3,7 @@
 use super::problem::Problems;
 use super::settings::is_integer;
 use super::text;
+use crate::rir::WorkingRir;
 use serde_json::{Map, Value};
 
 /// A place in a document, which may hold nothing. A reader returns a placeholder after
@@ -47,6 +48,15 @@ impl<'a> Node<'a> {
             format!("{}{separator}{name}", self.path),
             self.value.and_then(|value| value.get(name)),
         )
+    }
+
+    /// The same list item, called by its name instead of its position.
+    pub(crate) fn called(mut self, name: &str) -> Self {
+        if let Some(start) = self.path.rfind('[').filter(|_| !name.is_empty()) {
+            self.path.truncate(start);
+            self.path = format!("{}.{name}", self.path);
+        }
+        self
     }
 
     fn required(&self, problems: &mut Problems, kind: &str) -> Option<&'a Value> {
@@ -97,6 +107,35 @@ impl<'a> Node<'a> {
         }
     }
 
+    /// A field that means false when it is not stated.
+    pub(crate) fn flag(&self, problems: &mut Problems) -> bool {
+        self.exists() && self.boolean(problems)
+    }
+
+    /// A whole number of at least `minimum` that fits `T`.
+    pub(crate) fn count<T: TryFrom<i64> + Default>(
+        &self,
+        problems: &mut Problems,
+        minimum: i64,
+    ) -> T {
+        T::try_from(self.integer_from(problems, minimum)).unwrap_or_else(|_| {
+            self.problem(problems, "is too large");
+            T::default()
+        })
+    }
+
+    pub(crate) fn working_rir(&self, problems: &mut Problems) -> WorkingRir {
+        let value = self.integer(problems);
+        let rir = u32::try_from(value).ok().and_then(WorkingRir::new);
+        if self.exists() && rir.is_none() {
+            self.problem(
+                problems,
+                format!("must be a working RIR from 0 to {}", WorkingRir::MAX.get()),
+            );
+        }
+        rir.unwrap_or(WorkingRir::ZERO)
+    }
+
     pub(crate) fn text(&self, problems: &mut Problems) -> String {
         match self.required(problems, "text").map(Value::as_str) {
             Some(Some(text)) => text.to_string(),
@@ -105,6 +144,53 @@ impl<'a> Node<'a> {
                 String::new()
             }
             None => String::new(),
+        }
+    }
+
+    /// Text that says something, without surrounding space.
+    pub(crate) fn name(&self, problems: &mut Problems) -> String {
+        let text = self.text(problems).trim().to_string();
+        if text.is_empty() && self.value.is_some_and(Value::is_string) {
+            self.problem(problems, "must not be empty");
+        }
+        text
+    }
+
+    pub(crate) fn optional_name(&self, problems: &mut Problems) -> Option<String> {
+        self.exists().then(|| self.name(problems))
+    }
+
+    /// The names of a required list, each at most once.
+    pub(crate) fn distinct_names(&self, problems: &mut Problems) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for item in self.items(problems) {
+            let name = item.name(problems);
+            if names.contains(&name) {
+                item.problem(problems, format!("'{name}' is listed twice"));
+            } else {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    /// Report every field that is not one of `known`.
+    pub(crate) fn only(&self, problems: &mut Problems, known: &[&str]) {
+        for name in self.value.and_then(Value::as_object).into_iter().flatten() {
+            if !known.contains(&name.0.as_str()) {
+                self.at(name.0).problem(
+                    problems,
+                    format!("is not known here; use {}", known.join(", ")),
+                );
+            }
+        }
+    }
+
+    /// The `schema_version` this core was written for.
+    pub(crate) fn schema(&self, problems: &mut Problems, supported: &str) {
+        let at = self.at("schema_version");
+        if at.value().and_then(Value::as_str) != Some(supported) {
+            at.problem(problems, format!("must be \"{supported}\""));
         }
     }
 
