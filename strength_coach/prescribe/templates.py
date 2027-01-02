@@ -19,7 +19,7 @@ from typing import Any
 
 from strength_coach.utils import config_io, exercise_collections, yaml_files
 
-SUPPORTED_SCHEMA_VERSIONS = ("2.1.0",)
+SUPPORTED_SCHEMA_VERSIONS = ("2.2.0",)
 SLOT_ROLES = exercise_collections.COLLECTION_ROLES
 LOAD_SOURCES = ("e1rm", "double_progression", "bodyweight")
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
@@ -297,7 +297,85 @@ def _session_type_entries(body: str) -> Mapping[str, Any]:
         raise TemplateError(
             f"session_types must be exactly {SESSION_TYPES}; missing {missing}, extra {extra}"
         )
+    _rotation_from(raw, types)
     return types
+
+
+@dataclass(frozen=True)
+class Rotation:
+    """PRG-SCHED-001 rolling-emphasis policy, as the session-types YAML states it."""
+
+    window_sessions: int
+    #: Rotation order; ties go to the earlier family.
+    families: tuple[str, ...]
+    targets: Mapping[str, int]
+    family_of: Mapping[str, str]
+    #: For a family with several sessions: the session each one supports.
+    supports: Mapping[str, str]
+
+
+def _positive_int(value: Any, what: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or value < 1:
+        raise TemplateError(f"{what} must be a positive whole number")
+    return value
+
+
+def _rotation_from(raw: Mapping[str, Any], types: Mapping[str, Any]) -> Rotation:
+    """Validate the rotation block against the session types (no code defaults)."""
+    block = raw.get("rotation")
+    if not isinstance(block, Mapping):
+        raise TemplateError("rotation must state window_sessions and families")
+    rows = block.get("families")
+    if not isinstance(rows, list) or not rows:
+        raise TemplateError("rotation.families must list at least one family")
+    targets: dict[str, int] = {}
+    for row in rows:
+        name = str((row or {}).get("family") or "")
+        if not name or name in targets:
+            raise TemplateError(f"rotation.families: missing or repeated family {name!r}")
+        targets[name] = _positive_int(row.get("target"), f"rotation target for {name}")
+    family_of: dict[str, str] = {}
+    supports: dict[str, str] = {}
+    for session_type in SESSION_TYPES:
+        entry = types.get(session_type) or {}
+        family = str(entry.get("family") or "")
+        if family not in targets:
+            raise TemplateError(f"{session_type}: family must be one of {list(targets)}")
+        family_of[session_type] = family
+        if entry.get("supports") is not None:
+            if str(entry["supports"]) not in types:
+                raise TemplateError(f"{session_type}: supports must name a session type")
+            supports[session_type] = str(entry["supports"])
+    for family in targets:
+        members = [name for name, own in family_of.items() if own == family]
+        if not members:
+            raise TemplateError(f"rotation family {family!r} has no session type")
+        if len(members) > 1 and any(name not in supports for name in members):
+            raise TemplateError(
+                f"family {family!r} has several sessions, so each must state supports"
+            )
+    return Rotation(
+        window_sessions=_positive_int(
+            block.get("window_sessions"), "rotation.window_sessions"
+        ),
+        families=tuple(targets),
+        targets=targets,
+        family_of=family_of,
+        supports=supports,
+    )
+
+
+@lru_cache(maxsize=8)
+def _cached_rotation(body: str) -> Rotation:
+    types = _session_type_entries(body)
+    return _rotation_from(yaml_files.load_yaml_text(body) or {}, types)
+
+
+def rotation_policy(body: str | None = None) -> Rotation:
+    """The rotation from the supplied session-types body or the config file."""
+    if body is None:
+        body, _source = config_io.read_text("session_types")
+    return _cached_rotation(body)
 
 
 def _session_type_document(body: str | None) -> Mapping[str, Any]:
@@ -429,6 +507,7 @@ def validate_text(
                 entities=entities,
                 patterns_document=patterns_document,
             )
+    _rotation_from(raw, types)
     return raw
 
 

@@ -1083,10 +1083,12 @@ def test_drop_requires_confirmation_in_the_competition_window():
 
 
 def test_schedule_maps_a_volume_fill_to_its_original_family():
-    from strength_coach.prescribe import schedule
-    assert schedule._family("volume_fill_squat") == "squat"
-    assert schedule._family("volume_fill_bench_hinge") == "bench"
-    assert schedule._family("technique") is None
+    from strength_coach.prescribe import session_identity, templates
+
+    family_of = templates.rotation_policy().family_of
+    assert session_identity.rotation_family("volume_fill_squat", family_of) == "squat"
+    assert session_identity.rotation_family("volume_fill_bench_hinge", family_of) == "bench"
+    assert session_identity.rotation_family("technique", family_of) is None
 
 
 def test_programme_forecast_uses_the_derived_type():

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from strength_coach import workout
 from strength_coach.critique import facts as facts_mod
-from strength_coach.prescribe import session_identity
+from strength_coach.prescribe import session_identity, templates
 from strength_coach.prescribe.models import Prescription
 from strength_coach.store import db, queries
 from strength_coach.web.server import prescription_dict
@@ -26,7 +26,8 @@ def test_derived_session_labels_and_exposure():
     assert session_identity.counts_as_main("volume_fill_squat") is False
     assert session_identity.counts_as_main("technique") is False
     assert session_identity.counts_as_main("squat") is True
-    assert session_identity.rotation_family("volume_fill_bench_hinge") == "bench"
+    family_of = templates.rotation_policy().family_of
+    assert session_identity.rotation_family("volume_fill_bench_hinge", family_of) == "bench"
 
 
 def test_technique_session_can_start_and_end_empty():

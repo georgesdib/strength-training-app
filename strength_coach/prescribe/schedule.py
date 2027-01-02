@@ -17,14 +17,11 @@ from collections import Counter, OrderedDict
 from collections.abc import Mapping
 from typing import Any
 
-from strength_coach.prescribe import session_identity
+from strength_coach.prescribe import session_identity, templates
 from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.utils import config_io
 
 SESSION_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
-TARGETS = ("squat", "hinge", "bench")
-TARGET_COUNTS = {"squat": 2, "hinge": 2, "bench": 2}
-WINDOW = 6
 
 #: Owner-facing recovery options when no session identity is available. One list keeps the
 #: synchronous 409 and the asynchronous plan-request failure saying the same thing.
@@ -131,13 +128,14 @@ def _availability(store: StoreView | DocumentView, before: str | None = None) ->
     return out
 
 
-def _targets(available: set[str]) -> dict[str, int]:
-    """Keep the six-session family target and redistribute unavailable families."""
-    counts = {family: 0 for family in TARGETS}
-    for family in available:
-        counts[family] = TARGET_COUNTS[family]
-    missing = sum(TARGET_COUNTS.values()) - sum(counts.values())
-    ordered = [family for family in TARGETS if family in available]
+def _targets(available: set[str], rotation: templates.Rotation) -> dict[str, int]:
+    """Keep the window's family targets and redistribute unavailable families."""
+    counts = {
+        family: rotation.targets[family] if family in available else 0
+        for family in rotation.families
+    }
+    missing = sum(rotation.targets.values()) - sum(counts.values())
+    ordered = [family for family in rotation.families if family in available]
     if not ordered:
         raise ValueError("no schedule family is available under the stored constraints")
     for index in range(missing):
@@ -145,47 +143,54 @@ def _targets(available: set[str]) -> dict[str, int]:
     return counts
 
 
-def _family(session_type: str) -> str | None:
-    return session_identity.rotation_family(session_type)
-
-
-def _choose_family(recent: list[str], targets: dict[str, int]) -> str:
+def _choose_family(
+    recent: list[str], targets: dict[str, int], rotation: templates.Rotation
+) -> str:
     """Pick the emphasis family, with least-recent rotation on a target tie."""
+    order = rotation.families
     available = {family for family, count in targets.items() if count > 0}
     if not recent:
-        return min(available, key=TARGETS.index)
+        return min(available, key=order.index)
 
     counts: Counter[str] = Counter()
     last_seen: dict[str, int] = {}
     last_family = None
     for index, value in enumerate(recent):
-        family = _family(value)
+        family = session_identity.rotation_family(value, rotation.family_of)
         if family is None:
             continue
         counts[family] += 1
         last_seen[family] = index
         last_family = family
 
-    deficits = {
-        family: targets[family] - counts.get(family, 0) for family in TARGETS
-    }
-
-    # Prefer the next family in the squat -> hinge -> bench cycle while it still has a
-    # deficit. This is what keeps the rhythm rather than always taking the largest gap.
-    successor = (
-        None if last_family is None
-        else {"squat": "hinge", "hinge": "bench", "bench": "squat"}.get(last_family)
-    )
-    if successor is not None and deficits[successor] > 0:
-        return successor
+    # Prefer the next family in the rotation while it still has a deficit. This is what
+    # keeps the rhythm rather than always taking the largest gap.
+    if last_family is not None:
+        successor = order[(order.index(last_family) + 1) % len(order)]
+        if targets.get(successor, 0) > counts.get(successor, 0):
+            return successor
 
     # If the successor has no remaining deficit, rotate rather than taking the largest
     # deficit: history can already be over target for a family, and a max-deficit rule would
     # then avoid it for many sessions. Least-recent keeps the emphasis cycle moving.
     return min(
-        (family for family in TARGETS if targets.get(family, 0) > 0),
+        (family for family in order if targets.get(family, 0) > 0),
         key=lambda family: last_seen.get(family, -1),
     )
+
+
+def _session_in_family(
+    recent: list[str], family: str, rotation: templates.Rotation
+) -> str:
+    """Which of a family's sessions comes next: they alternate."""
+    members = [name for name in SESSION_TYPES if rotation.family_of[name] == family]
+    if len(members) == 1:
+        return members[0]
+    last = next((value for value in reversed(recent) if value in members), None)
+    if last is not None:
+        return members[(members.index(last) + 1) % len(members)]
+    # None yet: start with the one supporting the session trained least.
+    return min(members, key=lambda name: recent.count(rotation.supports[name]))
 
 
 def _schedule_stamp(conn, config_stamp: tuple[int, ...] | None = None):
@@ -305,19 +310,24 @@ def next_session_type_from_store(
 
 def _next_session_type_uncached(store: StoreView | DocumentView, before: str, *, prior_types=()) -> str:
     """Uncached rolling-session choice used by the memoised public entry point."""
+    rotation = templates.rotation_policy(
+        store.config.session_types if store.config is not None else None
+    )
     days = store.training_days(end=before, with_exercises=False)
     recent = [
         str(day["planned_type"]) for day in days
         if day.get("planned_type") and day.get("planned_type") != "mixed"
-    ][-WINDOW:]
+    ][-rotation.window_sessions:]
     recent.extend(str(item) for item in prior_types)
 
     availability = _availability_cached(store, before)
-    available_families = {
-        family for family in TARGETS
-        if any(availability.get(session_type) for session_type in SESSION_TYPES
-               if _family(session_type) == family)
-    }
+
+    def families_of(eligible: Mapping[str, bool]) -> set[str]:
+        return {
+            rotation.family_of[name] for name in SESSION_TYPES if eligible.get(name)
+        }
+
+    available_families = families_of(availability)
     if not available_families:
         # No identity covers every required pattern. Keep the lower-body session the athlete
         # can still train: any family whose main lift is eligible may proceed with the blocked
@@ -326,28 +336,12 @@ def _next_session_type_uncached(store: StoreView | DocumentView, before: str, *,
         from strength_coach.prescribe import generator
 
         mains = generator.main_lift_availability(store.conn, before, store=store)
-        available_families = {
-            family for family in TARGETS
-            if any(mains.get(session_type) for session_type in SESSION_TYPES
-                   if _family(session_type) == family)
-        }
+        available_families = families_of(mains)
         if not available_families:
             detail = _availability_detail(store, before)
             raise NoSessionAvailable(
                 before, {name: reason for name, (_ok, reason) in detail.items()}
             )
-    targets = _targets(available_families)
-    family = _choose_family(recent, targets)
-    if family == "bench":
-        last_bench = next(
-            (value for value in reversed(recent)
-             if value in ("bench_squat", "bench_hinge")),
-            None,
-        )
-        if last_bench == "bench_squat":
-            return "bench_hinge"
-        if last_bench == "bench_hinge":
-            return "bench_squat"
-        supports_squat = recent.count("squat") <= recent.count("hinge")
-        return "bench_squat" if supports_squat else "bench_hinge"
-    return family
+    targets = _targets(available_families, rotation)
+    family = _choose_family(recent, targets, rotation)
+    return _session_in_family(recent, family, rotation)

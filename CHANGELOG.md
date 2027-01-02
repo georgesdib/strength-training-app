@@ -4,6 +4,11 @@
 
 ### Changed
 
+- **The rolling emphasis rotation is in `session-types.v1.yaml` (schema 2.2.0;
+  wire schema v35).** `rotation` states the families, order, targets and window,
+  and each session its `family` (bench sessions also `supports`). A locally
+  edited file needs these keys or it is rejected. Behaviour is unchanged.
+
 - **Rust mode: the core rechecks constraints when a workout starts (issue #157).**
   If it cannot answer, the start is refused; the phone gets 503 and retries.
 

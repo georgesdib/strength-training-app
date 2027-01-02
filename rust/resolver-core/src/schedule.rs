@@ -22,12 +22,6 @@ use crate::ResolveError;
 /// The session type answered when no identity can be scheduled.
 pub const ACCESSORY_SESSION_TYPE: &str = "accessory";
 
-const SESSION_TYPES: [&str; 4] = ["squat", "hinge", "bench_squat", "bench_hinge"];
-/// Emphasis families in tie-break order.
-const FAMILIES: [&str; 3] = ["squat", "hinge", "bench"];
-const FAMILY_TARGET: u32 = 2;
-/// Recent training days the rotation reads.
-const WINDOW: usize = 6;
 const VOLUME_FILL_PREFIX: &str = "volume_fill_";
 
 /// The narrow input.
@@ -43,7 +37,9 @@ pub struct ScheduleDocument {
     /// Whether availability checks every slot's pool (`resolver.enabled`) or only
     /// constraints on each template's default main lift.
     pub pool_aware: bool,
-    /// The four identities' template facts.
+    /// The rotation policy (session-types YAML `rotation`).
+    pub rotation: ScheduleRotation,
+    /// Each identity's template facts, in their configured order.
     pub session_types: Vec<ScheduleSessionType>,
     /// Raw safety rows and policy, covering every candidate below.
     pub safety: SafetyInput,
@@ -55,12 +51,35 @@ pub struct ScheduleDocument {
     pub fallback: ScheduleFallback,
 }
 
+/// PRG-SCHED-001 rolling emphasis.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleRotation {
+    /// Recent training days the rotation reads.
+    pub window_sessions: u32,
+    /// Emphasis families in rotation and tie-break order.
+    pub families: Vec<ScheduleFamily>,
+}
+
+/// One emphasis family.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScheduleFamily {
+    pub family: String,
+    /// Sessions of it wanted within the window.
+    pub target: u32,
+}
+
 /// One identity's template.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScheduleSessionType {
-    /// One of the four identities.
+    /// The identity.
     pub session_type: String,
+    /// The emphasis family it counts towards.
+    pub family: String,
+    /// For a family with several sessions: the one this supports.
+    pub supports: Option<String>,
     /// Template slots in order.
     pub slots: Vec<ScheduleSlot>,
     /// Slot groups of which one alternative is filled.
@@ -450,118 +469,153 @@ fn blank(fact: &ScheduleCandidate) -> Candidate {
     }
 }
 
-fn family(session_type: &str) -> Option<&'static str> {
-    match session_type
-        .strip_prefix(VOLUME_FILL_PREFIX)
-        .unwrap_or(session_type)
-    {
-        "squat" => Some("squat"),
-        "hinge" => Some("hinge"),
-        "bench_squat" | "bench_hinge" => Some("bench"),
-        _ => None,
-    }
+/// The session identities and rotation policy.
+struct Rotation<'a> {
+    policy: &'a ScheduleRotation,
+    sessions: &'a [ScheduleSessionType],
 }
 
-/// Share the six-session target over the families that can be trained.
-fn targets(available: &[&str]) -> BTreeMap<&'static str, u32> {
-    let mut counts: BTreeMap<&'static str, u32> = FAMILIES
-        .iter()
-        .map(|&name| {
-            let target = if available.contains(&name) {
-                FAMILY_TARGET
-            } else {
-                0
-            };
-            (name, target)
-        })
-        .collect();
-    let missing = FAMILY_TARGET * 3 - counts.values().sum::<u32>();
-    let ordered: Vec<&'static str> = FAMILIES
-        .iter()
-        .copied()
-        .filter(|name| available.contains(name))
-        .collect();
-    for index in 0..missing as usize {
-        if let Some(count) = ordered
-            .get(index % ordered.len().max(1))
-            .and_then(|name| counts.get_mut(name))
-        {
-            *count += 1;
-        }
+impl<'a> Rotation<'a> {
+    fn family(&self, session_type: &str) -> Option<&'a str> {
+        let identity = session_type
+            .strip_prefix(VOLUME_FILL_PREFIX)
+            .unwrap_or(session_type);
+        self.sessions
+            .iter()
+            .find(|session| session.session_type == identity)
+            .map(|session| session.family.as_str())
     }
-    counts
-}
 
-fn choose_family(recent: &[&str], targets: &BTreeMap<&'static str, u32>) -> &'static str {
-    let wanted = |name: &str| targets.get(name).copied().unwrap_or(0) > 0;
-    if recent.is_empty() {
-        return FAMILIES
-            .into_iter()
-            .find(|name| wanted(name))
-            .unwrap_or("squat");
-    }
-    let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
-    let mut last_seen: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut last_family = None;
-    for (index, value) in recent.iter().enumerate() {
-        let Some(name) = family(value) else {
-            continue;
-        };
-        *counts.entry(name).or_default() += 1;
-        last_seen.insert(name, index);
-        last_family = Some(name);
-    }
-    // Keep the squat -> hinge -> bench rhythm while the successor is short.
-    let successor = last_family.map(|last| match last {
-        "squat" => "hinge",
-        "hinge" => "bench",
-        _ => "squat",
-    });
-    if let Some(next) = successor {
-        if targets.get(next).copied().unwrap_or(0) > counts.get(next).copied().unwrap_or(0) {
-            return next;
-        }
-    }
-    // Otherwise the family seen least recently; `None` (never) sorts first.
-    FAMILIES
-        .into_iter()
-        .filter(|name| wanted(name))
-        .min_by_key(|name| last_seen.get(name).copied())
-        .unwrap_or("squat")
-}
-
-fn bench_identity(recent: &[&str]) -> &'static str {
-    let last_bench = recent
-        .iter()
-        .rev()
-        .find(|value| matches!(**value, "bench_squat" | "bench_hinge"));
-    match last_bench {
-        Some(&"bench_squat") => "bench_hinge",
-        Some(_) => "bench_squat",
-        None => {
-            let count = |name: &str| recent.iter().filter(|value| **value == name).count();
-            if count("squat") <= count("hinge") {
-                "bench_squat"
-            } else {
-                "bench_hinge"
+    /// Share the window's targets over the families that can be trained.
+    fn targets(&self, available: &[&str]) -> BTreeMap<&'a str, u32> {
+        let mut counts: BTreeMap<&'a str, u32> = self
+            .policy
+            .families
+            .iter()
+            .map(|entry| {
+                let wanted = available.contains(&entry.family.as_str());
+                (entry.family.as_str(), if wanted { entry.target } else { 0 })
+            })
+            .collect();
+        let total: u32 = self.policy.families.iter().map(|entry| entry.target).sum();
+        let missing = total - counts.values().sum::<u32>();
+        let ordered: Vec<&str> = self
+            .policy
+            .families
+            .iter()
+            .map(|entry| entry.family.as_str())
+            .filter(|name| available.contains(name))
+            .collect();
+        for index in 0..missing as usize {
+            if let Some(count) = ordered
+                .get(index % ordered.len().max(1))
+                .and_then(|name| counts.get_mut(name))
+            {
+                *count += 1;
             }
         }
+        counts
+    }
+
+    /// `None` only when no family is wanted.
+    fn choose_family(&self, recent: &[&str], targets: &BTreeMap<&str, u32>) -> Option<&'a str> {
+        let order: Vec<&'a str> = self
+            .policy
+            .families
+            .iter()
+            .map(|entry| entry.family.as_str())
+            .collect();
+        let wanted = |name: &str| targets.get(name).copied().unwrap_or(0) > 0;
+        if recent.is_empty() {
+            return order.into_iter().find(|name| wanted(name));
+        }
+        let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
+        let mut last_seen: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut last_family = None;
+        for (index, value) in recent.iter().enumerate() {
+            let Some(name) = self.family(value) else {
+                continue;
+            };
+            *counts.entry(name).or_default() += 1;
+            last_seen.insert(name, index);
+            last_family = Some(name);
+        }
+        // Keep the configured rhythm while the successor is short.
+        let successor = last_family
+            .and_then(|last| order.iter().position(|name| *name == last))
+            .map(|position| order[(position + 1) % order.len()]);
+        if let Some(next) = successor {
+            if targets.get(next).copied().unwrap_or(0) > counts.get(next).copied().unwrap_or(0) {
+                return Some(next);
+            }
+        }
+        // Otherwise the family seen least recently; `None` (never) sorts first.
+        order
+            .into_iter()
+            .filter(|name| wanted(name))
+            .min_by_key(|name| last_seen.get(name).copied())
+    }
+
+    /// Which of a family's sessions comes next (they alternate), or the next one
+    /// that can be trained when that one cannot.
+    fn session(&self, family: &str, recent: &[&str], identities: &[&str]) -> Option<&'a str> {
+        let members: Vec<&'a ScheduleSessionType> = self
+            .sessions
+            .iter()
+            .filter(|session| session.family == family)
+            .collect();
+        let last = recent.iter().rev().find_map(|value| {
+            members
+                .iter()
+                .position(|session| session.session_type == *value)
+        });
+        let preferred = match last {
+            Some(position) => (position + 1) % members.len(),
+            // None yet: the one supporting the session trained least.
+            None => (0..members.len()).min_by_key(|&position| {
+                let supported = members[position].supports.as_deref();
+                recent
+                    .iter()
+                    .filter(|value| Some(**value) == supported)
+                    .count()
+            })?,
+        };
+        (0..members.len())
+            .map(|step| {
+                members[(preferred + step) % members.len()]
+                    .session_type
+                    .as_str()
+            })
+            .find(|name| identities.contains(name))
+            .or_else(|| members.get(preferred).map(|s| s.session_type.as_str()))
     }
 }
 
-/// The alternation's pick, or the other bench identity when only that one can be
-/// trained.
-fn trainable_bench(preferred: &'static str, identities: &[&str]) -> &'static str {
-    let other = if preferred == "bench_squat" {
-        "bench_hinge"
-    } else {
-        "bench_squat"
-    };
-    if !identities.contains(&preferred) && identities.contains(&other) {
-        other
-    } else {
-        preferred
+/// Every identity must name a configured family.
+fn validate_rotation(document: &ScheduleDocument) -> Result<(), String> {
+    let families = &document.rotation.families;
+    if families.is_empty() || document.session_types.is_empty() {
+        return Err("rotation needs families and session types".to_string());
     }
+    for (index, entry) in families.iter().enumerate() {
+        if families[..index]
+            .iter()
+            .any(|other| other.family == entry.family)
+        {
+            return Err(format!("rotation repeats family {:?}", entry.family));
+        }
+    }
+    if let Some(session) = document
+        .session_types
+        .iter()
+        .find(|session| families.iter().all(|entry| entry.family != session.family))
+    {
+        return Err(format!(
+            "{:?} names an unknown family {:?}",
+            session.session_type, session.family
+        ));
+    }
+    Ok(())
 }
 
 /// Choose the session to build.
@@ -573,15 +627,11 @@ pub fn derive(document: &ScheduleDocument) -> Result<ScheduleOutput, ResolveErro
     let invalid = |message: &str| ResolveError::InvalidInput {
         message: message.to_string(),
     };
-    for name in SESSION_TYPES {
-        if !document
-            .session_types
-            .iter()
-            .any(|session| session.session_type == name)
-        {
-            return Err(invalid(&format!("session_types is missing {name:?}")));
-        }
-    }
+    validate_rotation(document).map_err(|message| invalid(&message))?;
+    let rotation = Rotation {
+        policy: &document.rotation,
+        sessions: &document.session_types,
+    };
     let (safety, _, _) = safety_derivation(&document.safety, &document.date)?;
     let context = Context { document, safety };
 
@@ -591,7 +641,8 @@ pub fn derive(document: &ScheduleDocument) -> Result<ScheduleOutput, ResolveErro
         .map(String::as_str)
         .filter(|value| !value.is_empty() && *value != "mixed")
         .collect();
-    recent.drain(..recent.len().saturating_sub(WINDOW));
+    let window = document.rotation.window_sessions as usize;
+    recent.drain(..recent.len().saturating_sub(window));
 
     let mut reasons = BTreeMap::new();
     let mut identities: Vec<&str> = Vec::new();
@@ -613,7 +664,10 @@ pub fn derive(document: &ScheduleDocument) -> Result<ScheduleOutput, ResolveErro
             .map(|session| session.session_type.as_str())
             .collect();
     }
-    let available: Vec<&str> = identities.iter().filter_map(|name| family(name)).collect();
+    let available: Vec<&str> = identities
+        .iter()
+        .filter_map(|name| rotation.family(name))
+        .collect();
     if available.is_empty() {
         let fallback = &document.fallback;
         let smallest = fallback
@@ -634,12 +688,10 @@ pub fn derive(document: &ScheduleDocument) -> Result<ScheduleOutput, ResolveErro
         });
     }
 
-    let chosen = choose_family(&recent, &targets(&available));
-    let session_type = if chosen == "bench" {
-        trainable_bench(bench_identity(&recent), &identities)
-    } else {
-        chosen
-    };
+    let session_type = rotation
+        .choose_family(&recent, &rotation.targets(&available))
+        .and_then(|family| rotation.session(family, &recent, &identities))
+        .ok_or_else(|| invalid("no session matches the chosen family"))?;
     Ok(ScheduleOutput {
         schema_version: document.schema_version,
         session_type: session_type.to_string(),
@@ -652,26 +704,60 @@ pub fn derive(document: &ScheduleDocument) -> Result<ScheduleOutput, ResolveErro
 mod tests {
     use super::*;
 
+    fn session(name: &str, family: &str, supports: Option<&str>) -> ScheduleSessionType {
+        ScheduleSessionType {
+            session_type: name.to_string(),
+            family: family.to_string(),
+            supports: supports.map(str::to_string),
+            slots: Vec::new(),
+            choose_one: Vec::new(),
+            required_patterns: Vec::new(),
+            main_slot_id: None,
+            default_main: None,
+        }
+    }
+
     #[test]
     fn rotation_follows_the_cycle_and_redistributes() {
-        let all = targets(&FAMILIES);
-        assert_eq!(choose_family(&[], &all), "squat");
-        assert_eq!(choose_family(&["squat"], &all), "hinge");
-        assert_eq!(choose_family(&["squat", "hinge"], &all), "bench");
-        assert_eq!(bench_identity(&["squat", "bench_squat"]), "bench_hinge");
-        assert_eq!(bench_identity(&["hinge"]), "bench_squat");
-        assert_eq!(bench_identity(&["squat"]), "bench_hinge");
-        let no_squat = targets(&["hinge", "bench"]);
+        let policy = ScheduleRotation {
+            window_sessions: 6,
+            families: ["squat", "hinge", "bench"]
+                .map(|family| ScheduleFamily {
+                    family: family.to_string(),
+                    target: 2,
+                })
+                .to_vec(),
+        };
+        let sessions = [
+            session("squat", "squat", None),
+            session("hinge", "hinge", None),
+            session("bench_squat", "bench", Some("squat")),
+            session("bench_hinge", "bench", Some("hinge")),
+        ];
+        let rotation = Rotation {
+            policy: &policy,
+            sessions: &sessions,
+        };
+        let everything = ["squat", "hinge", "bench_squat", "bench_hinge"];
+        let all = rotation.targets(&["squat", "hinge", "bench"]);
+        assert_eq!(rotation.choose_family(&[], &all), Some("squat"));
+        assert_eq!(rotation.choose_family(&["squat"], &all), Some("hinge"));
+        assert_eq!(
+            rotation.choose_family(&["squat", "hinge"], &all),
+            Some("bench")
+        );
+        let bench =
+            |recent: &[&str], trainable: &[&str]| rotation.session("bench", recent, trainable);
+        assert_eq!(
+            bench(&["squat", "bench_squat"], &everything),
+            Some("bench_hinge")
+        );
+        assert_eq!(bench(&["hinge"], &everything), Some("bench_squat"));
+        assert_eq!(bench(&["squat"], &everything), Some("bench_hinge"));
+        assert_eq!(bench(&[], &["hinge", "bench_hinge"]), Some("bench_hinge"));
+        let no_squat = rotation.targets(&["hinge", "bench"]);
         assert_eq!(no_squat.get("hinge"), Some(&3));
         assert_eq!(no_squat.get("bench"), Some(&3));
-        assert_eq!(choose_family(&["hinge"], &no_squat), "bench");
-        assert_eq!(
-            trainable_bench("bench_squat", &["hinge", "bench_hinge"]),
-            "bench_hinge"
-        );
-        assert_eq!(
-            trainable_bench("bench_squat", &["bench_squat", "bench_hinge"]),
-            "bench_squat"
-        );
+        assert_eq!(rotation.choose_family(&["hinge"], &no_squat), Some("bench"));
     }
 }
