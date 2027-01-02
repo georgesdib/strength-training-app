@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import pytest
+
 from strength_coach.prescribe import schedule, templates
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.store import db
+from strength_coach.utils import paths
 
 
 def _view(conn, for_date):
@@ -72,7 +75,9 @@ def test_history_without_squat_rotates_instead_of_three_squats():
     history = ["hinge", "hinge", "hinge", "hinge", "bench_squat", "bench_squat"]
     prior: list[str] = []
     for _ in range(6):
-        family = schedule._choose_family(history + prior, schedule.TARGET_COUNTS)
+        family = schedule._choose_family(
+            history + prior, templates.rotation_policy().targets, templates.rotation_policy()
+        )
         prior.append("bench_squat" if family == "bench" else family)
     assert prior != ["squat", "squat", "squat", "bench_hinge", "squat", "bench_squat"]
     assert prior.count("squat") == 2
@@ -97,12 +102,10 @@ def test_bench_squat_does_not_repeat_the_squat_sessions_main_lift():
 
 
 def test_validate_text_accepts_the_shipped_document_and_rejects_bad_schema():
-    from strength_coach.utils import paths
-
     text = paths.session_types_yaml().read_text(encoding="utf-8")
     parsed = templates.validate_text(text)
     assert set(parsed["session_types"]) == set(templates.SESSION_TYPES)
-    bad = text.replace('schema_version: "2.1.0"', 'schema_version: "9.9.9"')
+    bad = text.replace('schema_version: "2.2.0"', 'schema_version: "9.9.9"')
     try:
         templates.validate_text(bad)
     except templates.TemplateError:
@@ -136,8 +139,6 @@ def test_hinge_lookup_parses_the_session_document_once(monkeypatch):
 
 
 def test_validate_text_rejects_retired_slots_and_missing_essential_work():
-    from strength_coach.utils import paths
-
     text = paths.session_types_yaml().read_text(encoding="utf-8")
     retired = text.replace(
         "          collection: power_jump",
@@ -279,9 +280,34 @@ def test_a_constrained_primary_family_falls_back_and_rebalances():
         availability = schedule._availability(_view(store.connection, "2024-02-01"))
         assert availability["hinge"] is False
         assert availability["bench_hinge"] is True  # bench primary is available
-        targets = schedule._targets({"squat", "bench"})
+        targets = schedule._targets({"squat", "bench"}, templates.rotation_policy())
         assert targets == {"squat": 3, "hinge": 0, "bench": 3}
         chosen = schedule.next_session_type(store.connection, "2024-02-01")
         assert chosen in {"squat", "bench_squat", "bench_hinge"}
     finally:
         store.close()
+
+
+@pytest.mark.parametrize(("old", "new", "message"), [
+    ("rotation:", "rotation_unused:", "rotation must state"),
+    ("window_sessions: 6", "window_sessions: 0", "window_sessions"),
+    ("{family: bench, target: 2}", "{family: press, target: 2}", "family must be one of"),
+    ("    supports: squat\n", "", "must state supports"),
+])
+def test_an_incomplete_rotation_is_rejected_without_a_code_default(old, new, message):
+    text = paths.session_types_yaml().read_text(encoding="utf-8")
+    assert old in text
+    with pytest.raises(templates.TemplateError, match=message):
+        templates.validate_text(text.replace(old, new, 1))
+
+
+def test_the_rotation_comes_from_the_document():
+    text = paths.session_types_yaml().read_text(encoding="utf-8")
+    edited = text.replace("window_sessions: 6", "window_sessions: 4").replace(
+        "{family: squat, target: 2}\n    - {family: hinge, target: 2}",
+        "{family: hinge, target: 2}\n    - {family: squat, target: 2}",
+    )
+    rotation = templates.rotation_policy(edited)
+    assert rotation.window_sessions == 4
+    assert rotation.families == ("hinge", "squat", "bench")
+    assert schedule._choose_family([], rotation.targets, rotation) == "hinge"

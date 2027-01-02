@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from conftest import make_training
 
-from strength_coach.prescribe import minimum_session, resolver
+from strength_coach.prescribe import minimum_session, resolver, templates
 from strength_coach.prescribe.store_view import StoreView
 from strength_coach.store import db, importer
 
@@ -160,7 +160,8 @@ def test_accessory_session_has_its_own_identity():
 
     assert session_identity.label("accessory") == "Accessory only"
     assert session_identity.counts_as_main("accessory") is False
-    assert session_identity.rotation_family("accessory") is None
+    family_of = templates.rotation_policy().family_of
+    assert session_identity.rotation_family("accessory", family_of) is None
 
 
 def test_required_patterns_use_candidate_patterns_not_slot_defaults():

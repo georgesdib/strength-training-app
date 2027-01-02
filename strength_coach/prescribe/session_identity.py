@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 ORIGINAL_TYPES = ("squat", "hinge", "bench_squat", "bench_hinge")
 VOLUME_FILL_PREFIX = "volume_fill_"
 TECHNIQUE = "technique"
@@ -53,14 +55,11 @@ def counts_as_main(session_type: str) -> bool:
     return not is_derived(session_type)
 
 
-def rotation_family(session_type: str) -> str | None:
+def rotation_family(session_type: str, family_of: Mapping[str, str]) -> str | None:
+    """The emphasis family a session counts towards, per the rotation policy."""
     value = str(session_type)
     if is_technique(value) or is_accessory(value):
         return None
     if is_volume_fill(value):
         value = value[len(VOLUME_FILL_PREFIX):]
-    if value not in ORIGINAL_TYPES:
-        return None
-    if value in ("bench_squat", "bench_hinge"):
-        return "bench"
-    return value
+    return family_of.get(value)

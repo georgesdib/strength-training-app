@@ -14,9 +14,14 @@ from strength_coach.store import db
 from strength_coach.utils import paths
 
 SYNTHETIC = {
-    "schema_version": "2.1.0",
+    "schema_version": "2.2.0",
+    "rotation": {
+        "window_sessions": 6,
+        "families": [{"family": name, "target": 2} for name in ("squat", "hinge", "bench")],
+    },
     "session_types": {
         "squat": {
+            "family": "squat",
             "label": "Squat",
             "hinge_day": False,
             "prescription": {
@@ -31,6 +36,7 @@ SYNTHETIC = {
             },
         },
         "hinge": {
+            "family": "hinge",
             "label": "Hinge",
             "hinge_day": True,
             "prescription": {
@@ -42,6 +48,7 @@ SYNTHETIC = {
             },
         },
         "bench_squat": {
+            "family": "bench", "supports": "squat",
             "label": "Bench squat",
             "hinge_day": False,
             "prescription": {
@@ -53,6 +60,7 @@ SYNTHETIC = {
             },
         },
         "bench_hinge": {
+            "family": "bench", "supports": "hinge",
             "label": "Bench hinge",
             "hinge_day": True,
             "prescription": {

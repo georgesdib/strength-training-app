@@ -6,10 +6,22 @@
 # session and the bench+hinge session must not; the bench+squat session also omits it.
 # DEC-SPINE-05: the cap is 6 and the competition squat counts 1; a normal week is
 # squat 1 + trap-bar hinge 2 + bench+hinge sumo 2.5 = 5.5, or 4 with bench+squat.
-schema_version: "2.1.0"
+schema_version: "2.2.0"
+
+# PRG-SCHED-001 rolling emphasis: which session comes next. The families are listed in
+# rotation order (ties go to the earlier one). `target` is how many of the last
+# `window_sessions` training days each family should have; a family that cannot be
+# trained hands its share to the others.
+rotation:
+  window_sessions: 6
+  families:
+    - {family: squat, target: 2}
+    - {family: hinge, target: 2}
+    - {family: bench, target: 2}
 
 session_types:
   squat:
+    family: squat
     label: "Squat emphasis"
     # PRG-SCHED-001: direct-erector work is refused on a hinge day.
     hinge_day: false
@@ -215,6 +227,7 @@ session_types:
         core: [core_anti_extension, core_isometric, core_flexion, core_stability, core_dynamic, core_carry]
         accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   hinge:
+    family: hinge
     label: "Hinge emphasis"
     hinge_day: true
     prescription:
@@ -395,6 +408,8 @@ session_types:
       choose_one:
         accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   bench_squat:
+    family: bench
+    supports: squat
     label: "Bench + squat support"
     hinge_day: false
     prescription:
@@ -589,6 +604,8 @@ session_types:
         core: [core_anti_extension, core_isometric, core_flexion, core_stability, core_dynamic, core_carry]
         accessory_optional: [accessory_arms, accessory_shoulder, accessory_lower_leg, accessory_pull_isolation, accessory_knee_extension, accessory_push_isolation, accessory_hinge_ballistic]
   bench_hinge:
+    family: bench
+    supports: hinge
     label: "Bench + hinge support"
     hinge_day: true
     prescription:

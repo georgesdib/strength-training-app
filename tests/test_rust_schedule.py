@@ -206,5 +206,5 @@ def test_the_schedule_document_is_narrow(base):
     document = rust_export.build_schedule_document(base.connection, for_date=DATES[-1])
     assert set(document) == {
         "schema_version", "date", "recent_session_types", "pool_aware", "session_types",
-        "safety", "eligibility", "dwell", "fallback",
+        "safety", "eligibility", "dwell", "fallback", "rotation",
     }

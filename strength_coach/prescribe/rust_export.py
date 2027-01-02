@@ -289,7 +289,7 @@ from strength_coach.utils import exercises as exercises_mod
 #: policy: it names the wire format the Rust core and the validity
 #: checker are built for, and an unknown version is rejected, never
 #: guessed (see docs/technical/methodology/RUST-RESOLVER-AS-IMPLEMENTED.md).
-SCHEMA_VERSION = 34
+SCHEMA_VERSION = 35
 
 
 def _working_rir(value: Any, where: str) -> int:
@@ -1965,6 +1965,9 @@ def build_schedule_document(
     taxonomy = view.taxonomy.entities if view.taxonomy is not None else {}
     registry = generator._registry_for(view, taxonomy)
     policy = generator._policy_for_store(view)
+    rotation = templates.rotation_policy(
+        view.config.session_types if view.config is not None else None
+    )
     settings = view.resolver_settings
     thresholds = view.features.thresholds
     exercise_ids: set[str] = set()
@@ -1993,6 +1996,8 @@ def build_schedule_document(
         default = main_slot.default_exercise if main_slot is not None else None
         session_types.append({
             "session_type": session_type,
+            "family": rotation.family_of[session_type],
+            "supports": rotation.supports.get(session_type),
             "slots": [
                 {
                     "id": slot.id,
@@ -2044,6 +2049,13 @@ def build_schedule_document(
             if day.get("planned_type")
         ],
         "pool_aware": bool(settings.enabled),
+        "rotation": {
+            "window_sessions": rotation.window_sessions,
+            "families": [
+                {"family": family, "target": rotation.targets[family]}
+                for family in rotation.families
+            ],
+        },
         "session_types": session_types,
         "safety": _safety_document(
             conn,
