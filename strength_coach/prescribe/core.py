@@ -1,30 +1,9 @@
-"""The prescription core as a command: gather a document, build, print canonical JSON.
+"""Gather an input document, build from it, and render the result canonically.
 
-This is the entry point the boundary exists for. `build_from_inputs` is a function of its
-argument, so the same request must produce the same bytes whether it runs inside the server,
-inside a test, or here. The command is how that claim is checked from outside Python, and how a
-future port would consume the engine.
-
-One thing it deliberately does **not** do:
-
-- It does not write. `build_prescription` persists the pending VBT calibration rows because it
-  is the outermost caller on the adapter path; this command has no store to write to and never
-  gains one. A prescription printed here can therefore cite a calibration id whose row does not
-  exist, which is harmless: nothing resolves those ids back to rows, they are provenance
-  strings (see `Prescription.calibration_ids`).
-
-Usage:
-
-    python -m strength_coach.prescribe.core --db data/coach.db --date 2024-01-15 \\
-        --session-type squat --save-document /tmp/inputs.json > plan.json
-
-    python -m strength_coach.prescribe.core --replay /tmp/inputs.json
-
-The printed output is the canonical prescription payload: sorted keys, compact separators, and
-the same float handling the fingerprint uses. Two runs of the same request produce identical
-bytes. The saved *input* document is a separate versioned format (`document.py`): it preserves
-mapping order, container kinds, dataframe dtypes and missing-value kinds, which the fingerprint
-canonicaliser deliberately does not. `--replay` opens no database and reads no `config/`.
+`build_from_inputs` is a function of its argument, so the same request must produce the same
+bytes wherever it runs. These helpers are how the tests describe a request and compare results.
+Nothing here writes, so a printed calibration id need not have a stored row (see
+`Prescription.calibration_ids`).
 """
 
 from __future__ import annotations
@@ -195,14 +174,3 @@ def run(
         conn, for_date=for_date, session_type=session_type, window_days=window_days,
     )
     return prescription_payload(build_from_inputs(document))
-
-
-def main(argv: list[str] | None = None) -> int:
-    """The command entry point. The store-touching half lives in `core_cli`."""
-    from strength_coach.prescribe import core_cli
-
-    return core_cli.main(argv)
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

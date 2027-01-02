@@ -342,6 +342,9 @@ All three existing call sites keep working unchanged.
 
 ### 4.3 The CLI seam
 
+**Removed 2027-01-02** (owner): the command only rebuilt the Python path and nothing called it.
+The document build remains; the text below is the original plan.
+
 ```bash
 python -m strength_coach.prescribe.core < inputs.json > plan.json
 ```

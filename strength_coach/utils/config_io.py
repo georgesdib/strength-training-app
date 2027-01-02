@@ -12,7 +12,7 @@ record that path as its provenance without re-deriving the layout. Parsing is de
 `yaml_files`, which caches on each file stamp: repeated calls in one process re-parse only what
 changed, and a test that stubs the loader still sees the read.
 
-Adapters that read the machine (`prescribe.gather`, `prescribe.core_cli`) go through these helpers
+Adapters that read the machine (`prescribe.gather`) go through these helpers
 too, so the document key list below is the complete inventory of runtime configuration reads.
 """
 

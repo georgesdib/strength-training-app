@@ -13,8 +13,9 @@
 - **The Rust resolver is on by default** (`rust_resolver.enabled: true`). A
   profile that never set it now prescribes in the Rust core, which needs a built
   `resolver-cli`; a stored `false` is kept. Off selects the Python resolver
-  (issue #156). The `python -m strength_coach.prescribe.core` command builds
-  documents in Python and refuses while the Rust resolver is on.
+  (issue #156).
+- **Removed** the `python -m strength_coach.prescribe.core` developer command. It
+  only rebuilt the Python path, so it failed with the Rust resolver on.
 
 - **The rolling emphasis rotation is in `session-types.v1.yaml` (schema 2.2.0;
   wire schema v35).** `rotation` states the families, order, targets and window,

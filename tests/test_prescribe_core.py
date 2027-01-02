@@ -2,11 +2,9 @@
 
 Three properties, each of which would silently revert if nothing checked it:
 
-1. **Parity.** The command and an in-process build from the same document produce identical
-   bytes. They share `core.run`, so this pins the wiring: the command must not add, drop or
-   reorder anything on its way to stdout.
-2. **Determinism.** Two runs of the same request are byte-identical. A build that read a clock,
-   a file or an unordered mapping would fail here.
+1. **Parity.** A build from a gathered or replayed document matches the adapter build.
+2. **Determinism.** The same document gives the same bytes, in this process or a cold one.
+   A build that read a clock, a file or an unordered mapping would fail here.
 3. **The import guard.** `core`, `inputs` and `canonical` import no database, no `paths` and no
    `sqlite3`. This is what stops the boundary eroding: the next feature reaches for a
    connection, and the test says no. The same ratchet covers the whole of
@@ -151,37 +149,6 @@ def store(tmp_path, _store_template):
         instance.close()
 
 
-def _store_rust_off(store) -> None:
-    """The command runs in its own process, which the `python_paths` marker cannot reach."""
-    settings_profile.save(
-        store[0].connection, set_values={"rust_resolver.enabled": False},
-        effective_from="2000-01-01",
-    )
-
-
-@pytest.mark.python_paths
-def test_the_command_and_an_in_process_build_agree(store) -> None:
-    """The command is the library call plus argv and stdout, nothing else."""
-    _store_rust_off(store)
-    instance, path = store
-    in_process = core.run(instance.connection, for_date="2024-01-15", session_type="squat")
-
-    completed = subprocess.run(
-        [
-            sys.executable, "-m", "strength_coach.prescribe.core",
-            "--db", str(path), "--date", "2024-01-15", "--session-type", "squat",
-        ],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    from_command = json.loads(completed.stdout)
-
-    # The command prints the canonical form, which tags sequences and mappings. Untag it and
-    # compare the payloads: the command must not add, drop or reorder anything.
-    assert _untag(from_command) == in_process
-
-
 def _untag(value):
     """Inverse of the canonical tags, so a round-tripped payload compares equal."""
     if isinstance(value, dict) and "__type__" in value:
@@ -194,45 +161,6 @@ def _untag(value):
     if isinstance(value, (list, tuple)):
         return [_untag(v) for v in value]
     return value
-
-
-def test_two_runs_are_byte_identical(store) -> None:
-    """No clock, no unordered mapping, no ambient read may leak into the output."""
-    _store_rust_off(store)
-    _instance, path = store
-    command = [
-        sys.executable, "-m", "strength_coach.prescribe.core",
-        "--db", str(path), "--date", "2024-01-15", "--session-type", "squat",
-    ]
-    repository = Path(__file__).resolve().parents[1]
-    outputs = []
-    for seed in ("0", "1", "2"):
-        completed = subprocess.run(
-            command, capture_output=True, text=True, check=True,
-            cwd=str(repository),
-            env={**os.environ, "PYTHONPATH": str(repository), "PYTHONHASHSEED": seed},
-        )
-        outputs.append(completed.stdout)
-    assert len(set(outputs)) == 1
-
-
-@pytest.mark.python_paths
-def test_the_command_matches_the_adapter_build(store) -> None:
-    """The document path and the connection path describe the same prescription.
-
-    `build_prescription` gathers a document and calls `build_from_inputs`, so a difference here
-    means the command's gathering disagrees with the adapter's.
-    """
-    instance, _path = store
-    direct = build_prescription(
-        instance.connection, for_date="2024-01-15", session_type="squat",
-    )
-    from_document = core.run(
-        instance.connection, for_date="2024-01-15", session_type="squat",
-    )
-    assert from_document == core.prescription_payload(direct)
-
-
 
 
 #: Modules that decide a prescription. They may use a view's documents, never config paths.
@@ -290,14 +218,13 @@ def test_the_build_core_does_not_import_the_config_paths() -> None:
 #: Modules allowed to import `strength_coach.utils.paths`, relative to the repository root.
 #:
 #: `config_io` owns the document-key map and is the only production module that may ask where
-#: config lives. `gather` and `core_cli` are the machine-reading adapters: they may hold a path
-#: when reading is their job, though both now go through the key map. The rest are §7 tooling —
+#: config lives. `gather` is the machine-reading adapter: it may hold a path
+#: when reading is its job, though it now goes through the key map. The rest are §7 tooling —
 #: admin, shadow and A/B entry points plus the config inventory — which is out of the conversion
 #: and is named here so the exemption is visible rather than implied.
 _PATHS_ALLOWED = frozenset({
     "strength_coach/utils/config_io.py",
     "strength_coach/prescribe/gather.py",
-    "strength_coach/prescribe/core_cli.py",
     "strength_coach/prescribe/resolver_admin.py",
     "strength_coach/prescribe/shadow.py",
     "strength_coach/prescribe/evaluator_ab.py",
@@ -1187,45 +1114,6 @@ def _set_schema_version(encoded: dict, version: str) -> None:
             pair[1] = version
             return
     raise AssertionError("document has no schema_version")
-
-
-@pytest.mark.python_paths
-@pytest.mark.slow  # full-build/seed duplicate; release lane
-def test_the_command_saves_and_replays_the_same_document(store, tmp_path) -> None:
-    """`--save-document` then `--replay` reproduces the gathered build byte for byte."""
-    _store_rust_off(store)
-    _instance, path = store
-    saved = tmp_path / "inputs.json"
-    gathered = subprocess.run(
-        [
-            sys.executable, "-m", "strength_coach.prescribe.core",
-            "--db", str(path), "--date", "2024-01-15", "--session-type", "squat",
-            "--save-document", str(saved),
-        ],
-        capture_output=True, text=True, check=True,
-    )
-    replayed = subprocess.run(
-        [sys.executable, "-m", "strength_coach.prescribe.core", "--replay", str(saved)],
-        capture_output=True, text=True, check=True,
-    )
-    assert replayed.stdout == gathered.stdout
-    assert document.read(saved).fingerprint() == _gathered_document(store).fingerprint()
-
-
-def test_replay_refuses_a_database_flag(store, tmp_path) -> None:
-    """Replay mode will not silently ignore a database argument."""
-    _instance, path = store
-    saved = tmp_path / "inputs.json"
-    saved.write_text(document.dumps(_gathered_document(store)), encoding="utf-8")
-    completed = subprocess.run(
-        [
-            sys.executable, "-m", "strength_coach.prescribe.core",
-            "--replay", str(saved), "--db", str(path),
-        ],
-        capture_output=True, text=True,
-    )
-    assert completed.returncode != 0
-    assert "cannot be combined" in completed.stderr
 
 
 def test_the_previous_schema_version_is_rejected(store) -> None:
