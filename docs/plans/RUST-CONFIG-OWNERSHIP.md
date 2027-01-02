@@ -146,11 +146,11 @@ REQUIRE_RUST_CLI=1 .venv/bin/python -m pytest tests/test_rust_ownership_guard.py
   tests/test_rust_prescriber.py tests/test_rust_corpus.py -q
 ```
 
-Once, before asking the owner to merge:
+Also run the tests that cover what you changed. Do not run the full suite (`./check.sh full`);
+say in the PR that you did not. When the change touches phone plans or their saved format, add:
 
 ```bash
-./check.sh full
-REQUIRE_RUST_CLI=1 .venv/bin/python -m pytest tests/test_ios_workflow.py -n 0 -q   # full leaves this out
+REQUIRE_RUST_CLI=1 .venv/bin/python -m pytest tests/test_ios_workflow.py -n 0 -q   # ./check.sh leaves this out
 ```
 
 Build the core first with
