@@ -76,14 +76,15 @@ from strength_coach import settings_profile
 from strength_coach.features import deload as deload_feature
 from strength_coach.features import vbt_calibration
 from strength_coach.prescribe import deload as prescribe_deload
+from strength_coach.prescribe import gather, rust_export, session_choice, templates
 from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import minimum_session as minimum_session_mod
-from strength_coach.prescribe import rust_export, session_choice, templates
 from strength_coach.prescribe import seed as seed_mod
 from strength_coach.prescribe.models import PrescriptionItem, SetGroup, WarmupSet
 from strength_coach.prescribe.resolver import ResolverBuildError
 from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.prescribe.top_set import BACK_OFF, TOP_SET
+from strength_coach.utils import exercises
 
 #: Re-exported from the shared seed module (issue #113 stage 3).
 SEED_MAX = seed_mod.SEED_MAX
@@ -1604,7 +1605,8 @@ def plan_review(
 ) -> Mapping[str, Any]:
     """The core's vetoes, minutes and intensities for an amended plan (`--plan-only`)."""
     settings = ResolverSettings.load(conn, for_date)
-    ramp = settings_profile.feature_settings(conn, for_date).warmup
+    config = gather.load_config_bundle()
+    ramp = settings_profile.feature_settings(conn, for_date, config=config).warmup
     output = _run_rust_process(
         settings.rust_cli_path,
         settings.rust_timeout_seconds,
@@ -1614,6 +1616,7 @@ def plan_review(
             "items": [],
             "review": rust_export.build_plan_review_facts(
                 conn, for_date=for_date, items=items,
+                config=config, taxonomy=exercises.taxonomy(),
             ),
         },
         "--plan-only",

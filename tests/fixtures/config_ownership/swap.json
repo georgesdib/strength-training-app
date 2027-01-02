@@ -1,0 +1,60 @@
+{
+ "item": {
+  "e1rm_age_days": 56,
+  "e1rm_kg": 140.6,
+  "e1rm_quality": "ok",
+  "e1rm_ref": "set:synthetic-35/1848",
+  "e1rm_source_sets": 6,
+  "effort_model": "rir",
+  "essential": true,
+  "exercise_id": "bench_press",
+  "load_basis": "external",
+  "load_kg": 117.0,
+  "order_index": 1,
+  "quality_stop": null,
+  "refs": [
+   "rust_forced_substitution",
+   "PRG-RIR-001",
+   "set:synthetic-35/1848",
+   "MOD-GAP-001"
+  ],
+  "reps_high": 5,
+  "reps_low": 3,
+  "reps_unit": "reps",
+  "rest_s": 180,
+  "rir_target": 3,
+  "rounding_increment_kg": 0.5,
+  "set_groups": [],
+  "sets": 3,
+  "substitution_for": "ssb_squat",
+  "unknown_load_reason": null,
+  "vbt": null,
+  "vbt_basis": null,
+  "velocity_target": null,
+  "warmup": [
+   {
+    "load_kg": 20.0,
+    "percent": 0.171,
+    "reps": 10
+   },
+   {
+    "load_kg": 58.5,
+    "percent": 0.5,
+    "reps": 5
+   },
+   {
+    "load_kg": 81.5,
+    "percent": 0.697,
+    "reps": 3
+   },
+   {
+    "load_kg": 99.0,
+    "percent": 0.846,
+    "reps": 2
+   }
+  ]
+ },
+ "warnings": [
+  "bench_press: e1RM is the median of 6 sets over up to 28 days"
+ ]
+}
