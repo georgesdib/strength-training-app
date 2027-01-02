@@ -3,13 +3,18 @@
 Run it from the web service's checkout, on the machine that serves the app:
 
     .venv/bin/python tools/config_timing.py data/coach.db
+    .venv/bin/python tools/config_timing.py data/coach.db --profile
+
+`--profile` also lists the slowest functions of one squat build, by name and time only.
 
 The source database is opened read-only. Builds use a temporary copy, which is deleted at the
 end. The output holds timings and error type names only, never training or health data.
 """
+import cProfile
 import datetime
 import json
 import platform
+import pstats
 import sqlite3
 import statistics
 import subprocess
@@ -24,7 +29,9 @@ from strength_coach.prescribe.resolver_settings import ResolverSettings
 from strength_coach.store import db
 
 RUNS = 3
-source = Path(sys.argv[1] if len(sys.argv) > 1 else "data/coach.db").resolve()
+arguments = [value for value in sys.argv[1:] if value != "--profile"]
+profile = "--profile" in sys.argv[1:]
+source = Path(arguments[0] if arguments else "data/coach.db").resolve()
 if not source.is_file():
     sys.exit(f"database not found: {source}")
 day = datetime.date.today().isoformat()
@@ -40,7 +47,18 @@ def show(name, samples, extra=""):
     print(f"{name:<34}{statistics.median(samples):>9.1f} ms   max {max(samples):.1f}{extra}", flush=True)
 
 
+def show_profile(stats, order, count):
+    """Print the slowest functions as `module:line(function)`, with no argument values."""
+    print(f"\nslowest by {order}\n{'calls':>9}{'own ms':>9}{'total ms':>10}  function")
+    position = {"own time": 2, "total time": 3}[order]
+    ranked = sorted(stats.stats.items(), key=lambda item: item[1][position], reverse=True)
+    for (path, line, name), (_, calls, own, total, _) in ranked[:count]:
+        where = "/".join(Path(path).parts[-2:])
+        print(f"{calls:>9}{1000 * own:>9.0f}{1000 * total:>10.0f}  {where}:{line}({name})")
+
+
 print(platform.machine(), "python", platform.python_version())
+print("code measured:", Path(engine.__file__).parents[2])
 with tempfile.TemporaryDirectory(prefix="timing-172-") as folder:
     copy = Path(folder) / "coach.db"
     origin, target = sqlite3.connect(f"file:{source}?mode=ro", uri=True), sqlite3.connect(copy)
@@ -93,5 +111,14 @@ with tempfile.TemporaryDirectory(prefix="timing-172-") as folder:
                 total.append(timed(build))
                 inside.append(sum(core))
             show(f"prescription: {kind}", total, f"   core {statistics.median(inside):.1f}{error}")
+        if profile:
+            engine.clear_prescription_cache()
+            recorder = cProfile.Profile()
+            recorder.enable()
+            engine.build_prescription(conn, for_date=day, session_type="squat", rust_seed=42)
+            recorder.disable()
+            stats = pstats.Stats(recorder)
+            show_profile(stats, "total time", 70)
+            show_profile(stats, "own time", 30)
     finally:
         conn.close()

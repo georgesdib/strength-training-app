@@ -2431,3 +2431,39 @@ def test_flag_on_volume_drop_is_not_applied():
     assert built.notes["drop"]["applied"] is False
     assert plan_requests.drop_confirmation_window(conn, FOR_DATE)["applies"] is False
     store.close()
+
+
+def test_input_hash_is_order_independent_and_tracks_document_and_assignment() -> None:
+    document = {"session": {"date": "2026-12-25", "seed": 7}, "rows": [{"a": 1, "b": 2.5}]}
+    reordered = {"rows": [{"b": 2.5, "a": 1}], "session": {"seed": 7, "date": "2026-12-25"}}
+    pairs = (("main", "squat"),)
+    base = rust_prescriber.input_hash(document, pairs)
+    assert rust_prescriber.input_hash(reordered, pairs) == base
+    assert rust_prescriber.input_hash(document, (("main", "hinge"),)) != base
+    assert rust_prescriber.input_hash({**document, "rows": []}, pairs) != base
+    with pytest.raises(ValueError):
+        rust_prescriber.input_hash({"load": float("nan")}, pairs)
+
+
+def test_history_rows_from_frame_state_types_dates_and_gaps() -> None:
+    """The bulk conversion gives the types, dates and missing values the core expects."""
+    import pandas as pd
+
+    from strength_coach.prescribe import rust_export
+
+    frame = pd.DataFrame({
+        "set_id": [1, 2], "session_id": ["s", "s"], "exercise_id": ["squat", "row"],
+        "date": pd.to_datetime(["2026-12-01", "2026-12-02"]),
+        "load_kg": [100.0, float("nan")], "load_basis": ["external", None],
+        "reps": [5, 8], "rir": [2.0, float("nan")], "is_working_set": [True, False],
+        "flags": ["a;b", ""], "stored_velocity": [0.4, float("nan")],
+        "override_velocity": [0.5, float("nan")], "rep_velocity": [None, 0.3],
+    })
+    assert rust_export._history_rows_from_frame(frame) == [
+        {"set_id": 1, "session_id": "s", "exercise_id": "squat", "date": "2026-12-01",
+         "load_kg": 100.0, "load_basis": "external", "reps": 5.0, "rir": 2.0,
+         "is_working_set": True, "flags": ["a", "b"], "velocity_mps": 0.5},
+        {"set_id": 2, "session_id": "s", "exercise_id": "row", "date": "2026-12-02",
+         "load_kg": None, "load_basis": None, "reps": 8.0, "rir": None,
+         "is_working_set": False, "flags": [], "velocity_mps": 0.3},
+    ]

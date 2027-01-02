@@ -330,7 +330,7 @@ def test_content_digest_is_pinned_for_a_mixed_frame() -> None:
         }
     )
     assert content_digest(frame) == (
-        "f7ca67b329b4c8b19d8e234860e318e18671fa05319b53cd6681012d6e54a7c1"
+        "6896b4585121a5591a9dbb95ee90a2a80e55fd2a95fcda55492be9b0650e0f10"
     )
     assert content_digest(frame.copy()) == content_digest(frame)
 
@@ -374,6 +374,42 @@ def test_content_digest_keeps_frame_schema_and_missing_kinds_distinct() -> None:
     assert content_digest(left) != content_digest(
         pd.DataFrame({"b": ["x"], "a": [1]})
     )
+
+
+def test_content_digest_keeps_bulk_encoded_scalar_types_distinct() -> None:
+    """Object columns of plain scalars are encoded in bulk; equal-looking values stay apart."""
+    import pandas as pd
+
+    columns: list[list[object]] = [
+        [1, None], [1.0, None], [True, None], ["1", None], [float("nan"), None],
+        ["NaN", None], [None, 1], [0.0, None], [-0.0, None],
+        # A single other value sends the column through the one-at-a-time encoding.
+        [1, pd.NA],
+    ]
+    digests = [
+        content_digest(pd.DataFrame({"value": pd.Series(values, dtype=object)}))
+        for values in columns
+    ]
+    assert len(set(digests)) == len(columns)
+
+
+def test_content_digest_ignores_order_and_sees_every_node_kind() -> None:
+    import datetime as dt
+
+    base = {
+        "weeks": {1: "a", 2: "b"}, "names": {"x", "y"}, "rows": [{"k": (1, 2.5)}],
+        "day": dt.date(2026, 1, 2), "missing": float("nan"),
+    }
+    reordered = {
+        "missing": float("nan"), "day": dt.date(2026, 1, 2), "rows": [{"k": [1, 2.5]}],
+        "names": {"y", "x"}, "weeks": {2: "b", 1: "a"},
+    }
+    assert content_digest(base) == content_digest(reordered)
+    for change in (
+        {"weeks": {"1": "a", "2": "b"}}, {"names": {"x"}}, {"rows": [{"k": (1, 2.0)}]},
+        {"day": dt.date(2026, 1, 3)}, {"missing": None},
+    ):
+        assert content_digest({**base, **change}) != content_digest(base)
 
 
 def test_content_digest_falls_back_for_timezone_aware_datetimes() -> None:

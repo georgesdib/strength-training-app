@@ -362,7 +362,7 @@ exercises; see [`MINIMUM-SESSION.md`](MINIMUM-SESSION.md) §3.
 
 ## 11. Fingerprint and generated snapshot
 
-prescription-input-v8 fingerprints the material inputs: date, session type, assignment, template
+prescription-input-v9 fingerprints the material inputs: date, session type, assignment, template
 and policy digests, catalogue digest, a digest of the derived stimulus ratings, resolved
 settings, resolver settings, candidate pools, beam config, evaluator version, role-quality
 config digest and the session seed. The stimulus digest moves when a taxonomy compound flag or demand level changes,

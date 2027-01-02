@@ -677,3 +677,41 @@ the two loaders produced identical parsed values for every file.
 
 These are config-loading measurements, not a full resolver benchmark; no selection or safety
 behaviour changed.
+
+## 16. Cheaper fingerprints and history loading in Rust builds (2027-01-02)
+
+**Status:** implemented; the ODROID figures below are from before the change.
+
+### 16.1 Finding
+
+On the ODROID (`development` at `d0d5e78`, real database) a prescription took 6.6–8.9 s, of
+which the Rust core took 0.5–1.6 s. Python work was the rest. A profile on synthetic history put
+about half of it in two fingerprints of data the build already held.
+
+### 16.2 Change
+
+- The snapshot's `input_hash` (audit only; nothing compares it) hashes the document with the C
+  JSON encoder and sorted keys. Recipe `rust-resolver-input-v2`.
+- `content_digest()` is now `prescription-content-v2`. Plain nodes are encoded directly, and
+  object columns of plain scalars are encoded in bulk. The flag-off resolver composes these
+  digests, so its input hash is `prescription-input-v9`.
+- The clean-set frame is built from tuples. RIR class, flags and e1RM applicability are worked
+  out once per distinct value. The exporter converts history rows by column.
+- The exposure report reads the hard-set days once instead of once per group and window.
+
+Sections 14.1 and 14.2 describe the earlier digest.
+
+### 16.3 Measurement
+
+Cloud x86-64 machine, synthetic 160-session history (8,439 sets, about 25,000 repetition
+velocities), squat, fixed seed. CPU time of the Python work alone, with the core's answer
+replayed; three alternating fresh processes, each the median of six builds:
+
+| Version | Python CPU time |
+|---|---:|
+| Before | 591, 668, 844 ms |
+| After | **349, 365, 365 ms** |
+
+Plans for all five session types were identical apart from `input_hash` and its version. Freezing
+start-up objects out of garbage collection was tried and dropped: collection is about 10 ms of a
+build. The ODROID result is pending; measure it with `tools/config_timing.py --profile`.

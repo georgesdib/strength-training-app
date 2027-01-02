@@ -613,6 +613,8 @@ def _history_row(row: Mapping[str, Any]) -> dict[str, Any]:
 
 def _frame_number(value: Any) -> float | None:
     """A nullable numeric frame cell, never NaN."""
+    if type(value) is float:
+        return None if value != value else value
     if value is None:
         return None
     try:
@@ -626,6 +628,8 @@ def _frame_text(value: Any) -> str | None:
     """A nullable text frame cell, with NaN/None read as absent."""
     if value is None:
         return None
+    if type(value) is str:
+        return value
     try:
         if math.isnan(float(value)):
             return None
@@ -640,7 +644,7 @@ def _history_rows_from_frame(frame: Any) -> list[dict[str, Any]]:
     The frame carries the same effective velocity columns and flags the
     exporter's SQL path reads; this conversion preserves the override >
     stored > per-rep precedence and turns the ingest-form flag string back
-    into the typed name list. Iterating tuples avoids the per-row mapping
+    into the typed name list. Iterating plain column lists avoids the per-row mapping
     materialisation that made a frame conversion slower than the SQL path.
     """
     if frame.empty:
@@ -652,7 +656,13 @@ def _history_rows_from_frame(frame: Any) -> list[dict[str, Any]]:
     ]
     rows: list[dict[str, Any]] = []
     append = rows.append
-    for values in frame[columns].itertuples(index=False, name=None):
+    cells = [
+        # Calendar text in bulk; iterating the column would build a Timestamp per row.
+        frame[name].to_numpy(dtype="datetime64[D]").astype(str).tolist()
+        if name == "date" else frame[name].tolist()
+        for name in columns
+    ]
+    for values in zip(*cells, strict=True):
         (
             set_id, session_id, exercise_id, date_value, load_kg,
             load_basis, reps, rir, is_working_set, raw_flags,
@@ -668,7 +678,7 @@ def _history_rows_from_frame(frame: Any) -> list[dict[str, Any]]:
             "set_id": int(set_id),
             "session_id": str(session_id),
             "exercise_id": str(exercise_id),
-            "date": str(date_value)[:10],
+            "date": date_value,
             "load_kg": _frame_number(load_kg),
             "load_basis": _frame_text(load_basis),
             "reps": _frame_number(reps),
@@ -1067,10 +1077,11 @@ def _history_document(
             0,
         ))
     ).isoformat()
+    group_id_set = set(group_ids)
     e1rm_sets = [
         row
         for row in group_rows
-        if row["exercise_id"] in group_ids
+        if row["exercise_id"] in group_id_set
         and row["is_working_set"]
         and row["date"] >= window_start
     ]
@@ -1103,10 +1114,11 @@ def _history_document(
             )
     load_sets = [row for row in group_rows if row["set_id"] in load_ids]
     lift_sets = [row for row in group_rows if row["set_id"] in lift_ids]
+    family_member_set = set(family_members)
     vbt_sets = [
         row
         for row in group_rows
-        if row["exercise_id"] in family_members
+        if row["exercise_id"] in family_member_set
         and row["is_working_set"]
         and row["velocity_mps"] is not None
         and row["velocity_mps"] > 0

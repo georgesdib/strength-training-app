@@ -27,6 +27,7 @@ indicates otherwise. That is an assumption, and it is the least consequential on
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 # DEC-RIR-01: this value labels a warm-up, not an effort level.
 WARMUP_RIR: int = 6
@@ -114,7 +115,12 @@ def classify(value: int | float | None) -> RirReading:
         return RirReading(None, "missing", False, "missing")
     if numeric != numeric:  # NaN
         return RirReading(None, "missing", False, "missing")
+    return _classify_number(numeric)
 
+
+@lru_cache(maxsize=256)
+def _classify_number(numeric: float) -> RirReading:
+    """The reading for one number; a history holds few distinct RIR values."""
     rounded = int(round(numeric))
     if rounded == WARMUP_RIR:
         # DEC-RIR-01. Warm-up, not effort.

@@ -23,31 +23,43 @@ import hashlib
 import json
 import math
 import struct
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import fields, is_dataclass
 from decimal import Decimal
 from json.encoder import encode_basestring_ascii
 from pathlib import PurePath
+from types import MappingProxyType
 from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 from pandas.util import hash_pandas_object
 
-CONTENT_DIGEST_VERSION = "prescription-content-v1"
+CONTENT_DIGEST_VERSION = "prescription-content-v2"
+
+#: Exact types checked before the slower `Mapping` ABC test; documents are built from these.
+_MAPPING_TYPES = (dict, MappingProxyType)
+
+#: Object-column values the C encoder writes unambiguously: `None`, booleans, integers, floats
+#: (including `NaN`) and strings each have a distinct JSON form.
+_JSON_SCALARS = frozenset({type(None), bool, int, float, str})
 
 
 class _CanonicalFastPathMiss(Exception):
     """The value needs the general canonicaliser (not a plain JSON-like tree)."""
 
 
-def _plain_canonical_json(value: Any) -> str:
+def _plain_canonical_json(
+    value: Any, other: Callable[[Any], str] | None = None,
+) -> str:
     """Canonical JSON for the plain JSON-like subset of `canonical`.
 
     Byte-identical to `canonical_json`'s general `canonical()` + `json.dumps`
     path for None, exact bool/int/str, finite floats other than negative zero,
     mappings with exact string keys, and lists/tuples. Anything else raises
-    `_CanonicalFastPathMiss` so the caller runs the general path unchanged.
+    `_CanonicalFastPathMiss` so the caller runs the general path unchanged,
+    unless `other` is given: it then encodes that one node, and the rest of
+    the tree stays on this path.
     """
     value_type = type(value)
     if value is None:
@@ -62,23 +74,29 @@ def _plain_canonical_json(value: Any) -> str:
         if not math.isfinite(value) or (
             value == 0.0 and math.copysign(1.0, value) < 0.0
         ):
+            if other is not None:
+                return other(value)
             raise _CanonicalFastPathMiss
         return repr(value)
-    if isinstance(value, Mapping):
+    if value_type in _MAPPING_TYPES or isinstance(value, Mapping):
         keyed: list[tuple[str, Any]] = []
         for key, item in value.items():
             if type(key) is not str:
+                if other is not None:
+                    return other(value)
                 raise _CanonicalFastPathMiss
             keyed.append((encode_basestring_ascii(key), item))
         keyed.sort(key=lambda entry: entry[0])
         body = ",".join(
-            "[" + key_text + "," + _plain_canonical_json(item) + "]"
+            "[" + key_text + "," + _plain_canonical_json(item, other) + "]"
             for key_text, item in keyed
         )
         return '{"__type__":"mapping","items":[' + body + "]}"
     if value_type in (list, tuple):
-        body = ",".join(_plain_canonical_json(item) for item in value)
+        body = ",".join([_plain_canonical_json(item, other) for item in value])
         return '{"__type__":"sequence","items":[' + body + "]}"
+    if other is not None:
+        return other(value)
     raise _CanonicalFastPathMiss
 
 
@@ -229,58 +247,60 @@ def content_digest(value: Any, *, path: str = "input") -> str:
     Unlike `canonical_digest`, this is not a digest of the canonical JSON body. It is a
     versioned content identity and its algorithm may change with CONTENT_DIGEST_VERSION.
     """
-    body = json.dumps(
-        {
-            "version": CONTENT_DIGEST_VERSION,
-            "value": _content_tree(value, path=path),
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
+    body = (
+        '{"value":' + _content_json(value, path=path)
+        + ',"version":' + encode_basestring_ascii(CONTENT_DIGEST_VERSION) + "}"
     )
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
-def _content_tree(value: Any, *, path: str) -> Any:
-    """Canonical-like tree in which a DataFrame becomes its content digest."""
-    if isinstance(value, pd.DataFrame):
-        return {
-            "__type__": "dataframe_digest",
-            "digest": _frame_content_digest(value, path=path),
-        }
-    if isinstance(value, Mapping):
-        items = [
-            [
-                _content_tree(key, path=f"{path}.key"),
-                _content_tree(item, path=f"{path}.{key}"),
-            ]
-            for key, item in value.items()
-        ]
-        items.sort(key=lambda pair: json.dumps(pair[0], sort_keys=True))
-        return {"__type__": "mapping", "items": items}
-    if isinstance(value, (list, tuple)):
-        return {
-            "__type__": "sequence",
-            "items": [
-                _content_tree(item, path=f"{path}[{index}]")
-                for index, item in enumerate(value)
-            ],
-        }
-    if isinstance(value, (set, frozenset)):
-        items = [_content_tree(item, path=f"{path}[]") for item in value]
-        items.sort(key=lambda item: json.dumps(item, sort_keys=True))
-        return {"__type__": "set", "items": items}
-    if is_dataclass(value) and not isinstance(value, type):
-        return {
-            "__type__": f"{type(value).__module__}.{type(value).__qualname__}",
-            "fields": {
-                field.name: _content_tree(
-                    getattr(value, field.name), path=f"{path}.{field.name}"
-                )
-                for field in fields(value)
-            },
-        }
-    return canonical(value, path=path)
+def _content_json(value: Any, *, path: str) -> str:
+    """Canonical JSON in which a DataFrame is replaced by its content digest.
+
+    Plain nodes are written directly. Only the nodes that encoder cannot describe (frames,
+    dataclasses, sets, non-string keys, dates, tagged floats) are handled one by one here, so a
+    single such leaf no longer puts the whole document on the slow path.
+    """
+    def encode(item: Any) -> str:
+        return _plain_canonical_json(item, special)
+
+    def special(item: Any) -> str:
+        if isinstance(item, pd.DataFrame):
+            return (
+                '{"__type__":"dataframe_digest","digest":"'
+                + _frame_content_digest(item, path=path) + '"}'
+            )
+        if isinstance(item, Mapping):
+            pairs = sorted(
+                ((encode(key), encode(entry)) for key, entry in item.items()),
+                key=lambda pair: pair[0],
+            )
+            body = ",".join("[" + key + "," + entry + "]" for key, entry in pairs)
+            return '{"__type__":"mapping","items":[' + body + "]}"
+        if isinstance(item, (list, tuple)):
+            return (
+                '{"__type__":"sequence","items":['
+                + ",".join([encode(entry) for entry in item]) + "]}"
+            )
+        if isinstance(item, (set, frozenset)):
+            return (
+                '{"__type__":"set","items":['
+                + ",".join(sorted(encode(entry) for entry in item)) + "]}"
+            )
+        if is_dataclass(item) and not isinstance(item, type):
+            name = f"{type(item).__module__}.{type(item).__qualname__}"
+            body = ",".join(
+                encode_basestring_ascii(field) + ":" + encode(getattr(item, field))
+                for field in sorted(entry.name for entry in fields(item))
+            )
+            return (
+                '{"__type__":' + encode_basestring_ascii(name) + ',"fields":{' + body + "}}"
+            )
+        return json.dumps(
+            canonical(item, path=path), sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+
+    return encode(value)
 
 
 def _frame_content_digest(frame: pd.DataFrame, *, path: str) -> str:
@@ -393,7 +413,14 @@ def _string_values_digest(series: pd.Series, *, path: str) -> str:
 
 
 def _object_values_digest(values: list[Any], *, path: str) -> str:
-    """Hash an object column through the canonical leaf encoding, one value at a time."""
+    """Hash an object column, in bulk when it holds only plain scalars.
+
+    Any other value (`pd.NA`, `NaT`, bytes, dates) sends the column through the type-tagged leaf
+    encoding one value at a time.
+    """
+    values = [value.item() if isinstance(value, np.generic) else value for value in values]
+    if _JSON_SCALARS.issuperset(map(type, values)):
+        return hashlib.sha256(b"json\0" + json.dumps(values).encode("ascii")).hexdigest()
     digest = hashlib.sha256()
     for index, value in enumerate(values):
         payload = _object_value_payload(value, path=f"{path}[{index}]")

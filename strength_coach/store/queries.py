@@ -20,6 +20,7 @@ import json
 from collections.abc import Iterable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 from typing import Any, cast
 
 import pandas as pd
@@ -264,11 +265,13 @@ def _clean_sets_query(
         sql += " AND " + " AND ".join(clauses)
     sql += " ORDER BY s.occurred_on, s.set_id"
 
-    rows = [dict(row) for row in conn.execute(sql, params)]
+    cursor = conn.execute(sql, params)
+    names = [column[0] for column in cursor.description]
+    rows = [tuple(row) for row in cursor]
     if not rows:
         return pd.DataFrame(columns=list(_SET_COLUMNS.values()) + ["rir_class", "total_load_kg"])
 
-    frame = pd.DataFrame(rows).rename(columns=_SET_COLUMNS)
+    frame = pd.DataFrame(rows, columns=names).rename(columns=_SET_COLUMNS)
     frame["date"] = pd.to_datetime(frame["date"])
     frame["set_id"] = frame["set_id"].astype(int)
     frame["is_working_set"] = frame["is_working_set"].astype(bool)
@@ -982,6 +985,7 @@ def sessions(conn, *, start: str | None = None, end: str | None = None,
     return frame
 
 
+@lru_cache(maxsize=1024)
 def _flags_to_ingest_form(raw: str) -> str:
     """JSON list in the column -> the ";"-joined form the ingest layer emits."""
     try:

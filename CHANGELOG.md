@@ -10,6 +10,11 @@
 
 ### Changed
 
+- **Prescriptions build faster.** Python work in a Rust-mode build falls by about 45 %
+  on synthetic history, from cheaper fingerprints and history loading. Plans are
+  unchanged; stored input hashes use new recipe versions
+  (`docs/technical/architecture/PERFORMANCE-PROFILE.md` §16).
+
 - **The Rust resolver is on by default** (`rust_resolver.enabled: true`). A
   profile that never set it now prescribes in the Rust core, which needs a built
   `resolver-cli`; a stored `false` is kept. Off selects the Python resolver

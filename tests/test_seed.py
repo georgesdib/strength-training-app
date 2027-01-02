@@ -55,7 +55,7 @@ def test_fingerprint_includes_seed_and_version() -> None:
         resolver_settings={},
         candidate_pools={"squat_main": ("ssb_squat",)},
     )
-    assert resolver.PRESCRIPTION_INPUT_FINGERPRINT_VERSION == "prescription-input-v8"
+    assert resolver.PRESCRIPTION_INPUT_FINGERPRINT_VERSION == "prescription-input-v9"
     assert resolver.prescription_input_fingerprint(
         **common, seed=42
     ) != resolver.prescription_input_fingerprint(**common, seed=43)

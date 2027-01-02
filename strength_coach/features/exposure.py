@@ -15,6 +15,7 @@ Definitions:
 from __future__ import annotations
 
 import datetime as dt
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -296,8 +297,13 @@ def compute(
     if not frame.empty:
         frame = frame[frame["is_working_set"]].copy()
 
-    acute_hard = _count(frame, acute_start, acute_end, cfg)
-    chronic_hard = _count(frame, chronic_start, chronic_end, cfg)
+    # The day of each hard set, read once: the totals and every group count from it.
+    hard = _hard(frame, cfg)
+    hard_days = _dates(hard) if not hard.empty else pd.Series(dtype=object)
+    acute_days = (hard_days >= acute_start) & (hard_days <= acute_end)
+    chronic_days = (hard_days >= chronic_start) & (hard_days <= chronic_end)
+    acute_hard = int(acute_days.sum())
+    chronic_hard = int(chronic_days.sum())
     sessions = _sessions_in(frame, chronic_start, chronic_end)
     coverage = _coverage_in(frame, chronic_start, chronic_end)
 
@@ -349,15 +355,17 @@ def compute(
     entities = exercises.taxonomy().entities
     groups: list[GroupExposure] = []
     if not frame.empty:
-        frame = frame.assign(
-            group=[
-                _group_for(value, entities, volume_keys)
-                for value in frame["exercise_id"]
-            ]
+        group_of = {
+            value: _group_for(value, entities, volume_keys)
+            for value in frame["exercise_id"].unique()
+        }
+        acute_by_group = Counter(group_of[value] for value in hard["exercise_id"][acute_days])
+        chronic_by_group = Counter(
+            group_of[value] for value in hard["exercise_id"][chronic_days]
         )
-        for group, part in frame.groupby("group", sort=True):
-            acute_group = _count(part, acute_start, acute_end, cfg)
-            chronic_group = _count(part, chronic_start, chronic_end, cfg)
+        for group in sorted(set(group_of.values())):
+            acute_group = acute_by_group[group]
+            chronic_group = chronic_by_group[group]
             group_ratio = _ratio(acute_group, chronic_group, cfg)
             if group_ratio is None:
                 group_signal = "unknown"

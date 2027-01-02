@@ -45,9 +45,12 @@ def add_e1rm_inputs(
     """
     out = frame.copy()
     taxonomy = entities if entities is not None else exercises.taxonomy().entities
-    out["e1rm_applicable"] = out["exercise_id"].map(
-        lambda e: e1rm_applicable(dict(taxonomy.get(str(e), {})))
-    )
+    # Decided once per exercise; a history repeats each lift hundreds of times.
+    applicable = {
+        exercise_id: e1rm_applicable(dict(taxonomy.get(str(exercise_id), {})))
+        for exercise_id in out["exercise_id"].unique()
+    }
+    out["e1rm_applicable"] = [applicable[value] for value in out["exercise_id"]]
     implied_total = out["load_basis"].isin(["external", "bodyweight_total", "added"])
     out["e1rm_load_kg"] = out["total_load_kg"].where(implied_total, out["load_kg"])
     return out
