@@ -1121,6 +1121,6 @@ app/watch/offline/amend consume it unchanged:
   toolchain, builds `rust/target/release/resolver-cli`, and sets
   `REQUIRE_RUST_CLI=1` before pytest (applied in PR #92), so a missing
   binary fails instead of skipping on that runner. For `development`
-  generally, the gate remains local: run `./check.sh full` before
-  merge. A green CI that never exercised export → CLI → conversion
+  generally, the check remains local: run `./check.sh` and the tests
+  that cover the change; `./check.sh full` is optional. A green CI that never exercised export → CLI → conversion
   proves nothing about the flag-on path.
