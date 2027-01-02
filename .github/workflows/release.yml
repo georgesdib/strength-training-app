@@ -21,7 +21,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   optional-tests:
-    name: Optional integration, regression and slow tests
+    name: Optional integration, regression, slow and phone workflow tests
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -60,6 +60,12 @@ jobs:
         env:
           REQUIRE_RUST_CLI: "1"
         run: pytest -m "integration or regression or slow" --dist loadfile
+
+      - name: Phone workflow tests, one at a time
+        # CI leaves this file out: it starts real servers and times out under xdist.
+        env:
+          REQUIRE_RUST_CLI: "1"
+        run: pytest tests/test_ios_workflow.py -n 0
 
   publish:
     name: Publish GitHub Release
