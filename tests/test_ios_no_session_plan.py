@@ -14,11 +14,14 @@ import urllib.request
 import uuid
 
 from conftest import make_training, serving
+from test_rust_prescriber import RUST_CLI, requires_cli
 
 from strength_coach import settings_profile
 from strength_coach.store import db, importer, ios_devices, ios_workflow, repositories
 from strength_coach.web import ios_plan_worker
 from strength_coach.web.server import create_server
+
+pytestmark = requires_cli
 
 BLOCKED = (
     "squat", "hinge", "horizontal_push", "horizontal_pull",
@@ -48,7 +51,12 @@ def _seed(path, *, max_session_minutes=60):
             max_session_minutes=max_session_minutes
         )
         settings_profile.save(
-            store.connection, set_values={"resolver.enabled": True},
+            store.connection,
+            set_values={
+                "resolver.enabled": True,
+                "rust_resolver.enabled": True,
+                "rust_resolver.cli_path": str(RUST_CLI),
+            },
             resolver_enable_confirmed=True, effective_from=today,
         )
         # Every main lift is blocked, so the scheduler cannot offer any family.
@@ -94,10 +102,13 @@ def test_worker_builds_an_accessory_fallback_when_no_session_is_available(tmp_pa
 
     with db.Store(path) as store:
         row = store.connection.execute(
-            "SELECT status, session_type, plan_json FROM ios_issued_plan"
+            "SELECT status, session_type, plan_json, load_catalogue_json "
+            "FROM ios_issued_plan"
         ).fetchone()
     assert row["status"] == "ready"
     assert row["session_type"] == "accessory"
+    # The phone needs the table to show loads for an offline swap or addition.
+    assert json.loads(row["load_catalogue_json"])["exercises"]
     plan = json.loads(row["plan_json"])
     assert plan["session_type"] == "accessory"
     assert plan["notes"]["injury_modified"]["fallback"] == "accessory_only"
