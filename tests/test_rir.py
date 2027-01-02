@@ -7,6 +7,7 @@ DEC-RIR-01: the athlete confirmed `RIR = 6` marks a WARM-UP set. That is stronge
 import pytest
 import yaml
 
+from strength_coach import settings_profile
 from strength_coach.domain import rir
 from strength_coach.utils import paths
 
@@ -91,6 +92,18 @@ def test_override_mechanism_still_works(monkeypatch):
     assert rir.target_for("bench_press") == (2, 3)
 
 
+def test_the_resolved_band_replaces_the_default_but_not_a_per_lift_window(monkeypatch):
+    assert rir.target_for("bench_press", (1, 2)) == (1, 2)
+    monkeypatch.setitem(rir.PER_EXERCISE_RIR_TARGET, "trap_bar_deadlift", (3, 4))
+    assert rir.target_for("trap_bar_deadlift", (1, 2)) == (3, 4)
+
+
+@pytest.mark.parametrize("band", [(3, 2), (0, 5), (2, 6)])
+def test_a_band_outside_the_allowed_window_is_rejected(band):
+    with pytest.raises(ValueError, match="vbt.target_rir"):
+        rir.require_target_band(*band)
+
+
 def test_zero_is_legal_but_still_suspect():
     """DEC-RIR-06: RIR 0 is inside the window, so it is not a violation; it stays suspect."""
     assert rir.within_window(0, *rir.ALLOWED_RIR_WINDOW)
@@ -118,11 +131,23 @@ def test_rule_document_and_code_agree():
     # The rule allows RIR 1-4 (DEC-RIR-02); the *target* band stays narrower (2-3) and is what
     # VBT calibration accepts as a clean set.
     assert tuple(params["default_rir"].values()) == rir.ALLOWED_RIR_WINDOW
-    assert rir.DEFAULT_RIR_TARGET == (2, 3)
-    assert rir.ALLOWED_RIR_WINDOW[0] <= rir.DEFAULT_RIR_TARGET[0]
-    assert rir.ALLOWED_RIR_WINDOW[1] >= rir.DEFAULT_RIR_TARGET[1]
+    assert rir.committed_target() == (2, 3)
+    assert rir.ALLOWED_RIR_WINDOW[0] <= rir.committed_target()[0]
+    assert rir.ALLOWED_RIR_WINDOW[1] >= rir.committed_target()[1]
     # The YAML override map and the code override map must be the same set of lifts.
     assert set(params.get("per_exercise_rir") or {}) == set(rir.PER_EXERCISE_RIR_TARGET)
     for exercise_id, window in (params.get("per_exercise_rir") or {}).items():
         assert tuple(window.values()) == rir.target_for(exercise_id)
     assert params["warmup_rir_value"] == rir.WARMUP_RIR
+
+
+def test_a_saved_override_reaches_the_calibration_and_a_bad_band_is_refused():
+    values = settings_profile.resolved_registry(
+        {"vbt.target_rir_low": 1, "vbt.target_rir_high": 2}
+    )
+    params = settings_profile._vbt_settings(values).calibration_params()
+    assert params.target_band == (1, 2)
+    with pytest.raises(ValueError, match="vbt.target_rir"):
+        settings_profile._vbt_settings(
+            settings_profile.resolved_registry({"vbt.target_rir_low": 4})
+        )

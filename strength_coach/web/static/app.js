@@ -2426,6 +2426,8 @@ function volumePanelHtml(panel, label = "Weekly volume") {
     "<p class='muted'>" + fmt(panel.completed, 1) + " completed before this session · " +
     fmt(panel.remaining, 1) + " remaining · sessions " + panel.sessions_done + "/" +
     panel.sessions_target + " · high band " + fmt(panel.band?.high, 1) + ".</p>" +
+    "<p class='muted'>Sets per muscle or movement group this week. Done = trained before this session; " +
+    "After = once this session is complete; Target = the weekly goal.</p>" +
     warn + (groups ? "<div class='table-scroll'><table><thead><tr><th>Group</th><th>Done</th><th>After</th><th>Target</th><th>Remaining</th></tr></thead><tbody>" + groups + "</tbody></table></div>" : "") +
     "</div>";
 }
@@ -2632,8 +2634,7 @@ function renderPrescription(p, options = {}) {
       pendingRatings.map((item) => '<code>' + esc(item) + '</code>').join(', ') +
       ' in Settings → Resolver preview, then rebuild. Start is blocked until then.</div>'
     : "";
-  const volumeBox = p.notes?.volume_budget?.enabled
-    ? volumePanelHtml(p.notes?.volume_panel) : "";
+  const volumeBox = p.notes?.volume_panel ? volumePanelHtml(p.notes.volume_panel) : "";
   const comp = p.notes?.compensation || {};
   const compSelected = comp.status === "refused" ? comp.selection?.selected : null;
   const compBox = compSelected
@@ -3515,7 +3516,7 @@ function renderStateForms(data) {
     : "<p class='empty'>no declared breaks; untrained weeks are already skipped</p>";
   // Each panel declares the Athlete sub-page it belongs to, so the split stays explicit as
   // panels are added rather than depending on their order in this template.
-  // Volume-budget profile keys only shape the Python resolver; label them
+  // These volume-budget profile keys only shape the Python resolver; label them
   // unconditionally so the scope is clear whichever resolver is enabled.
   const budgetScope = " (Python resolver only)";
   const formsHost = document.createElement("div");
@@ -3523,7 +3524,7 @@ function renderStateForms(data) {
     <div class="panel" data-state-section="profile"><div class="panel-head"><h2>Edit profile</h2><span class="muted">appends a new version</span></div>
       <form id="profile-form" class="grid-fields">
         ${profileField("competition_date", "Competition date", p.competition_date, "date")}
-        ${profileField("sessions_per_week_target", "Sessions/week" + budgetScope, p.sessions_per_week_target, "number")}
+        ${profileField("sessions_per_week_target", "Sessions/week (weekly volume panel)", p.sessions_per_week_target, "number")}
         <label>Max session minutes
           <input data-profile="max_session_minutes" type="number" min="1" required
             value="${esc(p.max_session_minutes ?? "")}">
@@ -4347,8 +4348,7 @@ function renderProgramme(entries, fromCache = false) {
        @ ${fmt(item.load_kg)} kg, ${effort}${tag}${rtag}</li>`;
     }).join("");
     const vp = entry.prescription.notes?.volume_panel;
-    const budgetOn = entry.prescription.notes?.volume_budget?.enabled;
-    const volumeTag = budgetOn && vp
+    const volumeTag = vp
       ? `<div class="muted">week ${fmt(vp.after, 1)}/${fmt(vp.target, 1)} sets · ${fmt(vp.remaining, 1)} remaining</div>`
       : "";
     const warn = entry.prescription.warnings.length

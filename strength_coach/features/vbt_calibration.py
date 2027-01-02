@@ -75,6 +75,15 @@ class CalibrationParams:
     outlier_min_group: int = 5
     outlier_passes: int = 2
     pooled_min_sets_per_rep: int = 3
+    # The RIR band a target is labelled with (`vbt.target_rir_low/high`). Not in `as_dict`:
+    # each target already records its band, and adding it there would move calibration ids.
+    target_rir_low: int = field(default_factory=lambda: rir_mod.committed_target()[0])
+    target_rir_high: int = field(default_factory=lambda: rir_mod.committed_target()[1])
+
+    @property
+    def target_band(self) -> tuple[int, int]:
+        """The default target band; a per-exercise override still wins."""
+        return (self.target_rir_low, self.target_rir_high)
 
     def as_dict(self) -> dict:
         return {
@@ -218,7 +227,7 @@ def _frame_digest(
         )
     ).encode()
     material = (
-        repr(columns).encode() + values + repr(params.as_dict()).encode() + families
+        repr(columns).encode() + values + repr((params.as_dict(), params.target_band)).encode() + families
     )
     return hashlib.sha256(METHOD_VERSION.encode() + material).hexdigest()
 
@@ -400,7 +409,7 @@ def _calibrate_uncached(
                 exercise_id=str(exercise_id),
                 rep=rep,
                 pooled=pooled,
-                rir_band=rir_mod.target_for(str(exercise_id)),
+                rir_band=rir_mod.target_for(str(exercise_id), params.target_band),
                 vbt_family=family_of.get(str(exercise_id)),
                 params=params,
             )
@@ -421,7 +430,7 @@ def _target_from_group(
     params: CalibrationParams,
     vbt_family: str | None = None,
 ) -> CalibrationTarget | None:
-    band = rir_mod.target_for(exercise_id)
+    band = rir_mod.target_for(exercise_id, params.target_band)
     # The target is labelled with `band`; its flat fallback must describe that effort. The
     # regression may use the wider fit band, but a median of maximal and easier sets is not a
     # 2-3 RIR target. When the group has no set in the band there is nothing better to draw

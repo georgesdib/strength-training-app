@@ -242,7 +242,7 @@ from typing import Any
 import pandas as pd
 
 from strength_coach import settings_profile
-from strength_coach.domain.athlete_state import SUITABILITY_DEFAULTS
+from strength_coach.domain.athlete_state import suitability_defaults
 from strength_coach.domain.rir import require_working_rir
 from strength_coach.domain.rir import target_for as rir_target_for
 from strength_coach.features import (
@@ -751,6 +751,7 @@ def _vbt_policy_document(
 ) -> dict[str, Any]:
     """The resolved VBT policy, with family/target-RIR facts for `exercise_ids`."""
     ids = sorted(exercise_ids)
+    target_band = (int(vbt.target_rir_low), int(vbt.target_rir_high))
     return {
         "window_days": int(vbt.window_days),
         "min_sets_lift": int(vbt.min_sets_lift),
@@ -778,10 +779,10 @@ def _vbt_policy_document(
         "target_rir_by_exercise": {
             exercise_id: {
                 "min": _working_rir(
-                    rir_target_for(exercise_id)[0], "vbt target_rir min"
+                    rir_target_for(exercise_id, target_band)[0], "vbt target_rir min"
                 ),
                 "max": _working_rir(
-                    rir_target_for(exercise_id)[1], "vbt target_rir max"
+                    rir_target_for(exercise_id, target_band)[1], "vbt target_rir max"
                 ),
             }
             for exercise_id in ids
@@ -1944,6 +1945,7 @@ def build_read_only_context_document(
     safety = _safety_document(
         conn,
         for_date=for_date,
+        settings_defaults=view.config.settings_defaults,
         injury_config=injury_config,
         registry=registry,
         thresholds=thresholds,
@@ -2075,6 +2077,7 @@ def build_schedule_document(
         "safety": _safety_document(
             conn,
             for_date=for_date,
+            settings_defaults=view.config.settings_defaults,
             injury_config=_resolved_injury_config(view),
             registry=registry,
             thresholds=thresholds,
@@ -2425,7 +2428,7 @@ def build_plan_review_facts(
             _constraint_record(row) for row in conn.execute(_CONSTRAINT_QUERY)
         ],
         "suitability_rows": ratings,
-        "suitability_defaults": dict(SUITABILITY_DEFAULTS),
+        "suitability_defaults": suitability_defaults(config.settings_defaults),
         "set_seconds": int(minimum.set_seconds),
         "warmup_set_seconds": int(minimum.warmup_set_seconds),
         "plan_items": [plan_item(item) for item in items],
@@ -2442,6 +2445,7 @@ def _safety_document(
     candidates: list[str],
     taxonomy: Mapping[str, Any],
     deload_lookback_days: int,
+    settings_defaults: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """Raw safety rows + resolved safety policy (schema v19, #98 PR 2).
 
@@ -2657,7 +2661,7 @@ def _safety_document(
                 float(thresholds.back_flare_erector_added_kg)
             ),
         },
-        "suitability_defaults": dict(SUITABILITY_DEFAULTS),
+        "suitability_defaults": suitability_defaults(settings_defaults),
         "athlete_state_recorded": bool(
             queries.athlete_constraints(conn, as_of=for_date)
             or queries.exercise_suitability(conn, as_of=for_date)
@@ -3385,6 +3389,7 @@ def build_document(
         "safety": _safety_document(
             conn,
             for_date=for_date,
+            settings_defaults=view.config.settings_defaults,
             injury_config=injury_config,
             registry=registry,
             thresholds=thresholds,
@@ -3568,6 +3573,7 @@ def _catalogue_document(
     safety = _safety_document(
         conn,
         for_date=for_date,
+        settings_defaults=view.config.settings_defaults,
         injury_config=injury_config,
         registry=registry,
         thresholds=thresholds,

@@ -96,6 +96,7 @@ def load_config_bundle() -> ConfigBundle:
         injury_preference=_read("injury_preference"),
         selection=_read("selection"),
         patterns=_read("patterns"),
+        settings_defaults=_read("settings_defaults"),
         schemes=_read("schemes"),
         exposure_ratio=_optional("exposure"),
         session_types=_read_text("session_types"),

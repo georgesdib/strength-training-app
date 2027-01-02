@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from strength_coach.domain import rir as rir_mod
 from strength_coach.features import vbt_analysis, vbt_calibration
 
 _DEFAULT_CALIBRATION = vbt_calibration.CalibrationParams()
@@ -38,6 +39,8 @@ class VbtSettings:
     outlier_passes: int = _DEFAULT_CALIBRATION.outlier_passes
     pooled_min_sets_per_rep: int = _DEFAULT_CALIBRATION.pooled_min_sets_per_rep
     min_distinct_reps: int = _DEFAULT_CALIBRATION.min_distinct_reps
+    target_rir_low: int = _DEFAULT_CALIBRATION.target_rir_low
+    target_rir_high: int = _DEFAULT_CALIBRATION.target_rir_high
     # Lifts whose velocity signal is not trustworthy enough to prescribe from
     # (docs/technical/features/VBT-EVIDENCE.md). Empty by default: the owner rejected
     # the earlier hex-bar exclusion.
@@ -65,6 +68,7 @@ class VbtSettings:
             raise ValueError("vbt.reps_min must be positive and not exceed vbt.reps_max")
         if not 0 <= self.fit_rir_low <= self.fit_rir_high <= 5:
             raise ValueError("vbt fit RIR band must lie inside the working scale 0..5")
+        rir_mod.require_target_band(self.target_rir_low, self.target_rir_high)
         if self.outlier_k <= 0 or self.outlier_min_group < 1 or self.outlier_passes < 0:
             raise ValueError("VBT outlier policy must be positive (passes may be 0)")
         if self.pooled_min_sets_per_rep < 1 or self.min_distinct_reps < 1:
@@ -87,6 +91,8 @@ class VbtSettings:
             outlier_passes=self.outlier_passes,
             pooled_min_sets_per_rep=self.pooled_min_sets_per_rep,
             min_distinct_reps=self.min_distinct_reps,
+            target_rir_low=self.target_rir_low,
+            target_rir_high=self.target_rir_high,
         )
 
     def policy(self) -> dict[str, Any]:

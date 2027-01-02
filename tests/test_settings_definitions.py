@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from strength_coach import settings_registry
+from strength_coach import settings_profile, settings_registry
 
 FIXTURE = Path(__file__).parent / "fixtures" / "settings_registry_definitions.json"
 
@@ -40,3 +40,16 @@ def test_a_definition_whose_default_is_missing_names_the_key() -> None:
 
     with pytest.raises(ValueError, match="warmup.enabled"):
         settings_registry._definition(entry, {"warmup.v1.yaml": "warmup"}, {})
+
+
+def test_every_default_is_the_value_in_use():
+    in_use = settings_profile.resolved_registry({})
+    assert set(in_use) == set(settings_registry.BY_KEY)
+    wrong = {
+        setting.key: (settings_registry.default_for(setting), in_use[setting.key])
+        for setting in settings_registry.SETTINGS
+        if not (
+            settings_registry.default_for(setting) == setting.default == in_use[setting.key]
+        )
+    }
+    assert wrong == {}

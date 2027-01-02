@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from strength_coach.utils import config_io
+
 CONSTRAINT_KINDS = ("injury", "contraindication", "mobility", "asymmetry")
 CONSTRAINT_KIND_LABELS = {
     "injury": "Injury",
@@ -26,19 +28,40 @@ SEVERITY_LABELS = {
 }
 
 
-SUITABILITY_DEFAULTS = {"can_do": True, "will_do": True, "feels_bad": False}
+SUITABILITY_KEYS = ("can_do", "will_do", "feels_bad")
+
+
+def suitability_defaults(document: Mapping[str, Any] | None = None) -> dict[str, bool]:
+    """What a blank answer means, from `settings-defaults.v1.yaml` `suitability_defaults`.
+
+    `document` is that file already parsed, for a build that was handed its config; without
+    it the committed file is read.
+    """
+    if document is None:
+        document, _source = config_io.load_yaml("settings_defaults")
+    block = (document or {}).get("suitability_defaults")
+    if (
+        not isinstance(block, Mapping)
+        or set(block) != set(SUITABILITY_KEYS)
+        or not all(isinstance(value, bool) for value in block.values())
+    ):
+        raise ValueError(
+            "settings-defaults.v1.yaml suitability_defaults must give true or false for "
+            + ", ".join(SUITABILITY_KEYS)
+        )
+    return {key: block[key] for key in SUITABILITY_KEYS}
 
 
 def suitability_values(rating: Mapping[str, Any] | None) -> dict[str, bool]:
     """Suitability flags with the athlete-facing defaults for absent fields.
 
     A missing rating is not a rating: callers must keep the unrated branch distinct. Once a
-    rating row exists, an absent can_do means yes, an absent will_do (won't-do false) means
-    yes, and an absent feels_bad means no. Explicit null is treated as absent.
+    rating row exists, an absent answer takes the configured default. Explicit null is treated
+    as absent.
     """
     raw = rating or {}
     out: dict[str, bool] = {}
-    for key, default in SUITABILITY_DEFAULTS.items():
+    for key, default in suitability_defaults().items():
         value = raw.get(key)
         out[key] = default if value is None else bool(value)
     return out

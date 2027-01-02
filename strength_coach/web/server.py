@@ -6262,6 +6262,7 @@ class Handler(BaseHTTPRequestHandler):
                 "source": "profile" if state.get("profile_id") is not None
                 else drop.get("source"),
             }
+        defaults = settings_registry.snapshot()
         return {
             "llm": describe(),
             "llm_config_path": str(config_path()),
@@ -6273,7 +6274,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "key": setting.key, "group": setting.group,
                     "label": setting.label, "kind": setting.kind,
-                    "default": settings_registry.default_for(setting), "source": setting.source,
+                    "default": settings_registry.default_for(setting, defaults), "source": setting.source,
                     "classification": setting.classification,
                     "description": setting.description,
                     "minimum": setting.minimum, "maximum": setting.maximum,
@@ -8746,8 +8747,8 @@ class Handler(BaseHTTPRequestHandler):
                 "fit_rir_low": params.fit_rir_low,
                 "fit_rir_high": params.fit_rir_high,
                 "min_fit_r2": vbt_calibration.MIN_FIT_R2,
-                "default_rir_low": rir_mod.DEFAULT_RIR_TARGET[0],
-                "default_rir_high": rir_mod.DEFAULT_RIR_TARGET[1],
+                "default_rir_low": settings.target_rir_low,
+                "default_rir_high": settings.target_rir_high,
                 "per_exercise_rir": {
                     key: list(value)
                     for key, value in rir_mod.PER_EXERCISE_RIR_TARGET.items()

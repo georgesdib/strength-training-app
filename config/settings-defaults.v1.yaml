@@ -35,6 +35,11 @@ defaults:
   vbt.pooled_min_sets_per_rep: 3
   vbt.min_distinct_reps: 2
   vbt.unreliable_exercises: []
+  # RIR a velocity target aims for (DEC-RIR-06); the RIR of an exercise comes from its scheme. Kept
+  # narrower than the allowed 0-4 window so the athlete does not aim at the edge, where
+  # self-reported RIR is least reliable; RIR 0 is never targeted.
+  vbt.target_rir_low: 2
+  vbt.target_rir_high: 3
   # Resolver
   resolver.enabled: true
   resolver.dwell.target: 7
@@ -85,3 +90,11 @@ defaults:
   # stored in the snapshot, reused on regeneration); any other value pins
   # the seeded ordering/tie-breaks for debugging and replay.
   rust_resolver.seed_override: -1
+
+# What an unanswered question on a saved suitability rating means. Not an athlete setting. The
+# athlete rates a lift to flag a problem, so a blank answer must not restrict it: can do, will
+# do, no bad feeling. An exercise with no rating at all stays unrated, which is not this.
+suitability_defaults:
+  can_do: true
+  will_do: true
+  feels_bad: false

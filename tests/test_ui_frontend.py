@@ -2768,4 +2768,28 @@ def test_budget_profile_keys_labelled_python_only_always() -> None:
     # Labelled unconditionally, not gated on the Rust resolver flag.
     assert 'const budgetScope = " (Python resolver only)";' in app
     assert "rust_resolver_enabled" not in app
-    assert app.count("budgetScope") >= 4
+    assert app.count("${budgetScope}") == 2  # the budget switch and the main-lift policy
+    # The weekly volume panel reads the frequency under both resolvers.
+    assert '"Sessions/week (weekly volume panel)"' in app
+
+
+def test_policy_editors_show_what_each_setting_does() -> None:
+    source = (STATIC / "settings.js").read_text(encoding="utf-8")
+    assert "setting.description" in source
+    assert source.count("settingHelp(setting)") == 3  # the definition and both editors
+
+
+def test_an_unedited_vbt_list_setting_is_not_a_change() -> None:
+    """An empty list read back as text made the server refuse every VBT policy save."""
+    source = (STATIC / "settings.js").read_text(encoding="utf-8")
+    start = source.index("function vbtNodeValue(")
+    script = source[start:source.index("\n}\n", start) + 3] + (
+        "const read = (value) => JSON.stringify("
+        "  vbtNodeValue({value, dataset: {vbtKind: 'list'}}));"
+        "if (read('[]') !== '[]' || read('') !== '[]') throw new Error('empty list changed');"
+        "if (read('[\"deep_squat\"]') !== '[\"deep_squat\"]') throw new Error('list not parsed');"
+        "if (read('deep_squat') !== '\"deep_squat\"') throw new Error('bad text was hidden');"
+    )
+    result = _run_node(script)
+    assert result.returncode == 0, result.stderr
+    assert "JSON.stringify(value ?? [])" in source

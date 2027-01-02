@@ -29,6 +29,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import lru_cache
 
+from strength_coach.utils import config_io
+
 # DEC-RIR-01: this value labels a warm-up, not an effort level.
 WARMUP_RIR: int = 6
 
@@ -82,10 +84,6 @@ RIR_CLASSES = ("missing", "warmup", "effort")
 # prescription target; the target band stays 2-3. The window remains wider than the target
 # because self-reported RIR is imprecise enough that a tight veto would punish estimation error.
 ALLOWED_RIR_WINDOW: tuple[int, int] = (0, 4)
-
-# Default *target* band: what the prescription aims for, and what VBT calibration accepts as a
-# clean set. Kept narrower than the allowed window so the athlete is not aiming at the edge.
-DEFAULT_RIR_TARGET: tuple[int, int] = (2, 3)
 
 # DEC-WINDOW-01: the trap-bar deadlift originally carried its own tighter window (RIR 3-4) as
 # extra spinal-fatigue caution. In practice the athlete trains it at ~RIR 2, which made the
@@ -160,14 +158,43 @@ def within_window(value: int | float | None, low: int, high: int) -> bool:
     return low <= int(reading.value) <= high
 
 
-def target_for(exercise_id: str) -> tuple[int, int]:
-    """The RIR window for a lift: a per-lift override if configured, else the default (2-3).
+def require_target_band(low: object, high: object) -> tuple[int, int]:
+    """A target band that is ordered and inside the allowed window, or fail fast."""
+    band = (
+        require_working_rir(low, "vbt.target_rir_low"),
+        require_working_rir(high, "vbt.target_rir_high"),
+    )
+    if not ALLOWED_RIR_WINDOW[0] <= band[0] <= band[1] <= ALLOWED_RIR_WINDOW[1]:
+        raise ValueError(
+            f"vbt.target_rir_low..high must be an ordered band inside RIR "
+            f"{ALLOWED_RIR_WINDOW[0]}-{ALLOWED_RIR_WINDOW[1]}, got {band[0]}-{band[1]}"
+        )
+    return band
 
-    Kept aligned with `config/rules/programme.v1.yaml` -> PRG-RIR-001.params. This function is
-    the single code-level source; the rule document declares the same numbers, and a test
-    diffs the two so they cannot drift apart.
+
+def committed_target() -> tuple[int, int]:
+    """The shipped target band, for callers that have no athlete profile to resolve.
+
+    `settings-defaults.v1.yaml` owns the values; a profile override reaches the callers that
+    resolve settings and pass the band in.
     """
-    return PER_EXERCISE_RIR_TARGET.get(str(exercise_id), DEFAULT_RIR_TARGET)
+    raw, _source = config_io.load_yaml("settings_defaults")
+    defaults = raw["defaults"]
+    return require_target_band(
+        defaults["vbt.target_rir_low"], defaults["vbt.target_rir_high"]
+    )
+
+
+def target_for(exercise_id: str, default: tuple[int, int] | None = None) -> tuple[int, int]:
+    """The RIR target for a lift: a per-lift override if configured, else `default`.
+
+    `default` is the resolved `vbt.target_rir_low/high` band; without it the shipped band
+    applies. A test holds the shipped band to PRG-RIR-001's declared numbers.
+    """
+    override = PER_EXERCISE_RIR_TARGET.get(str(exercise_id))
+    if override is not None:
+        return override
+    return default if default is not None else committed_target()
 
 
 def warmup_fraction(values) -> float:

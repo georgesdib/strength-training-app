@@ -863,7 +863,6 @@ def _build_with_rust(
     )
     items = list(targeted_items)
 
-    profile = derived.profile or {}
     exposure_note = converted.exposure_note or {"enabled": False, "applied": False}
     warnings.extend(converted.exposure_warnings)
     volume_note = converted.volume_note or {"applied": False}
@@ -957,42 +956,6 @@ def _build_with_rust(
         set_accounting=features.volume.set_accounting,
         indirect_by_group=features.volume.indirect_by_group or {},
     )
-    # Volume budget/compensation shaping is a deliberate drop: the core
-    # owns weekly volume through its band/ledger selection, and the
-    # Python stage moves/adds sets (compensation adds an exercise the
-    # core never selected), which would invalidate the snapshot. The
-    # enabled flags still travel in notes so the web volume panel and
-    # compensation surface read the same keys as the Python path.
-    budget_enabled = (
-        bool(profile["volume_budget_enabled"])
-        if "volume_budget_enabled" in profile
-        else bool(getattr(budget, "enabled", True))
-    )
-    compensation_apply = bool(getattr(budget, "compensation_apply", False))
-    if is_accessory:
-        # A synthetic accessory session has no catalogue template
-        # for the weekly budget to reshape; its minimum-session
-        # shape owns the volume (the flag-off derived reading).
-        budget_note = {"enabled": False, "status": "derived"}
-        compensation_note = {"status": "disabled", "reason": "derived session"}
-    else:
-        budget_note = {
-            "enabled": budget_enabled,
-            "status": "not_applied" if budget_enabled else "disabled",
-            "reason": (
-                "volume budget shaping not run in the rust resolver path; "
-                "the core volume band/ledger owns weekly volume"
-            ),
-        }
-        compensation_note = {
-            "status": "not_applied" if compensation_apply else "disabled",
-            "reason": (
-                "compensation slot not run in the rust resolver path; it adds "
-                "an exercise the core did not select"
-                if compensation_apply
-                else "budget or compensation apply is off"
-            ),
-        }
     if converted.spinal_week is None:
         # Conversion requires the fact; this keeps a future
         # conversion change from silently re-deriving the week in
@@ -1008,7 +971,7 @@ def _build_with_rust(
     ) = _finalize_prescription(
         store, context, items, session_type, rule_document, for_date, settings,
         injury, constraint_report, policy_result, required_minutes,
-        time_fit_note, budget_note, budget_config, projected_items,
+        time_fit_note, not is_accessory, budget_config, projected_items,
         projected_sessions,
         converted.deload_evaluation_note
         if deload_context.presentation != "none" else None,
@@ -1060,8 +1023,6 @@ def _build_with_rust(
         "spinal_cap": spinal_cap,
         "volume_panel": volume_panel,
         "volume_ledger": converted.volume_ledger,
-        "volume_budget": budget_note,
-        "compensation": compensation_note,
         "under_mev": under_mev_note,
         "exposure_trim": exposure_note,
         "volume_management": volume_note,
@@ -2045,7 +2006,7 @@ def _finalize_prescription(
     policy_result,
     required_minutes: int,
     time_fit_note: dict[str, Any],
-    budget_note: dict[str, Any],
+    show_volume_panel: bool,
     budget_config,
     projected_items: tuple[Mapping[str, Any], ...],
     projected_sessions: int,
@@ -2210,7 +2171,7 @@ def _finalize_prescription(
         spinal_cap = _spinal_cap_block(span_week, spine_cost, spine_cap)
 
     volume_panel = None
-    if budget_note.get("enabled"):
+    if show_volume_panel:
         volume_panel = volume_budget_mod.week_panel_from_store(
             store, for_date, tuple(items), config=budget_config, session_type=session_type,
             projected_items=projected_items, projected_sessions=projected_sessions,
@@ -3057,7 +3018,7 @@ def _build_on_store(
     ) = _finalize_prescription(
         store, context, items, session_type, document, for_date, resolver_cfg, injury,
         constraint_report, policy_result, required_minutes, time_fit_note,
-        budget_note, budget_config, projected_items, projected_sessions,
+        bool(budget_note.get("enabled")), budget_config, projected_items, projected_sessions,
         deload_diagnostics, config=config,
         load_stack_floor=thresholds.automatic_load_stack_floor,
     )

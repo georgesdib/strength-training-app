@@ -609,7 +609,8 @@ def test_notes_keys_parity_flag_on_vs_off(synthetic):
     _enable(conn, RUST_CLI)
     engine.clear_prescription_cache()
     on = build_prescription(conn, for_date=FOR_DATE, session_type="bench_hinge")
-    assert set(off.notes) <= set(on.notes)
+    # The volume budget and compensation stage is Python-only, so is its record.
+    assert set(off.notes) - set(on.notes) == {"volume_budget", "compensation"}
     assert set(on.notes) - set(off.notes) == {"volume_ledger", "resolver"}
     # Continuity calibration is core-owned (schema v14): the note
     # carries the band rows and amended items, same shape as the
@@ -619,10 +620,27 @@ def test_notes_keys_parity_flag_on_vs_off(synthetic):
     assert isinstance(continuity_note["applied"], bool)
     assert isinstance(continuity_note["items"], list)
     assert continuity_note["note"]
-    assert on.notes["volume_budget"]["status"] in {"not_applied", "disabled"}
-    assert on.notes["compensation"]["status"] in {"not_applied", "disabled"}
+    assert on.notes["volume_panel"]["groups"]
     assert on.notes["recovery_guard"]["status"]
     assert on.notes["drop"] is None
+    _disable(conn)
+
+
+@pytest.mark.python_paths
+@requires_cli
+@pytest.mark.parametrize("budget_on", [False, True])
+def test_flag_on_volume_panel_ignores_the_budget_switch(synthetic, budget_on):
+    from strength_coach.prescribe import engine
+
+    conn = synthetic.connection
+    repositories.append_athlete_profile(
+        conn, effective_from="2024-01-01", volume_budget_enabled=budget_on,
+    )
+    _enable(conn, RUST_CLI)
+    engine.clear_prescription_cache()
+    notes = build_prescription(conn, for_date=FOR_DATE, session_type="bench_hinge").notes
+    assert notes["volume_panel"]["groups"]
+    assert "volume_budget" not in notes and "compensation" not in notes
     _disable(conn)
 
 
@@ -2235,9 +2253,8 @@ def test_flag_on_explicit_accessory_only_session(synthetic):
     assert note["retained_slots"]
     assert note["omitted_required_patterns"] == []
     assert prescription.notes["top_set"]["status"] == "not_applicable"
-    assert prescription.notes["volume_budget"] == {
-        "enabled": False, "status": "derived",
-    }
+    assert "volume_budget" not in prescription.notes
+    assert prescription.notes["volume_panel"] is None
     generated = prescription.notes["resolver"]["generated_session"]
     validate_snapshot(generated)
     diagnostics = prescription.notes["resolver"]["rust"]["diagnostics"]

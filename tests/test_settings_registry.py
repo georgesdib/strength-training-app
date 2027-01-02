@@ -17,7 +17,7 @@ def test_registry_keys_are_unique_and_classified():
     # guard that a new setting reaches the UI. Issue #125: +4 local
     # deload knobs, -1 retired anchor_required, +11 per-region
     # attribution-scope switches.
-    assert len(keys) == 185
+    assert len(keys) == 187
     load_adjustment = [
         setting for setting in settings_registry.SETTINGS
         if setting.group == "Load adjustment"

@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from strength_coach.domain import rir as rir_mod
 from strength_coach.features import baseline
 from strength_coach.utils import io_utils, reporting
 
@@ -92,8 +93,10 @@ def main(argv: list[str] | None = None) -> int:
             f"{(lift.last_trained or '-')[:12]:>12s}"
         )
 
+    low, high = rir_mod.committed_target()
     print("\ncolumn notes: 'work' = median load on sets with a usable RIR; "
-          "'RIR%' = share of effort sets inside RIR 2-3; 'vel' = median measured velocity.")
+          f"'RIR%' = share of effort sets inside RIR {low}-{high}, the shipped target (a changed "
+          "vbt.target_rir setting is not used here); 'vel' = median measured velocity.")
     return 0
 
 

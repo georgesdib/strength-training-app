@@ -1117,6 +1117,7 @@ def test_programme_forecast_uses_the_derived_type():
     assert entries[0].session_type == entries[0].prescription.session_type
 
 
+@pytest.mark.python_paths
 def test_the_budget_note_is_wired_into_the_prescription():
     store = store_with()
     try:

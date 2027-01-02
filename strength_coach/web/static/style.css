@@ -55,6 +55,9 @@ label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; color:
 label:has(> input[type="checkbox"]), label.choice { flex-direction: row; align-items: center;
   gap: 8px; color: var(--ink); font-size: 13px; }
 label.choice { align-items: flex-start; }
+#settings-profile-fields label:has(> input[type="checkbox"]) { flex-wrap: wrap; align-content: flex-end; }
+#settings-profile-fields label > .muted { flex-basis: auto; overflow-wrap: anywhere; }
+#settings-profile-fields label:has(> input[type="checkbox"]) > .muted { flex-basis: 100%; }
 input, select, textarea { font: inherit; color: var(--ink); background: var(--input-bg); border: 1px solid var(--line);
   border-radius: 9px; padding: 8px 10px; min-width: 120px; }
 input[type="checkbox"], input[type="radio"] { min-width: 0; width: auto; }
