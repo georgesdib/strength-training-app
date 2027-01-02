@@ -4,7 +4,7 @@ schema_version: "1.0.0"
 
 modules:
   - id: volume_budget
-    label: Weekly volume budget
+    label: Weekly volume budget (Python resolver only)
     class: prescription_policy
     enabled_key: athlete_profile.volume_budget_enabled
     toggleable: true

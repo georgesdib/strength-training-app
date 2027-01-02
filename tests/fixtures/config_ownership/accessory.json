@@ -167,10 +167,6 @@
  "notes": {
   "back_flare": false,
   "back_flare_review": {},
-  "compensation": {
-   "reason": "derived session",
-   "status": "disabled"
-  },
   "constraints": "recorded",
   "continuity_calibration": {
    "applied": true,
@@ -1139,10 +1135,6 @@
    "session_modified": false,
    "status": "unavailable",
    "upgrade": "per-rep velocity and individual load-velocity profiles are deferred (docs/technical/features/VBT-CALIBRATION.md)"
-  },
-  "volume_budget": {
-   "enabled": false,
-   "status": "derived"
   },
   "volume_ledger": [
    {

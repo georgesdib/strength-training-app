@@ -238,10 +238,6 @@
    "held": [],
    "reviewed_unchanged": []
   },
-  "compensation": {
-   "reason": "compensation slot not run in the rust resolver path; it adds an exercise the core did not select",
-   "status": "not_applied"
-  },
   "constraints": "recorded",
   "continuity_calibration": {
    "applied": true,
@@ -1230,11 +1226,6 @@
    "status": "unavailable",
    "upgrade": "per-rep velocity and individual load-velocity profiles are deferred (docs/technical/features/VBT-CALIBRATION.md)"
   },
-  "volume_budget": {
-   "enabled": false,
-   "reason": "volume budget shaping not run in the rust resolver path; the core volume band/ledger owns weekly volume",
-   "status": "disabled"
-  },
   "volume_ledger": [
    {
     "after_sets": 0.0,
@@ -1362,7 +1353,95 @@
    "reductions": {},
    "warning_count": 0
   },
-  "volume_panel": null
+  "volume_panel": {
+   "after": 18.0,
+   "band": {
+    "high": 74.2,
+    "low": 60.8,
+    "total": 6.8
+   },
+   "completed": 0.0,
+   "feasibility": {
+    "current_frequency": 3,
+    "min_sessions": 3,
+    "reachable": true,
+    "unreachable_sets": 0.0
+   },
+   "groups": {
+    "core": {
+     "after": 0.0,
+     "completed": 0,
+     "remaining": 6.0,
+     "target": 6.0
+    },
+    "hinge": {
+     "after": 0.0,
+     "completed": 0,
+     "remaining": 4.5,
+     "target": 4.5
+    },
+    "hinge_unilateral": {
+     "after": 0.0,
+     "completed": 0,
+     "remaining": 3.0,
+     "target": 3.0
+    },
+    "hip_extension": {
+     "after": 3.0,
+     "completed": 0,
+     "remaining": 0.0,
+     "target": 3.0
+    },
+    "horizontal_pull": {
+     "after": 3.0,
+     "completed": 0,
+     "remaining": 6.0,
+     "target": 9.0
+    },
+    "horizontal_push": {
+     "after": 3.0,
+     "completed": 0,
+     "remaining": 6.0,
+     "target": 9.0
+    },
+    "knee_flexion": {
+     "after": 3.0,
+     "completed": 0,
+     "remaining": 3.0,
+     "target": 6.0
+    },
+    "squat": {
+     "after": 0.0,
+     "completed": 0,
+     "remaining": 7.5,
+     "target": 7.5
+    },
+    "vertical_pull": {
+     "after": 3.0,
+     "completed": 0,
+     "remaining": 1.5,
+     "target": 4.5
+    },
+    "vertical_push": {
+     "after": 0.0,
+     "completed": 0,
+     "remaining": 3.0,
+     "target": 3.0
+    }
+   },
+   "high_band_reached": false,
+   "on_date": "2026-09-07",
+   "remaining": 49.5,
+   "session_type": "hinge",
+   "sessions_done": 0,
+   "sessions_remaining": 2,
+   "sessions_target": 3,
+   "target": 67.5,
+   "week": {
+    "end": "2026-09-13",
+    "start": "2026-09-07"
+   }
+  }
  },
  "session_type": "hinge",
  "warnings": [

@@ -121,8 +121,10 @@ owner alongside the resolver.
      floor protected.
 4. There is **no projection** of remaining sessions, **no compensation
    exercise**, and no general top-up/trim allocation. The
-   volume-budget athlete-profile keys above are inert flag-on; notes
-   record `volume_budget`/`compensation` as `not_applied` (issue
+   volume-budget athlete-profile keys above are inert flag-on, and
+   plans carry no `volume_budget` or `compensation` note. The weekly
+   `volume_panel` note is computed for every normal session whatever
+   the budget switch says; accessory-only sessions have none (issue
    #105).
 
 Strength: selection, volume, spinal cost and time are jointly

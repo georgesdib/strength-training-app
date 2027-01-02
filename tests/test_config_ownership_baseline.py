@@ -184,7 +184,7 @@ def _add_hinge_work(conn: sqlite3.Connection, *, on: str, sets: int) -> None:
 
 
 def _volume_budget() -> dict[str, Any]:
-    """The Python resolver: the Rust core records the budget flag but does not apply it."""
+    """The Python resolver: only it applies the volume budget."""
     store = _store(**{"rust_resolver.enabled": False, "rust_resolver.seed_override": -1})
     try:
         _add_hinge_work(store.connection, on="2026-09-07", sets=8)

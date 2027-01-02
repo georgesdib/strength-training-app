@@ -2632,8 +2632,7 @@ function renderPrescription(p, options = {}) {
       pendingRatings.map((item) => '<code>' + esc(item) + '</code>').join(', ') +
       ' in Settings → Resolver preview, then rebuild. Start is blocked until then.</div>'
     : "";
-  const volumeBox = p.notes?.volume_budget?.enabled
-    ? volumePanelHtml(p.notes?.volume_panel) : "";
+  const volumeBox = p.notes?.volume_panel ? volumePanelHtml(p.notes.volume_panel) : "";
   const comp = p.notes?.compensation || {};
   const compSelected = comp.status === "refused" ? comp.selection?.selected : null;
   const compBox = compSelected
@@ -4347,8 +4346,7 @@ function renderProgramme(entries, fromCache = false) {
        @ ${fmt(item.load_kg)} kg, ${effort}${tag}${rtag}</li>`;
     }).join("");
     const vp = entry.prescription.notes?.volume_panel;
-    const budgetOn = entry.prescription.notes?.volume_budget?.enabled;
-    const volumeTag = budgetOn && vp
+    const volumeTag = vp
       ? `<div class="muted">week ${fmt(vp.after, 1)}/${fmt(vp.target, 1)} sets · ${fmt(vp.remaining, 1)} remaining</div>`
       : "";
     const warn = entry.prescription.warnings.length
