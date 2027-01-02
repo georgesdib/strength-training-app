@@ -891,6 +891,14 @@ documents:
   status: plan
   audience: public
   nav: true
+- id: rust-config-ownership-plan
+  path: docs/plans/RUST-CONFIG-OWNERSHIP.md
+  title: Rust core owns configuration and slot decisions — plan
+  description: 'approved 2027-01-02, not started: the Rust core resolves configuration, slots and exercise facts itself, split into one PR per session (issue #172)'
+  category: plans
+  status: plan
+  audience: public
+  nav: true
 - id: weakness-targeting-plan
   path: docs/plans/WEAKNESS-TARGETING-PLAN.md
   title: Weakness targeting and testing — plan

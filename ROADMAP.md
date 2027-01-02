@@ -44,6 +44,7 @@ Only open and future work is listed. Released versions and completed phases are 
 
 | # | Work | Status | Gate / next action | Where |
 |---|---|---|---|---|
+| — | Rust core owns configuration and slot decisions (#172) | **approved 2027-01-02; not started** | PR 1A; progress table in the plan | [`RUST-CONFIG-OWNERSHIP.md`](docs/plans/RUST-CONFIG-OWNERSHIP.md) |
 | — | Weakness/injury-targeted selection | **gated; earliest after v1.3 / ~April 2027** | `DEC-SELECT-05`; no implementation now | §4.20.3 |
 | — | AFC-5 evidence-gated prescription adaptation | **5a pre-registration draft; rolling-gate monitor implemented; approval pending; not run; 5b/5c gated** | owner approval at first trigger; separate decision and evidence for 5b/5c | §4.33a |
 
