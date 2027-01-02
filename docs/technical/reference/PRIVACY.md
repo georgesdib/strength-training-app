@@ -55,7 +55,9 @@ personal health and performance detail. The app data stays on the owner's server
 the owner explicitly configures an external LLM provider: the selected feature then sends its
 constructed prompt/payload to that provider. The web UI is temporarily reachable on the home
 LAN over unauthenticated HTTP (`LIM-57`). Do not expose the server to the public internet or put
-it on an untrusted network.
+it on an untrusted network. One owner-approved exception: an authenticated gateway outside this
+repository passes the read-only Intelligence MCP results to the owner's own Claude account, so
+those results then reach that provider.
 
 ## 7. External LLM provider
 
