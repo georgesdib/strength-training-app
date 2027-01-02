@@ -4,6 +4,9 @@
 
 ### Changed
 
+- **Rust mode: the core rechecks constraints when a workout starts (issue #157).**
+  If it cannot answer, the start is refused; the phone gets 503 and retries.
+
 - **Rust mode: items are built from the core's facts only (issue #157 C3, plan
   #158 step 9; schema v34).** The Python item builder no longer runs. The core
   states each basis' reference, set count, decay and plausibility finding.

@@ -54,6 +54,41 @@ def evaluate(conn, exercise_ids: list[str], *, as_of: str | None = None) -> Cons
     )
 
 
+class ConstraintCheckUnavailable(ValueError):
+    """The core could not be asked whether a constraint forbids a plan."""
+
+
+def start_vetoes(
+    conn, exercise_ids: list[str], *, for_date: str,
+) -> tuple[tuple[str, str], ...]:
+    """Vetoes recorded against a plan about to be started (DEC-STATE-04).
+
+    With the Rust resolver on, the core decides; a core failure refuses the check rather
+    than falling back to the Python rules.
+    """
+    from strength_coach.prescribe.resolver_settings import ResolverSettings
+
+    if not ResolverSettings.load(conn, for_date).rust_enabled:
+        return evaluate(conn, exercise_ids, as_of=for_date).vetoes
+    if not exercise_ids:
+        return ()
+    from strength_coach.prescribe import rust_prescriber
+    from strength_coach.prescribe.resolver import ResolverBuildError
+
+    try:
+        review = rust_prescriber.plan_review(
+            conn, for_date=for_date,
+            items=[{"exercise_id": exercise_id} for exercise_id in exercise_ids],
+        )
+    except ResolverBuildError as exc:
+        raise ConstraintCheckUnavailable(
+            f"could not check your recorded constraints: {exc}"
+        ) from exc
+    return tuple(
+        (str(veto["exercise_id"]), str(veto["reason"])) for veto in review["vetoes"]
+    )
+
+
 def evaluate_from_store(
     store, exercise_ids: list[str], *, as_of: str | None = None,
 ) -> ConstraintReport:

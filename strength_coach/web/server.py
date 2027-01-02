@@ -121,6 +121,7 @@ from strength_coach.prescribe import (
     templates,
     volume_settings,
 )
+from strength_coach.prescribe import constraints as start_guard
 from strength_coach.prescribe import deload as deload_mod
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import persistence as prescription_persistence
@@ -2052,6 +2053,11 @@ class Handler(BaseHTTPRequestHandler):
             self._ios_workflow_error(exc)
         except FieldError as exc:
             self._error(400, str(exc), exc.fields)
+        except start_guard.ConstraintCheckUnavailable as exc:
+            # 503: the phone keeps the start and retries; nothing was decided.
+            self._ios_workflow_error(ios_workflow.IOSWorkflowError(
+                503, "constraint_check_unavailable", str(exc),
+            ))
         except schedule_mod.NoSessionAvailable as exc:
             self._no_session_available(exc)
         except (ValueError, KeyError) as exc:
@@ -3165,12 +3171,12 @@ class Handler(BaseHTTPRequestHandler):
             for item in plan.get("items") or []
             if isinstance(item, dict) and item.get("exercise_id")
         ]
-        report = constraints_mod.evaluate(
-            conn, exercise_ids, as_of=str(row["for_date"])
+        vetoes = constraints_mod.start_vetoes(
+            conn, exercise_ids, for_date=str(row["for_date"])
         )
         blockers.extend(
             f"CONSTRAINT_VETO:{exercise_id}:{reason}"
-            for exercise_id, reason in report.vetoes
+            for exercise_id, reason in vetoes
         )
         unique = list(dict.fromkeys(blockers))
         if not unique:
@@ -3725,12 +3731,12 @@ class Handler(BaseHTTPRequestHandler):
         ]
         from strength_coach.prescribe import constraints as constraints_mod
 
-        report = constraints_mod.evaluate(
-            conn, exercise_ids, as_of=str(row["for_date"])
+        vetoes = constraints_mod.start_vetoes(
+            conn, exercise_ids, for_date=str(row["for_date"])
         )
         blockers.extend(
             f"CONSTRAINT_VETO:{exercise_id}:{reason}"
-            for exercise_id, reason in report.vetoes
+            for exercise_id, reason in vetoes
         )
         return list(dict.fromkeys(blockers))
 
@@ -3825,7 +3831,17 @@ class Handler(BaseHTTPRequestHandler):
             # The veto is recomputed for eligibility and audit. It is never a
             # blocker on recovery itself: when the refusal was not_executable the
             # work already happened under that constraint.
-            veto_issues = self._ios_recovery_veto_issues(conn, row)
+            from strength_coach.prescribe import constraints as constraints_mod
+
+            try:
+                veto_issues = self._ios_recovery_veto_issues(conn, row)
+            except constraints_mod.ConstraintCheckUnavailable as exc:
+                # Already eligible for another reason: here the veto is audit only, and
+                # performed work is not held back for it. Otherwise it decides, so the
+                # phone retries.
+                if not reasons:
+                    raise
+                print(f"recovery veto audit skipped: {exc}", file=sys.stderr, flush=True)
             if veto_issues and "plan_not_executable" not in reasons:
                 reasons.append("plan_not_executable")
         if not reasons:

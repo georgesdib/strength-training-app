@@ -2952,6 +2952,25 @@ def test_a_stored_constraint_blocks_starting_an_already_published_plan(ios):
     assert first_item in body["details"]["exercise_ids"]
 
 
+def test_an_unanswerable_constraint_check_asks_the_phone_to_retry(ios, monkeypatch):
+    """The core cannot be asked: nothing starts, and 503 keeps the start queued."""
+    token, _ = _paired(ios)
+    _, state = _issue(ios, token)
+    assert state["status"] == "ready", state
+
+    def unavailable(*_args, **_kwargs):
+        raise web_server.start_guard.ConstraintCheckUnavailable("resolver down")
+
+    monkeypatch.setattr(web_server.start_guard, "start_vetoes", unavailable)
+    status, body = _start(ios, token, state["issued_plan_id"])
+    assert status == 503, body
+    assert body["code"] == "constraint_check_unavailable"
+
+    monkeypatch.undo()
+    status, body = _start(ios, token, state["issued_plan_id"])
+    assert status == 200, body
+
+
 def test_a_request_the_constraints_forbid_fails_instead_of_publishing(ios):
     """A session the athlete cannot start is never issued as `ready` (DEC-STATE-04)."""
     token, _ = _paired(ios)
