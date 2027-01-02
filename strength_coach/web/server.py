@@ -6262,6 +6262,7 @@ class Handler(BaseHTTPRequestHandler):
                 "source": "profile" if state.get("profile_id") is not None
                 else drop.get("source"),
             }
+        defaults = settings_registry.snapshot()
         return {
             "llm": describe(),
             "llm_config_path": str(config_path()),
@@ -6273,7 +6274,7 @@ class Handler(BaseHTTPRequestHandler):
                 {
                     "key": setting.key, "group": setting.group,
                     "label": setting.label, "kind": setting.kind,
-                    "default": settings_registry.default_for(setting), "source": setting.source,
+                    "default": settings_registry.default_for(setting, defaults), "source": setting.source,
                     "classification": setting.classification,
                     "description": setting.description,
                     "minimum": setting.minimum, "maximum": setting.maximum,

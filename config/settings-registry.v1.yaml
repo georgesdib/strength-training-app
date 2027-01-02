@@ -3,10 +3,8 @@
 # document. Order is the UI order.
 #
 # Fields: `source` is the document under config/ that owns the default and `default_path` the
-# way to it (a mapping step, a list index, or {id: X} to pick a list item). `shown_default` is
-# what the settings panel reports where that is not the document's value: a composite the
-# panel does not spell out, or a flag whose shipped document differs from the reported one.
-# `default_where` names the flag that marks the default key, and `choices_from` a list that
+# way to it (a mapping step, a list index, or {id: X} to pick a list item). `fields` keeps only
+# those entries of a table whose document holds more than the setting does. `default_where` names the flag that marks the default key, and `choices_from` a list that
 # configuration already owns.
 schema_version: "1.0.0"
 
@@ -41,7 +39,6 @@ settings:
     class: prescription_policy
     description: >-
       Weekly scheme assignment data.
-    shown_default: {}
   - key: undulation.maximal_hinge_allowed
     group: DUP
     label: Allow maximal hinge
@@ -50,8 +47,8 @@ settings:
     default_path: [maximal_hinge_allowed]
     class: prescription_policy
     description: >-
-      Allow the maximal scheme on hinge lifts; default keeps the back-history exclusion.
-    shown_default: false
+      Allow the maximal scheme on the prescribed hinge main lifts (trap bar, sumo and
+      conventional deadlift); other hinge lifts stay excluded (DEC-RESOLVER-04).
   # Guarded: PRG-SPINE-001 limits the weekly spinal load.
   - key: spinal.override
     group: Spinal
@@ -59,12 +56,12 @@ settings:
     kind: table
     source: rules/programme.v1.yaml
     default_path: [rules, {id: PRG-SPINE-001}, params]
+    fields: [cap, costs, set_factors, intensity_factors]
     class: guarded_safety
     description: >-
       Guarded weekly cap, per-exercise costs and set/intensity band factors for PRG-SPINE-001
       (scaled spinal unit). The deload trigger reads this cap on the Rust resolver only;
       flag-off deload evaluation uses the rule-document cap.
-    shown_default: {}
   # Reporting only: the denominator for heart-rate zones.
   - key: cardio.max_hr_bpm
     group: Cardio
@@ -1037,7 +1034,6 @@ settings:
     class: prescription_policy
     description: >-
       Allow calibration to relax the fixed reduction.
-    shown_default: false
   - key: continuity.seed
     group: Continuity
     label: Seed
@@ -1155,7 +1151,6 @@ settings:
     class: prescription_policy
     description: >-
       Ramp percentages.
-    shown_default: []
   - key: warmup.reps
     group: Warmup
     label: Reps
@@ -1165,7 +1160,6 @@ settings:
     class: prescription_policy
     description: >-
       Ramp reps.
-    shown_default: []
   - key: warmup.apply_to_essential
     group: Warmup
     label: Essential only
@@ -1182,10 +1176,10 @@ settings:
     kind: table
     source: recovery-guard.v1.yaml
     default_path: []
+    fields: [lookback_days, active_back_symptom_days, windows_days]
     class: guarded_safety
     description: >-
       Guarded lookback, symptom window and recovery windows.
-    shown_default: {}
   # Resolver scalar tunables. Structural pools and patterns live in
   # template-resolver.v1.yaml; these are append-only profile settings, so a change is
   # effective-dated and auditable.

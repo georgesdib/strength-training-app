@@ -1130,6 +1130,8 @@ function renderProfileSettings(registry, profile) {
     if (setting.kind === "bool") node.checked = !!value;
     else if (setting.kind === "table" || setting.kind === "list") {
       node.value = JSON.stringify(value ?? (setting.kind === "list" ? [] : {}), null, 2);
+      // Tall enough to read the whole value; a long table scrolls instead.
+      node.rows = Math.min(20, Math.max(3, node.value.split("\n").length));
     }
     else node.value = value ?? "";
     node.dataset.original = JSON.stringify(value ?? null);

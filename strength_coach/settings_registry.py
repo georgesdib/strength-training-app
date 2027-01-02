@@ -183,9 +183,7 @@ def _injury_values(config: InjuryConfig) -> dict[str, Any]:
 
 
 _REQUIRED_FIELDS = ("key", "group", "label", "kind", "source", "default_path", "class", "description")
-_OPTIONAL_FIELDS = (
-    "shown_default", "default_where", "minimum", "maximum", "choices", "choices_from",
-)
+_OPTIONAL_FIELDS = ("fields", "default_where", "minimum", "maximum", "choices", "choices_from")
 _COERCE: Mapping[str, Callable[[Any], Any]] = {
     "bool": bool, "int": int, "float": float, "str": str, "list": list, "table": dict,
 }
@@ -269,6 +267,8 @@ def _definition(
         if "default_where" in entry:
             section, flag = entry["default_where"]
             [value] = [name for name, item in value.items() if item[section].get(flag)]
+        if "fields" in entry:
+            value = {name: value[name] for name in entry["fields"]}
     except (KeyError, IndexError, TypeError, StopIteration, ValueError) as exc:
         raise ValueError(
             f"{source} missing required key for setting {key}: {entry['default_path']}"
@@ -283,7 +283,7 @@ def _definition(
         group=entry["group"],
         label=entry["label"],
         kind=kind,
-        default=entry["shown_default"] if "shown_default" in entry else _COERCE[kind](value),
+        default=_COERCE[kind](value),
         source=source,
         classification=classification,
         description=entry["description"],
@@ -311,13 +311,6 @@ def _load_definitions() -> tuple[SettingDefinition, ...]:
 
 SETTINGS = _load_definitions()
 BY_KEY = {setting.key: setting for setting in SETTINGS}
-
-
-def default_for(setting: SettingDefinition) -> Any:
-    """The current default for one definition, including the committed YAML defaults."""
-    if setting.source == PROFILE_DEFAULTS_SOURCE:
-        return _read_profile_defaults()[setting.key]
-    return setting.default
 
 
 @dataclass(frozen=True)
@@ -522,3 +515,12 @@ def snapshot() -> SettingsSnapshot:
     for key, value in values.items():
         BY_KEY[key].validate(value)
     return SettingsSnapshot(values)
+
+
+def default_for(setting: SettingDefinition, current: SettingsSnapshot | None = None) -> Any:
+    """The value in use for one setting without a profile override.
+
+    Read from the snapshot that `resolved_registry` starts from, so the two cannot differ.
+    A caller that reports many settings passes one snapshot as `current`.
+    """
+    return (current or snapshot()).values[setting.key]
