@@ -35,7 +35,7 @@ from strength_coach.prescribe.store_view import DocumentView, StoreView
 from strength_coach.rules import History
 from strength_coach.utils import exercises
 
-PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v8"
+PRESCRIPTION_INPUT_FINGERPRINT_VERSION = "prescription-input-v9"
 
 
 class _PrescriptionEvaluationError(Exception):

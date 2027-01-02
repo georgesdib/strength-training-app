@@ -145,6 +145,8 @@ def _records(frame: pd.DataFrame) -> list[dict[str, Any]]:
     for raw in frame.to_dict("records"):
         row = dict(raw)
         for key, value in row.items():
+            if value is None or type(value) in (str, int):
+                continue
             try:
                 if bool(pd.isna(value)):
                     row[key] = None

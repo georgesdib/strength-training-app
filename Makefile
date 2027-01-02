@@ -1,6 +1,6 @@
 # Narrow check lanes. Rationale and the mapping live in tools/check.py; the policy is in
-# docs/AGENT-WORKFLOWS.md ("Test lanes"). Run `make check` while editing and `make full` once
-# before a push; do not loop the full selection.
+# docs/AGENT-WORKFLOWS.md ("Test lanes"). Run `make check` while editing and before a push.
+# `make full` is optional; do not loop it.
 PY ?= $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python)
 F ?=
 

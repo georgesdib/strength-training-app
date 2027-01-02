@@ -233,7 +233,7 @@ Use this when you are changing the checked-in defaults rather than one athlete's
    ```bash
    ./check.sh
    ./check.sh docs
-   ./check.sh full   # before pushing
+   ./check.sh full   # optional
    ```
 
 8. Commit in `strength-training-app` on `development`. No database migration is needed; new

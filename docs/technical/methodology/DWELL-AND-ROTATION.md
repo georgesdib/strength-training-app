@@ -110,7 +110,7 @@ wins over everything; otherwise a regeneration of the same date/type reuses the 
 in the latest plan's snapshot (`generated_session.seed`; the legacy `generated_session.rust.seed`
 is still read); otherwise a fresh prescribe draws entropy. The seed and its source
 (`override`/`stored`/`entropy`) are stored in the snapshot and metadata, included in the
-Python input fingerprint (`prescription-input-v8`), and reported by previews. An
+Python input fingerprint (`prescription-input-v9`), and reported by previews. An
 entropy-seeded build is never memoised. Tests, benchmarks and diagnostic tools pin the seed
 (default 42) instead of drawing entropy; there is no global RNG.
 

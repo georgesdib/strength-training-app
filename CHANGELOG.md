@@ -10,6 +10,11 @@
 
 ### Changed
 
+- **Prescriptions build faster.** A build on the ODROID takes about 2 s less (24-32 %),
+  from cheaper fingerprints and history loading. The weekly volume panel also no longer
+  runs a session forecast that it discarded. Plans are unchanged; stored input hashes use new recipe versions
+  (`docs/technical/architecture/PERFORMANCE-PROFILE.md` §16).
+
 - **The Rust resolver is on by default** (`rust_resolver.enabled: true`). A
   profile that never set it now prescribes in the Rust core, which needs a built
   `resolver-cli`; a stored `false` is kept. Off selects the Python resolver

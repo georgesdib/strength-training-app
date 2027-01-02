@@ -80,7 +80,6 @@ from strength_coach.prescribe import generated as generated_snapshot
 from strength_coach.prescribe import minimum_session as minimum_session_mod
 from strength_coach.prescribe import rust_export, session_choice, templates
 from strength_coach.prescribe import seed as seed_mod
-from strength_coach.prescribe.canonical import canonical_json
 from strength_coach.prescribe.models import PrescriptionItem, SetGroup, WarmupSet
 from strength_coach.prescribe.resolver import ResolverBuildError
 from strength_coach.prescribe.resolver_settings import ResolverSettings
@@ -91,7 +90,7 @@ SEED_MAX = seed_mod.SEED_MAX
 
 #: Names the input-hash recipe, so a recipe change cannot silently
 #: reuse an old fingerprint. Mechanism, not policy.
-FINGERPRINT_VERSION = "rust-resolver-input-v1"
+FINGERPRINT_VERSION = "rust-resolver-input-v2"
 
 # The item builder the engine supplies: (slot document, exercise id,
 # order index) -> (item, warnings). It is the Python solver for one
@@ -1834,14 +1833,16 @@ def input_hash(document: Mapping[str, Any], assignment: tuple[tuple[str, str], .
     """Audit fingerprint of the exact Rust input document + assignment.
 
     The document carries history-derived facts; only its hash is stored.
-    The seed travels inside the document, so the hash moves with it.
+    The seed travels inside the document, so the hash moves with it. The
+    document is plain JSON (the same one the CLI receives), so the C
+    encoder with sorted keys is a stable body; nothing else is accepted.
     """
     payload = {
         "fingerprint_version": FINGERPRINT_VERSION,
         "document": document,
         "assignment": [list(pair) for pair in assignment],
     }
-    body = canonical_json(payload, path="rust_resolver_input")
+    body = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 

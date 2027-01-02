@@ -677,3 +677,67 @@ the two loaders produced identical parsed values for every file.
 
 These are config-loading measurements, not a full resolver benchmark; no selection or safety
 behaviour changed.
+
+## 16. Cheaper fingerprints and history loading in Rust builds (2027-01-02)
+
+**Status:** implemented and measured on the ODROID, except 16.4, which is not yet measured there.
+
+### 16.1 Finding
+
+On the ODROID (`development` at `d0d5e78`, real database) a prescription took 6.6–8.9 s, of
+which the Rust core took 0.5–1.6 s. Python work was the rest. A profile on synthetic history put
+about half of it in two fingerprints of data the build already held.
+
+### 16.2 Change
+
+- The snapshot's `input_hash` (audit only; nothing compares it) hashes the document with the C
+  JSON encoder and sorted keys. Recipe `rust-resolver-input-v2`.
+- `content_digest()` is now `prescription-content-v2`. Plain nodes are encoded directly, and
+  object columns of plain scalars are encoded in bulk. The flag-off resolver composes these
+  digests, so its input hash is `prescription-input-v9`.
+- The clean-set frame is built from tuples. RIR class, flags and e1RM applicability are worked
+  out once per distinct value. The exporter converts history rows by column.
+- The exposure report reads the hard-set days once instead of once per group and window.
+
+Sections 14.1 and 14.2 describe the earlier digest.
+
+### 16.3 Measurement
+
+Cloud x86-64 machine, synthetic 160-session history (8,439 sets, about 25,000 repetition
+velocities), squat, fixed seed. CPU time of the Python work alone, with the core's answer
+replayed; three alternating fresh processes, each the median of six builds:
+
+| Version | Python CPU time |
+|---|---:|
+| Before | 591, 668, 844 ms |
+| After | **349, 365, 365 ms** |
+
+Plans for all five session types were identical apart from `input_hash` and its version. Freezing
+start-up objects out of garbage collection was tried and dropped: collection is about 10 ms of a
+build.
+
+ODROID, real database, median of three builds (`tools/config_timing.py`), `d0d5e78` against
+`d0f1342`:
+
+| Session | Before | After | Of which core |
+|---|---:|---:|---:|
+| squat | 8,355 ms | **6,335 ms** | 959 ms |
+| hinge | 8,918 ms | **6,792 ms** | 1,535 ms |
+| bench_squat | 7,052 ms | **4,805 ms** | 556 ms |
+| bench_hinge | 6,999 ms | **4,761 ms** | 521 ms |
+| accessory | 6,616 ms | **4,633 ms** | 458 ms |
+
+### 16.4 The weekly panel no longer forecasts
+
+The ODROID profile put 1.9 s of a 9.7 s profiled squat build in `week_panel_from_store()`. It ran
+the full weekly report, whose forecast of later sessions runs the Python scheduler with its own
+history load, injury signals and core calls. The panel read none of that forecast. The panel and
+the report now share one function for the week's position, and the panel stops there.
+
+Three smaller costs went with it: ISO weeks are formatted once per training day, the effort rule
+looks only at single-repetition sets when it searches for maximal singles, and session rows skip
+the missing-value test for plain text and integers.
+
+Plans for all five session types were byte-identical to `d0f1342` on a synthetic 100-session
+history with the weekly budget on. The scheduler choice was cached per database revision, so the
+saving falls mainly on the first build after a write; the ODROID figure is pending.

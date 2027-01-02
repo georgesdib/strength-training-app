@@ -498,7 +498,10 @@ def _with_iso_week(sets: pd.DataFrame) -> pd.DataFrame:
     """
     if sets.empty or "iso_week" in sets.columns:
         return sets
-    return sets.assign(iso_week=sets["date"].dt.strftime("%G-W%V"))
+    # Formatting dates is slow, and every set of a training day shares one.
+    days = pd.Series(sets["date"].unique())
+    weeks = dict(zip(days, days.dt.strftime("%G-W%V"), strict=True))
+    return sets.assign(iso_week=sets["date"].map(weeks))
 
 
 def flare_from(level: int | None) -> bool | None:

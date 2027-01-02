@@ -14,7 +14,7 @@
 
 Why this exists: the default pytest selection is ~2,500 tests and takes ~11 minutes, so running
 it for every edit is both slow and unnecessary. The fast lane maps a changed path to the tests
-that actually cover it. Run `full` once before a push (or let CI do it); never run it in a loop.
+that actually cover it. `full` is optional before a push; never run it in a loop.
 """
 
 from __future__ import annotations

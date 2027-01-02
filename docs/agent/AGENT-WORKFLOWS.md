@@ -93,12 +93,13 @@ Use the lanes; do not memorise pytest flags.
 make is absent on the ODROID image).
 `make typing` runs the per-package standard audit; `make typing-deep` and `make deprecations` run the deep release-time audits.
 
-**Policy.** While editing, run `./check.sh` only: it maps a changed path to the tests that cover
-it, so it is seconds, not minutes. Run `./check.sh full` once before a push — that is CI's
-blocking selection, and CI only runs on `main`, so a `development` push has no second opinion.
+**Policy.** While editing and before a push, run `./check.sh`: it maps a changed path to the
+tests that cover it, so it is seconds, not minutes. `./check.sh full` is CI's blocking selection
+and is **not required before a push**. Run it when a change is broad enough that the mapped tests
+may miss something: CI only runs on `main`, so a `development` push has no second opinion.
 Never loop the full selection and never use it to "see if things still pass" after a docs edit;
 `./check.sh` or `./check.sh docs` is the correct lane. The wide run is minutes, not seconds
-(measured below), which is why it is a push-time decision, not an editing habit. If a whole lane is needed, run it once as a managed background job and read the result
+(measured below), which is why it is a deliberate choice, not a habit. If a whole lane is needed, run it once as a managed background job and read the result
 once (see *Waiting for long suites*).
 
 `regression` is part of the default lane since 2026-11-22: the four tests are cheap and encode
