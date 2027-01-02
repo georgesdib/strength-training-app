@@ -4,6 +4,12 @@
 
 ### Changed
 
+- **Rust mode: items are built from the core's facts only (issue #157 C3, plan
+  #158 step 9; schema v34).** The Python item builder no longer runs. The core
+  states each basis' reference, set count, decay and plausibility finding.
+  Swapped and added items gain the same e1RM provenance as generated ones.
+  Deploying needs a rebuilt `resolver-cli`.
+
 - **Rust mode: the core states the verdict and figures (issue #157 C2/C4, plan
   #158 step 8; schema v33).** Constraint vetoes, executability issues, session
   minutes, the load stack and summary intensity come from the core, in builds and

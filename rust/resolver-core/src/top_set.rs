@@ -263,6 +263,10 @@ mod tests {
             quality: crate::input::E1rmQuality::Ok,
             age_days: None,
             selector: crate::input::E1rmSelector::Median,
+            reference: "set:s1/1".to_string(),
+            source_sets: Some(1),
+            decay_factor: 1.0,
+            above_typical: None,
         });
         (doc, s, c)
     }

@@ -278,6 +278,10 @@ time target instead of landing on top of it.
   adjustment" flag-on; flag-off never matches those two references
   (they carry a value) and omits the names. An edited item's summary
   intensity is refreshed flag-on; flag-off keeps the old figure.
+- Item provenance: flag-on items are built from the core's candidate
+  facts (issue #157 C3). Items matched the Python builder's over the
+  test corpus and randomised builds. A swapped or added item now also
+  carries its e1RM reference and notes, as a generated one does.
 - Any Rust failure fails the prescribe. Turning the flag off is the
   way back; there is no silent Python fallback (owner decision
   2026-12-27, #105 item 3c.4). The weekly volume drop is not applied

@@ -398,10 +398,7 @@ ITEM_PATHS: dict[str, tuple[str, ...]] = {
 }
 
 # (item, path) pairs that fail today. Delete a row in the same change that fixes it.
-KNOWN_FAILURES: dict[str, tuple[str, ...]] = {
-    "C3-builder-warmups": BUILD_PATHS,
-    "C3-item-builder": BUILD_PATHS,
-}
+KNOWN_FAILURES: dict[str, tuple[str, ...]] = {}
 
 
 def _params(items: Sequence[str]) -> list[Any]:

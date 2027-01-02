@@ -720,7 +720,6 @@ def _build_with_rust(
             patterns_document=config.patterns,
         )
     )
-    template_slots = {slot.id: slot for slot in template.slots}
     context = _build_rule_context(
         store, for_date=for_date, history=history, config=config, features=features
     )
@@ -728,9 +727,8 @@ def _build_with_rust(
     # Issue #153: the core owns the weekly spinal exposure flag-on
     # (selection constraint, trim and the final week fact), so the
     # Python `weekly_spinal_cap` predicate never runs in this build.
-    # The adapter still consumes the other verdicts (double-
-    # progression decisions for item provenance, unknown warnings,
-    # the policy outcome note), so evaluate exactly those; the
+    # The adapter still reports the other verdicts (unknown
+    # warnings, the policy outcome note), so evaluate exactly those; the
     # outcome therefore no longer counts a Python spinal verdict.
     # A caller-supplied result is stripped the same way rather than
     # trusted to have excluded it.
@@ -755,46 +753,18 @@ def _build_with_rust(
                 if verdict.rule_id not in spinal_rule_ids
             ),
         )
-    decisions = policy_result.verdict("PRG-DP-001").details.get("decisions", {})
     resolved_thresholds = thresholds or features.thresholds
     registry = pattern_registry.registry_from_config(
         getattr(config, "patterns", None), entities=context.entities
     )
 
-    def item_builder(slot_doc, exercise_id, order_index):
-        scheme = slot_doc.get("scheme") or {}
-        base_slot = template_slots.get(str(slot_doc["id"]))
-        slot = templates.Slot(
-            id=str(slot_doc["id"]),
-            sets=int(scheme["sets"]),
-            reps_low=int(scheme["reps_low"]),
-            reps_high=int(scheme["reps_high"]),
-            rir_low=scheme.get("rir_low"),
-            rir_high=scheme.get("rir_high"),
-            rest_s=scheme.get("rest_seconds"),
-            essential=bool(slot_doc.get("essential")),
-            load_source=str(scheme.get("load_source")),
-            default_exercise=exercise_id, members=(exercise_id,),
-            power=bool(scheme.get("power")),
-            flare=base_slot.flare if base_slot is not None else None,
-            quality_stop=scheme.get("quality_stop"),
-        )
-        item, item_warnings = build_item_from_store(
-            derived, context, slot, order_index, resolved_thresholds,
-            for_date, decisions, template, exercise_id=exercise_id,
-            registry=registry,
-        )
-        # Builder ramp is provenance only; conversion replaces it
-        # with the core ramp for the core-decided load.
-        item = replace(
-            item, warmup=warmup.for_item(item, config=features.warmup)
-        )
-        return item, item_warnings
-
     converted = rust_prescriber.convert(
         document_in,
         output,
-        item_builder=item_builder,
+        item_builder=rust_prescriber.facts_item_builder(
+            document_in["history"]["e1rm_policy"],
+            quality_stop_default=registry.quality_stop_default,
+        ),
         require_can_do=settings.require_can_do,
     )
     items = list(converted.items)

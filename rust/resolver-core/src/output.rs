@@ -139,6 +139,7 @@ pub struct AdapterFacts {
 /// The subset of one candidate's prepared facts conversion consumes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // independent facts, not a state machine
 pub struct CandidateFact {
     /// Slot id.
     pub slot_id: String,
@@ -152,6 +153,9 @@ pub struct CandidateFact {
     pub pattern_disabled: bool,
     /// Active-injury hard exclusion.
     pub injury_excluded: bool,
+    /// The slot is power work, or the exercise's movement pattern is:
+    /// never load-progressed, judged by quality rather than RIR.
+    pub power_work: bool,
     /// e1RM basis used by the core, when one exists.
     pub e1rm_basis: Option<E1rmBasis>,
     /// The typed load fact after core preparation.

@@ -1,6 +1,6 @@
 {
   "status": "resolved",
-  "schema_version": 33,
+  "schema_version": 34,
   "assignment": [
     {
       "slot_id": "power",
@@ -288,7 +288,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "power_quality",
           "base_load_kg": null,
@@ -309,7 +309,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": {
+        "power_work": false, "e1rm_basis": {"reference": "set:s1/1", "source_sets": 1, "decay_factor": 1.0, "above_typical": null, 
           "kg": 140.0,
           "quality": "ok",
           "age_days": 7,
@@ -335,7 +335,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": {
+        "power_work": false, "e1rm_basis": {"reference": "set:s1/1", "source_sets": 1, "decay_factor": 1.0, "above_typical": null, 
           "kg": 110.0,
           "quality": "ok",
           "age_days": 21,
@@ -357,7 +357,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "unknown",
           "base_load_kg": null,
@@ -378,7 +378,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "unknown",
           "base_load_kg": null,
@@ -399,7 +399,7 @@
         "vetoed": true,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "unknown",
           "base_load_kg": null,
@@ -420,7 +420,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": {
+        "power_work": false, "e1rm_basis": {"reference": "set:s1/1", "source_sets": 1, "decay_factor": 1.0, "above_typical": null, 
           "kg": 95.0,
           "quality": "ok",
           "age_days": 7,
@@ -446,7 +446,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "unknown",
           "base_load_kg": null,
@@ -467,7 +467,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": true,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "unknown",
           "base_load_kg": null,
@@ -488,7 +488,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "double_progression",
           "base_load_kg": null,
@@ -509,7 +509,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "double_progression",
           "base_load_kg": null,
@@ -530,7 +530,7 @@
         "vetoed": false,
         "pattern_disabled": true,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "double_progression",
           "base_load_kg": null,
@@ -551,7 +551,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "unknown",
           "base_load_kg": null,
@@ -572,7 +572,7 @@
         "vetoed": false,
         "pattern_disabled": false,
         "injury_excluded": false,
-        "e1rm_basis": null,
+        "power_work": false, "e1rm_basis": null,
         "load_fact": {
           "kind": "time_based",
           "base_load_kg": null,

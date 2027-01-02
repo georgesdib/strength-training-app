@@ -677,6 +677,12 @@ fn history_for(slots: &[SlotInput]) -> HistoryInput {
         overrides: Vec::new(),
         withdrawals: Vec::new(),
         e1rm_policy: E1rmPolicy {
+            plausibility: resolver_core::input::PlausibilityPolicy {
+                enabled: true,
+                reference_days: 28,
+                min_sets: 4,
+                max_above_reference: 0.05,
+            },
             window_days: 84,
             robust_window_days: 28,
             source: E1rmSelector::BestUsable,

@@ -33,7 +33,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::dates::Date;
 use crate::input::{
-    Candidate, ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands,
+    AboveTypical, Candidate, ContinuityBandEstimate, ContinuityBandStatus, ContinuityBands,
     ContinuityCalibration, ContinuityPolicy, E1rmBasis, E1rmPolicy, E1rmQuality, E1rmSelector,
     HistoryInput, HistorySet, LoadFact, LoadFactKind, LoadSource, LoadUnknownReason,
     ProgressionDecision, ResolverInput, SetFlag, SlotInput, VbtHistoryInput, VbtInput, VbtPolicy,
@@ -486,6 +486,15 @@ pub(crate) fn derive_basis(
                     quality: E1rmQuality::Ok,
                     age_days: Some(age),
                     selector: E1rmSelector::Override,
+                    reference: format!("e1rm_override:{}", row.override_id),
+                    source_sets: None,
+                    decay_factor: if decay < 1.0 { decay } else { 1.0 },
+                    above_typical: above_typical(
+                        out,
+                        session_date,
+                        exercise_id,
+                        row.e1rm_kg * decay,
+                    ),
                 }),
                 decay_factor: if decay < 1.0 { decay } else { 1.0 },
             };
@@ -544,7 +553,7 @@ pub(crate) fn derive_basis(
             .max_by(|a, b| (a.date, a.set.set_id).cmp(&(b.date, b.set.set_id)))
             .copied()
     }
-    let (kg, quality, age_days, decay, decayed) = match policy.source {
+    let (kg, quality, age_days, decay, decayed, record, source_sets) = match policy.source {
         E1rmSelector::Median => {
             let robust_start = session_date.add_days(-i64::from(policy.robust_window_days));
             let pool: Vec<&Usable<'_>> = usable
@@ -565,8 +574,17 @@ pub(crate) fn derive_basis(
             } else {
                 E1rmQuality::Ok
             };
-            let age = latest(&pool).map(|row| session_date.days_between(row.date));
-            (effective, quality, age, decay, decay < 1.0 - 1e-9)
+            let last = latest(&pool).expect("usable is non-empty");
+            let age = Some(session_date.days_between(last.date));
+            (
+                effective,
+                quality,
+                age,
+                decay,
+                decay < 1.0 - 1e-9,
+                last.set,
+                pool.len(),
+            )
         }
         E1rmSelector::MostRecent => {
             let rows: Vec<&Usable<'_>> = usable.iter().collect();
@@ -577,6 +595,8 @@ pub(crate) fn derive_basis(
                 Some(session_date.days_between(row.date)),
                 row.decay,
                 row.decay < 1.0,
+                row.set,
+                usable.len(),
             )
         }
         // BestUsable (Override was rejected in validation): the
@@ -597,18 +617,73 @@ pub(crate) fn derive_basis(
                 Some(session_date.days_between(row.date)),
                 row.decay,
                 row.decay < 1.0,
+                row.set,
+                usable.len(),
             )
         }
     };
+    let decay_factor = if decayed { decay } else { 1.0 };
     BasisFacts {
         basis: Some(E1rmBasis {
             kg,
             quality,
             age_days,
             selector: policy.source,
+            reference: set_reference(record),
+            source_sets: Some(u32::try_from(source_sets).unwrap_or(u32::MAX)),
+            decay_factor,
+            above_typical: above_typical(out, session_date, exercise_id, kg),
         }),
-        decay_factor: if decayed { decay } else { 1.0 },
+        decay_factor,
     }
+}
+
+fn set_reference(set: &HistorySet) -> String {
+    format!("set:{}/{}", set.session_id, set.set_id)
+}
+
+/// The recent typical estimate (median working-set e1RM, decayed like the
+/// basis it judges) when `kg` is further above it than the policy allows.
+fn above_typical(
+    out: &ResolverInput,
+    session_date: Date,
+    exercise_id: &str,
+    kg: f64,
+) -> Option<AboveTypical> {
+    let history = &out.history;
+    let policy = &history.e1rm_policy.plausibility;
+    if !policy.enabled {
+        return None;
+    }
+    let cutoff = session_date.add_days(-i64::from(policy.reference_days));
+    let mut effective = Vec::new();
+    for set in &history.e1rm_sets {
+        if !set.is_working_set || !in_equivalents(history, exercise_id, &set.exercise_id) {
+            continue;
+        }
+        let Some(date) = Date::parse_prefix(&set.date).filter(|date| *date >= cutoff) else {
+            continue;
+        };
+        let Some((e1rm, _)) = set_e1rm(
+            set,
+            applicable(history, &set.exercise_id),
+            &history.e1rm_policy,
+        ) else {
+            continue;
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let age = session_date.days_between(date) as f64;
+        effective.push(e1rm * decay_factor(out, session_date, age));
+    }
+    let sets = u32::try_from(effective.len()).unwrap_or(u32::MAX);
+    if sets < policy.min_sets {
+        return None;
+    }
+    let typical = median(&effective).filter(|typical| *typical > 0.0)?;
+    (kg / typical - 1.0 > policy.max_above_reference).then_some(AboveTypical {
+        typical_kg: typical,
+        sets,
+    })
 }
 
 pub(crate) struct LoadEvidence {
@@ -639,10 +714,7 @@ pub(crate) fn derive_evidence(
         .filter(|set| set.is_working_set && set.load_kg.is_some())
         .max_by(|a, b| (a.date.as_str(), a.set_id).cmp(&(b.date.as_str(), b.set_id)));
     let (prior_load_kg, evidence_ref) = match latest {
-        Some(set) => (
-            set.load_kg,
-            Some(format!("set:{}/{}", set.date, set.set_id)),
-        ),
+        Some(set) => (set.load_kg, Some(set_reference(set))),
         None => (None, None),
     };
     let policy = &history.progression_policy;
@@ -1830,7 +1902,7 @@ mod tests {
         assert_eq!(fact.kind, LoadFactKind::DoubleProgression);
         assert_eq!(fact.decision, Some(ProgressionDecision::AddIncrement));
         assert_eq!(fact.prior_load_kg, Some(47.5));
-        assert_eq!(fact.evidence_ref.as_deref(), Some("set:2026-12-28/2"));
+        assert_eq!(fact.evidence_ref.as_deref(), Some("set:s-2026-12-28/2"));
         // Base rounds down to the load increment (2.5).
         assert_eq!(fact.base_load_kg, Some(50.0));
 

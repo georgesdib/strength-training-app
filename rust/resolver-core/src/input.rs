@@ -26,7 +26,7 @@ use crate::vbt::VbtCalibrationOut;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 33;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 34;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -1547,6 +1547,35 @@ pub struct E1rmBasis {
     pub age_days: Option<i64>,
     /// How the basis was selected, e.g. `best_usable`, `override`.
     pub selector: E1rmSelector,
+    /// The stored record the estimate rests on: `set:<session>/<id>`
+    /// (the latest contributor for a median) or `e1rm_override:<id>`.
+    pub reference: String,
+    /// Sets the selector summarised; `None` for an override.
+    pub source_sets: Option<u32>,
+    /// Age decay already applied to `kg` (1.0 = none).
+    pub decay_factor: f64,
+    /// Set when `kg` sits further above this lift's recent typical
+    /// estimate than the policy allows (DEC-E1RM-PLAUS-01). Advisory.
+    pub above_typical: Option<AboveTypical>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// The recent typical estimate a basis is compared with.
+pub struct AboveTypical {
+    pub typical_kg: f64,
+    pub sets: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// When to report a load base far above recent work
+/// (thresholds YAML `plausibility`, DEC-E1RM-PLAUS-01).
+pub struct PlausibilityPolicy {
+    pub enabled: bool,
+    pub reference_days: u32,
+    pub min_sets: u32,
+    pub max_above_reference: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2788,6 +2817,7 @@ pub struct E1rmPolicy {
     /// selector and is rejected in `prepare`.
     pub source: E1rmSelector,
     pub decay: DecayPolicy,
+    pub plausibility: PlausibilityPolicy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
