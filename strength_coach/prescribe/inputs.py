@@ -371,6 +371,8 @@ class PrescriptionInputs:
     minimum_target_minutes: int | None = None
     minimum_include_main: bool = False
     minimum_accessories_only: bool = False
+    #: The athlete's choice of a recovery session (MOD-ILL-001).
+    illness_recovery: bool = False
     technique_throttle: bool = False
     technique_throttle_pattern: str | Sequence[str] | None = None
     # How this build presents the deload decision (issue #125):

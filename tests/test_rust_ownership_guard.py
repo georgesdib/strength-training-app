@@ -400,7 +400,6 @@ ITEM_PATHS: dict[str, tuple[str, ...]] = {
 # (item, path) pairs that fail today. Delete a row in the same change that fixes it.
 KNOWN_FAILURES: dict[str, tuple[str, ...]] = {
     "C3-builder-warmups": BUILD_PATHS,
-    "B5-volume-drop": BUILD_PATHS,
     "C1-vbt-choice": (
         "web", "web_auto", "web_accessory", "web_recovery", "web_no_main", "worker",
         "worker_auto", "worker_accessory", "worker_recovery", "worker_no_main", "cli",
@@ -659,7 +658,6 @@ def test_web_plan_does_not_reuse_a_catalogue_across_deload_states(world):
         raise PythonDecided("reused the catalogue of a plan with no deload")
 
 
-@_xfail("B4")
 @pytest.mark.parametrize("path", ["web_recovery", "worker_recovery"])
 def test_illness_recovery_shape_is_left_to_the_core(world, monkeypatch, path):
     """B4: the adapter states the athlete's choice and does not turn it into a shape."""

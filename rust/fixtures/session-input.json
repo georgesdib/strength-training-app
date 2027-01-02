@@ -1,5 +1,5 @@
 {
-  "schema_version": 30,
+  "schema_version": 31,
   "accessory_shape": null,
   "session": {
     "date": "2027-01-04",
@@ -1097,6 +1097,7 @@
       "accessory_max_sets": 4
     },
     "protect_top_set": true,
+    "illness_recovery": null,
     "e1rm_window_days": 90
   },
   "calendar": {

@@ -162,21 +162,22 @@ def build_plan(conn, row) -> tuple[str, str, str | None]:
         if accessory_fallback else settings.get("minimum_target_minutes")
     )
     # MOD-ILL-001: an active illness episode never builds a normal session unless the athlete
-    # explicitly chose "train normally". The recovery shape is the fixed-template minimum
+    # explicitly chose "train normally". The build is told the choice and shapes the recovery
     # session (reduced volume, no top set); the athlete still chose to train, so this is not a
-    # hidden rest, and it must not depend on the optional resolver.
+    # hidden rest.
     recovery = bool(inputs.get("illness_recovery", False))
     prescription = build_prescription(
         conn,
         for_date=for_date,
         session_type=session_type,
-        minimum_session=bool(settings.get("minimum_session", False)) or recovery,
+        minimum_session=bool(settings.get("minimum_session", False)),
+        illness_recovery=recovery,
         minimum_target_minutes=(
             int(target_minutes) if target_minutes not in (None, "") else None
         ),
         deload_context=deload_context,
         drop_confirmed=bool(inputs.get("drop_confirmed", False)),
-        top_set_intent="off" if recovery else settings.get("top_set_intent"),
+        top_set_intent=settings.get("top_set_intent"),
         # MOD-TECH-001: a per-session request frozen into the plan at build time. The phone
         # sends the boolean only; the web UI's pattern scope is not exposed there.
         technique_throttle=bool(settings.get("technique_throttle", False)),

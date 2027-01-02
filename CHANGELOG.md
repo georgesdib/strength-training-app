@@ -4,6 +4,13 @@
 
 ### Changed
 
+- **Rust mode: the core shapes illness recovery sessions, and the weekly volume
+  drop is off (issue #157 B4/B5, plan #158 step 6; schema v31).** The recovery
+  choice is sent to the core, which sets the minimum session with no top set. A
+  profile with the drop policy now gets the normal session instead of a refusal,
+  the plan notes that the drop was not applied, and no drop confirmation is
+  asked. Flag-off is unchanged. Deploying needs a rebuilt `resolver-cli`.
+
 - **The Rust core now chooses which session to build (issue #157 B2/B3, plan #158
   step 5).** With the Rust resolver on, the web build and preview, the phone
   worker and both CLI paths ask `resolver-cli --schedule-only`, including for the

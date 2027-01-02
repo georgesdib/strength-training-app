@@ -26,7 +26,7 @@ use crate::vbt::VbtCalibrationOut;
 /// The only input schema version this build understands. Mechanism,
 /// not policy: it names the wire format; unknown versions are
 /// rejected, never guessed.
-pub const SUPPORTED_SCHEMA_VERSION: u32 = 30;
+pub const SUPPORTED_SCHEMA_VERSION: u32 = 31;
 
 /// Top of the agreed symptom scale (0..=3, DEC-SYMPTOM-02). The
 /// scale's definition, not a policy threshold: validation rejects
@@ -1180,6 +1180,17 @@ pub struct SessionFitFacts {
     /// e1RM window in days (thresholds YAML), for the minimum
     /// gate's unknown-load wording only.
     pub e1rm_window_days: u32,
+    /// The athlete chose a recovery session during an illness episode
+    /// (MOD-ILL-001, schema v31); the core shapes it. `None` otherwise.
+    pub illness_recovery: Option<IllnessRecovery>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+/// A chosen recovery session.
+pub struct IllnessRecovery {
+    /// Length the athlete asked for, if any.
+    pub target_minutes: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

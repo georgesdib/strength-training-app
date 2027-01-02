@@ -78,6 +78,7 @@ class EvaluationInputs:
     minimum_session: bool = False
     minimum_target_minutes: int | None = None
     minimum_include_main: bool = False
+    illness_recovery: bool = False
     minimum_accessories_only: bool = False
     resolver_policy: Any = None
     technique_throttle: bool = False
@@ -119,6 +120,7 @@ class EvaluationInputs:
             "minimum_session": self.minimum_session,
             "minimum_target_minutes": self.minimum_target_minutes,
             "minimum_include_main": self.minimum_include_main,
+            "illness_recovery": self.illness_recovery,
             "minimum_accessories_only": self.minimum_accessories_only,
             "technique_throttle": self.technique_throttle,
             "technique_throttle_pattern": self.technique_throttle_pattern,

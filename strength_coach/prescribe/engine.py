@@ -590,6 +590,7 @@ def _build_with_rust(
     minimum_target_minutes: int | None,
     minimum_include_main: bool,
     minimum_accessories_only: bool,
+    illness_recovery: bool,
     technique_throttle: bool,
     technique_throttle_pattern: str | Sequence[str] | None,
     deload_context: deload_feature.DeloadContext,
@@ -675,18 +676,6 @@ def _build_with_rust(
         raise unsupported("applying a stored selection")
     if projected_items or projected_sessions:
         raise unsupported("projected forecast items")
-    if _drop_branch_applies(
-        store,
-        for_date=for_date,
-        session_type=session_type,
-        drop_confirmed=drop_confirmed,
-        projected_items=projected_items,
-        projected_sessions=projected_sessions,
-        features=features,
-        budget=budget,
-    ):
-        raise unsupported("the weekly volume-drop session shape")
-
     seed, seed_source = rust_prescriber.resolve_seed(
         rust_seed, settings.rust_seed_override
     )
@@ -703,6 +692,7 @@ def _build_with_rust(
         minimum_session=minimum_session,
         minimum_target_minutes=minimum_target_minutes,
         minimum_include_main=minimum_include_main,
+        illness_recovery=illness_recovery,
         required_minutes=required_minutes,
         history_frame=history.sets if history is not None else None,
         request_catalogue=request_load_catalogue,
@@ -1111,7 +1101,15 @@ def _build_with_rust(
         "undulation_week": undulation_week,
         "recovery_guard": guard_status.as_dict(),
         "same_date_session": same_date_note,
-        "drop": None,
+        # The weekly volume drop is not applied flag-on (#157 B5); a profile that
+        # asks for it is told so.
+        "drop": (
+            {"applied": False, "reason": "the weekly volume drop is not applied in Rust mode"}
+            if volume_budget_mod.drop_mode_active(
+                store.athlete_profile(as_of=for_date) or {}, budget
+            )
+            else None
+        ),
         "drop_confirmed": bool(drop_confirmed),
         "selection": {"requested": False, "applied": False, "slots": []},
         "resolver": metadata,
@@ -2246,6 +2244,7 @@ def build_prescription(
     minimum_target_minutes: int | None = None,
     minimum_include_main: bool = False,
     minimum_accessories_only: bool = False,
+    illness_recovery: bool = False,
     technique_throttle: bool = False,
     technique_throttle_pattern: str | Sequence[str] | None = None,
     deload_context: deload_feature.DeloadContext | None = None,
@@ -2331,6 +2330,7 @@ def build_prescription(
             minimum_target_minutes=minimum_target_minutes,
             minimum_include_main=minimum_include_main,
             minimum_accessories_only=minimum_accessories_only,
+            illness_recovery=illness_recovery,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_throttle_pattern,
             deload_context=deload_context or deload_feature.NO_DELOAD,
@@ -2539,6 +2539,7 @@ def build_from_inputs(
             minimum_target_minutes=inputs.minimum_target_minutes,
             minimum_include_main=inputs.minimum_include_main,
             minimum_accessories_only=inputs.minimum_accessories_only,
+            illness_recovery=inputs.illness_recovery,
             technique_throttle=inputs.technique_throttle,
             technique_throttle_pattern=inputs.technique_throttle_pattern,
             deload_context=inputs.deload_context or deload_feature.NO_DELOAD,
@@ -2666,6 +2667,7 @@ def _build_on_store(
     minimum_target_minutes: int | None = None,
     minimum_include_main: bool = False,
     minimum_accessories_only: bool = False,
+    illness_recovery: bool = False,
     technique_throttle: bool = False,
     technique_throttle_pattern: str | Sequence[str] | None = None,
     deload_context: deload_feature.DeloadContext | None = None,
@@ -2727,6 +2729,7 @@ def _build_on_store(
             minimum_target_minutes=minimum_target_minutes,
             minimum_include_main=minimum_include_main,
             minimum_accessories_only=minimum_accessories_only,
+            illness_recovery=illness_recovery,
             technique_throttle=technique_throttle,
             technique_throttle_pattern=technique_throttle_pattern,
             deload_context=deload_context,
@@ -2745,6 +2748,12 @@ def _build_on_store(
             injury_config=injury_config,
             request_load_catalogue=request_load_catalogue,
         )
+    if illness_recovery:
+        # MOD-ILL-001, flag-off: the fixed-template minimum shape without a top set.
+        # Flag-on the core derives this from the stated choice.
+        minimum_session = True
+        minimum_include_main = False
+        top_set_intent = "off"
     (
         resolver_enabled, session_type, minimum_session, minimum_accessories_only,
         minimum_include_main, minimum_target_minutes,

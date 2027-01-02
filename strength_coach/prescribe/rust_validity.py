@@ -82,7 +82,7 @@ from typing import Any
 
 # Mechanism, not policy: the wire-format version this checker is
 # written for. An unknown version is a violation, never guessed.
-SUPPORTED_SCHEMA_VERSION = 30
+SUPPORTED_SCHEMA_VERSION = 31
 # Float-comparison tolerance for re-derived arithmetic. Mechanism:
 # it absorbs representation error only; it is far below any policy
 # quantity (a set, a kilogram increment, a spinal-cost unit).
@@ -3805,6 +3805,27 @@ def _accessory_shape_outcome(
     }
 
 
+def _prepare_illness_recovery(document: dict[str, Any]) -> None:
+    """MOD-ILL-001: a recovery session is the minimum shape without a top set."""
+    fit = document.get("session_fit") or {}
+    recovery = fit.get("illness_recovery")
+    if recovery is None:
+        return
+    top_set = (document.get("constraints") or {}).get("top_set")
+    if isinstance(top_set, dict):
+        top_set["intent"] = "off"
+    minimum = fit.get("minimum")
+    if not isinstance(minimum, dict) or minimum.get("accessories_only"):
+        return
+    minimum["target_minutes"] = (
+        recovery.get("target_minutes")
+        or minimum.get("target_minutes")
+        or (fit.get("config") or {}).get("default_target_minutes")
+    )
+    minimum["requested"] = True
+    minimum["include_main"] = False
+
+
 def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
     """Re-derive the core-owned facts the rest of the checker consumes.
 
@@ -3833,6 +3854,7 @@ def _prepare_document(document: dict[str, Any]) -> dict[str, Any]:
         )
     session["hinge_day"] = flag
     _prepare_accessory_shape(prepared)
+    _prepare_illness_recovery(prepared)
     settings = prepared.get("settings") or {}
     if not isinstance(settings, Mapping):
         raise ValueError("input settings must be an object")

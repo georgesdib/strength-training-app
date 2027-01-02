@@ -381,6 +381,7 @@ def export_document(
     minimum_session: bool = False,
     minimum_target_minutes: int | None = None,
     minimum_include_main: bool = False,
+    illness_recovery: bool = False,
     required_minutes: int | None = None,
     history_frame: Any | None = None,
     request_catalogue: bool = False,
@@ -461,6 +462,13 @@ def export_document(
                 "accessories_only": False,
             }
         )
+    if illness_recovery:
+        # Stated as a fact; the core sets the recovery shape (MOD-ILL-001).
+        session_fit["illness_recovery"] = {
+            "target_minutes": (
+                None if minimum_target_minutes is None else int(minimum_target_minutes)
+            ),
+        }
     if required_minutes is not None:
         # One target, stated twice (selection constraint and
         # time-fit fact) so the two can never disagree.

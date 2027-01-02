@@ -318,7 +318,8 @@ further changes (`DEC-PROGRAMME-20`).
 the operation identity. The synchronous web `POST /api/prescribe` accepts the same event/decision
 fields plus `operation_id` in that object. The iOS route returns
 `409 confirmation_required` with `details.scheduled_deload` when a choice is needed; an independent
-volume-drop choice is represented only by `confirmations.drop`. The server validates the event and
+volume-drop choice is represented only by `confirmations.drop` (never asked with the Rust
+resolver on, which does not apply the drop). The server validates the event and
 expected latest decision id, appends the choice to `scheduled_deload_decision` (migration 0087),
 and freezes the decision in `build_inputs_json` before queueing. Repeated operations cannot append
 a second decision. An open event can also be decided without an issuance through `POST

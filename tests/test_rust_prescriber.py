@@ -21,6 +21,8 @@ from strength_coach import settings_profile, settings_registry
 from strength_coach.prescribe import build_prescription, rust_prescriber
 from strength_coach.prescribe.generated import validate_snapshot
 from strength_coach.prescribe.resolver import ResolverBuildError
+from strength_coach.store import repositories
+from strength_coach.web import plan_requests
 from strength_coach.web.server import Handler, prescription_dict
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2329,7 +2331,7 @@ def test_flag_on_accessory_injury_emptied_slot_omitted():
         )
         # Exporter facts: typed shape, empty required patterns,
         # non-hinge-day flag, the whole non-essential pool.
-        assert document["schema_version"] == 30
+        assert document["schema_version"] == 31
         assert document["session"]["session_type"] == "accessory"
         assert document["session"]["hinge_day_by_type"]["accessory"] is False
         assert document["constraints"]["required_patterns"] == []
@@ -2409,3 +2411,22 @@ def test_flag_on_accessory_session_amendment_reaches_the_forced_slot_path(synthe
     assert item.essential is False
     assert item.load_kg is not None
     assert "rust_forced_substitution" in item.rationale_refs
+
+
+@requires_cli
+def test_flag_on_volume_drop_is_not_applied():
+    """Issue #157 B5: a drop profile gets the normal session and is told so."""
+    store = build_synthetic_store(sessions=12)
+    conn = store.connection
+    _enable(conn, RUST_CLI)
+    normal = build_prescription(conn, for_date=FOR_DATE, session_type="squat")
+    assert normal.notes["drop"] is None
+    repositories.append_athlete_profile(
+        conn, effective_from="2026-01-02", max_session_minutes=180,
+        volume_budget_enabled=True, main_lift_policy="drop",
+    )
+    built = build_prescription(conn, for_date=FOR_DATE, session_type="squat")
+    assert built.session_type == "squat"
+    assert built.notes["drop"]["applied"] is False
+    assert plan_requests.drop_confirmation_window(conn, FOR_DATE)["applies"] is False
+    store.close()
