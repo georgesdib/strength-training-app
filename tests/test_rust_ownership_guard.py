@@ -308,6 +308,14 @@ def _phone_change(world: World, kind: str) -> Callable[[], dict[str, Any]]:
     return run
 
 
+def _start(world: World) -> Callable[[], dict[str, Any]]:
+    """The athlete starts a workout from the published plan."""
+    _issued_plan_id, plan = _published(world)
+    return lambda: workout.start(
+        world.conn, for_date=FOR_DATE, plan=plan, session_type=SESSION
+    )
+
+
 def _later(
     operation: Callable[..., dict[str, Any]], **kwargs: Any
 ) -> Callable[[World], Callable[[], dict[str, Any]]]:
@@ -346,6 +354,7 @@ PATHS: dict[str, Callable[[World], Callable[[], dict[str, Any]]]] = {
     "web_swap": _web_swap,
     "web_add": _web_add,
     "web_edit": _web_edit,
+    "start": _start,
     "phone_swap": lambda world: _phone_change(world, "substitution"),
     "phone_add": lambda world: _phone_change(world, "addition"),
 }
@@ -386,7 +395,9 @@ GUARDS: dict[str, tuple[tuple[Any, str], ...]] = {
 }
 
 # A swap, addition or edit changes a plan the core already prescribed; the rest build one.
-CHANGE_PATHS = ("web_swap", "web_add", "web_edit", "phone_swap", "phone_add")
+CHANGE_PATHS = (
+    "web_swap", "web_add", "web_edit", "phone_swap", "phone_add", "start",
+)
 BUILD_PATHS = tuple(path for path in PATHS if path not in CHANGE_PATHS)
 
 # Items whose functions are shared with another item are only checked on their own paths:
@@ -834,3 +845,15 @@ def test_velocity_targets_equal_core_output(world, monkeypatch, path):
         stated = set(_numbers(entries[item["exercise_id"]]))
         if item["vbt"]["target_mps"] not in stated:
             raise PythonDecided(f"{path} {item['exercise_id']}: target not in core output")
+
+
+def test_start_veto_check_refuses_when_the_core_cannot_answer(world, monkeypatch):
+    """No Python fallback: a core failure refuses the start, and says why."""
+    run = PATHS["start"](world)
+
+    def broken(*_args, **_kwargs):
+        raise ResolverBuildError("final_integrity", "resolver down")
+
+    monkeypatch.setattr(rust_prescriber, "plan_review", broken)
+    with pytest.raises(constraints.ConstraintCheckUnavailable, match="resolver down"):
+        run()

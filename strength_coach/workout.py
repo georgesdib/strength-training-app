@@ -154,17 +154,17 @@ def start(
     # silently rebuilt: the issued prescription stays the record of what was planned.
     # Only constraints and suitability are re-checked here. `executable == false` is *not* a
     # start blocker: an unresolved load is deliberately permitted by the resolver policy.
-    report = constraints_mod.evaluate(
+    vetoes = constraints_mod.start_vetoes(
         conn,
         [
             str(item.get("exercise_id"))
             for item in plan_data.get("items") or []
             if isinstance(item, dict) and item.get("exercise_id")
         ],
-        as_of=for_date,
+        for_date=for_date,
     )
-    if report.vetoes:
-        refused = sorted({exercise_id for exercise_id, _reason in report.vetoes})
+    if vetoes:
+        refused = sorted({exercise_id for exercise_id, _reason in vetoes})
         raise ValueError(
             "a recorded constraint blocks this session: " + ", ".join(refused)
         )
