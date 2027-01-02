@@ -248,8 +248,10 @@ time to each bound or choice, on each old form, and on a list of invalid values.
 - Do not port `enabled`, trim, top-up ceilings, compensation, drop, session caps or the accessory
   minimum. They stay in Python, read by `BudgetConfig` for the flag-off resolver, and go with it
   (#156). Rust mode still reads two of them through that reader: the weekly panel's `feasibility`
-  (session caps) and the "drop is not applied" note (`enabled`, drop). #156 has to keep or remove
-  those two uses.
+  (session caps) and the "drop is not applied" note (`enabled`, drop). When #156 retires the
+  flag-off resolver (owner's decision): keep the panel's "target may be unreachable" warning, so the
+  session caps stay and must then come from the core; remove the "drop is not applied" note with the
+  drop settings.
 - Use one injury policy. Today `FeatureSettings.injury_config` leaves two structural overrides out
   when the Rust flag is off. That exception goes, as decision 3 allows.
 - Make these required, with an error naming the key: the ported budget fields that
@@ -441,4 +443,4 @@ calibration id. None changes an exercise, set, rep or load.
   change made offline: StrengthApp#71.
 - Choosing which past sets each calculation receives (`_history_document`). A later step could send
   all clean sets and let the core select.
-- Retiring the flag-off resolver: #156.
+- Retiring the flag-off resolver: #156. PR 2B records which volume-budget uses survive it.

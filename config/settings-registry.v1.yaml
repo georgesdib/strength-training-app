@@ -827,7 +827,8 @@ settings:
     description: >-
       Lowest RIR a bar-speed target aims for; must not exceed Target RIR high. Speed targets use
       your past sets in this range when there are any. It does not change the RIR, load or sets
-      an exercise prescribes.
+      an exercise prescribes, or the RIR compliance in the baseline report, which always uses the
+      shipped range.
     minimum: 1
     maximum: 4
   - key: vbt.target_rir_high
@@ -839,7 +840,8 @@ settings:
     class: prescription_policy
     description: >-
       Highest RIR a bar-speed target aims for; must not be below Target RIR low. It does not
-      change the RIR, load or sets an exercise prescribes.
+      change the RIR, load or sets an exercise prescribes, or the RIR compliance in the baseline
+      report, which always uses the shipped range.
     minimum: 1
     maximum: 4
   - key: vbt.outlier_k

@@ -215,6 +215,10 @@ median target is drawn from (sets in the band when there are any, otherwise all 
 `median_off_band`); and the effort a pooled target is evaluated at. It does not change the RIR,
 load or sets an exercise prescribes: those come from its scheme and the resolver.
 
+**History keeps the shipped band.** Changing the setting does not re-judge past sets. The `RIR%`
+compliance column of `tools/baseline.py` and the in-window check of `tools/performance_carryover.py`
+have no athlete profile, so they always use the default in `settings-defaults.v1.yaml` (2–3).
+
 The fit-shape keys (issue #98 PR 3) are profile/YAML policy with web UI editors, used by
 this calibration and supplied to the Rust core's per-lift VBT component; a missing key
 fails profile resolution rather than defaulting.
