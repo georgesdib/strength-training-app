@@ -10,9 +10,9 @@
 
 ### Changed
 
-- **Prescriptions build faster.** Python work in a Rust-mode build falls by about 45 %
-  on synthetic history, from cheaper fingerprints and history loading. Plans are
-  unchanged; stored input hashes use new recipe versions
+- **Prescriptions build faster.** A build on the ODROID takes about 2 s less (24-32 %),
+  from cheaper fingerprints and history loading. The weekly volume panel also no longer
+  runs a session forecast that it discarded. Plans are unchanged; stored input hashes use new recipe versions
   (`docs/technical/architecture/PERFORMANCE-PROFILE.md` §16).
 
 - **The Rust resolver is on by default** (`rust_resolver.enabled: true`). A

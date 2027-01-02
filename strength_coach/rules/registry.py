@@ -185,10 +185,8 @@ def primary_compound_rir_window(
         # A single is compared against the lift's best e1RM from *multi-rep* sets. Judging
         # it against its own e1RM would flag every single, since a single trivially equals
         # ~97% of the e1RM extrapolated from itself.
-        for row in scoped.itertuples(index=False):
-            reps = getattr(row, "reps", None)
-            if reps is None or pd.isna(reps) or int(reps) != 1:
-                continue
+        single_sets = scoped[scoped["reps"].between(1, 2, inclusive="left")]
+        for row in single_sets.itertuples(index=False):
             reference_e1rm = reference.get(str(row.exercise_id))
             load = getattr(row, "e1rm_load_kg", None)
             if reference_e1rm is None or load is None or pd.isna(load):

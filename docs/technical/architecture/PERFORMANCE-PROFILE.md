@@ -680,7 +680,7 @@ behaviour changed.
 
 ## 16. Cheaper fingerprints and history loading in Rust builds (2027-01-02)
 
-**Status:** implemented; the ODROID figures below are from before the change.
+**Status:** implemented and measured on the ODROID, except 16.4, which is not yet measured there.
 
 ### 16.1 Finding
 
@@ -714,4 +714,30 @@ replayed; three alternating fresh processes, each the median of six builds:
 
 Plans for all five session types were identical apart from `input_hash` and its version. Freezing
 start-up objects out of garbage collection was tried and dropped: collection is about 10 ms of a
-build. The ODROID result is pending; measure it with `tools/config_timing.py --profile`.
+build.
+
+ODROID, real database, median of three builds (`tools/config_timing.py`), `d0d5e78` against
+`d0f1342`:
+
+| Session | Before | After | Of which core |
+|---|---:|---:|---:|
+| squat | 8,355 ms | **6,335 ms** | 959 ms |
+| hinge | 8,918 ms | **6,792 ms** | 1,535 ms |
+| bench_squat | 7,052 ms | **4,805 ms** | 556 ms |
+| bench_hinge | 6,999 ms | **4,761 ms** | 521 ms |
+| accessory | 6,616 ms | **4,633 ms** | 458 ms |
+
+### 16.4 The weekly panel no longer forecasts
+
+The ODROID profile put 1.9 s of a 9.7 s profiled squat build in `week_panel_from_store()`. It ran
+the full weekly report, whose forecast of later sessions runs the Python scheduler with its own
+history load, injury signals and core calls. The panel read none of that forecast. The panel and
+the report now share one function for the week's position, and the panel stops there.
+
+Three smaller costs went with it: ISO weeks are formatted once per training day, the effort rule
+looks only at single-repetition sets when it searches for maximal singles, and session rows skip
+the missing-value test for plain text and integers.
+
+Plans for all five session types were byte-identical to `d0f1342` on a synthetic 100-session
+history with the weekly budget on. The scheduler choice was cached per database revision, so the
+saving falls mainly on the first build after a write; the ODROID figure is pending.

@@ -1237,3 +1237,30 @@ def test_store_view_budget_carries_the_pattern_volume_keys():
         assert view.budget.pattern_volume_keys.get("squat_unilateral") == "squat"
     finally:
         store.close()
+
+
+def test_the_week_panel_matches_the_report_without_forecasting(monkeypatch):
+    """The panel states today's position only, so it must not choose future session types."""
+    with store_with() as store:
+        report = volume_budget.report(
+            store.connection, TODAY, session_type="squat", with_drop=False,
+            config=volume_budget.BudgetConfig.load(conn=store.connection, on_date=TODAY),
+        )
+
+        def refuse(*_args, **_kwargs):
+            raise AssertionError("the panel asked for a future session type")
+
+        monkeypatch.setattr(
+            volume_budget.schedule, "next_session_type_from_store", refuse
+        )
+        panel = volume_budget.week_panel(
+            store.connection, TODAY, [], session_type="squat",
+            config=volume_budget.BudgetConfig.load(conn=store.connection, on_date=TODAY),
+        )
+
+    for key in ("week", "band", "feasibility", "sessions_done", "sessions_target"):
+        assert panel[key] == report[key], key
+    assert panel["target"] == report["total_effective"]
+    assert {key: row["completed"] for key, row in panel["groups"].items()} == {
+        key: int(report["completed"].get(key, 0)) for key in panel["groups"]
+    }

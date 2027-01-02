@@ -1864,6 +1864,64 @@ def _future_session_types(
     return types
 
 
+@dataclass(frozen=True)
+class _WeekPosition:
+    """Where the week stands before today's plan: completed work, targets and sessions."""
+
+    week: dict[str, str]
+    profile: Mapping[str, Any]
+    target_frequency: int
+    sessions_done: int
+    today_sessions: Any
+    today_done: bool
+    revision: bool
+    mapping: Any
+    targets: Mapping[str, float]
+    exempt: Any
+    effective: dict[str, float]
+    completed: dict[str, float]
+
+
+def _week_position(
+    store: StoreView | DocumentView, on_date: str, cfg: BudgetConfig,
+    projected_rows: Sequence[Mapping[str, Any]], projected_sessions: int,
+) -> _WeekPosition:
+    """The facts the weekly report and the plan's panel share, with no forecast."""
+    start, end = week_bounds(on_date)
+    profile = store.athlete_profile(as_of=on_date) or {}
+    today_sessions = store.sessions(start=str(on_date), end=str(on_date))
+    today_done = not today_sessions.empty
+    # A plan supplied for a date that already has a session is a revision: the date's work is
+    # what the plan replaces, so it is excluded from the completed baseline and the plan is
+    # counted once (DEC-VOLUME-30). A read-only report with no plan keeps the old meaning.
+    revision = today_done and bool(projected_rows)
+    mapping = cfg.indirect_by_group if cfg.set_accounting == "effective" else None
+    targets = cfg.targets_for(cfg.set_accounting)
+    completed = completed_sets_from_store(
+        store, on_date=on_date, include_today=today_done and not revision,
+        projected=() if revision else projected_rows, mapping=mapping,
+        entities=store.taxonomy.entities if store.taxonomy is not None else None,
+        keys=cfg.pattern_volume_keys, ledger_keys=cfg.ledger_keys,
+    )
+    exempt = exemptions_from_store(store, on_date=on_date, ledger_keys=cfg.ledger_keys)
+    return _WeekPosition(
+        week={"start": start, "end": end},
+        profile=profile,
+        target_frequency=int(profile.get("sessions_per_week_target") or 3),
+        sessions_done=completed_sessions_from_store(
+            store, on_date=on_date,
+        ) + int(projected_sessions),
+        today_sessions=today_sessions,
+        today_done=today_done,
+        revision=revision,
+        mapping=mapping,
+        targets=targets,
+        exempt=exempt,
+        effective=effective_targets(targets, exempt, ledger_keys=cfg.ledger_keys),
+        completed=completed,
+    )
+
+
 def report_from_store(
     store: StoreView | DocumentView, on_date: str, *, config: BudgetConfig | None = None,
     session_type: str | None = None,
@@ -1889,35 +1947,18 @@ def report_from_store(
         )
         if accounting != cfg.set_accounting:
             cfg = replace(cfg, set_accounting=accounting)
-    start, end = week_bounds(on_date)
-    profile = store.athlete_profile(as_of=on_date) or {}
-    target_frequency = int(profile.get("sessions_per_week_target") or 3)
-    time_cap = float(store.required_target())
-
     projected_rows = list(projected_items)
-    today_sessions = store.sessions(start=str(on_date), end=str(on_date))
-    today_done = not today_sessions.empty
-    # A plan supplied for a date that already has a session is a revision: the date's work is
-    # what the plan replaces, so it is excluded from the completed baseline and the plan is
-    # counted once (DEC-VOLUME-30). A read-only report with no plan keeps the old meaning.
-    revision = today_done and bool(projected_rows)
+    position = _week_position(store, on_date, cfg, projected_rows, projected_sessions)
+    profile = position.profile
+    target_frequency = position.target_frequency
+    time_cap = float(store.required_target())
+    today_done, revision = position.today_done, position.revision
     today_type = None
     if today_done:
-        today_type = str(today_sessions.iloc[-1].get("session_type") or "unknown")
-
-    mapping = cfg.indirect_by_group if cfg.set_accounting == "effective" else None
-    targets = cfg.targets_for(cfg.set_accounting)
-    completed = completed_sets_from_store(
-        store, on_date=on_date, include_today=today_done and not revision,
-        projected=() if revision else projected_rows, mapping=mapping,
-        entities=store.taxonomy.entities if store.taxonomy is not None else None,
-        keys=cfg.pattern_volume_keys, ledger_keys=cfg.ledger_keys,
-    )
-    exempt = exemptions_from_store(store, on_date=on_date, ledger_keys=cfg.ledger_keys)
-    effective = effective_targets(targets, exempt, ledger_keys=cfg.ledger_keys)
-    sessions_done = completed_sessions_from_store(
-        store, on_date=on_date,
-    ) + int(projected_sessions)
+        today_type = str(position.today_sessions.iloc[-1].get("session_type") or "unknown")
+    mapping, targets = position.mapping, position.targets
+    completed, exempt, effective = position.completed, position.exempt, position.effective
+    sessions_done = position.sessions_done
 
     if revision:
         today_type = session_type or today_type or "unknown"
@@ -2046,7 +2087,7 @@ def report_from_store(
 
     return {
         "on_date": str(on_date),
-        "week": {"start": start, "end": end},
+        "week": position.week,
         "sessions_target": target_frequency,
         "sessions_done": sessions_done,
         "revision": revision,
@@ -2149,7 +2190,11 @@ def week_panel_from_store(
     projected_items: Iterable[Mapping[str, Any]] = (),
     projected_sessions: int = 0,
 ) -> dict[str, Any]:
-    """Weekly position after this session, using the same report as the engine."""
+    """Weekly position after this session, from the same facts as the weekly report.
+
+    It states completed work, this plan and the targets. It never forecasts the remaining
+    sessions, so no session type is chosen here.
+    """
     cfg = config if config is not None else store.budget
     rows = [
         {
@@ -2159,53 +2204,52 @@ def week_panel_from_store(
         }
         for item in items
     ]
-    # Derived types have no template; the panel has the actual shaped items instead.
-    report_type = (
-        session_type
-        if session_type in templates.SESSION_TYPES or session_type == "accessory"
-        else None
+    position = _week_position(
+        store, on_date, cfg, list(projected_items), projected_sessions,
     )
-    data = report_from_store(
-        store, on_date, config=cfg, session_type=report_type,
-        projected_items=projected_items, session_items=rows,
-        projected_sessions=projected_sessions,
-        with_drop=False,
-    )
-    mapping = cfg.indirect_by_group if cfg.set_accounting == "effective" else None
     today_sets = pattern_sets(
-        rows, mapping, ledger_keys=cfg.ledger_keys,
+        rows, position.mapping, ledger_keys=cfg.ledger_keys,
         entities=store.taxonomy.entities if store.taxonomy is not None else None,
         keys=cfg.pattern_volume_keys,
     )
+    limits = band(position.effective, cfg.tolerance)
+    high = round(limits["high"], 1)
+    total_effective = round(sum(position.effective.values()), 1)
     after = projection(
-        data["completed"], today_sets, (), ledger_keys=cfg.ledger_keys
+        position.completed, today_sets, (), ledger_keys=cfg.ledger_keys
     )
     groups = {}
     for key in cfg.managed_keys:
-        target = float(data["effective_targets"].get(key, 0))
+        target = float(position.effective.get(key, 0))
         groups[key] = {
             "target": round(target, 1),
-            "completed": int(data["completed"].get(key, 0)),
+            "completed": int(position.completed.get(key, 0)),
             "after": round(after.get(key, 0), 1),
             "remaining": round(max(0.0, target - after.get(key, 0)), 1),
         }
-    sessions_done = int(data["sessions_done"])
-    sessions_target = int(data["sessions_target"])
-    today_slot = 0 if data.get("revision") else 1
+    sessions_done = position.sessions_done
+    sessions_target = position.target_frequency
+    today_slot = 0 if position.revision else 1
     return {
         "on_date": str(on_date),
-        "week": data["week"],
+        "week": position.week,
         "sessions_target": sessions_target,
         "sessions_done": sessions_done,
         "sessions_remaining": max(0, sessions_target - sessions_done - today_slot),
-        "target": round(data["total_effective"], 1),
-        "completed": round(sum(data["completed"].values()), 1),
+        "target": round(total_effective, 1),
+        "completed": round(sum(position.completed.values()), 1),
         "after": round(sum(after.values()), 1),
-        "remaining": round(max(0.0, data["total_effective"] - sum(after.values())), 1),
-        "band": data["band"],
-        "high_band_reached": sum(after.values()) >= data["band"]["high"],
+        "remaining": round(max(0.0, total_effective - sum(after.values())), 1),
+        "band": {
+            "total": round(limits["total"], 1),
+            "low": round(limits["low"], 1),
+            "high": high,
+        },
+        "high_band_reached": sum(after.values()) >= high,
         "groups": groups,
-        "feasibility": data["feasibility"],
+        "feasibility": feasibility(
+            position.effective, cfg, current_frequency=sessions_target
+        ),
         "session_type": session_type,
     }
 
